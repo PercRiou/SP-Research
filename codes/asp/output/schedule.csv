@@ -1,9 +1,4 @@
-course,day,period,room,prof
-cs101,friday,1,room_a101,aquino
-cs102,friday,1,room_a102,abasula
-phys101,friday,1,lab_c301,avelana
-cs201,friday,3,room_b201,aquino
-math101,friday,3,room_a101,caoili
-cs202,friday,6,room_a101,abasula
-math201,friday,6,room_b201,caoili
-eng101,friday,8,room_a101,owen
+course_id,course_name,units,students,professor_id,professor_name,room_id,room_name,day,time
+C001,Differential Equations,3,30,P003,Engr. Keanu,R001,D314,TTH,09:00 - 11:00
+C002,Integral Calculus,3,25,P002,Engr. Owen,R002,D315,TTH,11:00 - 13:00
+C003,Networks,2,20,P003,Engr. Keanu,R003,Electronics Lab,MW,09:00 - 11:00

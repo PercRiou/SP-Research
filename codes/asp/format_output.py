@@ -1,189 +1,236 @@
-#!/usr/bin/env python3
 """
-Format ASP scheduling output to CSV
-Converts Clingo JSON output to readable CSV format
+Formatter and runner for ASP scheduling output
+Runs Clingo on an LP file, parses the assign/4 atoms and writes JSON/CSV outputs.
 """
 
+import os
+import re
 import json
 import csv
-import sys
-import re
-from pathlib import Path
+import subprocess
+from datetime import datetime
+from typing import Dict, List, Tuple, Optional
+
+ASSIGN_RE = re.compile(r"assign\(\"(?P<course>C[^\"]+)\",\s*\"(?P<prof>P[^\"]+)\",\s*\"(?P<room>R[^\"]+)\",\s*\"(?P<ts>T[^\"]+)\"\)")
+PROF_UNITS_RE = re.compile(r"prof_total_units\(\"(?P<prof>P[^\"]+)\",\s*(?P<units>\d+)\)")
+
+# Clingo statistics patterns
+TIME_RE = re.compile(r"Time\s*:\s*([\d.]+)s")
+MODELS_RE = re.compile(r"Models\s*:\s*(\d+)")
+SATISFIABLE_RE = re.compile(r"(SATISFIABLE|UNSATISFIABLE|OPTIMUM FOUND)")
+
+# Facts extractors from the LP file
+COURSE_INFO_RE = re.compile(r"course_info\(\"(?P<id>[^\"]+)\",\s*\"(?P<name>[^\"]+)\",\s*(?P<units>\d+),\s*\d+,\s*(?P<students>\d+),\s*\d+,\s*\"(?P<rtype>[^\"]+)\"\)\.")
+PROF_INFO_RE = re.compile(r"professor_info\(\"(?P<id>[^\"]+)\",\s*\"(?P<name>[^\"]+)\",\s*\d+,\s*\d+\)\.")
+ROOM_INFO_RE = re.compile(r"room_info\(\"(?P<id>[^\"]+)\",\s*\"(?P<name>[^\"]+)\",\s*(?P<cap>\d+),\s*\d+,\s*\"(?P<rtype>[^\"]+)\"\)\.")
+TS_INFO_RE = re.compile(r"timeslot_info\(\"(?P<id>[^\"]+)\",\s*\"(?P<day>[^\"]+)\",\s*\"(?P<start>[^\"]+)\",\s*\"(?P<end>[^\"]+)\"\)\.")
 
 
-def parse_assigned(assigned_str):
-    """Parse assigned(course, day, period, room) string."""
-    match = re.match(r'assigned\(([^,]+),([^,]+),(\d+),([^)]+)\)', assigned_str)
-    if match:
-        return {
-            'course': match.group(1),
-            'day': match.group(2),
-            'period': int(match.group(3)),
-            'room': match.group(4),
-            'prof': None
+def _read_file(path: str) -> str:
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def _extract_metadata(lp_text: str) -> Tuple[Dict, Dict, Dict, Dict]:
+    courses, profs, rooms, slots = {}, {}, {}, {}
+
+    for m in COURSE_INFO_RE.finditer(lp_text):
+        d = m.groupdict()
+        courses[d["id"]] = {
+            "id": d["id"],
+            "name": d["name"],
+            "units": int(d["units"]),
+            "students": int(d["students"]),
+            "room_type": d["rtype"],
         }
-    return None
+    for m in PROF_INFO_RE.finditer(lp_text):
+        d = m.groupdict()
+        profs[d["id"]] = {"id": d["id"], "name": d["name"]}
+    for m in ROOM_INFO_RE.finditer(lp_text):
+        d = m.groupdict()
+        rooms[d["id"]] = {"id": d["id"], "name": d["name"], "capacity": int(d["cap"]), "room_type": d["rtype"]}
+    for m in TS_INFO_RE.finditer(lp_text):
+        d = m.groupdict()
+        slots[d["id"]] = {"id": d["id"], "day": d["day"], "start": d["start"], "end": d["end"]}
+    return courses, profs, rooms, slots
 
 
-def parse_assignment_with_prof(prof_str):
-    """Parse assignment_with_prof(course, day, period, room, prof) string."""
-    match = re.match(r'assignment_with_prof\(([^,]+),([^,]+),(\d+),([^,]+),([^)]+)\)', prof_str)
-    if match:
-        return {
-            'course': match.group(1),
-            'day': match.group(2),
-            'period': int(match.group(3)),
-            'room': match.group(4),
-            'prof': match.group(5)
-        }
-    return None
-
-
-def json_to_csv(json_file, csv_file):
-    """Convert JSON output to CSV."""
+def _run_clingo(lp_file: str) -> Optional[Tuple[str, int]]:
     try:
-        with open(json_file, 'r') as f:
-            data = json.load(f)
-        
-        # Extract assignments from witnesses
-        assignments = []
-        if 'Call' in data and len(data['Call']) > 0:
-            call = data['Call'][0]
-            if 'Witnesses' in call and len(call['Witnesses']) > 0:
-                witness = call['Witnesses'][-1]  # Get last (best) witness
-                values = witness.get('Value', [])
-                
-                # First pass: try to parse assignment_with_prof
-                prof_assignments = {}
-                for val in values:
-                    parsed = parse_assignment_with_prof(val)
-                    if parsed:
-                        prof_assignments[parsed['course']] = parsed
-                
-                # Second pass: parse assigned and merge with professor info
-                for val in values:
-                    parsed = parse_assigned(val)
-                    if parsed:
-                        # Look up professor if available
-                        if parsed['course'] in prof_assignments:
-                            parsed['prof'] = prof_assignments[parsed['course']]['prof']
-                        assignments.append(parsed)
-        
-        # Sort by day and period
-        day_order = {'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4, 'friday': 5}
-        assignments.sort(key=lambda x: (day_order.get(x['day'], 99), x['period']))
-        
-        # Write to CSV
-        with open(csv_file, 'w', newline='') as f:
-            if assignments:
-                fieldnames = ['course', 'day', 'period', 'room', 'prof']
-                writer = csv.DictWriter(f, fieldnames=fieldnames)
-                writer.writeheader()
-                writer.writerows(assignments)
-                return len(assignments)
-            else:
-                print("No assignments found in JSON output.")
-                return 0
+        # Request all models; optimization will return optimum last. Using 0 for all.
+        res = subprocess.run(["python", "-m", "clingo", lp_file, "0"], capture_output=True, text=True, check=False)
+        # Return output and return code
+        return (res.stdout, res.returncode)
+    except Exception:
+        return None
+
+
+def _parse_solver_stats(output_text: str) -> Dict:
+    """Parse solver statistics from clingo output"""
+    stats = {
+        "solver_time": None,
+        "models_found": 0,
+        "satisfiable": None,
+        "status": "UNKNOWN"
+    }
     
-    except FileNotFoundError:
-        print(f"Error: File {json_file} not found.")
-        return 0
-    except json.JSONDecodeError:
-        print(f"Error: Invalid JSON in {json_file}.")
-        return 0
-    except Exception as e:
-        print(f"Error: {e}")
-        return 0
+    # Extract time
+    time_match = TIME_RE.search(output_text)
+    if time_match:
+        stats["solver_time"] = float(time_match.group(1))
+    
+    # Extract models count
+    models_match = MODELS_RE.search(output_text)
+    if models_match:
+        stats["models_found"] = int(models_match.group(1))
+    
+    # Extract satisfiability
+    sat_match = SATISFIABLE_RE.search(output_text)
+    if sat_match:
+        status = sat_match.group(1)
+        stats["status"] = status
+        if status == "UNSATISFIABLE":
+            stats["satisfiable"] = False
+        elif status in ("SATISFIABLE", "OPTIMUM FOUND"):
+            stats["satisfiable"] = True
+    
+    return stats
 
 
-def text_to_csv(text_file, csv_file):
-    """Convert text output to CSV (fallback method)."""
-    try:
-        with open(text_file, 'r') as f:
-            content = f.read()
-        
-        # First, find all assignment_with_prof patterns for professor info
-        prof_pattern = r'assignment_with_prof\(([^,]+),([^,]+),(\d+),([^,]+),([^)]+)\)'
-        prof_matches = re.findall(prof_pattern, content)
-        
-        prof_map = {}
-        for match in prof_matches:
-            course = match[0]
-            prof = match[4]
-            prof_map[course] = prof
-        
-        # Find all assigned(...) patterns
-        pattern = r'assigned\(([^,]+),([^,]+),(\d+),([^)]+)\)'
-        matches = re.findall(pattern, content)
-        
-        if not matches:
-            print("No assignments found in text output.")
-            return 0
-        
-        # Create assignment list
-        assignments = []
-        for match in matches:
-            course = match[0]
-            assignments.append({
-                'course': course,
-                'day': match[1],
-                'period': int(match[2]),
-                'room': match[3],
-                'prof': prof_map.get(course, None)
-            })
-        
-        # Sort by day and period
-        day_order = {'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4, 'friday': 5}
-        assignments.sort(key=lambda x: (day_order.get(x['day'], 99), x['period']))
-        
-        # Write to CSV
-        with open(csv_file, 'w', newline='') as f:
-            fieldnames = ['course', 'day', 'period', 'room', 'prof']
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
+def _parse_solution(output_text: str) -> Tuple[List[Dict], Dict]:
+    # Find the last line starting with "Answer:" followed by atom line
+    lines = output_text.splitlines()
+    atoms_line = None
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].strip().startswith("Answer") and i + 1 < len(lines):
+            atoms_line = lines[i + 1].strip()
+            break
+    if not atoms_line:
+        return [], {}
+
+    assignments: List[Dict] = []
+    prof_units: Dict[str, int] = {}
+
+    for m in ASSIGN_RE.finditer(atoms_line):
+        d = m.groupdict()
+        assignments.append({
+            "course": d["course"],
+            "prof": d["prof"],
+            "room": d["room"],
+            "timeslot": d["ts"],
+        })
+    for m in PROF_UNITS_RE.finditer(atoms_line):
+        d = m.groupdict()
+        prof_units[d["prof"]] = int(d["units"])
+
+    return assignments, prof_units
+
+
+def _build_schedule(assignments: List[Dict], courses: Dict, profs: Dict, rooms: Dict, slots: Dict) -> List[Dict]:
+    schedule = []
+    for a in assignments:
+        c = courses.get(a["course"], {"name": a["course"], "units": None, "students": None})
+        p = profs.get(a["prof"], {"name": a["prof"]})
+        r = rooms.get(a["room"], {"name": a["room"]})
+        t = slots.get(a["timeslot"], {"day": a["timeslot"], "start": "", "end": ""})
+        schedule.append({
+            "course_id": a["course"],
+            "course_name": c.get("name"),
+            "units": c.get("units"),
+            "students": c.get("students"),
+            "professor_id": a["prof"],
+            "professor_name": p.get("name"),
+            "room_id": a["room"],
+            "room_name": r.get("name"),
+            "day": t.get("day"),
+            "time": f"{t.get('start')} - {t.get('end')}".strip(),
+        })
+    return schedule
+
+
+def _ensure_output_dir(base_dir: str) -> str:
+    out_dir = os.path.join(base_dir, "output")
+    os.makedirs(out_dir, exist_ok=True)
+    return out_dir
+
+
+def run_scheduling_asp(lp_file: str, output_format: str = "both") -> Tuple[Optional[object], Optional[str], Optional[str]]:
+    """Run the ASP solver and write outputs.
+
+    Returns (formatter_ref, json_path, csv_path). formatter_ref is a dummy for compatibility.
+    """
+    base_dir = os.path.dirname(lp_file)
+    out_dir = _ensure_output_dir(base_dir)
+
+    lp_text = _read_file(lp_file)
+    courses, profs, rooms, slots = _extract_metadata(lp_text)
+
+    clingo_result = _run_clingo(lp_file)
+    if not clingo_result:
+        return None, None, None
+    
+    clingo_out, return_code = clingo_result
+    solver_stats = _parse_solver_stats(clingo_out)
+    
+    # Check if unsatisfiable
+    if solver_stats["status"] == "UNSATISFIABLE":
+        print(f"\nUNSATISFIABLE: No valid schedule found.")
+        print(f"Solver time: {solver_stats['solver_time']}s")
+        print("\nThis means the hard constraints cannot all be satisfied simultaneously.")
+        return None, None, None
+
+    assignments, prof_units = _parse_solution(clingo_out)
+    if not assignments:
+        return None, None, None
+
+    schedule = _build_schedule(assignments, courses, profs, rooms, slots)
+
+    # Build JSON structure
+    meta = {
+        "generated_at": datetime.utcnow().isoformat(),
+        "solver": "Clingo (ASP)",
+        "total_courses": len({a["course"] for a in assignments}),
+        "total_professors": len(profs),
+        "objective": "minimize soft constraint violations",
+        "solver_time_seconds": solver_stats["solver_time"],
+        "models_found": solver_stats["models_found"],
+        "status": solver_stats["status"],
+        "satisfiable": solver_stats["satisfiable"],
+    }
+    professor_workload = {pid: {"units": u, "name": profs.get(pid, {}).get("name", pid)} for pid, u in prof_units.items()}
+    json_obj = {"metadata": meta, "schedule": schedule, "professor_workload": professor_workload}
+
+    json_path = None
+    csv_path = None
+
+    if output_format in ("json", "both"):
+        json_path = os.path.join(out_dir, "schedule_output.json")
+        with open(json_path, "w", encoding="utf-8") as jf:
+            json.dump(json_obj, jf, indent=2)
+
+    if output_format in ("csv", "both"):
+        csv_path = os.path.join(out_dir, "schedule.csv")
+        with open(csv_path, "w", encoding="utf-8", newline="") as cf:
+            writer = csv.DictWriter(cf, fieldnames=[
+                "course_id", "course_name", "units", "students",
+                "professor_id", "professor_name", "room_id", "room_name",
+                "day", "time",
+            ])
             writer.writeheader()
-            writer.writerows(assignments)
-            return len(assignments)
-        with open(csv_file, 'w', newline='') as f:
-            writer = csv.DictWriter(f, fieldnames=['course', 'day', 'period', 'room'])
-            writer.writeheader()
-            writer.writerows(assignments)
-            return len(assignments)
-    
-    except FileNotFoundError:
-        print(f"Error: File {text_file} not found.")
-        return 0
-    except Exception as e:
-        print(f"Error: {e}")
-        return 0
+            for row in schedule:
+                writer.writerow(row)
+
+    # Return a simple object to indicate success
+    return object(), json_path, csv_path
 
 
-def main():
-    # Default paths
-    output_dir = Path('output')
-    json_file = output_dir / 'schedule_output.json'
-    text_file = output_dir / 'schedule_output.txt'
-    csv_file = output_dir / 'schedule.csv'
-    
-    # Try JSON first, then text
-    count = 0
-    if json_file.exists():
-        print(f"Converting {json_file} to CSV...")
-        count = json_to_csv(json_file, csv_file)
-    elif text_file.exists():
-        print(f"Converting {text_file} to CSV...")
-        count = text_to_csv(text_file, csv_file)
+if __name__ == "__main__":
+    # Allow quick manual run
+    here = os.path.dirname(os.path.abspath(__file__))
+    lp = os.path.join(here, "scheduling.lp")
+    formatter, jpath, cpath = run_scheduling_asp(lp, output_format="both")
+    if formatter is None:
+        print("Scheduling failed")
     else:
-        print("Error: No output file found (schedule_output.json or schedule_output.txt)")
-        return 1
-    
-    if count > 0:
-        print(f"✓ Successfully created {csv_file}")
-        print(f"  {count} course assignments written")
-        return 0
-    else:
-        print("✗ Failed to create CSV file")
-        return 1
-
-
-if __name__ == '__main__':
-    sys.exit(main())
+        print("JSON:", jpath)
+        print("CSV:", cpath)
