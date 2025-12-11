@@ -1,0 +1,9 @@
+course,day,period,room,prof
+cs101,friday,1,room_a101,aquino
+cs102,friday,1,room_a102,abasula
+phys101,friday,1,lab_c301,avelana
+cs201,friday,3,room_b201,aquino
+math101,friday,3,room_a101,caoili
+cs202,friday,6,room_a101,abasula
+math201,friday,6,room_b201,caoili
+eng101,friday,8,room_a101,owen

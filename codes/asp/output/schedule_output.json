@@ -1,0 +1,41 @@
+{
+  "Solver": "pyclingo version 5.8.0",
+  "Input": [
+    "scheduling.lp","constraints\\hard_constraints.lp","constraints\\soft_constraints.lp"
+  ],
+  "Call": [
+    {
+      "Start": 0.000,
+      "Witnesses": [
+        {
+          "Time": 1.574,
+          "Value": [
+            "assigned(cs101,friday,1,room_a101)", "assigned(cs102,friday,1,room_a102)", "assigned(cs201,friday,3,room_b201)", "assigned(cs202,friday,6,room_a101)", "assigned(math101,friday,3,room_a101)", "assigned(math201,friday,6,room_b201)", "assigned(phys101,friday,1,lab_c301)", "assigned(eng101,friday,8,room_a101)", "assignment_with_prof(cs101,friday,1,room_a101,aquino)", "assignment_with_prof(cs201,friday,3,room_b201,aquino)", "assignment_with_prof(cs102,friday,1,room_a102,abasula)", "assignment_with_prof(cs202,friday,6,room_a101,abasula)", "assignment_with_prof(math101,friday,3,room_a101,caoili)", "assignment_with_prof(math201,friday,6,room_b201,caoili)", "assignment_with_prof(phys101,friday,1,lab_c301,avelana)", "assignment_with_prof(eng101,friday,8,room_a101,owen)"
+          ],
+          "Costs": [
+            8, 30, 24, 33, 10
+          ]
+        }
+      ],
+      "Stop": 1.575
+    }
+  ],
+  "Result": "SATISFIABLE",
+  "Models": {
+    "Number": 1,
+    "More": "yes",
+    "Optimum": "unknown",
+    "Optimal": 0,
+    "Costs": [
+      8, 30, 24, 33, 10
+    ]
+  },
+  "Calls": 1,
+  "Time": {
+    "Total": 1.575,
+    "Solve": 0.003,
+    "Model": 0.002,
+    "Unsat": 0.000,
+    "CPU": 1.516
+  }
+}
