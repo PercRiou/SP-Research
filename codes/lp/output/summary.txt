@@ -1,0 +1,19 @@
+============================================================
+SCHEDULING SUMMARY
+============================================================
+Generated: 2025-12-11 21:15:02
+
+Total Courses: 3
+Total Professors: 3
+Total Rooms: 3
+Total Timeslots: 5
+Total Assignments: 3
+Objective Value (violations): 0.00
+
+------------------------------------------------------------
+PROFESSOR WORKLOADS
+------------------------------------------------------------
+Engr. Keanu          | 2 course(s) | 5 unit(s)
+Engr. Pio            | 1 course(s) | 3 unit(s)
+
+============================================================
