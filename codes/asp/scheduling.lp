@@ -1,178 +1,136 @@
-% ============================================================
-% AUTOMATIC SCHEDULING SYSTEM - ANSWER SET PROGRAMMING
-% Main Problem Definition and Instance Data
-% ============================================================
+% ========================================
+% CLASS SCHEDULING SYSTEM IN ASP
+% Answer Set Programming Approach
+% ========================================
+% Facts and basic rules for scheduling
+% Hard and soft constraints are included separately
 
-% ------------------------------------------------------------
-% ENTITY DEFINITIONS
-% ------------------------------------------------------------
+% ========================================
+% 1. FACTS - DOMAIN DEFINITIONS
+% ========================================
 
-% Courses to be scheduled
-course(cs101).
-course(cs102).
-course(cs201).
-course(cs202).
-course(math101).
-course(math201).
-course(phys101).
-course(eng101).
+% Courses
+course("C001"). course("C002"). course("C003").
 
-% Instructors
-instructor(aquino).
-instructor(abasula).
-instructor(caoili).
-instructor(avelana).
-instructor(owen).
+% Professors  
+professor("P001"). professor("P002"). professor("P003").
 
-% Rooms/Classrooms
-room(room_a101).
-room(room_a102).
-room(room_b201).
-room(room_b202).
-room(lab_c301).
+% Rooms
+room("R001"). room("R002"). room("R003").
 
-% Time slots (day, period)
-% Days: monday, tuesday, wednesday, thursday, friday
-% Periods: 1-8 (representing time blocks)
-day(monday).
-day(tuesday).
-day(wednesday).
-day(thursday).
-day(friday).
+% Timeslots
+timeslot("T001"). timeslot("T002"). timeslot("T003"). timeslot("T004"). timeslot("T005").
 
-period(1..8).
+% ========================================
+% 2. COURSE INFORMATION
+% ========================================
 
-% Define time slots as combinations of day and period
-timeslot(D, P) :- day(D), period(P).
+% course_info(CourseID, Name, Units, Duration, Students, IsLab, RequiredRoomType)
+course_info("C001", "Differential Equations", 3, 6, 30, 0, "lec").
+course_info("C002", "Integral Calculus", 3, 6, 25, 0, "lec").
+course_info("C003", "Networks", 2, 3, 20, 1, "lab").
 
-% ------------------------------------------------------------
-% COURSE PROPERTIES
-% ------------------------------------------------------------
+% ========================================
+% 3. PROFESSOR INFORMATION
+% ========================================
 
-% Course duration (in periods)
-duration(cs101, 2).
-duration(cs102, 2).
-duration(cs201, 2).
-duration(cs202, 2).
-duration(math101, 2).
-duration(math201, 2).
-duration(phys101, 3).
-duration(eng101, 1).
+% professor_info(ProfID, Name, MinUnits, MaxUnits)
+professor_info("P001", "Engr. Pio", 6, 27).
+professor_info("P002", "Engr. Owen", 6, 27).
+professor_info("P003", "Engr. Keanu", 6, 27).
 
-% Room capacity requirements
-requires_capacity(cs101, 30).
-requires_capacity(cs102, 35).
-requires_capacity(cs201, 25).
-requires_capacity(cs202, 20).
-requires_capacity(math101, 40).
-requires_capacity(math201, 30).
-requires_capacity(phys101, 20).
-requires_capacity(eng101, 50).
+% can_teach(ProfID, CourseID)
+can_teach("P001", "C001"). can_teach("P001", "C002").
+can_teach("P002", "C002"). can_teach("P002", "C003").
+can_teach("P003", "C001"). can_teach("P003", "C003").
 
-% Room capacities
-capacity(room_a101, 50).
-capacity(room_a102, 35).
-capacity(room_b201, 30).
-capacity(room_b202, 25).
-capacity(lab_c301, 20).
+% prof_pref_time(ProfID, TimeslotID, Preference)
+prof_pref_time("P001", "T001", 1). prof_pref_time("P001", "T003", 1). prof_pref_time("P001", "T005", 1).
+prof_pref_time("P002", "T002", 1). prof_pref_time("P002", "T004", 1).
+prof_pref_time("P003", "T001", 1). prof_pref_time("P003", "T003", 1).
 
-% Lab requirements
-requires_lab(phys101).
+% ========================================
+% 4. ROOM INFORMATION
+% ========================================
 
-% Lab rooms
-is_lab(lab_c301).
+% room_info(RoomID, Name, Capacity, IsLab, RoomType)
+room_info("R001", "D314", 40, 0, "lec").
+room_info("R002", "D315", 35, 0, "lec").
+room_info("R003", "Electronics Lab", 20, 1, "lab").
 
-% ------------------------------------------------------------
-% INSTRUCTOR ASSIGNMENTS
-% ------------------------------------------------------------
+% room_avail(RoomID, TimeslotID) - Room is available at timeslot
+room_avail("R001", "T001"). room_avail("R001", "T002"). room_avail("R001", "T003"). room_avail("R001", "T004"). room_avail("R001", "T005").
+room_avail("R002", "T001"). room_avail("R002", "T002"). room_avail("R002", "T003"). room_avail("R002", "T004"). room_avail("R002", "T005").
+room_avail("R003", "T001"). room_avail("R003", "T003"). room_avail("R003", "T005").
 
-% Which instructor teaches which course
-teaches(aquino, cs101).
-teaches(aquino, cs201).
-teaches(abasula, cs102).
-teaches(abasula, cs202).
-teaches(caoili, math101).
-teaches(caoili, math201).
-teaches(avelana, phys101).
-teaches(owen, eng101).
+% ========================================
+% 5. TIMESLOT INFORMATION
+% ========================================
 
-% ------------------------------------------------------------
-% INSTRUCTOR PREFERENCES (for soft constraints)
-% ------------------------------------------------------------
+% timeslot_info(TimeslotID, Day, StartTime, EndTime)
+timeslot_info("T001", "MW", "09:00", "11:00").
+timeslot_info("T002", "MW", "11:00", "13:00").
+timeslot_info("T003", "TTH", "09:00", "11:00").
+timeslot_info("T004", "TTH", "11:00", "13:00").
+timeslot_info("T005", "FRI", "09:00", "11:00").
 
-% Preferred time slots for instructors
-prefers_time(aquino, monday, 1).
-prefers_time(aquino, wednesday, 1).
-prefers_time(abasula, tuesday, 3).
-prefers_time(abasula, thursday, 3).
-prefers_time(caoili, monday, 5).
-prefers_time(caoili, friday, 5).
+% ========================================
+% 6. DECISION RULES - TRY ALL POSSIBILITIES
+% ========================================
 
-% Instructors who prefer not to teach on certain days
-avoids_day(avelana, friday).
-avoids_day(owen, monday).
+% assign(Course, Professor, Room, Timeslot) - Try all valid combinations
+{assign(C, P, R, T) : can_teach(P, C), room_avail(R, T)} = 1 :- course(C).
 
-% ------------------------------------------------------------
-% STUDENT GROUPS AND COURSE DEPENDENCIES
-% ------------------------------------------------------------
+% ========================================
+% 7. DERIVED FACTS
+% ========================================
 
-% Student groups
-student_group(group_a).
-student_group(group_b).
-student_group(group_c).
+% Get units for assignment
+assign_units(C, P, R, T, U) :- assign(C, P, R, T), course_info(C, _, U, _, _, _, _).
 
-% Which groups must take which courses
-must_take(group_a, cs101).
-must_take(group_a, math101).
-must_take(group_a, eng101).
+% Get professor's total units (handle 0 units case)
+prof_total_units(P, 0) :- professor(P), not assign(_, P, _, _).
+prof_total_units(P, U) :- professor(P), assign(_, P, _, _), U = #sum { Units, C, R, T : assign_units(C, P, R, T, Units) }.
 
-must_take(group_b, cs102).
-must_take(group_b, cs201).
-must_take(group_b, math201).
+% Get students count
+assign_students(C, P, R, T, S) :- assign(C, P, R, T), course_info(C, _, _, _, S, _, _).
 
-must_take(group_c, cs202).
-must_take(group_c, phys101).
+% Room capacity check
+room_can_fit(R, C) :- 
+    room_info(R, _, Cap, _, _),
+    course_info(C, _, _, _, S, _, _),
+    Cap >= S.
 
-% Course prerequisites (for information)
-prerequisite(cs201, cs101).
-prerequisite(cs202, cs102).
-prerequisite(math201, math101).
+% ========================================
+% 8. INCLUDE CONSTRAINT FILES
+% ========================================
 
-% ------------------------------------------------------------
-% DECISION VARIABLES - ANSWER SET GENERATION
-% ------------------------------------------------------------
+#include "constraints/hard/hc1.lp".
+#include "constraints/hard/hc2.lp".
+#include "constraints/hard/hc3.lp".
+#include "constraints/hard/hc4.lp".
+#include "constraints/hard/hc5.lp".
+#include "constraints/hard/hc6.lp".
+#include "constraints/hard/hc7.lp".
+#include "constraints/hard/hc8.lp".
+#include "constraints/hard/hc9.lp".
+#include "constraints/hard/hc10.lp".
+#include "constraints/hard/hc11.lp".
+#include "constraints/hard/hc12.lp".
+#include "constraints/hard/hc13.lp".
+#include "constraints/hard/hc14.lp".
+#include "constraints/hard/hc15.lp".
+#include "constraints/hard/hc16.lp".
+#include "constraints/hard/hc17.lp".
 
-% Generate: Assign each course to exactly one time slot and room
-1 { assigned(C, D, P, R) : timeslot(D, P), room(R) } 1 :- course(C).
+#include "constraints/soft/sc1.lp".
+#include "constraints/soft/sc2.lp".
+#include "constraints/soft/sc3.lp".
+#include "constraints/soft/weight_config.lp".
 
-% Generate assignment with professor
-assignment_with_prof(C, D, P, R, I) :- assigned(C, D, P, R), teaches(I, C).
+% ========================================
+% 9. DISPLAY RULES FOR OUTPUT
+% ========================================
 
-% ------------------------------------------------------------
-% HELPER PREDICATES
-% ------------------------------------------------------------
-
-% A course is scheduled at a specific time slot
-scheduled_at(C, D, P) :- assigned(C, D, P, R).
-
-% A course is assigned to a specific room
-uses_room(C, R) :- assigned(C, D, P, R).
-
-% A timeslot is occupied by a course (considering duration)
-occupies(C, D, P1) :- assigned(C, D, P, R), duration(C, Dur), P1 = P..P+Dur-1.
-
-% Room is occupied at a specific timeslot
-room_occupied(R, D, P) :- assigned(C, D, P1, R), occupies(C, D, P), P >= P1, duration(C, Dur), P < P1 + Dur.
-
-% Instructor is teaching at a specific timeslot
-instructor_busy(I, D, P) :- teaches(I, C), assigned(C, D, P1, R), occupies(C, D, P), P >= P1, duration(C, Dur), P < P1 + Dur.
-
-% Student group has class at specific timeslot
-group_busy(G, D, P) :- must_take(G, C), assigned(C, D, P1, R), occupies(C, D, P), P >= P1, duration(C, Dur), P < P1 + Dur.
-
-% ------------------------------------------------------------
-% DISPLAY DIRECTIVES
-% ------------------------------------------------------------
-
-#show assigned/4.
-#show assignment_with_prof/5.
+#show assign/4.
+#show prof_total_units/2.

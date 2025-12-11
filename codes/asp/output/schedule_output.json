@@ -1,41 +1,65 @@
 {
-  "Solver": "pyclingo version 5.8.0",
-  "Input": [
-    "scheduling.lp","constraints\\hard_constraints.lp","constraints\\soft_constraints.lp"
-  ],
-  "Call": [
+  "metadata": {
+    "generated_at": "2025-12-11T16:37:47.662685",
+    "solver": "Clingo (ASP)",
+    "total_courses": 3,
+    "total_professors": 3,
+    "objective": "minimize soft constraint violations",
+    "solver_time_seconds": 0.203,
+    "models_found": 1,
+    "status": "OPTIMUM FOUND",
+    "satisfiable": true
+  },
+  "schedule": [
     {
-      "Start": 0.000,
-      "Witnesses": [
-        {
-          "Time": 1.330,
-          "Value": [
-            "assigned(cs101,friday,1,room_a101)", "assigned(cs102,friday,1,room_a102)", "assigned(cs201,friday,3,room_b201)", "assigned(cs202,friday,6,room_a101)", "assigned(math101,friday,3,room_a101)", "assigned(math201,friday,6,room_b201)", "assigned(phys101,friday,1,lab_c301)", "assigned(eng101,friday,8,room_a101)", "assignment_with_prof(cs101,friday,1,room_a101,aquino)", "assignment_with_prof(cs201,friday,3,room_b201,aquino)", "assignment_with_prof(cs102,friday,1,room_a102,abasula)", "assignment_with_prof(cs202,friday,6,room_a101,abasula)", "assignment_with_prof(math101,friday,3,room_a101,caoili)", "assignment_with_prof(math201,friday,6,room_b201,caoili)", "assignment_with_prof(phys101,friday,1,lab_c301,avelana)", "assignment_with_prof(eng101,friday,8,room_a101,owen)"
-          ],
-          "Costs": [
-            8, 30, 24, 33, 10
-          ]
-        }
-      ],
-      "Stop": 1.332
+      "course_id": "C001",
+      "course_name": "Differential Equations",
+      "units": 3,
+      "students": 30,
+      "professor_id": "P003",
+      "professor_name": "Engr. Keanu",
+      "room_id": "R001",
+      "room_name": "D314",
+      "day": "TTH",
+      "time": "09:00 - 11:00"
+    },
+    {
+      "course_id": "C002",
+      "course_name": "Integral Calculus",
+      "units": 3,
+      "students": 25,
+      "professor_id": "P002",
+      "professor_name": "Engr. Owen",
+      "room_id": "R002",
+      "room_name": "D315",
+      "day": "TTH",
+      "time": "11:00 - 13:00"
+    },
+    {
+      "course_id": "C003",
+      "course_name": "Networks",
+      "units": 2,
+      "students": 20,
+      "professor_id": "P003",
+      "professor_name": "Engr. Keanu",
+      "room_id": "R003",
+      "room_name": "Electronics Lab",
+      "day": "MW",
+      "time": "09:00 - 11:00"
     }
   ],
-  "Result": "SATISFIABLE",
-  "Models": {
-    "Number": 1,
-    "More": "yes",
-    "Optimum": "unknown",
-    "Optimal": 0,
-    "Costs": [
-      8, 30, 24, 33, 10
-    ]
-  },
-  "Calls": 1,
-  "Time": {
-    "Total": 1.332,
-    "Solve": 0.003,
-    "Model": 0.002,
-    "Unsat": 0.000,
-    "CPU": 1.312
+  "professor_workload": {
+    "P001": {
+      "units": 0,
+      "name": "Engr. Pio"
+    },
+    "P003": {
+      "units": 5,
+      "name": "Engr. Keanu"
+    },
+    "P002": {
+      "units": 3,
+      "name": "Engr. Owen"
+    }
   }
 }
