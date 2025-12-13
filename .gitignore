@@ -8,3 +8,18 @@ frontend/node_modules/
 # Byte-compiled / cache
 __pycache__/
 *.py[cod]
+
+# Build artifacts and caches
+frontend/dist/
+*.tsbuildinfo
+
+# Generated scheduling outputs
+codes/*/output/
+
+# Logs
+*.log
+*.err.log
+*.out.log
+
+# Environment files
+.env
