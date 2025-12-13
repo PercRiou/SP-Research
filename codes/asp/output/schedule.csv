@@ -1,4 +1,0 @@
-course_id,course_name,units,students,professor_id,professor_name,room_id,room_name,day,time
-C001,Differential Equations,3,30,P003,Engr. Keanu,R001,D314,TTH,09:00 - 11:00
-C002,Integral Calculus,3,25,P002,Engr. Owen,R002,D315,TTH,11:00 - 13:00
-C003,Networks,2,20,P003,Engr. Keanu,R003,Electronics Lab,MW,09:00 - 11:00
