@@ -64,6 +64,17 @@ npm run dev
 
 ---
 
+## 🧹 Repository Cleanup
+
+I removed tracked/generated build artifacts and outputs to reduce repo size and added appropriate `.gitignore` entries. Items affected:
+
+- `frontend/dist/` (build output)
+- `codes/asp/output/` and `codes/lp/output/` (generated schedules)
+- several `__pycache__` and `.pyc` files
+
+To restore locally: run `cd frontend && npm install && npm run build` and re-run the scheduling scripts under `codes/`.
+
+
 ## 💾 Documentation
 See `BUG_FIXES.md` for detailed explanation of each fix with code examples.
 

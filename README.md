@@ -40,6 +40,20 @@ npm run dev
 ```
 → UI available at `http://localhost:5173`
 
+### Repository cleanup performed
+
+To reduce repository size I removed tracked/generated build artifacts and scheduling outputs and added common ignores to `.gitignore`.
+
+- Ignored: `frontend/node_modules/`, `frontend/dist/`, `*.tsbuildinfo`, `codes/*/output/`, `__pycache__/`, and log files.
+- Removed from the repo index: `frontend/dist`, `codes/asp/output`, `codes/lp/output`, and several `__pycache__` files.
+
+If you need to restore these locally:
+
+- Recreate frontend build: `cd frontend && npm install && npm run build`.
+- Regenerate scheduling outputs: run the scheduling scripts in `codes/` (see `codes/asp/main.py` or `codes/lp/main.py`).
+
+If you'd like me to also delete the local Python virtualenv (`.venv`) to free space, tell me and I'll remove it.
+
 ### Backend (Root Folder)
 ```bash
 C:\Users\Admin\.conda\envs\sp-research\python.exe -m uvicorn app.main:app --app-dir ".\backend" --host 127.0.0.1 --port 8000
