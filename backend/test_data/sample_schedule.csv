@@ -1,0 +1,7 @@
+course_id,course_name,professor_id,professor_name,room_id,room_name,day,start_time,end_time,meeting_type
+CS101,Introduction to Computer Science,PROF001,Dr. Alice Johnson,A101,Lecture Hall A101,Monday,09:00,10:30,lecture
+CS101,Introduction to Computer Science,PROF001,Dr. Alice Johnson,LAB01,Computer Lab 1,Wednesday,13:00,14:30,lab
+CS102,Programming Lab I,PROF002,Dr. Bob Wilson,LAB01,Computer Lab 1,Tuesday,10:45,12:15,lab
+CS102,Programming Lab I,PROF002,Dr. Bob Wilson,A102,Lecture Hall A102,Thursday,14:45,16:15,lecture
+MATH101,Calculus I,PROF003,Dr. Carol Davis,A102,Lecture Hall A102,Monday,10:45,12:15,lecture
+MATH101,Calculus I,PROF003,Dr. Carol Davis,A102,Lecture Hall A102,Wednesday,10:45,12:15,lecture

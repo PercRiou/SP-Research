@@ -1,0 +1,301 @@
+"""
+Courses API endpoints
+"""
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session
+from typing import List, Optional
+
+from app.database import get_db
+from app import models, schemas
+
+router = APIRouter()
+
+# ============================================================================
+# COURSES
+# ============================================================================
+
+@router.get("", response_model=List[schemas.CourseResponse])
+def list_courses(
+    skip: int = 0,
+    limit: int = 100,
+    year_level: Optional[int] = Query(None),
+    is_lab: Optional[bool] = Query(None),
+    db: Session = Depends(get_db)
+):
+    """Get all courses with optional filters"""
+    query = db.query(models.Course)
+    
+    if year_level is not None:
+        query = query.filter(models.Course.year_level == year_level)
+    
+    if is_lab is not None:
+        query = query.filter(models.Course.is_lab == is_lab)
+    
+    courses = query.offset(skip).limit(limit).all()
+    return courses
+
+@router.get("/{course_id}", response_model=schemas.CourseResponse)
+def get_course(course_id: int, db: Session = Depends(get_db)):
+    """Get a specific course"""
+    course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    
+    if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found"
+        )
+    
+    return course
+
+@router.post("", response_model=schemas.CourseResponse, status_code=status.HTTP_201_CREATED)
+def create_course(course: schemas.CourseCreate, db: Session = Depends(get_db)):
+    """Create a new course"""
+    # Check for duplicate code
+    existing = db.query(models.Course).filter(
+        models.Course.course_code == course.course_code
+    ).first()
+    
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Course with code {course.course_code} already exists"
+        )
+    
+    db_course = models.Course(**course.dict())
+    db.add(db_course)
+    db.commit()
+    db.refresh(db_course)
+    
+    return db_course
+
+@router.put("/{course_id}", response_model=schemas.CourseResponse)
+def update_course(course_id: int, course: schemas.CourseUpdate, db: Session = Depends(get_db)):
+    """Update a course"""
+    db_course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    
+    if not db_course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found"
+        )
+    
+    update_data = course.dict(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(db_course, field, value)
+    
+    db.add(db_course)
+    db.commit()
+    db.refresh(db_course)
+    
+    return db_course
+
+@router.delete("/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_course(course_id: int, db: Session = Depends(get_db)):
+    """Delete a course (if not in use)"""
+    db_course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    
+    if not db_course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found"
+        )
+    
+    # Check for references
+    offering_count = db.query(models.CourseOffering).filter(
+        models.CourseOffering.course_id == course_id
+    ).count()
+    
+    if offering_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot delete course with {offering_count} offerings"
+        )
+    
+    db.delete(db_course)
+    db.commit()
+    
+    return None
+
+@router.get("/{course_id}/departments", response_model=List[schemas.DepartmentResponse])
+def get_course_departments(course_id: int, db: Session = Depends(get_db)):
+    """Get departments that own/offer this course"""
+    course_departments = db.query(models.CourseDepartment).filter(
+        models.CourseDepartment.course_id == course_id
+    ).all()
+    
+    departments = [cd.department for cd in course_departments]
+    return departments
+
+@router.post("/{course_id}/departments", response_model=schemas.CourseDepartmentResponse,
+            status_code=status.HTTP_201_CREATED)
+def assign_course_to_department(course_id: int, assignment: schemas.CourseDepartmentCreate,
+                               db: Session = Depends(get_db)):
+    """Assign a course to a department"""
+    # Verify course exists
+    course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found"
+        )
+    
+    # Verify department exists
+    dept = db.query(models.Department).filter(
+        models.Department.department_id == assignment.department_id
+    ).first()
+    if not dept:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Department with id {assignment.department_id} not found"
+        )
+    
+    # Check for duplicate
+    existing = db.query(models.CourseDepartment).filter(
+        models.CourseDepartment.course_id == course_id,
+        models.CourseDepartment.department_id == assignment.department_id
+    ).first()
+    
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Course {course_id} is already assigned to department {assignment.department_id}"
+        )
+    
+    db_assignment = models.CourseDepartment(course_id=course_id, **assignment.dict())
+    db.add(db_assignment)
+    db.commit()
+    db.refresh(db_assignment)
+    
+    return db_assignment
+
+@router.delete("/{course_id}/departments/{department_id}", status_code=status.HTTP_204_NO_CONTENT)
+def unassign_course_from_department(course_id: int, department_id: str, db: Session = Depends(get_db)):
+    """Remove course from department"""
+    assignment = db.query(models.CourseDepartment).filter(
+        models.CourseDepartment.course_id == course_id,
+        models.CourseDepartment.department_id == department_id
+    ).first()
+    
+    if not assignment:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course {course_id} is not assigned to department {department_id}"
+        )
+    
+    db.delete(assignment)
+    db.commit()
+    
+    return None
+
+@router.get("/{course_id}/timeslots", response_model=List[schemas.CourseTimeslotResponse])
+def get_course_timeslots(course_id: int, db: Session = Depends(get_db)):
+    """Get timeslot requirements for a course"""
+    course_timeslots = db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id
+    ).all()
+    
+    return course_timeslots
+
+@router.post("/{course_id}/timeslots", response_model=schemas.CourseTimeslotResponse,
+            status_code=status.HTTP_201_CREATED)
+def add_course_timeslot(course_id: int, timeslot: schemas.CourseTimeslotCreate,
+                       db: Session = Depends(get_db)):
+    """Add timeslot requirement for a course"""
+    # Verify course exists
+    course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found"
+        )
+    
+    # Verify timeslot exists
+    ts = db.query(models.Timeslot).filter(
+        models.Timeslot.timeslot_id == timeslot.timeslot_id
+    ).first()
+    if not ts:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Timeslot with id {timeslot.timeslot_id} not found"
+        )
+    
+    # Check for duplicate
+    existing = db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id,
+        models.CourseTimeslot.timeslot_id == timeslot.timeslot_id,
+        models.CourseTimeslot.meeting_type == timeslot.meeting_type
+    ).first()
+    
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Timeslot requirement already exists"
+        )
+    
+    db_timeslot = models.CourseTimeslot(course_id=course_id, **timeslot.dict())
+    db.add(db_timeslot)
+    db.commit()
+    db.refresh(db_timeslot)
+    
+    return db_timeslot
+
+
+@router.put("/{course_id}/timeslots/{timeslot_id}/{meeting_type}", response_model=schemas.CourseTimeslotResponse)
+def update_course_timeslot(
+    course_id: int,
+    timeslot_id: int,
+    meeting_type: str,
+    payload: schemas.CourseTimeslotUpdate,
+    db: Session = Depends(get_db),
+):
+    """Update timeslot requirement details for a course.
+
+    Note: identity is (course_id, timeslot_id, meeting_type). This endpoint mainly supports toggling is_required.
+    """
+    course_timeslot = db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id,
+        models.CourseTimeslot.timeslot_id == timeslot_id,
+        models.CourseTimeslot.meeting_type == meeting_type,
+    ).first()
+
+    if not course_timeslot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Timeslot requirement not found",
+        )
+
+    update_data = payload.dict(exclude_unset=True)
+    # meeting_type changes would require changing the composite key; disallow here.
+    if "meeting_type" in update_data and update_data["meeting_type"] and update_data["meeting_type"] != meeting_type:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Changing meeting_type is not supported; delete and recreate the row instead.",
+        )
+
+    if "is_required" in update_data:
+        course_timeslot.is_required = bool(update_data["is_required"])
+
+    db.add(course_timeslot)
+    db.commit()
+    db.refresh(course_timeslot)
+    return course_timeslot
+
+@router.delete("/{course_id}/timeslots/{timeslot_id}/{meeting_type}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_course_timeslot(course_id: int, timeslot_id: int, meeting_type: str, db: Session = Depends(get_db)):
+    """Remove timeslot requirement from course"""
+    course_timeslot = db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id,
+        models.CourseTimeslot.timeslot_id == timeslot_id,
+        models.CourseTimeslot.meeting_type == meeting_type
+    ).first()
+    
+    if not course_timeslot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Timeslot requirement not found"
+        )
+    
+    db.delete(course_timeslot)
+    db.commit()
+    
+    return None

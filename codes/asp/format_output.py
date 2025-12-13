@@ -8,6 +8,7 @@ import re
 import json
 import csv
 import subprocess
+import sys
 from datetime import datetime
 from typing import Dict, List, Tuple, Optional
 
@@ -56,13 +57,31 @@ def _extract_metadata(lp_text: str) -> Tuple[Dict, Dict, Dict, Dict]:
 
 
 def _run_clingo(lp_file: str) -> Optional[Tuple[str, int]]:
+    def _combine(res: subprocess.CompletedProcess) -> str:
+        return ((res.stdout or "") + ("\n" + res.stderr if res.stderr else "")).strip()
+
+    # Request all models; optimization will return optimum last. Using 0 for all.
     try:
-        # Request all models; optimization will return optimum last. Using 0 for all.
-        res = subprocess.run(["python", "-m", "clingo", lp_file, "0"], capture_output=True, text=True, check=False)
-        # Return output and return code
-        return (res.stdout, res.returncode)
-    except Exception:
-        return None
+        res = subprocess.run(
+            [sys.executable, "-m", "clingo", lp_file, "0"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        out = _combine(res)
+        # If module invocation worked (or at least ran), return it.
+        if res.returncode == 0 or (out and "No module named" not in out):
+            return (out, res.returncode)
+    except Exception as e:
+        # Fall through to binary attempt.
+        out = f"Failed to invoke clingo via python module: {e}"
+
+    # Fallback: try a standalone `clingo` binary on PATH.
+    try:
+        res2 = subprocess.run(["clingo", lp_file, "0"], capture_output=True, text=True, check=False)
+        return (_combine(res2), res2.returncode)
+    except Exception as e:
+        return (f"Failed to invoke clingo (module or binary): {out}; binary error: {e}", 1)
 
 
 def _parse_solver_stats(output_text: str) -> Dict:

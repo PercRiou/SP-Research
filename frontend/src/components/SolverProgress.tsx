@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react'
+import { SolverRun, SolverStatistics } from '../api/types'
+import { schedulerAPI } from '../api/endpoints'
+import { CheckCircle, AlertCircle, Clock, Zap } from 'lucide-react'
+
+interface Props {
+  run: SolverRun
+}
+
+export default function SolverProgress({ run }: Props) {
+  const isRunning = run.status === 'running'
+  const isCompleted = run.status === 'completed'
+  const isFailed = run.status === 'failed'
+
+  const [stats, setStats] = useState<SolverStatistics | null>(null)
+  const [loadingStats, setLoadingStats] = useState(false)
+
+  useEffect(() => {
+    let mounted = true
+    const loadStats = async () => {
+      try {
+        setLoadingStats(true)
+        const resp = await schedulerAPI.getStatistics(run.id)
+        if (!mounted) return
+        setStats(resp)
+      } catch (e) {
+        console.error('Failed to load solver statistics', e)
+      } finally {
+        if (mounted) setLoadingStats(false)
+      }
+    }
+
+    if (isCompleted) loadStats()
+
+    return () => {
+      mounted = false
+    }
+  }, [run, isCompleted])
+  return (
+    <div className="bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 rounded-lg p-6 mb-6">
+      <div className="flex items-start justify-between mb-6">
+        <div>
+          <h3 className="text-xl font-bold mb-2">Solver Run #{run.id}</h3>
+          <p className="text-gray-600">
+            {run.academic_year}-{run.academic_year + 1}, Semester {run.semester}
+          </p>
+        </div>
+
+        <div className="text-right">
+          <div className="flex items-center gap-2 mb-2">
+            {isRunning && (
+              <div className="animate-spin">
+                <Zap size={24} className="text-blue-600" />
+              </div>
+            )}
+            {isCompleted && <CheckCircle size={24} className="text-green-600" />}
+            {isFailed && <AlertCircle size={24} className="text-red-600" />}
+            {run.status === 'pending' && <Clock size={24} className="text-yellow-600" />}
+          </div>
+          <p className="font-semibold text-lg">
+            {run.status === 'running' && 'In Progress...'}
+            {run.status === 'completed' && 'Completed'}
+            {run.status === 'failed' && 'Failed'}
+            {run.status === 'pending' && 'Pending'}
+          </p>
+        </div>
+      </div>
+
+      {/* Progress Bar */}
+      {isRunning && (
+        <div className="mb-6">
+          <div className="w-full bg-gray-300 rounded-full h-2">
+            <div className="bg-gradient-to-r from-blue-500 to-purple-500 h-2 rounded-full w-1/3 animate-pulse" />
+          </div>
+          <p className="text-sm text-gray-600 mt-2">
+            Solver is running... (Check back in a few moments)
+          </p>
+        </div>
+      )}
+
+      {/* Error Message */}
+      {isFailed && run.error_message && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
+          <p className="text-red-700 font-semibold">Error</p>
+          <p className="text-red-600">{run.error_message}</p>
+        </div>
+      )}
+
+      {/* Results */}
+      {isCompleted && (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="bg-white rounded-lg p-4 border border-gray-200">
+            <p className="text-gray-600 text-sm font-medium mb-2">Total Time</p>
+            <p className="text-2xl font-bold text-blue-600">
+              {stats?.solver_time_seconds?.toFixed(2) ?? run.solver_time_seconds?.toFixed(2)}s
+            </p>
+          </div>
+
+          <div className="bg-white rounded-lg p-4 border border-gray-200">
+            <p className="text-gray-600 text-sm font-medium mb-2">Total Violations</p>
+            <p className={`text-2xl font-bold ${
+              (stats?.total_violations || run.total_violations || 0) === 0 ? 'text-green-600' : 'text-yellow-600'
+            }`}>
+              {stats?.total_violations ?? run.total_violations ?? 0}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-lg p-4 border border-gray-200">
+            <p className="text-gray-600 text-sm font-medium mb-2">Total Penalty</p>
+            <p className={`text-2xl font-bold ${
+              (stats?.total_penalty_points || run.total_penalty_points || 0) === 0 ? 'text-green-600' : 'text-red-600'
+            }`}>
+              {stats?.total_penalty_points ?? run.total_penalty_points ?? 0}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-lg p-4 border border-gray-200">
+            <p className="text-gray-600 text-sm font-medium mb-2">Constraint Satisfaction</p>
+            <p className={`text-2xl font-bold ${
+              (stats?.compliance_percentage ?? 0) >= 95 ? 'text-green-600' : 'text-yellow-600'
+            }`}>
+              {loadingStats ? 'Loading...' : `${(stats?.compliance_percentage ?? 0).toFixed(1)}%`}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Metadata */}
+      <div className="grid grid-cols-2 gap-4 mt-6 pt-6 border-t border-purple-200">
+        <div>
+          <p className="text-gray-600 text-sm">Created</p>
+          <p className="font-medium">
+            {new Date(run.created_at).toLocaleString()}
+          </p>
+        </div>
+        <div>
+          <p className="text-gray-600 text-sm">Last Updated</p>
+          <p className="font-medium">
+            {new Date(run.updated_at).toLocaleString()}
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

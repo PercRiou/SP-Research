@@ -1,11 +1,11 @@
 {
   "metadata": {
-    "generated_at": "2025-12-11T16:37:47.662685",
+    "generated_at": "2025-12-13T14:35:36.449223",
     "solver": "Clingo (ASP)",
     "total_courses": 3,
     "total_professors": 3,
     "objective": "minimize soft constraint violations",
-    "solver_time_seconds": 0.203,
+    "solver_time_seconds": 0.35,
     "models_found": 1,
     "status": "OPTIMUM FOUND",
     "satisfiable": true

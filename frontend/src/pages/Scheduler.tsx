@@ -1,0 +1,549 @@
+import { useState, useEffect } from 'react'
+import { useSchedulerStore, useUIStore } from '../store'
+import { courseAPI, curriculumAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI } from '../api/endpoints'
+import { Play, Trash2, TrendingDown } from 'lucide-react'
+import SolverProgress from '../components/SolverProgress'
+
+type RunScheduleRow = {
+  schedule_id: number
+  offering_id: number
+  room_id: number
+  day_of_week: string
+  start_time: string
+  end_time: string
+  timeslot_id?: number | null
+  meeting_type?: string
+  schedule_source?: string
+}
+
+type EnrichedRunScheduleRow = RunScheduleRow & {
+  department: string
+  year_level: number | null
+  course_code: string
+  course_name: string
+  units: number | null
+  section: string
+  professor: string
+  room: string
+  academic_year: number | null
+  semester: number | null
+}
+
+export default function Scheduler() {
+  const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
+  const [semester, setSemester] = useState(1)
+  const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
+  const [selectedRun, setSelectedRun] = useState<number | null>(null)
+  const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
+  const [schedulesLoading, setSchedulesLoading] = useState(false)
+  const [schedulesError, setSchedulesError] = useState<string | null>(null)
+
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupError, setLookupError] = useState<string | null>(null)
+  const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
+  const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
+  const [roomsById, setRoomsById] = useState<Record<number, any>>({})
+  const [coursesById, setCoursesById] = useState<Record<number, any>>({})
+  const [curriculaById, setCurriculaById] = useState<Record<number, any>>({})
+  const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
+
+  const {
+    runs,
+    currentRun,
+    isLoading,
+    error,
+    setRuns,
+    setCurrentRun,
+    setIsLoading,
+    setError,
+    addRun,
+    removeRun,
+  } = useSchedulerStore()
+
+  const { addNotification } = useUIStore()
+
+  // Fetch runs on mount
+  useEffect(() => {
+    loadRuns()
+  }, [])
+
+  // Poll for updates
+  useEffect(() => {
+    if (currentRun?.status === 'running') {
+      const interval = setInterval(() => {
+        loadRunDetails(currentRun.id)
+      }, 2000) // Poll every 2 seconds
+
+      return () => clearInterval(interval)
+    }
+  }, [currentRun])
+
+  // Load schedules when a run is selected
+  useEffect(() => {
+    if (!selectedRun) {
+      setRunSchedules([])
+      setSchedulesError(null)
+      return
+    }
+    loadRunSchedules(selectedRun)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRun])
+
+  const normalizeList = (data: any): any[] => {
+    if (!data) return []
+    if (Array.isArray(data)) return data
+    if (Array.isArray(data.items)) return data.items
+    return []
+  }
+
+  const loadLookupsForRun = async (academic_year: number, semesterVal: number) => {
+    try {
+      setLookupLoading(true)
+      setLookupError(null)
+
+      const [deps, profs, rooms, courses, curr, offs] = await Promise.all([
+        departmentAPI.list(0, 500),
+        professorAPI.list(0, 5000),
+        roomAPI.list(0, 5000),
+        courseAPI.list(0, 5000),
+        curriculumAPI.list(0, 5000),
+        offeringAPI.list(0, 10000, { academic_year, semester: semesterVal }),
+      ])
+
+      const depList = normalizeList(deps)
+      const profList = normalizeList(profs)
+      const roomList = normalizeList(rooms)
+      const courseList = normalizeList(courses)
+      const currList = normalizeList(curr)
+      const offList = normalizeList(offs)
+
+      setDepartmentsById(Object.fromEntries(depList.map((d: any) => [d.id, d])))
+      setProfessorsById(Object.fromEntries(profList.map((p: any) => [p.id, p])))
+      setRoomsById(Object.fromEntries(roomList.map((r: any) => [r.id, r])))
+      setCoursesById(Object.fromEntries(courseList.map((c: any) => [c.id, c])))
+      setCurriculaById(Object.fromEntries(currList.map((c: any) => [c.id, c])))
+      setOfferingsById(Object.fromEntries(offList.map((o: any) => [o.offering_id ?? o.id, o])))
+    } catch (e: any) {
+      setLookupError(e?.response?.data?.detail || 'Failed to load schedule reference data')
+    } finally {
+      setLookupLoading(false)
+    }
+  }
+
+  const loadRuns = async () => {
+    try {
+      setIsLoading(true)
+      const response = await schedulerAPI.listRuns(0, 50)
+      setRuns((response as any).items || response || [])
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load solver runs'
+      setError(message)
+      addNotification('error', message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const loadRunDetails = async (runId: number) => {
+    try {
+      const run = await schedulerAPI.getRun(runId)
+      setCurrentRun(run)
+      // Update in list
+      setRuns(runs.map((r) => (r.id === runId ? run : r)))
+    } catch (err: any) {
+      console.error('Failed to load run details:', err)
+    }
+  }
+
+  // Load lookup data for the selected run (used to display names instead of IDs)
+  useEffect(() => {
+    if (!selectedRun) return
+    const run = runs.find((r) => r.id === selectedRun) || currentRun
+    if (!run) return
+    loadLookupsForRun(run.academic_year, run.semester)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRun])
+
+  const loadRunSchedules = async (runId: number) => {
+    try {
+      setSchedulesLoading(true)
+      setSchedulesError(null)
+      const data = await schedulerAPI.getSchedules(runId)
+      const mapped: RunScheduleRow[] = (data || []).map((s: any) => ({
+        schedule_id: s.schedule_id,
+        offering_id: s.offering_id,
+        room_id: s.room_id,
+        day_of_week: s.day_of_week,
+        start_time: s.start_time,
+        end_time: s.end_time,
+        timeslot_id: s.timeslot_id,
+        meeting_type: s.meeting_type,
+        schedule_source: s.schedule_source,
+      }))
+      setRunSchedules(mapped)
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        setRunSchedules([])
+        setSchedulesError(null)
+        return
+      }
+      const message = err?.response?.data?.detail || 'Failed to load schedules for selected run'
+      setSchedulesError(message)
+    } finally {
+      setSchedulesLoading(false)
+    }
+  }
+
+  const handleTriggerSolver = async () => {
+    try {
+      setIsLoading(true)
+      setError(null)
+      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType)
+      addRun(newRun)
+      setCurrentRun(newRun)
+      setSelectedRun(newRun.id)
+      const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      if ((newRun as any)?.status === 'failed') {
+        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester}`
+        addNotification('error', msg)
+      } else if ((newRun as any)?.status === 'completed') {
+        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester}`)
+      } else {
+        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester}`)
+      }
+    } catch (err: any) {
+      const message =
+        err.response?.data?.detail || 'Failed to trigger solver run'
+      setError(message)
+      addNotification('error', message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleDeleteRun = async (runId: number) => {
+    if (!window.confirm('Are you sure you want to delete this run?')) return
+
+    try {
+      await schedulerAPI.deleteRun(runId)
+      removeRun(runId)
+      if (selectedRun === runId) {
+        setSelectedRun(null)
+        setCurrentRun(null)
+      }
+      addNotification('success', 'Solver run deleted')
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to delete run'
+      addNotification('error', message)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="card">
+        <h2 className="text-2xl font-bold mb-6">🤖 Automatic Scheduler</h2>
+
+        {/* Trigger Panel */}
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+          <h3 className="text-lg font-semibold mb-4">Trigger New Solver Run</h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Cohort Academic Year (Start Year)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(parseInt(e.target.value))}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <span className="text-gray-500 whitespace-nowrap">to {academicYear + 1}</span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Semester
+              </label>
+              <select
+                value={semester}
+                onChange={(e) => setSemester(parseInt(e.target.value))}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value={1}>First Semester</option>
+                <option value={2}>Second Semester</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Solver Type
+              </label>
+              <select
+                value={solverType}
+                onChange={(e) => setSolverType(e.target.value as 'asp' | 'lp')}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="lp">Linear Programming (LP)</option>
+                <option value="asp">Answer Set Programming (ASP)</option>
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <button
+                onClick={handleTriggerSolver}
+                disabled={isLoading}
+                className="w-full btn btn-primary flex items-center justify-center gap-2"
+              >
+                <Play size={18} />
+                {isLoading ? 'Starting...' : 'Trigger Solver'}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+              {error}
+            </div>
+          )}
+        </div>
+
+        {/* Current Run Status */}
+        {currentRun && <SolverProgress run={currentRun} />}
+
+        {/* Runs History */}
+        <div className="mt-8">
+          <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
+            <TrendingDown size={20} />
+            Solver Runs History
+          </h3>
+
+          {runs.length === 0 ? (
+            <p className="text-gray-500 text-center py-8">No solver runs yet</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-100">
+                  <tr>
+                    <th className="px-4 py-2 text-left">ID</th>
+                    <th className="px-4 py-2 text-left">Cohort AY</th>
+                    <th className="px-4 py-2 text-left">Semester</th>
+                    <th className="px-4 py-2 text-left">Solver</th>
+                    <th className="px-4 py-2 text-left">Status</th>
+                    <th className="px-4 py-2 text-left">Violations</th>
+                    <th className="px-4 py-2 text-left">Penalty Points</th>
+                    <th className="px-4 py-2 text-left">Time (sec)</th>
+                    <th className="px-4 py-2 text-left">Created</th>
+                    <th className="px-4 py-2 text-left">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runs.map((run) => (
+                    <tr
+                      key={run.id}
+                      className={`border-t cursor-pointer transition ${
+                        selectedRun === run.id
+                          ? 'bg-blue-50'
+                          : 'hover:bg-gray-50'
+                      }`}
+                      onClick={() => {
+                        setSelectedRun(run.id)
+                        setCurrentRun(run)
+                      }}
+                    >
+                      <td className="px-4 py-2 font-mono text-sm">{run.id}</td>
+                      <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
+                      <td className="px-4 py-2">{run.semester}</td>
+                      <td className="px-4 py-2">
+                        <SolverBadge type={run.solver_type} />
+                      </td>
+                      <td className="px-4 py-2">
+                        <StatusBadge status={run.status} />
+                      </td>
+                      <td className="px-4 py-2">
+                        {run.total_violations || '-'}
+                      </td>
+                      <td className="px-4 py-2">
+                        {run.total_penalty_points || '-'}
+                      </td>
+                      <td className="px-4 py-2">
+                        {run.solver_time_seconds?.toFixed(2) || '-'}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-gray-600">
+                        {new Date(run.created_at).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-2">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleDeleteRun(run.id)
+                          }}
+                          className="text-red-600 hover:text-red-800 transition"
+                          title="Delete run"
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Selected Run Schedules */}
+        {selectedRun && (
+          <div className="mt-8">
+            <h3 className="text-lg font-semibold mb-4">Generated Schedules (Run #{selectedRun})</h3>
+
+            {lookupError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4">
+                {lookupError}
+              </div>
+            )}
+
+            {schedulesError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4">
+                {schedulesError}
+              </div>
+            )}
+
+            {schedulesLoading || lookupLoading ? (
+              <p className="text-gray-500">Loading schedules…</p>
+            ) : runSchedules.length === 0 ? (
+              <p className="text-gray-500">No schedules found for this run.</p>
+            ) : (
+              (() => {
+                const enriched: EnrichedRunScheduleRow[] = runSchedules.map((s) => {
+                  const offering = offeringsById[s.offering_id]
+                  const course = offering ? coursesById[offering.course_id] : null
+                  const professor = offering ? professorsById[offering.professor_id] : null
+                  const curriculum = offering ? curriculaById[offering.curriculum_version_id] : null
+                  const department = curriculum ? departmentsById[curriculum.department_id] : null
+                  const room = roomsById[s.room_id]
+
+                  const deptLabel = department
+                    ? `${department.department_code} - ${department.department_name}`
+                    : 'Unknown Department'
+
+                  return {
+                    ...s,
+                    department: deptLabel,
+                    year_level: course?.year_level ?? null,
+                    course_code: course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`,
+                    course_name: course?.course_name ?? '',
+                    units: (course as any)?.units ?? null,
+                    section: offering?.section_id ?? '',
+                    professor: professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`,
+                    room: room?.room_code ?? `ROOM#${s.room_id}`,
+                    academic_year: offering?.academic_year ?? null,
+                    semester: offering?.semester ?? null,
+                  }
+                })
+
+                const groups = new Map<string, { department: string; year_level: number | null; items: EnrichedRunScheduleRow[] }>()
+                for (const row of enriched) {
+                  const dept = row.department || 'Unknown Department'
+                  const year = row.year_level ?? null
+                  const key = `${dept}||${year ?? 'NA'}`
+                  if (!groups.has(key)) groups.set(key, { department: dept, year_level: year, items: [] })
+                  groups.get(key)!.items.push(row)
+                }
+
+                const sortedGroups = Array.from(groups.values()).sort((a, b) => {
+                  if (a.department !== b.department) return a.department.localeCompare(b.department)
+                  return (a.year_level ?? 999) - (b.year_level ?? 999)
+                })
+
+                return (
+                  <div className="space-y-6">
+                    {sortedGroups.map((g) => (
+                      <div key={`${g.department}-${g.year_level ?? 'NA'}`} className="overflow-x-auto">
+                        <h4 className="text-md font-semibold mb-2">
+                          {g.department} — Year {g.year_level ?? 'N/A'}
+                        </h4>
+                        <table className="w-full">
+                          <thead className="bg-gray-100">
+                            <tr>
+                              <th className="px-4 py-2 text-left">Course</th>
+                              <th className="px-4 py-2 text-left">Course Name</th>
+                              <th className="px-4 py-2 text-left">Units</th>
+                              <th className="px-4 py-2 text-left">Section</th>
+                              <th className="px-4 py-2 text-left">Professor</th>
+                              <th className="px-4 py-2 text-left">Room</th>
+                              <th className="px-4 py-2 text-left">Sem</th>
+                              <th className="px-4 py-2 text-left">Day</th>
+                              <th className="px-4 py-2 text-left">Start</th>
+                              <th className="px-4 py-2 text-left">End</th>
+                              <th className="px-4 py-2 text-left">Type</th>
+                              <th className="px-4 py-2 text-left">Source</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {g.items.map((r) => (
+                              <tr key={r.schedule_id} className="border-t">
+                                <td className="px-4 py-2 font-mono text-sm">{r.course_code}</td>
+                                <td className="px-4 py-2">{r.course_name || '-'}</td>
+                                <td className="px-4 py-2">{r.units ?? '-'}</td>
+                                <td className="px-4 py-2">{r.section || '-'}</td>
+                                <td className="px-4 py-2">{r.professor}</td>
+                                <td className="px-4 py-2">{r.room}</td>
+                                <td className="px-4 py-2">{r.semester ?? '-'}</td>
+                                <td className="px-4 py-2">{r.day_of_week}</td>
+                                <td className="px-4 py-2 font-mono text-sm">{r.start_time}</td>
+                                <td className="px-4 py-2 font-mono text-sm">{r.end_time}</td>
+                                <td className="px-4 py-2">{r.meeting_type || '-'}</td>
+                                <td className="px-4 py-2">{r.schedule_source || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })()
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Helper component for solver type badge
+function SolverBadge({ type }: { type?: string }) {
+  const typeConfig: Record<string, { bg: string; text: string; label: string }> = {
+    asp: { bg: 'bg-purple-100', text: 'text-purple-800', label: 'ASP' },
+    lp: { bg: 'bg-green-100', text: 'text-green-800', label: 'LP' },
+  }
+
+  const config = typeConfig[type || 'lp'] || typeConfig.lp
+
+  return (
+    <span className={`px-3 py-1 rounded-full text-sm font-medium ${config.bg} ${config.text}`}>
+      {config.label}
+    </span>
+  )
+}
+
+// Helper component for status badge
+function StatusBadge({ status }: { status: string }) {
+  const statusConfig: Record<string, { bg: string; text: string }> = {
+    pending: { bg: 'bg-yellow-100', text: 'text-yellow-800' },
+    running: { bg: 'bg-blue-100', text: 'text-blue-800' },
+    completed: { bg: 'bg-green-100', text: 'text-green-800' },
+    failed: { bg: 'bg-red-100', text: 'text-red-800' },
+  }
+
+  const config = statusConfig[status] || statusConfig.pending
+
+  return (
+    <span className={`px-3 py-1 rounded-full text-sm font-medium ${config.bg} ${config.text}`}>
+      {status.charAt(0).toUpperCase() + status.slice(1)}
+    </span>
+  )
+}

@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useState } from 'react'
+import DataTable, { Column } from '../components/DataTable'
+import FormModal, { FormField } from '../components/FormModal'
+import { custodianAPI, departmentAPI } from '../api/endpoints'
+import { Custodian, Department } from '../api/types'
+
+export default function Custodians() {
+  const [custodians, setCustodians] = useState<Custodian[]>([])
+  const [departments, setDepartments] = useState<Department[]>([])
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const [showModal, setShowModal] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [formValues, setFormValues] = useState<Record<string, any>>({})
+  const [formError, setFormError] = useState('')
+
+  useEffect(() => {
+    void loadAll()
+  }, [])
+
+  const normalizeList = (data: any): any[] => {
+    if (!data) return []
+    if (Array.isArray(data)) return data
+    if (Array.isArray(data.items)) return data.items
+    return []
+  }
+
+  const loadAll = async () => {
+    try {
+      setIsLoading(true)
+      setError('')
+
+      const [cust, deps] = await Promise.all([
+        custodianAPI.list(0, 500),
+        departmentAPI.list(0, 500),
+      ])
+
+      setCustodians(normalizeList(cust) as Custodian[])
+      setDepartments(normalizeList(deps) as Department[])
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load custodians'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const departmentsById = useMemo(() => {
+    return Object.fromEntries((departments || []).map((d) => [d.id, d])) as Record<string, Department>
+  }, [departments])
+
+  const handleAdd = () => {
+    setEditingId(null)
+    setFormValues({
+      employee_id: `CUST${Date.now() % 100000}`,
+      first_name: '',
+      last_name: '',
+      email: '',
+      department_id: '',
+      work_start_time: '08:00:00',
+      work_end_time: '17:00:00',
+      max_daily_hours: 8,
+      notes: '',
+    })
+    setFormError('')
+    setShowModal(true)
+  }
+
+  const handleEdit = (c: Custodian) => {
+    setEditingId(c.id)
+    setFormValues({
+      employee_id: c.employee_id,
+      first_name: c.first_name,
+      last_name: c.last_name,
+      email: c.email || '',
+      department_id: c.department_id || '',
+      work_start_time: c.work_start_time,
+      work_end_time: c.work_end_time,
+      max_daily_hours: c.max_daily_hours,
+      notes: c.notes || '',
+    })
+    setFormError('')
+    setShowModal(true)
+  }
+
+  const handleDelete = async (id: number) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      await custodianAPI.delete(id)
+      setCustodians(custodians.filter((c) => c.id !== id))
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to delete custodian'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleSubmit = async (values: Record<string, any>) => {
+    try {
+      setIsLoading(true)
+      setFormError('')
+
+      const payload: Partial<Custodian> = {
+        employee_id: values.employee_id,
+        first_name: values.first_name,
+        last_name: values.last_name,
+        email: values.email || undefined,
+        department_id: values.department_id || null,
+        work_start_time: values.work_start_time,
+        work_end_time: values.work_end_time,
+        max_daily_hours: Number(values.max_daily_hours),
+        notes: values.notes || undefined,
+      }
+
+      if (editingId) {
+        const updated = await custodianAPI.update(editingId, payload)
+        setCustodians(custodians.map((c) => (c.id === editingId ? updated : c)))
+      } else {
+        const created = await custodianAPI.create(payload)
+        setCustodians([...custodians, created])
+      }
+
+      setShowModal(false)
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to save custodian'
+      setFormError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const columns: Column<Custodian>[] = [
+    { header: 'Employee ID', key: 'employee_id', width: '140px' },
+    {
+      header: 'Name',
+      key: 'first_name',
+      render: (_v, row) => `${row.first_name} ${row.last_name}`.trim(),
+      width: '200px',
+    },
+    {
+      header: 'Department',
+      key: 'department_id',
+      render: (v) => {
+        const dep = v ? departmentsById[String(v)] : null
+        return dep ? dep.department_code : v ? String(v) : '-'
+      },
+      width: '140px',
+    },
+    { header: 'Work Start', key: 'work_start_time', width: '110px' },
+    { header: 'Work End', key: 'work_end_time', width: '110px' },
+    { header: 'Max Daily Hours', key: 'max_daily_hours', width: '140px' },
+  ]
+
+  const departmentOptions = (departments || []).map((d) => ({
+    value: d.id,
+    label: `${d.department_code} - ${d.department_name}`,
+  }))
+
+  const fields: FormField[] = [
+    { name: 'employee_id', label: 'Employee ID', type: 'text', required: true },
+    { name: 'first_name', label: 'First Name', type: 'text', required: true },
+    { name: 'last_name', label: 'Last Name', type: 'text', required: true },
+    { name: 'email', label: 'Email', type: 'email' },
+    { name: 'department_id', label: 'Department', type: 'select', options: departmentOptions },
+    { name: 'work_start_time', label: 'Work Start Time (HH:MM:SS)', type: 'text', required: true },
+    { name: 'work_end_time', label: 'Work End Time (HH:MM:SS)', type: 'text', required: true },
+    { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true },
+    { name: 'notes', label: 'Notes', type: 'textarea' },
+  ]
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>
+      )}
+
+      <DataTable
+        title="🧹 Custodians"
+        data={custodians}
+        columns={columns}
+        onAdd={handleAdd}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        isLoading={isLoading}
+      />
+
+      <FormModal
+        title={editingId ? 'Edit Custodian' : 'Add Custodian'}
+        isOpen={showModal}
+        fields={fields}
+        values={formValues}
+        onClose={() => setShowModal(false)}
+        onSubmit={handleSubmit}
+        isLoading={isLoading}
+        error={formError}
+        onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+      />
+    </div>
+  )
+}

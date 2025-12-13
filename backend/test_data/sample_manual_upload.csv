@@ -1,0 +1,7 @@
+course_code,room_code,day_of_week,start_time,end_time,meeting_type,notes
+CS101,A101,Monday,09:00,10:30,lecture,Section A - Intro to CS
+CS101,LAB01,Friday,14:45,16:15,lab,Lab session for CS101
+CS102,LAB01,Tuesday,10:45,12:15,lab,Programming lab
+CS102,A102,Thursday,14:45,16:15,lecture,Section B - Advanced topics
+MATH101,A102,Monday,10:45,12:15,lecture,Calculus I - Morning session
+MATH101,A102,Wednesday,10:45,12:15,lecture,Calculus I - Repeat session
