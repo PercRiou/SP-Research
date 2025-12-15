@@ -1,4 +1,4 @@
 course_id,course_name,units,is_lab,expected_students,professor_id,professor_name,department,room_id,room_name,room_capacity,room_type,day,start_time,end_time
 C002,Algorithms,3,No,25,P001,Engr. Pio,CS,R001,Room A,40,regular,Monday,09:00,11:00
-C003,Electronics Lab,2,Yes,20,P003,Engr. Keanu,EE,R003,Electronics Lab,20,electronics,Monday,09:00,11:00
-C001,Data Structures,3,No,30,P003,Engr. Keanu,EE,R002,Room B,35,regular,Tuesday,09:00,11:00
+C003,Electronics Lab,2,Yes,20,P003,Engr. Keanu,EE,R003,Electronics Lab,20,electronics,Tuesday,09:00,11:00
+C001,Data Structures,3,No,30,P001,Engr. Pio,CS,R002,Room B,35,regular,Wednesday,09:00,11:00

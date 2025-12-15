@@ -40,15 +40,24 @@ def export_to_csv(x, courses, professors, rooms, timeslots, output_path=None):
             room = next(r for r in rooms if r['id'] == r_id)
             timeslot = next(t for t in timeslots if t['id'] == t_id)
             
+            # Determine course type
+            course_type = 'Lab' if course.get('is_lab', False) else 'Lecture'
+            
             schedule_data.append({
                 'course': course['name'],
                 'course_id': course['id'],
+                'units': course.get('unit', 3),
+                'section': course.get('section', '1'),
+                'semester': course.get('semester', '1st Semester'),
                 'day': timeslot['day'],
                 'time': f"{timeslot['start_time']}-{timeslot['end_time']}",
+                'start_time': timeslot['start_time'],
+                'end_time': timeslot['end_time'],
                 'room': room['name'],
                 'room_id': room['id'],
                 'professor': professor['name'],
                 'professor_id': professor['id'],
+                'type': course_type,
             })
     
     # Sort by day, then time, then course
@@ -61,17 +70,24 @@ def export_to_csv(x, courses, professors, rooms, timeslots, output_path=None):
     
     # Write to CSV
     with open(output_path, 'w', newline='', encoding='utf-8') as f:
-        fieldnames = ['course', 'day', 'time', 'room', 'professor']
+        fieldnames = ['course_id', 'course_name', 'units', 'section', 'professor', 'room', 'semester', 'day', 'start_time', 'end_time', 'type', 'source']
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         
         writer.writeheader()
         for row in schedule_data:
             writer.writerow({
-                'course': row['course'],
-                'day': row['day'],
-                'time': row['time'],
-                'room': row['room'],
+                'course_id': row['course_id'],
+                'course_name': row['course'],
+                'units': row.get('units', 3),
+                'section': row.get('section', '1'),
                 'professor': row['professor'],
+                'room': row['room'],
+                'semester': row.get('semester', '1st Semester'),
+                'day': row['day'],
+                'start_time': row['start_time'],
+                'end_time': row['end_time'],
+                'type': row.get('type', 'Lecture'),
+                'source': 'automated',
             })
     
     return output_path
