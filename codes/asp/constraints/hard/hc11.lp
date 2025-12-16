@@ -12,13 +12,11 @@ course_exceeds_capacity(C) :-
     max_room_capacity(MaxCap),
     Students > MaxCap.
 
-% Course has multiple sections (needs to be defined)
-% course_section_count(CourseID, Count)
-% For now, we mark violation if a large course is scheduled without sections
-
+% Course has multiple sections requirement
+% If a course exceeds max capacity, it must be assigned at least 2 times
 hc11_violated(C) :- 
     course_exceeds_capacity(C),
-    #count { P, R, T : assign(C, P, R, T) } < 2.
+    #count { P, R, T : assign(C, P, R, T) } != 2.
 
-% Constraint: Large courses must have multiple sections
+% Constraint: Large courses must have multiple sections (exactly 2)
 :- hc11_violated(C).

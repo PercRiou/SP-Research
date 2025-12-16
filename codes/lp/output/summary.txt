@@ -1,7 +1,7 @@
 ============================================================
 SCHEDULING SUMMARY
 ============================================================
-Generated: 2025-12-11 21:15:02
+Generated: 2025-12-16 07:40:23
 
 Total Courses: 3
 Total Professors: 3
@@ -13,7 +13,7 @@ Objective Value (violations): 0.00
 ------------------------------------------------------------
 PROFESSOR WORKLOADS
 ------------------------------------------------------------
-Engr. Keanu          | 2 course(s) | 5 unit(s)
-Engr. Pio            | 1 course(s) | 3 unit(s)
+Engr. Keanu          | 1 course(s) | 2 unit(s)
+Engr. Pio            | 2 course(s) | 6 unit(s)
 
 ============================================================

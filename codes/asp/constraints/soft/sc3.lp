@@ -1,14 +1,19 @@
 % ========================================
-% SC3: ROOM AVAILABILITY SOFT CONSTRAINT
+% SC3: CUSTODIAN AVAILABILITY SOFT CONSTRAINT
 % ========================================
-% Preference: Assign courses to rooms when available (especially for labs)
+% Preference: Respect custodian availability when assigning rooms
+% Custodians should be available for the rooms and timeslots assigned
 
-% Violation: Assign to room outside availability
-% (Note: hard constraints already ensure room_avail, so this is minimal)
-% SC3 can be used to prefer certain rooms or custodian preferences
+% Get the custodian for each room assignment
+room_needs_custodian(R, T, Cust) :-
+    assign(C, P, R, T),
+    room_custodian(R, Cust).
 
-% For now, SC3 is a placeholder for future room preference optimization
-% E.g., prefer using less-occupied rooms, prefer specific facilities, etc.
+% Violation: Room used when custodian is not available
+sc3_violation(R, T, Cust) :- 
+    room_needs_custodian(R, T, Cust),
+    not custodian_avail(Cust, T).
 
-% Placeholder: no violation counting for now
-sc3_total_violations(0).
+% Count SC3 violations
+sc3_total_violations(0) :- not sc3_violation(_, _, _).
+sc3_total_violations(N) :- N = #count { R, T, Cust : sc3_violation(R, T, Cust) }, N > 0.

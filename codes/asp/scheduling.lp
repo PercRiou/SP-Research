@@ -74,6 +74,37 @@ timeslot_info("T003", "TTH", "09:00", "11:00").
 timeslot_info("T004", "TTH", "11:00", "13:00").
 timeslot_info("T005", "FRI", "09:00", "11:00").
 
+% Timeslot duration in hours (for HC6)
+timeslot_duration("T001", 6).
+timeslot_duration("T002", 6).
+timeslot_duration("T003", 6).
+timeslot_duration("T004", 6).
+timeslot_duration("T005", 3).
+
+% Consecutive timeslots (for HC7, HC8, HC9)
+consecutive_timeslot("T001", "T002").
+consecutive_timeslot("T003", "T004").
+
+% ========================================
+% 5B. CUSTODIAN INFORMATION
+% ========================================
+
+% Custodians
+custodian("CUST001"). custodian("CUST002").
+
+% custodian_info(CustodianID, Name)
+custodian_info("CUST001", "Juan Dela Cruz").
+custodian_info("CUST002", "Maria Santos").
+
+% room_custodian(RoomID, CustodianID) - Custodian assigned to room
+room_custodian("R001", "CUST001").
+room_custodian("R002", "CUST001").
+room_custodian("R003", "CUST002").
+
+% custodian_avail(CustodianID, TimeslotID) - Custodian available at timeslot
+custodian_avail("CUST001", "T001"). custodian_avail("CUST001", "T002"). custodian_avail("CUST001", "T003").
+custodian_avail("CUST002", "T001"). custodian_avail("CUST002", "T003"). custodian_avail("CUST002", "T005").
+
 % ========================================
 % 6. DECISION RULES - TRY ALL POSSIBILITIES
 % ========================================
