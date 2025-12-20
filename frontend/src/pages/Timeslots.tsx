@@ -24,7 +24,10 @@ export default function Timeslots() {
       setIsLoading(true)
       setError('')
       const response = await timeslotAPI.list(0, 100)
-      setTimeslots(response.items || response || [])
+      const rows = response.items || response || []
+      // Timeslots that are "deleted" are soft-deleted by setting is_blocked=true.
+      // Hide them from the main table to match user expectations.
+      setTimeslots(rows.filter((t: Timeslot) => !t.is_blocked))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load timeslots'
       setError(message)

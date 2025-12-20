@@ -31,6 +31,49 @@ def seed_large_data():
         
         print(f"Ensured {len(dept_objs)} departments.")
 
+        # 1a. Ensure each department has at least one large lecture hall (and a decent lab)
+        # so offerings always have a compatible room.
+        print("Ensuring large rooms per department...")
+        custodians = db.query(models.Custodian).all()
+        default_custodian_id = random.choice(custodians).custodian_id if custodians else None
+
+        for dept in dept_objs:
+            lecture_code = f"LH_{dept.department_id}"
+            lab_code = f"LAB_{dept.department_id}"
+
+            lecture_room = db.query(models.Room).filter_by(room_code=lecture_code).first()
+            if not lecture_room:
+                lecture_room = models.Room(
+                    room_code=lecture_code,
+                    room_name=f"Lecture Hall ({dept.department_id})",
+                    capacity=200,
+                    is_lab=False,
+                    custodian_id=default_custodian_id,
+                )
+                db.add(lecture_room)
+                db.commit()
+                db.refresh(lecture_room)
+
+            lab_room = db.query(models.Room).filter_by(room_code=lab_code).first()
+            if not lab_room:
+                lab_room = models.Room(
+                    room_code=lab_code,
+                    room_name=f"Computer Lab ({dept.department_id})",
+                    capacity=60,
+                    is_lab=True,
+                    custodian_id=default_custodian_id,
+                )
+                db.add(lab_room)
+                db.commit()
+                db.refresh(lab_room)
+
+            # Ensure the room_department link exists so dept-based routing/preference checks succeed.
+            if not db.query(models.RoomDepartment).filter_by(room_id=lecture_room.room_id, department_id=dept.department_id).first():
+                db.add(models.RoomDepartment(room_id=lecture_room.room_id, department_id=dept.department_id, is_primary=True))
+            if not db.query(models.RoomDepartment).filter_by(room_id=lab_room.room_id, department_id=dept.department_id).first():
+                db.add(models.RoomDepartment(room_id=lab_room.room_id, department_id=dept.department_id, is_primary=True))
+        db.commit()
+
         # 1a. Timeslots (ensure early so other seeds can reference them)
         print("Ensuring timeslots...")
         timeslots_data = [
@@ -341,24 +384,33 @@ def seed_large_data():
                         )
                         .first()
                     )
-                    if existing:
-                        continue
+                    # Determine a safe per-offering capacity bound.
+                    is_lab_course = bool(getattr(course, "is_lab", False)) or int(getattr(course, "lab_hours", 0) or 0) > 0
+                    capacity_limit = max_lab_capacity if is_lab_course else max_any_capacity
+                    capacity_limit = max(1, int(capacity_limit or 1))
 
                     dept_profs = [p for p in profs if p.department_id == course_dept.department_id]
                     if not dept_profs:
                         print(f"Skipping offering for {course.course_code} - no professors found in {course_dept.department_id}")
                         continue
 
-                    # Generate expected students; sometimes intentionally oversize for capacity-splitting tests.
-                    if bool(getattr(course, "is_lab", False)) or int(getattr(course, "lab_hours", 0) or 0) > 0:
-                        base_limit = max_lab_capacity or 30
-                    else:
-                        base_limit = max_any_capacity or 50
+                    # Generate expected students.
+                    # Some offerings are intentionally oversized (expected > capacity_limit) to exercise
+                    # the system's auto-splitting into multiple sections during scheduling.
+                    # Keep oversize bounded to avoid exploding section counts.
+                    base_low = max(5, int(capacity_limit * 0.4))
+                    base_high = max(10, int(capacity_limit * 1.1))
+                    expected = random.randint(base_low, base_high)
 
-                    if random.random() < 0.20:
-                        expected = random.randint(base_limit + 1, base_limit * 3)
-                    else:
-                        expected = random.randint(max(5, int(base_limit * 0.4)), max(10, base_limit))
+                    # ~15% of offerings become oversize, up to 3x the per-room capacity.
+                    if random.random() < 0.15:
+                        oversize_high = max(base_high + 1, int(capacity_limit * 3))
+                        expected = random.randint(max(base_high + 1, capacity_limit + 1), oversize_high)
+
+                    if existing:
+                        # If an offering already exists (e.g., reseeding), do not overwrite it.
+                        # Oversize offerings are allowed; the scheduler will split them into sections.
+                        continue
 
                     prof = random.choice(dept_profs)
                     offering = models.CourseOffering(

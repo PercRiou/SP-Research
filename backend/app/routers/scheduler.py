@@ -1063,8 +1063,9 @@ def _run_asp_solver_from_db(
     )
 
     # Prevent ASP runs from hanging indefinitely.
-    # clingo's --time-limit is in seconds.
-    ctl = clingo.Control(["--warn=none", f"--time-limit={int(time_limit_seconds)}"])
+    # NOTE: Passing --time-limit to libclingo options is not supported in all builds;
+    # use async solving + interrupt for a reliable timeout.
+    ctl = clingo.Control(["--warn=none"])
     ctl.add("base", [], program)
     ctl.ground([("base", [])])
 
@@ -1086,7 +1087,27 @@ def _run_asp_solver_from_db(
     if _abort_if_cancelled():
         return solver_run
 
-    result = ctl.solve(on_model=_on_model)
+    deadline = start + float(time_limit_seconds)
+    with ctl.solve(on_model=_on_model, async_=True) as handle:
+        while True:
+            if handle.wait(0.5):
+                break
+
+            if _abort_if_cancelled():
+                ctl.interrupt()
+                handle.wait()
+                return solver_run
+
+            if _time.time() >= deadline:
+                ctl.interrupt()
+                handle.wait()
+                solver_run.status = "failed"
+                solver_run.error_message = f"ASP solver exceeded time limit of {int(time_limit_seconds)} seconds."
+                db.commit()
+                db.refresh(solver_run)
+                return solver_run
+
+        result = handle.get()
     if not getattr(result, "satisfiable", False) or not model_atoms:
         solver_run.status = "failed"
         solver_run.error_message = "ASP solver produced no satisfiable schedule for the given inputs."

@@ -88,8 +88,58 @@ def update_timeslot(timeslot_id: int, timeslot: schemas.TimeslotUpdate,
         )
     
     update_data = timeslot.dict(exclude_unset=True)
+
+    # If day/start/end are being changed, ensure the unique constraint won't be violated.
+    next_day = update_data.get("day_of_week", db_timeslot.day_of_week)
+    next_start = update_data.get("start_time", db_timeslot.start_time)
+    next_end = update_data.get("end_time", db_timeslot.end_time)
+
+    if (
+        ("day_of_week" in update_data)
+        or ("start_time" in update_data)
+        or ("end_time" in update_data)
+    ):
+        existing = (
+            db.query(models.Timeslot)
+            .filter(
+                models.Timeslot.day_of_week == next_day,
+                models.Timeslot.start_time == next_start,
+                models.Timeslot.end_time == next_end,
+                models.Timeslot.timeslot_id != timeslot_id,
+            )
+            .first()
+        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Timeslot already exists for {next_day} {next_start}-{next_end}",
+            )
+
+        # If duration isn't explicitly provided, recompute it from times.
+        if "duration_hours" not in update_data:
+            start_minutes = int(next_start.hour) * 60 + int(next_start.minute)
+            end_minutes = int(next_end.hour) * 60 + int(next_end.minute)
+            if end_minutes <= start_minutes:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="end_time must be after start_time",
+                )
+            update_data["duration_hours"] = (end_minutes - start_minutes) / 60.0
     for field, value in update_data.items():
         setattr(db_timeslot, field, value)
+
+    # Keep generated schedules consistent if the underlying timeslot time/day changed.
+    if any(k in update_data for k in ("day_of_week", "start_time", "end_time")):
+        db.query(models.GeneratedSchedule).filter(
+            models.GeneratedSchedule.timeslot_id == timeslot_id
+        ).update(
+            {
+                models.GeneratedSchedule.day_of_week: db_timeslot.day_of_week,
+                models.GeneratedSchedule.start_time: db_timeslot.start_time,
+                models.GeneratedSchedule.end_time: db_timeslot.end_time,
+            },
+            synchronize_session=False,
+        )
     
     db.add(db_timeslot)
     db.commit()
@@ -116,10 +166,12 @@ def delete_timeslot(timeslot_id: int, db: Session = Depends(get_db)):
     ).count()
     
     if schedule_count > 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot delete timeslot with {schedule_count} schedule entries"
-        )
+        # Soft-delete by blocking the timeslot so it stops being selectable,
+        # but keep existing schedules intact.
+        db_timeslot.is_blocked = True
+        db.add(db_timeslot)
+        db.commit()
+        return None
     
     db.delete(db_timeslot)
     db.commit()

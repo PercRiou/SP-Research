@@ -232,17 +232,17 @@ try {
         $condaRunner = Get-CondaRunner -EnvName $CondaEnvName
       }
 
-      Write-Step "Seeding database (sample data)"
+      Write-Step "Seeding database (large dataset)"
       Push-Location (Join-Path $repoRoot 'backend')
       try {
         if ($condaRunner) {
-          & $condaRunner python seed_database.py
+          & $condaRunner python seed_large_data.py
         } else {
           $venvPy = Join-Path $repoRoot '.venv\Scripts\python.exe'
           if (-not (Test-Path $venvPy)) {
             throw "Missing venv python at $venvPy. Re-run without -SkipBackend or without -UseConda."
           }
-          & $venvPy seed_database.py
+          & $venvPy seed_large_data.py
         }
         Write-Ok "Database seeded"
       } finally {

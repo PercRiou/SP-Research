@@ -323,8 +323,24 @@ export const timeslotAPI = {
     }
   },
   update: async (id: number, payload: Partial<Timeslot>) => {
-    // Backend update currently supports only is_blocked/notes; send only those to avoid 422.
+    const toMinutes = (hhmm?: string) => {
+      if (!hhmm || typeof hhmm !== 'string') return null
+      const [h, m] = hhmm.split(':').map((v) => parseInt(v, 10))
+      if (Number.isNaN(h) || Number.isNaN(m)) return null
+      return h * 60 + m
+    }
+    const startMin = toMinutes(payload.start_time as any)
+    const endMin = toMinutes(payload.end_time as any)
+    const duration =
+      startMin !== null && endMin !== null
+        ? Math.max(0, (endMin - startMin) / 60)
+        : (payload as any).duration_hours
+
     const backendPayload: any = {
+      day_of_week: payload.day_of_week,
+      start_time: payload.start_time,
+      end_time: payload.end_time,
+      duration_hours: duration,
       is_blocked: payload.is_blocked,
       notes: (payload as any).notes,
     }

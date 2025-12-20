@@ -1,0 +1,73 @@
+services:
+  db:
+    image: mysql:8.0
+    container_name: sp-research-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-scheduling_system}
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${MYSQL_ROOT_PASSWORD:-password}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sp-research-backend
+    environment:
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
+      UPLOAD_DIRECTORY: /data/uploads
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: sp-research-frontend
+    environment:
+      # This value is embedded into the JS served to your browser.
+      # Keep it host-reachable (localhost works when you access the UI from the same machine).
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api}
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+  seed:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sp-research-seed
+    environment:
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "seed_large_data.py"]
+    profiles: ["seed"]
+    restart: "no"
+
+volumes:
+  mysql_data:
+  backend_uploads:

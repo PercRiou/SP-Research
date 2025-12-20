@@ -137,6 +137,10 @@ class TimeslotCreate(TimeslotBase):
     pass
 
 class TimeslotUpdate(BaseModel):
+    day_of_week: Optional[DayOfWeek] = None
+    start_time: Optional[time] = None
+    end_time: Optional[time] = None
+    duration_hours: Optional[float] = None
     is_blocked: Optional[bool] = None
     notes: Optional[str] = None
 
