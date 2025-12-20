@@ -5,6 +5,7 @@ import Departments from './pages/Departments'
 import Professors from './pages/Professors'
 import Rooms from './pages/Rooms'
 import Courses from './pages/Courses'
+import CourseOfferings from './pages/CourseOfferings'
 import Timeslots from './pages/Timeslots'
 import Curriculum from './pages/Curriculum'
 import Scheduler from './pages/Scheduler'
@@ -27,6 +28,7 @@ function App() {
           <Route path="professors" element={<Professors />} />
           <Route path="rooms" element={<Rooms />} />
           <Route path="courses" element={<Courses />} />
+          <Route path="offerings" element={<CourseOfferings />} />
           <Route path="timeslots" element={<Timeslots />} />
           <Route path="curriculum" element={<Curriculum />} />
           

@@ -15,7 +15,7 @@ try {
     $npmVersion = npm --version 2>$null
     
     if ($nodeVersion -and $npmVersion) {
-        Write-Host "✓ Node.js is ALREADY INSTALLED!" -ForegroundColor Green
+        Write-Host "[OK] Node.js is ALREADY INSTALLED!" -ForegroundColor Green
         Write-Host ""
         Write-Host "Installed versions:"
         Write-Host "  Node.js: $nodeVersion"
@@ -55,7 +55,7 @@ switch ($choice) {
         Write-Host "Opening download page..." -ForegroundColor Green
         Start-Process "https://nodejs.org/"
         Write-Host ""
-        Write-Host "✓ Browser opened to https://nodejs.org/" -ForegroundColor Green
+        Write-Host "[OK] Browser opened to https://nodejs.org/" -ForegroundColor Green
         Write-Host ""
         Write-Host "Steps:" -ForegroundColor Yellow
         Write-Host "1. Download the LTS version"
@@ -72,11 +72,11 @@ switch ($choice) {
         Write-Host "Checking for winget..." -ForegroundColor Green
         try {
             winget --version >$null 2>&1
-            Write-Host "✓ winget found. Installing Node.js..." -ForegroundColor Green
+            Write-Host "[OK] winget found. Installing Node.js..." -ForegroundColor Green
             Write-Host ""
             winget install OpenJS.NodeJS -e
             Write-Host ""
-            Write-Host "Installation complete! Verifying..." -ForegroundColor Green
+            Write-Host "Installation complete. Verifying..." -ForegroundColor Green
             node --version
             npm --version
         } catch {
@@ -88,11 +88,11 @@ switch ($choice) {
         Write-Host "Checking for Chocolatey..." -ForegroundColor Green
         try {
             choco --version >$null 2>&1
-            Write-Host "✓ Chocolatey found. Installing Node.js..." -ForegroundColor Green
+            Write-Host "[OK] Chocolatey found. Installing Node.js..." -ForegroundColor Green
             Write-Host ""
             choco install nodejs -y
             Write-Host ""
-            Write-Host "Installation complete! Verifying..." -ForegroundColor Green
+            Write-Host "Installation complete. Verifying..." -ForegroundColor Green
             node --version
             npm --version
         } catch {
@@ -104,7 +104,7 @@ switch ($choice) {
         Write-Host "Opening download page..." -ForegroundColor Green
         Start-Process "https://nodejs.org/"
         Write-Host ""
-        Write-Host "✓ Browser opened to https://nodejs.org/" -ForegroundColor Green
+        Write-Host "[OK] Browser opened to https://nodejs.org/" -ForegroundColor Green
         Write-Host ""
         Write-Host "Steps:" -ForegroundColor Yellow
         Write-Host "1. Download the LTS version"

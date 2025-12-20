@@ -66,7 +66,7 @@ export default function ManualUpload() {
 					</div>
 
 					<div>
-						<label className="block text-sm font-medium text-gray-700 mb-2">Cohort Academic Year (Start Year)</label>
+						<label className="block text-sm font-medium text-gray-700 mb-2">School Year (Start Year)</label>
 						<input type="number" value={academicYear} onChange={(e) => setAcademicYear(parseInt(e.target.value))} className="w-full px-3 py-2 border rounded" />
 					</div>
 
@@ -149,7 +149,7 @@ export default function ManualUpload() {
 										<th className="px-3 py-2 text-left">ID</th>
 										<th className="px-3 py-2 text-left">Filename</th>
 										<th className="px-3 py-2 text-left">Uploaded By</th>
-										<th className="px-3 py-2 text-left">Cohort AY</th>
+											<th className="px-3 py-2 text-left">School Year</th>
 										<th className="px-3 py-2 text-left">Semester</th>
 										<th className="px-3 py-2 text-left">Status</th>
 										<th className="px-3 py-2 text-left">Uploaded At</th>

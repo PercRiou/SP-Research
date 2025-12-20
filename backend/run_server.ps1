@@ -1,7 +1,8 @@
 param(
   [int]$Port = 8000,
   [string]$HostName = "127.0.0.1",
-  [switch]$Reload
+  [switch]$Reload,
+  [string]$PythonPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,28 +10,31 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $appDir = $PSScriptRoot
 
-$python = $env:PYTHON
+$python = $PythonPath
+if ([string]::IsNullOrWhiteSpace($python)) {
+  $python = $env:PYTHON
+}
 if ([string]::IsNullOrWhiteSpace($python)) {
   $python = "python"
 }
 
-$args = @(
+$uvicornArgs = @(
   "-m", "uvicorn",
   "app.main:app",
-  "--app-dir", $appDir,-
+  "--app-dir", $appDir,
   "--host", $HostName,
   "--port", $Port
 )
 
 if ($Reload) {
-  $args += "--reload"
+  $uvicornArgs += "--reload"
 }
 
 Write-Host "Starting backend on http://${HostName}:${Port} (app-dir: $appDir)" -ForegroundColor Cyan
 Write-Host "Run it like this:" -ForegroundColor DarkGray
 Write-Host "  From repo root: .\backend\run_server.ps1 -Port $Port -HostName $HostName" -ForegroundColor DarkGray
 Write-Host "  From backend folder: .\run_server.ps1 -Port $Port -HostName $HostName" -ForegroundColor DarkGray
-Write-Host "If python isn't found, set env var PYTHON to your interpreter path (example: `$env:PYTHON='C:/Python314/python.exe')." -ForegroundColor DarkGray
+Write-Host "If python isn't found, set env var PYTHON or pass -PythonPath (example: -PythonPath 'C:\\Users\\Admin\\.conda\\envs\\sp-research\\python.exe')." -ForegroundColor DarkGray
 
 # Check if port is already in use (Windows)
 try {
@@ -51,4 +55,4 @@ if ($listener) {
   exit 1
 }
 
-& $python @args
+& $python @uvicornArgs

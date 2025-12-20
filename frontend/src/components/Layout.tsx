@@ -66,6 +66,7 @@ export default function Layout() {
             <NavItem to="/professors" icon={Users} label="Professors" />
             <NavItem to="/rooms" icon={Settings} label="Rooms" />
             <NavItem to="/courses" icon={BookOpen} label="Courses" />
+            <NavItem to="/offerings" icon={FileText} label="Course Offerings" />
             <NavItem to="/curriculum" icon={FileText} label="Curriculum" />
             <NavItem to="/timeslots" icon={Clock} label="Timeslots" />
 

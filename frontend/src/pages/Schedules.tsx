@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { RefreshCw, ChevronDown, ChevronRight, Trash2, Building2, GraduationCap, FileText } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import {
 	courseAPI,
 	curriculumAPI,
+	custodianAPI,
 	departmentAPI,
 	offeringAPI,
 	professorAPI,
@@ -21,10 +23,12 @@ type ScheduleRow = {
 	academic_year_pair: string
 	course_code: string
 	course_name: string
+	expected_students: number | null
 	units: number | null
 	section: string
 	professor: string
 	room: string
+	custodian: string
 	day_of_week: string
 	start_time: string
 	end_time: string
@@ -59,6 +63,7 @@ export default function Schedules() {
 	const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
 	const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
 	const [roomsById, setRoomsById] = useState<Record<number, any>>({})
+	const [custodiansById, setCustodiansById] = useState<Record<number, any>>({})
 	const [coursesById, setCoursesById] = useState<Record<number, any>>({})
 	const [curriculaById, setCurriculaById] = useState<Record<number, any>>({})
 	const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
@@ -79,10 +84,11 @@ export default function Schedules() {
 		try {
 			setLookupsError('')
 			setLookupsLoaded(false)
-			const [deps, profs, rooms, courses, curr, offs, runs] = await Promise.all([
+			const [deps, profs, rooms, custodians, courses, curr, offs, runs] = await Promise.all([
 				departmentAPI.list(0, 500),
 				professorAPI.list(0, 5000),
 				roomAPI.list(0, 5000),
+				custodianAPI.list(0, 5000),
 				courseAPI.list(0, 5000),
 				curriculumAPI.list(0, 5000),
 				offeringAPI.list(0, 10000),
@@ -92,6 +98,7 @@ export default function Schedules() {
 			const depList = normalizeList(deps)
 			const profList = normalizeList(profs)
 			const roomList = normalizeList(rooms)
+			const custodianList = normalizeList(custodians)
 			const courseList = normalizeList(courses)
 			const currList = normalizeList(curr)
 			const offList = normalizeList(offs)
@@ -100,6 +107,7 @@ export default function Schedules() {
 			setDepartmentsById(Object.fromEntries(depList.map((d: any) => [d.id, d])))
 			setProfessorsById(Object.fromEntries(profList.map((p: any) => [p.id, p])))
 			setRoomsById(Object.fromEntries(roomList.map((r: any) => [r.id, r])))
+			setCustodiansById(Object.fromEntries(custodianList.map((c: any) => [c.id, c])))
 			setCoursesById(Object.fromEntries(courseList.map((c: any) => [c.id, c])))
 			setCurriculaById(Object.fromEntries(currList.map((c: any) => [c.id, c])))
 			// Offerings are not mapped in endpoints.ts, so support both offering_id and id
@@ -172,6 +180,7 @@ export default function Schedules() {
 			const curriculum = offering ? curriculaById[offering.curriculum_version_id] : null
 			const department = curriculum ? departmentsById[curriculum.department_id] : null
 			const room = roomsById[s.room_id]
+			const custodian = room?.custodian_id ? custodiansById[room.custodian_id] : null
 			const solverRun = s.solver_run_id ? solverRunsById[s.solver_run_id] : null
 
 			const deptLabel = department
@@ -185,9 +194,13 @@ export default function Schedules() {
 			const section = offering?.section_id ?? ''
 			const profName = professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`
 			const roomCode = room?.room_code ?? `ROOM#${s.room_id}`
+			const custodianName = custodian
+				? `${custodian.first_name ?? ''} ${custodian.last_name ?? ''}`.trim() || `CUST#${room?.custodian_id}`
+				: 'Unassigned'
 			const solverType = solverRun?.solver_type ?? null
 			const ay = offering?.academic_year ?? null
 			const academicYearPair = ay != null ? `${ay}-${ay + 1}` : '-'
+			const expectedStudents = (offering as any)?.expected_student_count ?? null
 
 			return {
 				id: s.schedule_id,
@@ -199,10 +212,12 @@ export default function Schedules() {
 				academic_year_pair: academicYearPair,
 				course_code: courseCode,
 				course_name: courseName,
+				expected_students: expectedStudents != null ? Number(expectedStudents) : null,
 				units,
 				section,
 				professor: profName,
 				room: roomCode,
+				custodian: custodianName,
 				day_of_week: s.day_of_week,
 				start_time: s.start_time,
 				end_time: s.end_time,
@@ -213,72 +228,150 @@ export default function Schedules() {
 				created_at: s.created_at,
 			}
 		})
-	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, curriculaById, departmentsById, roomsById, solverRunsById])
+	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, curriculaById, departmentsById, roomsById, custodiansById, solverRunsById])
 
 	const columns: Column<ScheduleRow>[] = [
-		{ header: 'Course', key: 'course_code', width: '130px' },
+		{ header: 'Course', key: 'course_code', width: '120px' },
 		{ header: 'Course Name', key: 'course_name' },
-		{ header: 'Units', key: 'units', width: '80px', render: (v) => (v ?? '-') },
-		{ header: 'Section', key: 'section', width: '90px', render: (v) => (v ? String(v) : '-') },
-		{ header: 'Professor', key: 'professor', width: '180px' },
-		{ header: 'Room', key: 'room', width: '90px' },
-		{ header: 'Cohort AY', key: 'academic_year_pair', width: '120px' },
-		{ header: 'Sem', key: 'semester', width: '70px', render: (v) => (v ?? '-') },
-		{ header: 'Day', key: 'day_of_week', width: '110px' },
-		{ header: 'Start', key: 'start_time', width: '110px' },
-		{ header: 'End', key: 'end_time', width: '110px' },
-		{ header: 'Type', key: 'meeting_type', width: '100px' },
-		{ header: 'Source', key: 'schedule_source', width: '110px' },
-		{ 
-			header: 'Solver', 
-			key: 'solver_type', 
-			width: '90px', 
-			render: (v, row) => {
-				if (!v) return row.schedule_source === 'manual' ? 'Manual' : '-'
-				return v === 'asp' ? 'ASP' : v === 'lp' ? 'LP' : String(v).toUpperCase()
-			}
-		},
-		{ header: 'Run', key: 'solver_run_id', width: '80px', render: (v, row) => (row.schedule_source === 'manual' ? '-' : (v ?? '-')) },
+		{ header: 'Section', key: 'section', width: '80px', render: (v) => (v ? String(v) : '-') },
+		{ header: 'Expected', key: 'expected_students', width: '90px', render: (v) => (v != null ? String(v) : '-') },
+		{ header: 'Professor', key: 'professor', width: '160px' },
+		{ header: 'Room', key: 'room', width: '80px' },
+		{ header: 'Custodian', key: 'custodian', width: '160px' },
+		{ header: 'Day', key: 'day_of_week', width: '100px' },
+		{ header: 'Time', key: 'start_time', width: '140px', render: (_, row) => `${row.start_time} - ${row.end_time}` },
+		{ header: 'Type', key: 'meeting_type', width: '90px', render: (v) => v === 'lecture' ? 'Lec' : v === 'lab' ? 'Lab' : String(v) },
 	]
 
+	const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+
+	type VersionGroup = {
+		key: string
+		version_label: string
+		solver_run_id: number | null
+		items: ScheduleRow[]
+	}
+	type YearGroup = {
+		key: string
+		year_level: number | null
+		versions: VersionGroup[]
+	}
+	type DepartmentGroup = {
+		key: string
+		department: string
+		years: YearGroup[]
+	}
+
 	const grouped = useMemo(() => {
-		const map = new Map<string, { department: string; year_level: number | null; items: ScheduleRow[] }>()
+		// Department first → Year Level → Schedule Version (manual / run)
+		const deptMap = new Map<string, Map<string, Map<string, VersionGroup>>>()
+
 		for (const s of schedules) {
 			const dept = s.department || 'Unknown Department'
 			const year = s.year_level ?? null
-			const key = `${dept}||${year ?? 'NA'}`
-			if (!map.has(key)) map.set(key, { department: dept, year_level: year, items: [] })
-			map.get(key)!.items.push(s)
+			const yearKey = year == null ? 'NA' : String(year)
+			const versionLabel = s.schedule_source === 'manual' || !s.solver_run_id ? 'Manual' : `Run #${s.solver_run_id}`
+			const versionKey = versionLabel
+
+			if (!deptMap.has(dept)) deptMap.set(dept, new Map())
+			const yearMap = deptMap.get(dept)!
+			if (!yearMap.has(yearKey)) yearMap.set(yearKey, new Map())
+			const versionMap = yearMap.get(yearKey)!
+			if (!versionMap.has(versionKey)) {
+				versionMap.set(versionKey, {
+					key: `ver::${dept}||${yearKey}||${versionKey}`,
+					version_label: versionLabel,
+					solver_run_id: s.solver_run_id ?? null,
+					items: [],
+				})
+			}
+			versionMap.get(versionKey)!.items.push(s)
 		}
-		const arr = Array.from(map.values())
-		arr.sort((a, b) => {
-			if (a.department !== b.department) return a.department.localeCompare(b.department)
-			return (a.year_level ?? 999) - (b.year_level ?? 999)
-		})
-		return arr
+
+		const departments: DepartmentGroup[] = []
+		for (const [dept, yearMap] of deptMap.entries()) {
+			const years: YearGroup[] = []
+			for (const [yearKey, versionMap] of yearMap.entries()) {
+				const versions = Array.from(versionMap.values())
+				versions.sort((a, b) => {
+					// Solver runs first (higher id first), manual last
+					const aRun = a.solver_run_id ?? -1
+					const bRun = b.solver_run_id ?? -1
+					if (aRun !== bRun) return bRun - aRun
+					return a.version_label.localeCompare(b.version_label)
+				})
+
+				years.push({
+					key: `year::${dept}||${yearKey}`,
+					year_level: yearKey === 'NA' ? null : Number(yearKey),
+					versions,
+				})
+			}
+			years.sort((a, b) => (a.year_level ?? 999) - (b.year_level ?? 999))
+			departments.push({ key: `dept::${dept}`, department: dept, years })
+		}
+		departments.sort((a, b) => a.department.localeCompare(b.department))
+		return departments
 	}, [schedules])
+
+	const toggleGroup = (key: string) => {
+		setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+	}
+
+	const deleteVersion = async (runId: number) => {
+		if (!window.confirm(`Delete solver run #${runId} and all its generated schedules?`)) return
+		try {
+			setIsLoading(true)
+			await schedulerAPI.deleteRun(runId)
+			// If the user was filtering by this run, fall back.
+			if (String(runId) === String(scheduleFilter)) {
+				setScheduleFilter('latest')
+			}
+			await loadAll()
+		} catch (err: any) {
+			const message = err?.response?.data?.detail || 'Failed to delete solver run'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
 
 	return (
 		<div className="space-y-6">
+			{/* Header Card with Filter and Refresh */}
 			<div className="card">
 				<div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
-					<div className="font-semibold">📅 View Schedules</div>
 					<div className="flex items-center gap-2">
-						<label className="text-sm text-gray-700">Filter</label>
-						<select
-							value={scheduleFilter}
-							onChange={(e) => setScheduleFilter(e.target.value)}
-							className="px-3 py-2 border border-gray-300 rounded-lg"
+						<span className="text-2xl">📅</span>
+						<h2 className="text-xl font-bold">View Schedules</h2>
+					</div>
+					<div className="flex items-center gap-3">
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700">Filter:</label>
+							<select
+								value={scheduleFilter}
+								onChange={(e) => setScheduleFilter(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+							>
+								<option value="latest">Latest Run</option>
+								<option value="all">All Schedules</option>
+								<option value="manual">Manual Only</option>
+								{runOptions.map((r: any) => (
+									<option key={r.id} value={String(r.id)}>
+										Run #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
+									</option>
+								))}
+							</select>
+						</div>
+						<button
+							type="button"
+							onClick={() => void loadAll()}
+							disabled={isLoading}
+							className="btn btn-secondary flex items-center gap-2"
 						>
-							<option value="latest">Latest Run</option>
-							<option value="all">All Schedules</option>
-							<option value="manual">Manual Only</option>
-							{runOptions.map((r: any) => (
-								<option key={r.id} value={String(r.id)}>
-									Run #{r.id} — {(r.solver_type || '').toUpperCase()} — {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'} (Sem {r.semester ?? '-'})
-								</option>
-							))}
-						</select>
+							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
+							Refresh
+						</button>
 					</div>
 				</div>
 			</div>
@@ -295,17 +388,122 @@ export default function Schedules() {
 			)}
 
 			{grouped.length === 0 ? (
-				<DataTable title="Schedules" data={[]} columns={columns} isLoading={isLoading} />
+				<div className="card text-center py-12">
+					<div className="text-6xl mb-4">📭</div>
+					<h3 className="text-xl font-semibold text-gray-700 mb-2">No Schedules Found</h3>
+					<p className="text-gray-500">
+						{scheduleFilter === 'latest' && runOptions.length === 0
+							? 'No solver runs have been executed yet. Go to the Scheduler page to generate schedules.'
+							: scheduleFilter === 'manual'
+							? 'No manual schedules have been uploaded yet.'
+							: 'No schedules match the current filter.'}
+					</p>
+				</div>
 			) : (
-				grouped.map((g) => (
-					<DataTable
-						key={`${g.department}-${g.year_level ?? 'NA'}`}
-						title={`📅 ${g.department} — Year ${g.year_level ?? 'N/A'}`}
-						data={g.items}
-						columns={columns}
-						isLoading={isLoading || !lookupsLoaded}
-					/>
-				))
+				grouped.map((dept) => {
+					const deptExpanded = expandedGroups[dept.key] ?? true
+					const totalItems = dept.years.reduce((sum, yr) => sum + yr.versions.reduce((s, v) => s + v.items.length, 0), 0)
+					return (
+						<div key={dept.key} className="card border-l-4 border-l-blue-500">
+							{/* Department Header */}
+							<button
+								type="button"
+								onClick={() => toggleGroup(dept.key)}
+								className="w-full text-left"
+							>
+								<div className="flex items-center justify-between gap-3">
+									<div className="flex items-center gap-3">
+										{deptExpanded ? <ChevronDown size={20} className="text-gray-500" /> : <ChevronRight size={20} className="text-gray-500" />}
+										<Building2 size={24} className="text-blue-600" />
+										<div>
+											<div className="text-lg font-bold text-gray-800">{dept.department}</div>
+											<div className="text-sm text-gray-500">
+												{dept.years.length} year level(s) • {totalItems} schedule(s)
+											</div>
+										</div>
+									</div>
+								</div>
+							</button>
+
+							{deptExpanded && (
+								<div className="mt-4 ml-6 space-y-4">
+									{dept.years.map((yr) => {
+										const yrExpanded = expandedGroups[yr.key] ?? true
+										const yrItems = yr.versions.reduce((s, v) => s + v.items.length, 0)
+										return (
+											<div key={yr.key} className="border-l-2 border-l-purple-300 pl-4">
+												{/* Year Level Header */}
+												<button
+													type="button"
+													onClick={() => toggleGroup(yr.key)}
+													className="w-full text-left mb-3"
+												>
+													<div className="flex items-center gap-2">
+														{yrExpanded ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
+														<GraduationCap size={18} className="text-purple-600" />
+														<span className="font-semibold text-gray-700">
+															Year {yr.year_level ?? 'N/A'}
+														</span>
+														<span className="text-sm text-gray-500">({yrItems} schedules)</span>
+													</div>
+												</button>
+
+												{yrExpanded && (
+													<div className="space-y-3">
+														{yr.versions.map((ver) => {
+															const verExpanded = !!expandedGroups[ver.key]
+															const isManual = ver.solver_run_id == null
+															return (
+																<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
+																	{/* Version Header */}
+																	<div className="p-3 flex items-center justify-between">
+																		<button
+																			type="button"
+																			onClick={() => toggleGroup(ver.key)}
+																			className="flex items-center gap-2 text-left"
+																		>
+																			{verExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+																			<FileText size={16} className={isManual ? 'text-green-600' : 'text-gray-600'} />
+																			<span className="font-medium">{ver.version_label}</span>
+																			<span className="text-sm text-gray-500">({ver.items.length} items)</span>
+																		</button>
+																		<div className="flex items-center gap-2">
+																			{!isManual && (
+																				<button
+																					type="button"
+																					className="btn btn-sm text-red-600 hover:bg-red-100 flex items-center gap-1 px-2 py-1 rounded"
+																					onClick={() => void deleteVersion(ver.solver_run_id as number)}
+																				>
+																					<Trash2 size={14} />
+																					Delete
+																				</button>
+																			)}
+																		</div>
+																	</div>
+
+																	{verExpanded && (
+																		<div className="border-t border-gray-200">
+																			<DataTable
+																				title={undefined}
+																				data={ver.items}
+																				columns={columns}
+																				isLoading={isLoading || !lookupsLoaded}
+																			/>
+																		</div>
+																	)}
+																</div>
+															)
+														})}
+													</div>
+												)}
+											</div>
+										)
+									})}
+								</div>
+							)}
+						</div>
+					)
+				})
 			)}
 		</div>
 	)

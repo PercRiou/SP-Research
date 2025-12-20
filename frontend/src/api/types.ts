@@ -108,12 +108,13 @@ export interface CourseDepartment {
 export interface CourseOffering {
   id: number
   course_id: number
-  professor_id: number
+  professor_id?: number | null
+  is_professor_locked?: boolean
   curriculum_version_id?: number
   academic_year: number
   semester: number
   section_id: string
-  expected_student_count: number
+  expected_student_count?: number | null
   created_at: string
   updated_at: string
 }
@@ -225,11 +226,11 @@ export interface CreateCurriculumRequest {
 
 export interface CreateCourseOfferingRequest {
   course_id: number
-  professor_id: number
+  professor_id?: number | null
   academic_year: number
   semester: number
   section_id: string
-  expected_student_count: number
+  expected_student_count?: number | null
 }
 
 export interface CreateViolationRuleRequest {

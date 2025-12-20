@@ -4,14 +4,33 @@ FastAPI main application with route setup
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+import logging
 import os
-from dotenv import load_dotenv
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    def load_dotenv(*args, **kwargs):  # type: ignore
+        return False
 
 from app.database import get_db, engine, Base
 from app import models
 from app.database import SessionLocal
 
-load_dotenv()
+logger = logging.getLogger(__name__)
+
+try:
+    backend_dir = Path(__file__).resolve().parents[1]
+    candidates = [Path.cwd() / ".env", backend_dir / ".env"]
+    for env_path in candidates:
+        if env_path.exists():
+            load_dotenv(env_path)
+            break
+    else:
+        load_dotenv()
+except Exception:
+    load_dotenv()
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -100,6 +119,13 @@ def _ensure_violation_rules_on_startup() -> None:
                 db.add(models.ViolationRule(**rule_data))
 
         db.commit()
+    except Exception as exc:
+        # If the DB isn't up yet (or schema isn't applied), don't crash the whole API.
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        logger.warning("Skipping violation rule upsert on startup: %s", exc)
     finally:
         db.close()
 

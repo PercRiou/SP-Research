@@ -674,8 +674,10 @@ export const offeringAPI = {
     const { data } = await axiosInstance.get(`/offerings/${id}`)
     return data
   },
-  create: async (payload: Partial<CourseOffering>) => {
-    const { data } = await axiosInstance.post('/offerings', payload)
+  create: async (payload: Partial<CourseOffering>, options?: { auto_split?: boolean }) => {
+    const { data } = await axiosInstance.post('/offerings', payload, {
+      params: options?.auto_split ? { auto_split: true } : undefined,
+    })
     return data
   },
   update: async (id: number, payload: Partial<CourseOffering>) => {
@@ -818,6 +820,22 @@ export const schedulerAPI = {
   },
   deleteRun: async (run_id: number) => {
     await axiosInstance.delete(`/scheduler/runs/${run_id}`)
+  },
+  cancelRun: async (run_id: number) => {
+    const { data } = await axiosInstance.post(`/scheduler/runs/${run_id}/cancel`)
+    return {
+      id: data.solver_run_id,
+      academic_year: data.academic_year,
+      semester: data.semester,
+      solver_type: data.solver_type,
+      status: data.status,
+      solver_time_seconds: data.solver_time_seconds,
+      total_violations: data.total_violations,
+      total_penalty_points: data.total_penalty_points,
+      error_message: data.error_message,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
   },
   getSchedules: async (run_id: number) => {
     const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/schedules`)

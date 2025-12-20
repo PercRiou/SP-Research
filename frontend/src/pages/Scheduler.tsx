@@ -238,6 +238,24 @@ export default function Scheduler() {
     }
   }
 
+  const handleCancelRun = async () => {
+    if (!currentRun?.id) return
+    if (!window.confirm('Cancel the running solver?')) return
+
+    try {
+      setIsLoading(true)
+      const updated = await schedulerAPI.cancelRun(currentRun.id)
+      setCurrentRun(updated)
+      setRuns(runs.map((r) => (r.id === updated.id ? updated : r)))
+      addNotification('success', 'Solver run cancelled')
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to cancel solver run'
+      addNotification('error', message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="card">
@@ -250,7 +268,8 @@ export default function Scheduler() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Cohort Academic Year (Start Year)
+                {/* Additional comments can be added here */}
+                School Year (Start Year)
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -294,7 +313,7 @@ export default function Scheduler() {
             <div className="flex items-end">
               <button
                 onClick={handleTriggerSolver}
-                disabled={isLoading}
+                disabled={isLoading || currentRun?.status === 'running'}
                 className="w-full btn btn-primary flex items-center justify-center gap-2"
               >
                 <Play size={18} />
@@ -302,6 +321,18 @@ export default function Scheduler() {
               </button>
             </div>
           </div>
+
+          {currentRun?.status === 'running' && (
+            <div className="flex justify-end">
+              <button
+                onClick={handleCancelRun}
+                disabled={isLoading}
+                className="btn btn-secondary"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
@@ -328,7 +359,7 @@ export default function Scheduler() {
                 <thead className="bg-gray-100">
                   <tr>
                     <th className="px-4 py-2 text-left">ID</th>
-                    <th className="px-4 py-2 text-left">Cohort AY</th>
+                    <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
                     <th className="px-4 py-2 text-left">Solver</th>
                     <th className="px-4 py-2 text-left">Status</th>
@@ -529,8 +560,6 @@ function SolverBadge({ type }: { type?: string }) {
     </span>
   )
 }
-
-// Helper component for status badge
 function StatusBadge({ status }: { status: string }) {
   const statusConfig: Record<string, { bg: string; text: string }> = {
     pending: { bg: 'bg-yellow-100', text: 'text-yellow-800' },

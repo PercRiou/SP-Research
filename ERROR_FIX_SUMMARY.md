@@ -23,6 +23,46 @@ python -m app.manage_db --apply-schema --path ../../database/schema.sql
 
 If you prefer, set `DB_PASSWORD` in `backend/.env` without a leading `@` to avoid encoding.
 
+---
+
+## 🌐 Backend GET / Connection errors (applied)
+
+If you previously saw frontend “GET error”, `ERR_CONNECTION_REFUSED`, or the API not responding, the most common root cause is: **the backend process crashed during startup** (often because MySQL/schema isn’t ready).
+
+- **Files changed**: `backend/app/main.py`
+- **Summary**:
+	- Made `.env` loading more robust when running from repo root with `--app-dir .\\backend`.
+	- Prevented the backend from crashing if the startup “ensure violation rules” step can’t reach MySQL yet (it now logs a warning instead of stopping the API).
+- **Verify**:
+	1. Start the backend (choose one):
+
+```powershell
+# Option A: from repo root
+python -m uvicorn app.main:app --app-dir ".\\backend" --host 127.0.0.1 --port 8000
+
+# Option B: from backend/
+cd backend
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+	2. Open these in a browser:
+		 - `http://localhost:8000/health` (should return `{ "status": "ok" }`)
+		 - `http://localhost:8000/docs`
+
+	3. Test a basic GET endpoint:
+		 - `http://localhost:8000/api/departments`
+
+If the server is running but GET endpoints return `500`, the cause is usually MySQL credentials/schema/data. Apply schema and reseed:
+
+```powershell
+mysql -u root -p < .\\database\\schema.sql
+
+cd backend
+python seed_database.py
+```
+
+For a consolidated troubleshooting checklist, see `BACKEND_GET_ERROR_FIXES.md`.
+
 | **Code Type Errors** | 0 ✅ |
 | **Dependency Errors** | 408 ⏳ |
 

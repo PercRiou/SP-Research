@@ -22,6 +22,26 @@ A comprehensive academic course scheduling system with MySQL database, FastAPI b
 
 ## ⚡ Quick Start (5 minutes)
 
+### Windows: One-script setup (recommended for new users)
+
+From the repo root, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1
+```
+
+By default, the script tries to use the Conda env `sp-research` (and falls back to `.venv` if Conda is not available).
+
+More details: see **[SETUP_WINDOWS_GUIDE.md](SETUP_WINDOWS_GUIDE.md)**.
+
+If you have PowerShell 7 installed, `pwsh` also works.
+
+Optional (requires MySQL installed and running):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1 -ApplySchema -Seed
+```
+
 ### Backend
 ```bash
 cd backend
@@ -31,6 +51,18 @@ python seed_database.py
 python -m uvicorn app.main:app --reload
 ```
 → API available at `http://localhost:8000/docs`
+
+Recommended start command from the repo root (keeps paths consistent on Windows):
+
+```powershell
+conda run -n sp-research python -m uvicorn app.main:app --app-dir ".\backend" --host 127.0.0.1 --port 8000
+```
+
+Or use the provided script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\backend\run_server.ps1
+```
 
 ### Frontend
 ```bash
@@ -70,6 +102,7 @@ C:\Users\Admin\.conda\envs\sp-research\python.exe -m uvicorn app.main:app --app-
 ## 📖 Essential Documentation
 
 **Start Here**:
+- **[WHAT_TO_INSTALL.md](WHAT_TO_INSTALL.md)** - What you need to install (Node.js, MySQL, Python)
 - **[QUICKSTART.md](QUICKSTART.md)** - Backend 5-minute setup
 - **[FRONTEND_SETUP.md](FRONTEND_SETUP.md)** - Frontend installation & development
 - **[INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md)** - Frontend-backend integration & solver architecture

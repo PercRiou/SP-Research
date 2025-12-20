@@ -6,14 +6,16 @@ import os
 import subprocess
 import json
 import tempfile
+import math
 from pathlib import Path
 from datetime import datetime, date as dt_date, time as dt_time
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.database import SessionLocal
 from app import models, schemas
 from app.validators import ScheduleValidator
 from app.utils.solver_mapping import get_course_code_from_item, get_room_code_from_item, parse_time_range
@@ -89,16 +91,19 @@ def _term_start_date(academic_year: int, semester: int) -> dt_date:
 
 
 def _query_offerings_for_term(db: Session, *, academic_year: int, semester: int) -> list[models.CourseOffering]:
-    """Offerings for the requested AY/semester whose curriculum version is active."""
-    term_start = _term_start_date(academic_year, semester)
+    """Offerings for the requested academic year and semester.
+
+    Note: We intentionally do NOT filter by CurriculumVersion.active_from/active_until here.
+    A course offering already pins the applicable curriculum version (cohort-specific).
+    Older curriculum versions may be marked inactive once the final cohort graduates, but
+    solver runs for historical terms should still be able to schedule the offerings that
+    exist in that term.
+    """
     return (
         db.query(models.CourseOffering)
-        .join(models.CurriculumVersion, models.CourseOffering.curriculum_version_id == models.CurriculumVersion.curriculum_version_id)
         .filter(
             models.CourseOffering.academic_year == academic_year,
             models.CourseOffering.semester == semester,
-            models.CurriculumVersion.active_from <= term_start,
-            (models.CurriculumVersion.active_until == None) | (models.CurriculumVersion.active_until >= term_start),  # noqa: E711
         )
         .all()
     )
@@ -183,6 +188,173 @@ def _validate_oversize_requires_multiple_sections(db: Session, offerings: list[m
                 break
 
     return errors
+
+
+def _compute_capacity_limits(db: Session) -> tuple[int, int]:
+    rooms = db.query(models.Room).all()
+    if not rooms:
+        return 0, 0
+    max_any_capacity = max(int(r.capacity or 0) for r in rooms)
+    max_lab_capacity = max((int(r.capacity or 0) for r in rooms if bool(r.is_lab)), default=0)
+    return max_any_capacity, max_lab_capacity
+
+
+def _default_expected_students(
+    *,
+    course: models.Course | None,
+    max_any_capacity: int,
+    max_lab_capacity: int,
+) -> int:
+    """Best-effort default when expected_student_count is missing.
+
+    We keep it conservative so it doesn't accidentally exceed feasible room capacities.
+    """
+    if max_any_capacity <= 0:
+        return 0
+
+    has_lab = bool(course and int(getattr(course, "lab_hours", 0) or 0) > 0)
+    limit = max_lab_capacity if has_lab else max_any_capacity
+    if limit <= 0:
+        return 0
+
+    # Heuristic: default class size by year level, capped to room feasibility.
+    year_level = int(getattr(course, "year_level", 0) or 0) if course else 0
+    if year_level <= 1:
+        base = 40
+    elif year_level == 2:
+        base = 35
+    elif year_level == 3:
+        base = 30
+    else:
+        base = 25
+    return int(min(base, limit))
+
+
+def _generate_next_section_id(*, existing: set[str], base: str) -> str:
+    """Generate a short, unique section_id within 10 chars.
+
+    Tries numeric suffix based on the original section first (e.g., A -> A1, BSCS1A -> BSCS1A1),
+    then falls back to single letters A..Z, then a longer numeric fallback.
+    """
+    base = (base or "S")
+    for n in range(1, 1000):
+        suffix = str(n)
+        trimmed = base[: max(1, 10 - len(suffix))]
+        candidate = f"{trimmed}{suffix}"
+        if candidate not in existing and len(candidate) <= 10:
+            return candidate
+
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for ch in letters:
+        if ch not in existing:
+            return ch
+
+    # Extremely unlikely; last-resort deterministic value.
+    candidate = (base[:9] + "X") if len(base) >= 9 else (base + "X")
+    if len(candidate) > 10:
+        candidate = candidate[:10]
+    return candidate
+
+
+def _auto_fix_expected_and_split_oversize_offerings(
+    db: Session,
+    *,
+    offerings: list[models.CourseOffering],
+) -> int:
+    """Ensure offerings have expected_student_count and split oversize offerings into multiple sections.
+
+    Rule:
+    - If expected_student_count is missing/<=0, fill with a conservative default.
+    - If expected_student_count exceeds feasible max capacity (lab-aware), split the offering into
+      N offerings (new section_ids) so each section <= capacity.
+
+    Returns the number of new offerings created.
+    """
+    if not offerings:
+        return 0
+
+    max_any_capacity, max_lab_capacity = _compute_capacity_limits(db)
+    if max_any_capacity <= 0:
+        return 0
+
+    # Build quick lookup of existing section ids per (course_id, year, semester)
+    existing_by_term_course: dict[tuple[int, int, int], set[str]] = {}
+    for off in offerings:
+        key = (int(off.course_id), int(off.academic_year), int(off.semester))
+        existing_by_term_course.setdefault(key, set()).add(str(off.section_id))
+
+    created = 0
+    for off in offerings:
+        course = off.course
+        has_lab = bool(course and int(getattr(course, "lab_hours", 0) or 0) > 0)
+        capacity_limit = max_lab_capacity if has_lab else max_any_capacity
+
+        # If we have lab offerings but no lab rooms, keep behavior as a clear failure later.
+        if has_lab and capacity_limit <= 0:
+            continue
+
+        expected = int(getattr(off, "expected_student_count", 0) or 0)
+        if expected <= 0:
+            expected = _default_expected_students(
+                course=course,
+                max_any_capacity=max_any_capacity,
+                max_lab_capacity=max_lab_capacity,
+            )
+            if expected > 0:
+                off.expected_student_count = expected
+                db.add(off)
+
+        if expected <= 0 or capacity_limit <= 0 or expected <= capacity_limit:
+            continue
+
+        # Split into multiple sections.
+        sections_needed = int(math.ceil(expected / float(capacity_limit)))
+        if sections_needed <= 1:
+            continue
+
+        base_size = expected // sections_needed
+        remainder = expected % sections_needed
+        sizes = [base_size + (1 if i < remainder else 0) for i in range(sections_needed)]
+
+        term_course_key = (int(off.course_id), int(off.academic_year), int(off.semester))
+        existing = existing_by_term_course.setdefault(term_course_key, set())
+
+        # Update the original offering to the first size.
+        off.expected_student_count = int(sizes[0])
+        db.add(off)
+
+        base_section = str(off.section_id)
+        for idx in range(1, sections_needed):
+            new_section_id = _generate_next_section_id(existing=existing, base=base_section)
+            existing.add(new_section_id)
+
+            new_off = models.CourseOffering(
+                course_id=off.course_id,
+                professor_id=off.professor_id,
+                is_professor_locked=bool(getattr(off, "is_professor_locked", True)),
+                locked_lecture_room_id=None,
+                locked_lecture_timeslot_id=None,
+                locked_lab_room_id=None,
+                locked_lab_timeslot_id=None,
+                lecture_pattern=getattr(off, "lecture_pattern", None),
+                lab_pattern=getattr(off, "lab_pattern", None),
+                curriculum_version_id=off.curriculum_version_id,
+                academic_year=off.academic_year,
+                semester=off.semester,
+                section_id=new_section_id,
+                expected_student_count=int(sizes[idx]),
+                notes=getattr(off, "notes", None),
+            )
+            db.add(new_off)
+            created += 1
+
+    if created:
+        db.commit()
+    else:
+        # Commit expected_student_count fills if we changed any.
+        db.commit()
+
+    return created
 
 
 def _run_lp_solver_from_db(
@@ -669,10 +841,24 @@ def _run_asp_solver_from_db(
     academic_year: int,
     semester: int,
     solver_run: models.SolverRun,
+    time_limit_seconds: int = 60,
 ) -> models.SolverRun:
     import time as _time
 
     start = _time.time()
+
+    def _abort_if_cancelled() -> bool:
+        try:
+            fresh = db.query(models.SolverRun.status).filter(models.SolverRun.solver_run_id == solver_run.solver_run_id).first()
+            if not fresh:
+                return False
+            if fresh[0] != "running":
+                # Another request (cancel/delete) has changed the status.
+                return True
+        except Exception:
+            # If we can't check, don't abort silently.
+            return False
+        return False
 
     try:
         import clingo  # type: ignore
@@ -683,12 +869,18 @@ def _run_asp_solver_from_db(
         db.refresh(solver_run)
         return solver_run
 
+    if _abort_if_cancelled():
+        return solver_run
+
     offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
     if not offerings:
         solver_run.status = "failed"
         solver_run.error_message = "No course offerings found for this academic year/semester"
         db.commit()
         db.refresh(solver_run)
+        return solver_run
+
+    if _abort_if_cancelled():
         return solver_run
 
     rooms = db.query(models.Room).all()
@@ -698,6 +890,9 @@ def _run_asp_solver_from_db(
         solver_run.error_message = "Missing rooms or available timeslots to schedule."
         db.commit()
         db.refresh(solver_run)
+        return solver_run
+
+    if _abort_if_cancelled():
         return solver_run
 
     overlap_pairs = _build_overlapping_timeslot_pairs(timeslots)
@@ -817,6 +1012,9 @@ def _run_asp_solver_from_db(
         for ts_id in prefs:
             facts.append(f"pref({prof_id},{ts_id}).")
 
+    if _abort_if_cancelled():
+        return solver_run
+
     program = "\n".join(
         facts
         + [
@@ -864,7 +1062,9 @@ def _run_asp_solver_from_db(
         ]
     )
 
-    ctl = clingo.Control(["--warn=none"])
+    # Prevent ASP runs from hanging indefinitely.
+    # clingo's --time-limit is in seconds.
+    ctl = clingo.Control(["--warn=none", f"--time-limit={int(time_limit_seconds)}"])
     ctl.add("base", [], program)
     ctl.ground([("base", [])])
 
@@ -882,6 +1082,9 @@ def _run_asp_solver_from_db(
             ts_id = int(s.arguments[2].number)
             room_id = int(s.arguments[3].number)
             model_atoms.append((off_id, mtype, ts_id, room_id))
+
+    if _abort_if_cancelled():
+        return solver_run
 
     result = ctl.solve(on_model=_on_model)
     if not getattr(result, "satisfiable", False) or not model_atoms:
@@ -1019,6 +1222,7 @@ def trigger_solver_run(
     academic_year: int, 
     semester: int, 
     solver_type: str = "lp",
+    background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ):
     """
@@ -1069,17 +1273,80 @@ def trigger_solver_run(
     db.commit()
     db.refresh(solver_run)
     
-    # Update status to running
+    # Update status to running and dispatch in background so the request returns immediately.
     solver_run.status = "running"
     db.commit()
-    
+
+    def _run_in_background(run_id: int, year: int, sem: int, stype: str) -> None:
+        bg_db = SessionLocal()
+        try:
+            run = bg_db.query(models.SolverRun).filter(models.SolverRun.solver_run_id == run_id).first()
+            if not run:
+                return
+
+            # If already cancelled/failed/deleted, do nothing.
+            if run.status != "running":
+                return
+
+            # Reuse existing DB-driven solvers.
+            if stype == "lp":
+                _run_lp_solver_from_db(bg_db, academic_year=year, semester=sem, solver_run=run)
+            else:
+                _run_asp_solver_from_db(bg_db, academic_year=year, semester=sem, solver_run=run, time_limit_seconds=60)
+        except Exception as e:
+            try:
+                run = bg_db.query(models.SolverRun).filter(models.SolverRun.solver_run_id == run_id).first()
+                if run and run.status == "running":
+                    run.status = "failed"
+                    run.error_message = f"Solver execution crashed: {e}"
+                    bg_db.commit()
+            except Exception:
+                pass
+        finally:
+            try:
+                bg_db.close()
+            except Exception:
+                pass
+
+    # Use BackgroundTasks if provided (FastAPI will always provide it), fallback to sync if not.
+    if background_tasks is not None:
+        background_tasks.add_task(_run_in_background, solver_run.solver_run_id, academic_year, semester, solver_type)
+        db.refresh(solver_run)
+        return solver_run
+
+    # Fallback: synchronous execution (should rarely happen)
     try:
-        # Collect all required data
         offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
 
         if not offerings:
             available_years = [y for (y,) in db.query(models.CourseOffering.academic_year).distinct().order_by(models.CourseOffering.academic_year).all()]
-            hint = f" Available academic_year values in course_offerings: {available_years}" if available_years else ""
+            available_terms = [
+                {"academic_year": int(y), "semester": int(s)}
+                for (y, s) in db.query(models.CourseOffering.academic_year, models.CourseOffering.semester)
+                .distinct()
+                .order_by(models.CourseOffering.academic_year, models.CourseOffering.semester)
+                .all()
+            ]
+            available_semesters_for_year = [
+                int(s)
+                for (s,) in db.query(models.CourseOffering.semester)
+                .filter(models.CourseOffering.academic_year == academic_year)
+                .distinct()
+                .order_by(models.CourseOffering.semester)
+                .all()
+            ]
+
+            parts: list[str] = []
+            if available_years:
+                parts.append(f"Available academic_year values in course_offerings: {available_years}")
+            if available_semesters_for_year:
+                parts.append(
+                    f"Available semester values for academic_year={academic_year}: {available_semesters_for_year}"
+                )
+            if available_terms:
+                parts.append(f"Available (academic_year, semester) pairs: {available_terms}")
+
+            hint = (" " + " | ".join(parts)) if parts else ""
             solver_run.status = "failed"
             solver_run.error_message = "No course offerings found for this academic year/semester." + hint
             db.commit()
@@ -1097,6 +1364,13 @@ def trigger_solver_run(
             db.commit()
             db.refresh(solver_run)
             return solver_run
+
+        # Auto-repair: fill missing expected students and split oversize offerings into sections.
+        # This replaces the previous behavior of failing HC11 for oversized single-section offerings.
+        created_sections = _auto_fix_expected_and_split_oversize_offerings(db, offerings=offerings)
+        if created_sections:
+            # Reload after DB mutations so downstream logic sees the new offerings.
+            offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
 
         oversize_errors = _validate_oversize_requires_multiple_sections(db, offerings)
         if oversize_errors:
@@ -1132,6 +1406,7 @@ def trigger_solver_run(
                 academic_year=academic_year,
                 semester=semester,
                 solver_run=solver_run,
+                time_limit_seconds=60,
             )
 
         # Attempt to invoke the existing solver runner scripts
@@ -1515,15 +1790,27 @@ def trigger_solver_run(
         db.commit()
         db.refresh(solver_run)
         return solver_run
-    except Exception as e:
-        solver_run.status = "failed"
-        solver_run.error_message = f"{type(e).__name__}: {e}" if str(e) else f"{type(e).__name__}"
-        db.commit()
-        
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Solver execution failed: {solver_run.error_message}"
-        )
+
+
+@router.post("/runs/{solver_run_id}/cancel", response_model=schemas.SolverRunResponse)
+def cancel_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
+    """Cancel a running solver run.
+
+    Note: status enum does not include 'cancelled', so we mark it as 'failed' with a clear message.
+    Background solver execution will periodically check status and stop early.
+    """
+    run = db.query(models.SolverRun).filter(models.SolverRun.solver_run_id == solver_run_id).first()
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solver run not found")
+
+    if run.status in ("completed", "failed"):
+        return run
+
+    run.status = "failed"
+    run.error_message = "Cancelled by user."
+    db.commit()
+    db.refresh(run)
+    return run
 
 @router.get("/runs", response_model=List[schemas.SolverRunResponse])
 def list_solver_runs(
@@ -1654,7 +1941,12 @@ def get_solver_run_statistics(solver_run_id: int, db: Session = Depends(get_db))
 
 @router.delete("/runs/{solver_run_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
-    """Delete a solver run and all its generated schedules"""
+    """Delete a solver run and its generated schedules.
+
+    Important: In the schema, generated_schedules.solver_run_id uses ON DELETE SET NULL,
+    so deleting the run alone would leave schedules behind (they would still appear in
+    the View Schedules page). We explicitly delete the generated schedules for the run.
+    """
     run = db.query(models.SolverRun).filter(
         models.SolverRun.solver_run_id == solver_run_id
     ).first()
@@ -1665,7 +1957,28 @@ def delete_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
             detail=f"Solver run with id {solver_run_id} not found"
         )
     
-    # Delete will cascade to schedules and violations
+    # Explicitly delete schedules for this run (and their violations), then delete the run.
+    schedule_ids = [
+        sid
+        for (sid,) in db.query(models.GeneratedSchedule.schedule_id)
+        .filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
+        .all()
+    ]
+
+    if schedule_ids:
+        db.query(models.ScheduleViolation).filter(
+            models.ScheduleViolation.schedule_id.in_(schedule_ids)
+        ).delete(synchronize_session=False)
+
+    db.query(models.GeneratedSchedule).filter(
+        models.GeneratedSchedule.solver_run_id == solver_run_id
+    ).delete(synchronize_session=False)
+
+    # Also remove any unmatched entries tied to this run (defensive; should CASCADE).
+    db.query(models.UnmatchedSolverEntry).filter(
+        models.UnmatchedSolverEntry.solver_run_id == solver_run_id
+    ).delete(synchronize_session=False)
+
     db.delete(run)
     db.commit()
     

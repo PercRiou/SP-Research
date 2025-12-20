@@ -8,25 +8,24 @@ from typing import Any, Callable, Optional, Tuple
 def get_course_code_from_item(item: dict) -> Optional[str]:
     """Return the preferred course code from a solver output item.
 
-    Preference order: 'course_code', 'course', 'course_name', 'course_id'
-    Note: ASP solver uses synthetic IDs like 'C001' that don't match DB codes,
-    so we prioritize course_name which contains actual course identifiers.
+    Preference order: 'course_code', 'course', 'course_id', 'course_name'
+    Rationale: if both an id and a name are present, the id field is typically
+    the more stable identifier to map back to DB entities.
     """
     if not item:
         return None
-    return item.get('course_code') or item.get('course') or item.get('course_name') or item.get('course_id')
+    return item.get('course_code') or item.get('course') or item.get('course_id') or item.get('course_name')
 
 
 def get_room_code_from_item(item: dict) -> Optional[str]:
     """Return the preferred room code from a solver output item.
 
-    Preference order: 'room_code', 'room', 'room_name', 'room_id'
-    Note: ASP solver uses synthetic IDs like 'R001' that don't match DB codes,
-    so we prioritize room_name which contains actual room identifiers (e.g., 'D314').
+    Preference order: 'room_code', 'room', 'room_id', 'room_name'
+    Rationale: prefer explicit IDs when provided, falling back to names.
     """
     if not item:
         return None
-    return item.get('room_code') or item.get('room') or item.get('room_name') or item.get('room_id')
+    return item.get('room_code') or item.get('room') or item.get('room_id') or item.get('room_name')
 
 
 def parse_time_range(time_str: str) -> Tuple[Optional[str], Optional[str]]:
