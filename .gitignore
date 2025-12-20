@@ -1,0 +1,25 @@
+# Ignore node_modules
+node_modules/
+frontend/node_modules/
+
+# Python virtualenv
+.venv/
+
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+
+# Build artifacts and caches
+frontend/dist/
+*.tsbuildinfo
+
+# Generated scheduling outputs
+codes/*/output/
+
+# Logs
+*.log
+*.err.log
+*.out.log
+
+# Environment files
+.env

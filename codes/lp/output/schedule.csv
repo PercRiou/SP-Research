@@ -1,4 +1,0 @@
-course_id,course_name,units,section,professor,room,semester,day,start_time,end_time,type,source
-C002,Algorithms,3,1,Engr. Pio,Room A,1st Semester,Monday,09:00,11:00,Lecture,automated
-C003,Electronics Lab,2,1,Engr. Keanu,Electronics Lab,1st Semester,Tuesday,09:00,11:00,Lab,automated
-C001,Data Structures,3,1,Engr. Pio,Room B,1st Semester,Wednesday,09:00,11:00,Lecture,automated

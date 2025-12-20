@@ -1,0 +1,48 @@
+{
+  "schedule": [
+    {
+      "course_id": "CS101",
+      "course_name": "Introduction to Computer Science",
+      "professor_id": "PROF001",
+      "professor_name": "Dr. Alice Johnson",
+      "room_id": "A101",
+      "room_name": "Lecture Hall A101",
+      "day": "Monday",
+      "time": "09:00-10:30",
+      "meeting_type": "lecture"
+    },
+    {
+      "course_id": "CS102",
+      "course_name": "Programming Lab I",
+      "professor_id": "PROF002",
+      "professor_name": "Dr. Bob Wilson",
+      "room_id": "LAB01",
+      "room_name": "Computer Lab 1",
+      "day": "Tuesday",
+      "time": "10:45-12:15",
+      "meeting_type": "lab"
+    },
+    {
+      "course_id": "MATH101",
+      "course_name": "Calculus I",
+      "professor_id": "PROF003",
+      "professor_name": "Dr. Carol Davis",
+      "room_id": "A102",
+      "room_name": "Lecture Hall A102",
+      "day": "Wednesday",
+      "time": "13:00-14:30",
+      "meeting_type": "lecture"
+    },
+    {
+      "course_id": "CS101",
+      "course_name": "Introduction to Computer Science",
+      "professor_id": "PROF001",
+      "professor_name": "Dr. Alice Johnson",
+      "room_id": "LAB01",
+      "room_name": "Computer Lab 1",
+      "day": "Friday",
+      "time": "14:45-16:15",
+      "meeting_type": "lab"
+    }
+  ]
+}

@@ -1,0 +1,926 @@
+import axiosInstance from './client'
+import { Department, Professor, Room, Course, Timeslot, Curriculum, CourseOffering, ViolationRule, Custodian } from './types'
+
+// ============================================================================
+// Departments
+// ============================================================================
+export const departmentAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/departments', { params: { skip, limit } })
+    const mapped = (data || []).map((d: any) => ({
+      id: d.department_id,
+      department_code: d.department_code,
+      department_name: d.department_name,
+      head_professor_id: undefined,
+      created_at: d.created_at,
+      updated_at: d.updated_at,
+    }))
+    return mapped
+  },
+  get: async (id: string) => {
+    const { data } = await axiosInstance.get(`/departments/${id}`)
+    return {
+      id: data.department_id,
+      department_code: data.department_code,
+      department_name: data.department_name,
+      head_professor_id: undefined,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  create: async (payload: Partial<Department>) => {
+    const backendPayload: any = {
+      department_code: payload.department_code,
+      department_name: payload.department_name,
+      description: (payload as any).description,
+    }
+    const { data } = await axiosInstance.post('/departments', backendPayload)
+    return {
+      id: data.department_id,
+      department_code: data.department_code,
+      department_name: data.department_name,
+      head_professor_id: undefined,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  update: async (id: string, payload: Partial<Department>) => {
+    // Backend update schema may not allow changing department_code; send only supported fields.
+    const backendPayload: any = {
+      department_name: payload.department_name,
+      description: (payload as any).description,
+    }
+    const { data } = await axiosInstance.put(`/departments/${id}`, backendPayload)
+    return {
+      id: data.department_id,
+      department_code: data.department_code,
+      department_name: data.department_name,
+      head_professor_id: undefined,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  delete: async (id: string) => {
+    await axiosInstance.delete(`/departments/${id}`)
+  },
+  getProfessors: async (id: string) => {
+    const { data } = await axiosInstance.get(`/departments/${id}/professors`)
+    return data
+  },
+  getRooms: async (id: string) => {
+    const { data } = await axiosInstance.get(`/departments/${id}/rooms`)
+    return data
+  },
+  getCourses: async (id: string) => {
+    const { data } = await axiosInstance.get(`/departments/${id}/courses`)
+    return data
+  },
+}
+
+// ============================================================================
+// Professors
+// ============================================================================
+export const professorAPI = {
+  list: async (skip = 0, limit = 100, department_id?: string) => {
+    const { data } = await axiosInstance.get('/professors', { 
+      params: { skip, limit, department_id } 
+    })
+    // backend returns List[ProfessorResponse]; map to frontend-friendly shape
+    const mapped = (data || []).map((p: any) => ({
+      id: p.professor_id,
+      professor_name: `${p.first_name || ''}${p.last_name ? ' ' + p.last_name : ''}`.trim(),
+      department_id: p.department_id,
+      min_teaching_units: p.min_teaching_units,
+      max_teaching_units: p.max_teaching_units,
+      created_at: p.created_at,
+      updated_at: p.updated_at,
+    }))
+    return mapped
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/professors/${id}`)
+    return {
+      id: data.professor_id,
+      professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
+      department_id: data.department_id,
+      min_teaching_units: data.min_teaching_units,
+      max_teaching_units: data.max_teaching_units,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  create: async (payload: Partial<Professor>) => {
+    // Translate frontend payload to backend schema
+    const p: any = payload as any
+    const [first_name, ...rest] = (payload.professor_name || '').split(' ')
+    const last_name = rest.join(' ') || ''
+    const backendPayload: any = {
+      employee_id: p.employee_id || `PROF${Date.now() % 100000}`,
+      first_name: first_name || p.first_name || 'Unknown',
+      last_name: last_name || p.last_name || '',
+      department_id: payload.department_id,
+      min_teaching_units: payload.min_teaching_units,
+      max_teaching_units: payload.max_teaching_units,
+    }
+    const { data } = await axiosInstance.post('/professors', backendPayload)
+    return {
+      id: data.professor_id,
+      professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
+      department_id: data.department_id,
+      min_teaching_units: data.min_teaching_units,
+      max_teaching_units: data.max_teaching_units,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  update: async (id: number, payload: Partial<Professor>) => {
+    const p: any = payload as any
+    const [first_name, ...rest] = (payload.professor_name || '').split(' ')
+    const last_name = rest.join(' ') || ''
+    const backendPayload: any = {
+      first_name: first_name || p.first_name,
+      last_name: last_name || p.last_name,
+      min_teaching_units: payload.min_teaching_units,
+      max_teaching_units: payload.max_teaching_units,
+      notes: p.notes,
+    }
+    const { data } = await axiosInstance.put(`/professors/${id}`, backendPayload)
+    return {
+      id: data.professor_id,
+      professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
+      department_id: data.department_id,
+      min_teaching_units: data.min_teaching_units,
+      max_teaching_units: data.max_teaching_units,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/professors/${id}`)
+  },
+  getTimeslotConstraints: async (professorId: number) => {
+    const { data } = await axiosInstance.get(`/professors/${professorId}/timeslots`)
+    return (data || []).map((r: any) => ({
+      id: r.professor_timeslot_id,
+      professor_id: r.professor_id,
+      timeslot_id: r.timeslot_id,
+      constraint_type: r.constraint_type,
+      created_at: r.created_at,
+    }))
+  },
+  addTimeslotConstraint: async (professorId: number, payload: any) => {
+    const { data } = await axiosInstance.post(`/professors/${professorId}/timeslots`, payload)
+    return data
+  },
+  updateTimeslotConstraint: async (professorId: number, timeslotId: number, payload: any) => {
+    const { data } = await axiosInstance.put(`/professors/${professorId}/timeslots/${timeslotId}`, payload)
+    return data
+  },
+  removeTimeslotConstraint: async (professorId: number, timeslotId: number) => {
+    await axiosInstance.delete(`/professors/${professorId}/timeslots/${timeslotId}`)
+  },
+}
+
+// ============================================================================
+// Rooms
+// ============================================================================
+export const roomAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/rooms', { params: { skip, limit } })
+    const mapped = (data || []).map((r: any) => ({
+      id: r.room_id,
+      room_code: r.room_code,
+      capacity: r.capacity,
+      is_lab: r.is_lab,
+      custodian_id: r.custodian_id,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      // keep extra backend fields (like room_name) if present
+      ...(r.room_name ? { room_name: r.room_name } : {}),
+    }))
+    return mapped
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/rooms/${id}`)
+    return {
+      id: data.room_id,
+      room_code: data.room_code,
+      capacity: data.capacity,
+      is_lab: data.is_lab,
+      custodian_id: data.custodian_id,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.room_name ? { room_name: data.room_name } : {}),
+    }
+  },
+  create: async (payload: Partial<Room>) => {
+    // Backend requires room_name; default it to room_code if UI doesn't provide.
+    const backendPayload: any = {
+      room_code: payload.room_code,
+      room_name: (payload as any).room_name || payload.room_code,
+      capacity: payload.capacity,
+      is_lab: payload.is_lab,
+      custodian_id: payload.custodian_id,
+      notes: (payload as any).notes,
+    }
+    const { data } = await axiosInstance.post('/rooms', backendPayload)
+    return {
+      id: data.room_id,
+      room_code: data.room_code,
+      capacity: data.capacity,
+      is_lab: data.is_lab,
+      custodian_id: data.custodian_id,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.room_name ? { room_name: data.room_name } : {}),
+    }
+  },
+  update: async (id: number, payload: Partial<Room>) => {
+    const backendPayload: any = {
+      room_name: (payload as any).room_name,
+      capacity: payload.capacity,
+      is_lab: payload.is_lab,
+      custodian_id: payload.custodian_id,
+      notes: (payload as any).notes,
+    }
+    const { data } = await axiosInstance.put(`/rooms/${id}`, backendPayload)
+    return {
+      id: data.room_id,
+      room_code: data.room_code,
+      capacity: data.capacity,
+      is_lab: data.is_lab,
+      custodian_id: data.custodian_id,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.room_name ? { room_name: data.room_name } : {}),
+    }
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/rooms/${id}`)
+  },
+}
+
+// ============================================================================
+// Timeslots
+// ============================================================================
+export const timeslotAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/timeslots', { params: { skip, limit } })
+    const mapped = (data || []).map((t: any) => ({
+      id: t.timeslot_id,
+      day_of_week: t.day_of_week,
+      start_time: t.start_time,
+      end_time: t.end_time,
+      duration_hours: t.duration_hours,
+      is_blocked: t.is_blocked,
+      created_at: t.created_at,
+      updated_at: t.updated_at,
+    }))
+    return mapped
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/timeslots/${id}`)
+    return {
+      id: data.timeslot_id,
+      day_of_week: data.day_of_week,
+      start_time: data.start_time,
+      end_time: data.end_time,
+      duration_hours: data.duration_hours,
+      is_blocked: data.is_blocked,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  create: async (payload: Partial<Timeslot>) => {
+    const toMinutes = (hhmm?: string) => {
+      if (!hhmm || typeof hhmm !== 'string') return null
+      const [h, m] = hhmm.split(':').map((v) => parseInt(v, 10))
+      if (Number.isNaN(h) || Number.isNaN(m)) return null
+      return h * 60 + m
+    }
+    const startMin = toMinutes(payload.start_time as any)
+    const endMin = toMinutes(payload.end_time as any)
+    const duration = startMin !== null && endMin !== null ? Math.max(0, (endMin - startMin) / 60) : (payload as any).duration_hours
+
+    const backendPayload: any = {
+      day_of_week: payload.day_of_week,
+      start_time: payload.start_time,
+      end_time: payload.end_time,
+      duration_hours: duration,
+      is_blocked: payload.is_blocked ?? false,
+      notes: (payload as any).notes,
+    }
+    const { data } = await axiosInstance.post('/timeslots', backendPayload)
+    return {
+      id: data.timeslot_id,
+      day_of_week: data.day_of_week,
+      start_time: data.start_time,
+      end_time: data.end_time,
+      duration_hours: data.duration_hours,
+      is_blocked: data.is_blocked,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  update: async (id: number, payload: Partial<Timeslot>) => {
+    // Backend update currently supports only is_blocked/notes; send only those to avoid 422.
+    const backendPayload: any = {
+      is_blocked: payload.is_blocked,
+      notes: (payload as any).notes,
+    }
+    const { data } = await axiosInstance.put(`/timeslots/${id}`, backendPayload)
+    return {
+      id: data.timeslot_id,
+      day_of_week: data.day_of_week,
+      start_time: data.start_time,
+      end_time: data.end_time,
+      duration_hours: data.duration_hours,
+      is_blocked: data.is_blocked,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/timeslots/${id}`)
+  },
+}
+
+// ============================================================================
+// Courses
+// ============================================================================
+export const courseAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/courses', { params: { skip, limit } })
+    const mapped = (data || []).map((c: any) => ({
+      id: c.course_id,
+      course_code: c.course_code,
+      course_name: c.course_name,
+      year_level: c.year_level,
+      is_lab: c.is_lab,
+      lecture_hours: c.lecture_hours,
+      lab_hours: c.lab_hours,
+      expected_student_count: 0,
+      created_at: c.created_at,
+      updated_at: c.updated_at,
+      ...(c.units !== undefined ? { units: c.units } : {}),
+      ...(c.description ? { description: c.description } : {}),
+    }))
+    return mapped
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/courses/${id}`)
+    return {
+      id: data.course_id,
+      course_code: data.course_code,
+      course_name: data.course_name,
+      year_level: data.year_level,
+      is_lab: data.is_lab,
+      lecture_hours: data.lecture_hours,
+      lab_hours: data.lab_hours,
+      expected_student_count: 0,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.description ? { description: data.description } : {}),
+    }
+  },
+  create: async (payload: Partial<Course>) => {
+    const backendPayload: any = {
+      course_code: payload.course_code,
+      course_name: payload.course_name,
+      year_level: payload.year_level,
+      is_lab: payload.is_lab,
+      units: (payload as any).units ?? 3,
+      lecture_hours: payload.lecture_hours,
+      lab_hours: payload.lab_hours ?? 0,
+      description: (payload as any).description,
+    }
+    const { data } = await axiosInstance.post('/courses', backendPayload)
+    return {
+      id: data.course_id,
+      course_code: data.course_code,
+      course_name: data.course_name,
+      year_level: data.year_level,
+      is_lab: data.is_lab,
+      lecture_hours: data.lecture_hours,
+      lab_hours: data.lab_hours,
+      expected_student_count: 0,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.description ? { description: data.description } : {}),
+    }
+  },
+  update: async (id: number, payload: Partial<Course>) => {
+    const backendPayload: any = {
+      course_name: payload.course_name,
+      year_level: payload.year_level,
+      is_lab: payload.is_lab,
+      units: (payload as any).units,
+      lecture_hours: payload.lecture_hours,
+      lab_hours: payload.lab_hours,
+      description: (payload as any).description,
+    }
+    const { data } = await axiosInstance.put(`/courses/${id}`, backendPayload)
+    return {
+      id: data.course_id,
+      course_code: data.course_code,
+      course_name: data.course_name,
+      year_level: data.year_level,
+      is_lab: data.is_lab,
+      lecture_hours: data.lecture_hours,
+      lab_hours: data.lab_hours,
+      expected_student_count: 0,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.description ? { description: data.description } : {}),
+    }
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/courses/${id}`)
+  },
+  getTimeslotRequirements: async (courseId: number) => {
+    const { data } = await axiosInstance.get(`/courses/${courseId}/timeslots`)
+    return (data || []).map((r: any) => ({
+      id: r.course_timeslot_id,
+      course_id: r.course_id,
+      timeslot_id: r.timeslot_id,
+      meeting_type: r.meeting_type,
+      is_required: r.is_required,
+      created_at: r.created_at,
+    }))
+  },
+  addTimeslotRequirement: async (courseId: number, payload: any) => {
+    const { data } = await axiosInstance.post(`/courses/${courseId}/timeslots`, payload)
+    return {
+      id: data.course_timeslot_id,
+      course_id: data.course_id,
+      timeslot_id: data.timeslot_id,
+      meeting_type: data.meeting_type,
+      is_required: data.is_required,
+      created_at: data.created_at,
+    }
+  },
+  updateTimeslotRequirement: async (courseId: number, timeslotId: number, meetingType: string, payload: any) => {
+    const { data } = await axiosInstance.put(`/courses/${courseId}/timeslots/${timeslotId}/${meetingType}`, payload)
+    return {
+      id: data.course_timeslot_id,
+      course_id: data.course_id,
+      timeslot_id: data.timeslot_id,
+      meeting_type: data.meeting_type,
+      is_required: data.is_required,
+      created_at: data.created_at,
+    }
+  },
+  removeTimeslotRequirement: async (courseId: number, timeslotId: number, meetingType: string) => {
+    await axiosInstance.delete(`/courses/${courseId}/timeslots/${timeslotId}/${meetingType}`)
+  },
+}
+
+// ============================================================================
+// Custodians
+// ============================================================================
+export const custodianAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/custodians', { params: { skip, limit } })
+    return (data || []).map((c: any) => ({
+      id: c.custodian_id,
+      employee_id: c.employee_id,
+      first_name: c.first_name,
+      last_name: c.last_name,
+      email: c.email,
+      department_id: c.department_id,
+      work_start_time: c.work_start_time,
+      work_end_time: c.work_end_time,
+      max_daily_hours: c.max_daily_hours,
+      notes: c.notes,
+      created_at: c.created_at,
+      updated_at: c.updated_at,
+    })) as Custodian[]
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/custodians/${id}`)
+    return {
+      id: data.custodian_id,
+      employee_id: data.employee_id,
+      first_name: data.first_name,
+      last_name: data.last_name,
+      email: data.email,
+      department_id: data.department_id,
+      work_start_time: data.work_start_time,
+      work_end_time: data.work_end_time,
+      max_daily_hours: data.max_daily_hours,
+      notes: data.notes,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    } as Custodian
+  },
+  create: async (payload: Partial<Custodian>) => {
+    const backendPayload: any = {
+      employee_id: payload.employee_id,
+      first_name: payload.first_name,
+      last_name: payload.last_name,
+      email: payload.email,
+      department_id: payload.department_id || null,
+      work_start_time: payload.work_start_time,
+      work_end_time: payload.work_end_time,
+      max_daily_hours: payload.max_daily_hours,
+      notes: payload.notes,
+    }
+    const { data } = await axiosInstance.post('/custodians', backendPayload)
+    return {
+      id: data.custodian_id,
+      employee_id: data.employee_id,
+      first_name: data.first_name,
+      last_name: data.last_name,
+      email: data.email,
+      department_id: data.department_id,
+      work_start_time: data.work_start_time,
+      work_end_time: data.work_end_time,
+      max_daily_hours: data.max_daily_hours,
+      notes: data.notes,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    } as Custodian
+  },
+  update: async (id: number, payload: Partial<Custodian>) => {
+    const backendPayload: any = {
+      first_name: payload.first_name,
+      last_name: payload.last_name,
+      email: payload.email,
+      department_id: payload.department_id || null,
+      work_start_time: payload.work_start_time,
+      work_end_time: payload.work_end_time,
+      max_daily_hours: payload.max_daily_hours,
+      notes: payload.notes,
+    }
+    const { data } = await axiosInstance.put(`/custodians/${id}`, backendPayload)
+    return {
+      id: data.custodian_id,
+      employee_id: data.employee_id,
+      first_name: data.first_name,
+      last_name: data.last_name,
+      email: data.email,
+      department_id: data.department_id,
+      work_start_time: data.work_start_time,
+      work_end_time: data.work_end_time,
+      max_daily_hours: data.max_daily_hours,
+      notes: data.notes,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    } as Custodian
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/custodians/${id}`)
+  },
+}
+
+// ============================================================================
+// Curriculum
+// ============================================================================
+export const curriculumAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/curriculum', { params: { skip, limit } })
+    const mapped = (data || []).map((c: any) => ({
+      id: c.curriculum_version_id,
+      curriculum_name: c.description || `Curriculum ${c.version_year}`,
+      department_id: c.department_id,
+      version_year: c.version_year,
+      active_from: c.active_from,
+      active_until: c.active_until,
+      created_at: c.created_at,
+      updated_at: c.updated_at,
+      ...(c.applicable_years ? { applicable_years: c.applicable_years } : {}),
+      ...(c.description ? { description: c.description } : {}),
+    }))
+    return mapped
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/curriculum/${id}`)
+    return {
+      id: data.curriculum_version_id,
+      curriculum_name: data.description || `Curriculum ${data.version_year}`,
+      department_id: data.department_id,
+      version_year: data.version_year,
+      active_from: data.active_from,
+      active_until: data.active_until,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.applicable_years ? { applicable_years: data.applicable_years } : {}),
+      ...(data.description ? { description: data.description } : {}),
+    }
+  },
+  create: async (payload: Partial<Curriculum>) => {
+    const backendPayload: any = {
+      department_id: payload.department_id,
+      version_year: payload.version_year,
+      applicable_years: (payload as any).applicable_years || '1,2,3,4',
+      active_from: payload.active_from,
+      active_until: payload.active_until,
+      description: payload.curriculum_name,
+    }
+    const { data } = await axiosInstance.post('/curriculum', backendPayload)
+    return {
+      id: data.curriculum_version_id,
+      curriculum_name: data.description || `Curriculum ${data.version_year}`,
+      department_id: data.department_id,
+      version_year: data.version_year,
+      active_from: data.active_from,
+      active_until: data.active_until,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  update: async (id: number, payload: Partial<Curriculum>) => {
+    const backendPayload: any = {
+      version_year: payload.version_year,
+      applicable_years: (payload as any).applicable_years,
+      active_until: payload.active_until,
+      description: payload.curriculum_name,
+    }
+    const { data } = await axiosInstance.put(`/curriculum/${id}`, backendPayload)
+    return {
+      id: data.curriculum_version_id,
+      curriculum_name: data.description || `Curriculum ${data.version_year}`,
+      department_id: data.department_id,
+      version_year: data.version_year,
+      active_from: data.active_from,
+      active_until: data.active_until,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/curriculum/${id}`)
+  },
+  getCourses: async (id: number) => {
+    const { data } = await axiosInstance.get(`/curriculum/${id}/courses`)
+    return data
+  },
+}
+
+// ============================================================================
+// Course Offerings
+// ============================================================================
+export const offeringAPI = {
+  list: async (skip = 0, limit = 100, filters?: any) => {
+    const { data } = await axiosInstance.get('/offerings', { 
+      params: { skip, limit, ...filters } 
+    })
+    return data
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/offerings/${id}`)
+    return data
+  },
+  create: async (payload: Partial<CourseOffering>, options?: { auto_split?: boolean }) => {
+    const { data } = await axiosInstance.post('/offerings', payload, {
+      params: options?.auto_split ? { auto_split: true } : undefined,
+    })
+    return data
+  },
+  update: async (id: number, payload: Partial<CourseOffering>) => {
+    const { data } = await axiosInstance.put(`/offerings/${id}`, payload)
+    return data
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/offerings/${id}`)
+  },
+}
+
+// ============================================================================
+// Violation Rules
+// ============================================================================
+export const violationAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/violations', { params: { skip, limit } })
+    return (data || []).map((r: any) => ({
+      id: r.rule_id,
+      rule_code: r.rule_code,
+      rule_name: r.rule_name,
+      constraint_type: r.constraint_type,
+      description: r.description || '',
+      penalty_points: r.penalty_points,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }))
+  },
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get(`/violations/${id}`)
+    return {
+      id: data.rule_id,
+      rule_code: data.rule_code,
+      rule_name: data.rule_name,
+      constraint_type: data.constraint_type,
+      description: data.description || '',
+      penalty_points: data.penalty_points,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  create: async (payload: Partial<ViolationRule>) => {
+    const backendPayload: any = {
+      rule_code: payload.rule_code,
+      rule_name: payload.rule_name,
+      constraint_type: payload.constraint_type,
+      penalty_points: payload.penalty_points,
+      description: payload.description,
+    }
+    const { data } = await axiosInstance.post('/violations', backendPayload)
+    return {
+      id: data.rule_id,
+      rule_code: data.rule_code,
+      rule_name: data.rule_name,
+      constraint_type: data.constraint_type,
+      description: data.description || '',
+      penalty_points: data.penalty_points,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  update: async (id: number, payload: Partial<ViolationRule>) => {
+    const backendPayload: any = {
+      rule_name: payload.rule_name,
+      constraint_type: payload.constraint_type,
+      penalty_points: payload.penalty_points,
+      description: payload.description,
+    }
+    const { data } = await axiosInstance.put(`/violations/${id}`, backendPayload)
+    return {
+      id: data.rule_id,
+      rule_code: data.rule_code,
+      rule_name: data.rule_name,
+      constraint_type: data.constraint_type,
+      description: data.description || '',
+      penalty_points: data.penalty_points,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/violations/${id}`)
+  },
+}
+
+// ============================================================================
+// Scheduler (Solver)
+// ============================================================================
+export const schedulerAPI = {
+  triggerRun: async (academic_year: number, semester: number, solver_type: 'asp' | 'lp' = 'lp') => {
+    // Backend expects query params (not JSON body)
+    const { data } = await axiosInstance.post('/scheduler/runs', null, {
+      params: { academic_year, semester, solver_type },
+    })
+    return {
+      id: data.solver_run_id,
+      academic_year: data.academic_year,
+      semester: data.semester,
+      solver_type: data.solver_type,
+      status: data.status,
+      solver_time_seconds: data.solver_time_seconds,
+      total_violations: data.total_violations,
+      total_penalty_points: data.total_penalty_points,
+      error_message: data.error_message,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  listRuns: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/scheduler/runs', { params: { skip, limit } })
+    return (data || []).map((r: any) => ({
+      id: r.solver_run_id,
+      academic_year: r.academic_year,
+      semester: r.semester,
+      solver_type: r.solver_type,
+      status: r.status,
+      solver_time_seconds: r.solver_time_seconds,
+      total_violations: r.total_violations,
+      total_penalty_points: r.total_penalty_points,
+      error_message: r.error_message,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }))
+  },
+  getRun: async (run_id: number) => {
+    const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}`)
+    return {
+      id: data.solver_run_id,
+      academic_year: data.academic_year,
+      semester: data.semester,
+      solver_type: data.solver_type,
+      status: data.status,
+      solver_time_seconds: data.solver_time_seconds,
+      total_violations: data.total_violations,
+      total_penalty_points: data.total_penalty_points,
+      error_message: data.error_message,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  deleteRun: async (run_id: number) => {
+    await axiosInstance.delete(`/scheduler/runs/${run_id}`)
+  },
+  cancelRun: async (run_id: number) => {
+    const { data } = await axiosInstance.post(`/scheduler/runs/${run_id}/cancel`)
+    return {
+      id: data.solver_run_id,
+      academic_year: data.academic_year,
+      semester: data.semester,
+      solver_type: data.solver_type,
+      status: data.status,
+      solver_time_seconds: data.solver_time_seconds,
+      total_violations: data.total_violations,
+      total_penalty_points: data.total_penalty_points,
+      error_message: data.error_message,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  getSchedules: async (run_id: number) => {
+    const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/schedules`)
+    return data
+  },
+  getStatistics: async (run_id: number) => {
+    const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/statistics`)
+    return data
+  },
+}
+
+// ============================================================================
+// Schedules (View)
+// ============================================================================
+export const scheduleAPI = {
+  listAll: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/schedules', { params: { skip, limit } })
+    return data
+  },
+  getByProfessor: async (professor_id: number) => {
+    const { data } = await axiosInstance.get(`/schedules/by-professor/${professor_id}`)
+    return data
+  },
+  getByRoom: async (room_id: number) => {
+    const { data } = await axiosInstance.get(`/schedules/by-room/${room_id}`)
+    return data
+  },
+  getByCourse: async (course_id: number) => {
+    const { data } = await axiosInstance.get(`/schedules/by-course/${course_id}`)
+    return data
+  },
+  getByOffering: async (offering_id: number) => {
+    const { data } = await axiosInstance.get(`/schedules/by-offering/${offering_id}`)
+    return data
+  },
+  getByCurriculum: async (curriculum_id: number) => {
+    const { data } = await axiosInstance.get(`/schedules/by-curriculum/${curriculum_id}`)
+    return data
+  },
+  getViolations: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/schedules/violations', { params: { skip, limit } })
+    return data
+  },
+  getDetailedReport: async (academic_year: number, semester: number) => {
+    const { data } = await axiosInstance.get('/schedules/report/detailed', {
+      params: { academic_year, semester }
+    })
+    return data
+  },
+}
+
+// ============================================================================
+// Manual Upload
+// ============================================================================
+export const uploadAPI = {
+  upload: async (
+    file: File,
+    meta?: { academic_year?: number; semester?: number; uploaded_by?: string }
+  ) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (meta) {
+      if (meta.academic_year !== undefined) formData.append('academic_year', String(meta.academic_year))
+      if (meta.semester !== undefined) formData.append('semester', String(meta.semester))
+      if (meta.uploaded_by) formData.append('uploaded_by', meta.uploaded_by)
+    }
+    const { data } = await axiosInstance.post('/manual-upload/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+    return data
+  },
+  listUploads: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/manual-upload/uploads', { params: { skip, limit } })
+    return data
+  },
+  getUploadDetails: async (upload_id: number) => {
+    const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}`)
+    return data
+  },
+  getUploadSchedules: async (upload_id: number) => {
+    const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/schedules`)
+    return data
+  },
+  getUploadViolations: async (upload_id: number) => {
+    const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/violations`)
+    return data
+  },
+}

@@ -1,0 +1,171 @@
+import { useEffect, useState } from 'react'
+import DataTable, { Column } from '../components/DataTable'
+import FormModal, { FormField } from '../components/FormModal'
+import { violationAPI } from '../api/endpoints'
+import { ViolationRule } from '../api/types'
+
+export default function ViolationRules() {
+  const [rules, setRules] = useState<ViolationRule[]>([])
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const [showModal, setShowModal] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [formValues, setFormValues] = useState<Record<string, any>>({})
+  const [formError, setFormError] = useState('')
+
+  useEffect(() => {
+    void loadRules()
+  }, [])
+
+  const normalizeList = (data: any): any[] => {
+    if (!data) return []
+    if (Array.isArray(data)) return data
+    if (Array.isArray(data.items)) return data.items
+    return []
+  }
+
+  const loadRules = async () => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const resp = await violationAPI.list(0, 500)
+      setRules(normalizeList(resp) as ViolationRule[])
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load violation rules'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleAdd = () => {
+    setEditingId(null)
+    setFormValues({
+      rule_code: '',
+      rule_name: '',
+      constraint_type: 'soft',
+      penalty_points: 1,
+      description: '',
+    })
+    setFormError('')
+    setShowModal(true)
+  }
+
+  const handleEdit = (r: ViolationRule) => {
+    setEditingId(r.id)
+    setFormValues({
+      rule_code: r.rule_code,
+      rule_name: r.rule_name,
+      constraint_type: r.constraint_type,
+      penalty_points: r.penalty_points,
+      description: r.description || '',
+    })
+    setFormError('')
+    setShowModal(true)
+  }
+
+  const handleDelete = async (id: number) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      await violationAPI.delete(id)
+      setRules(rules.filter((r) => r.id !== id))
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to delete rule'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleSubmit = async (values: Record<string, any>) => {
+    try {
+      setIsLoading(true)
+      setFormError('')
+
+      const payload: Partial<ViolationRule> = {
+        rule_code: values.rule_code,
+        rule_name: values.rule_name,
+        constraint_type: values.constraint_type,
+        penalty_points: Number(values.penalty_points),
+        description: values.description || '',
+      }
+
+      if (editingId) {
+        const updated = await violationAPI.update(editingId, payload)
+        setRules(rules.map((r) => (r.id === editingId ? updated : r)))
+      } else {
+        const created = await violationAPI.create(payload)
+        setRules([...rules, created])
+      }
+
+      setShowModal(false)
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to save rule'
+      setFormError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const columns: Column<ViolationRule>[] = [
+    { header: 'Code', key: 'rule_code', width: '90px' },
+    { header: 'Name', key: 'rule_name' },
+    {
+      header: 'Type',
+      key: 'constraint_type',
+      width: '90px',
+      render: (v) => (String(v) === 'hard' ? 'Hard' : 'Soft'),
+    },
+    { header: 'Penalty', key: 'penalty_points', width: '90px' },
+    { header: 'Description', key: 'description' },
+  ]
+
+  const fields: FormField[] = [
+    { name: 'rule_code', label: 'Rule Code (e.g., HC1, SC2)', type: 'text', required: true },
+    { name: 'rule_name', label: 'Rule Name', type: 'text', required: true },
+    {
+      name: 'constraint_type',
+      label: 'Constraint Type',
+      type: 'select',
+      required: true,
+      options: [
+        { value: 'hard', label: 'Hard' },
+        { value: 'soft', label: 'Soft' },
+      ],
+    },
+    { name: 'penalty_points', label: 'Penalty Points', type: 'number', required: true },
+    { name: 'description', label: 'Description', type: 'textarea' },
+  ]
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>
+      )}
+
+      <DataTable
+        title="⚖️ Violation Rules"
+        data={rules}
+        columns={columns}
+        onAdd={handleAdd}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        isLoading={isLoading}
+      />
+
+      <FormModal
+        title={editingId ? 'Edit Rule' : 'Add Rule'}
+        isOpen={showModal}
+        fields={fields}
+        values={formValues}
+        onClose={() => setShowModal(false)}
+        onSubmit={handleSubmit}
+        isLoading={isLoading}
+        error={formError}
+        onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+      />
+    </div>
+  )
+}

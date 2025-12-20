@@ -1,0 +1,532 @@
+"""
+Pydantic models for request/response validation
+"""
+from pydantic import BaseModel, Field, EmailStr
+from datetime import datetime, date, time
+from typing import List, Optional
+from enum import Enum
+
+# ============================================================================
+# ENUMS
+# ============================================================================
+class DayOfWeek(str, Enum):
+    MONDAY = "Monday"
+    TUESDAY = "Tuesday"
+    WEDNESDAY = "Wednesday"
+    THURSDAY = "Thursday"
+    FRIDAY = "Friday"
+    SATURDAY = "Saturday"
+    SUNDAY = "Sunday"
+
+class ConstraintType(str, Enum):
+    FIXED = "fixed"
+    PREFERRED = "preferred"
+    FORBIDDEN = "forbidden"
+
+class MeetingType(str, Enum):
+    LECTURE = "lecture"
+    LAB = "lab"
+    SEMINAR = "seminar"
+    TUTORIAL = "tutorial"
+
+class ViolationType(str, Enum):
+    HARD = "hard"
+    SOFT = "soft"
+
+class ScheduleSource(str, Enum):
+    AUTOMATED = "automated"
+    MANUAL = "manual"
+
+class SolverStatus(str, Enum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+class ValidationStatus(str, Enum):
+    PENDING = "pending"
+    VALIDATED = "validated"
+    INVALID = "invalid"
+
+
+# ============================================================================
+# UNMATCHED SOLVER ENTRY
+# ============================================================================
+class UnmatchedSolverEntryBase(BaseModel):
+    raw_entry: dict
+    mapped_course_code: Optional[str] = None
+    mapped_room_code: Optional[str] = None
+    offering_found: bool = False
+    room_found: bool = False
+
+class UnmatchedSolverEntryResponse(UnmatchedSolverEntryBase):
+    entry_id: int
+    solver_run_id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# DEPARTMENTS
+# ============================================================================
+class DepartmentBase(BaseModel):
+    department_code: str
+    department_name: str
+    description: Optional[str] = None
+
+class DepartmentCreate(DepartmentBase):
+    pass
+
+class DepartmentUpdate(BaseModel):
+    department_name: Optional[str] = None
+    description: Optional[str] = None
+
+class DepartmentResponse(DepartmentBase):
+    department_id: str
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# PROFESSORS
+# ============================================================================
+class ProfessorBase(BaseModel):
+    employee_id: str
+    first_name: str
+    last_name: str
+    department_id: str
+    max_teaching_units: int = 15
+    min_teaching_units: int = 8
+    max_consecutive_classes: int = 3
+    notes: Optional[str] = None
+
+class ProfessorCreate(ProfessorBase):
+    pass
+
+class ProfessorUpdate(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    max_teaching_units: Optional[int] = None
+    min_teaching_units: Optional[int] = None
+    max_consecutive_classes: Optional[int] = None
+    notes: Optional[str] = None
+
+class ProfessorResponse(ProfessorBase):
+    professor_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# TIMESLOTS
+# ============================================================================
+class TimeslotBase(BaseModel):
+    day_of_week: DayOfWeek
+    start_time: time
+    end_time: time
+    duration_hours: float
+    is_blocked: bool = False
+    notes: Optional[str] = None
+
+class TimeslotCreate(TimeslotBase):
+    pass
+
+class TimeslotUpdate(BaseModel):
+    is_blocked: Optional[bool] = None
+    notes: Optional[str] = None
+
+class TimeslotResponse(TimeslotBase):
+    timeslot_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# PROFESSOR_TIMESLOTS
+# ============================================================================
+class ProfessorTimeslotBase(BaseModel):
+    timeslot_id: int
+    constraint_type: ConstraintType
+    notes: Optional[str] = None
+
+class ProfessorTimeslotCreate(ProfessorTimeslotBase):
+    pass
+
+class ProfessorTimeslotUpdate(BaseModel):
+    constraint_type: Optional[ConstraintType] = None
+    notes: Optional[str] = None
+
+class ProfessorTimeslotResponse(ProfessorTimeslotBase):
+    professor_timeslot_id: int
+    professor_id: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# CUSTODIANS
+# ============================================================================
+class CustodianBase(BaseModel):
+    employee_id: str
+    first_name: str
+    last_name: str
+    email: Optional[EmailStr] = None
+    department_id: Optional[str] = None
+    work_start_time: time
+    work_end_time: time
+    max_daily_hours: float = 8.0
+    notes: Optional[str] = None
+
+class CustodianCreate(CustodianBase):
+    pass
+
+class CustodianUpdate(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    department_id: Optional[str] = None
+    work_start_time: Optional[time] = None
+    work_end_time: Optional[time] = None
+    max_daily_hours: Optional[float] = None
+    notes: Optional[str] = None
+
+class CustodianResponse(CustodianBase):
+    custodian_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# ROOMS
+# ============================================================================
+class RoomBase(BaseModel):
+    room_code: str
+    room_name: str
+    capacity: int
+    is_lab: bool = False
+    custodian_id: Optional[int] = None
+    notes: Optional[str] = None
+
+class RoomCreate(RoomBase):
+    pass
+
+class RoomUpdate(BaseModel):
+    room_name: Optional[str] = None
+    capacity: Optional[int] = None
+    is_lab: Optional[bool] = None
+    custodian_id: Optional[int] = None
+    notes: Optional[str] = None
+
+class RoomResponse(RoomBase):
+    room_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# ROOM_DEPARTMENT
+# ============================================================================
+class RoomDepartmentBase(BaseModel):
+    room_id: int
+    department_id: str
+    is_primary: bool = False
+
+class RoomDepartmentCreate(RoomDepartmentBase):
+    pass
+
+class RoomDepartmentResponse(RoomDepartmentBase):
+    room_department_id: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# CURRICULUM_VERSIONS
+# ============================================================================
+class CurriculumVersionBase(BaseModel):
+    department_id: str
+    version_year: int
+    applicable_years: Optional[str] = None
+    active_from: date
+    active_until: Optional[date] = None
+    description: Optional[str] = None
+
+class CurriculumVersionCreate(CurriculumVersionBase):
+    pass
+
+class CurriculumVersionUpdate(BaseModel):
+    version_year: Optional[int] = None
+    applicable_years: Optional[str] = None
+    active_until: Optional[date] = None
+    description: Optional[str] = None
+
+class CurriculumVersionResponse(CurriculumVersionBase):
+    curriculum_version_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# COURSES
+# ============================================================================
+class CourseBase(BaseModel):
+    course_code: str
+    course_name: str
+    year_level: int
+    is_lab: bool = False
+    units: int
+    lecture_hours: int
+    lab_hours: int = 0
+    description: Optional[str] = None
+
+class CourseCreate(CourseBase):
+    pass
+
+class CourseUpdate(BaseModel):
+    course_name: Optional[str] = None
+    year_level: Optional[int] = None
+    is_lab: Optional[bool] = None
+    units: Optional[int] = None
+    lecture_hours: Optional[int] = None
+    lab_hours: Optional[int] = None
+    description: Optional[str] = None
+
+class CourseResponse(CourseBase):
+    course_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# COURSE_DEPARTMENTS
+# ============================================================================
+class CourseDepartmentBase(BaseModel):
+    course_id: int
+    department_id: str
+    is_primary: bool = False
+
+class CourseDepartmentCreate(CourseDepartmentBase):
+    pass
+
+class CourseDepartmentResponse(CourseDepartmentBase):
+    course_department_id: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# COURSE_OFFERINGS
+# ============================================================================
+class CourseOfferingBase(BaseModel):
+    course_id: int
+    professor_id: Optional[int] = None
+    is_professor_locked: bool = True
+    locked_lecture_room_id: Optional[int] = None
+    locked_lecture_timeslot_id: Optional[int] = None
+    locked_lab_room_id: Optional[int] = None
+    locked_lab_timeslot_id: Optional[int] = None
+    lecture_pattern: Optional[str] = None
+    lab_pattern: Optional[str] = None
+    curriculum_version_id: int
+    academic_year: int
+    semester: int
+    section_id: str
+    expected_student_count: Optional[int] = None
+    notes: Optional[str] = None
+
+class CourseOfferingCreate(CourseOfferingBase):
+    pass
+
+class CourseOfferingUpdate(BaseModel):
+    professor_id: Optional[int] = None
+    is_professor_locked: Optional[bool] = None
+    locked_lecture_room_id: Optional[int] = None
+    locked_lecture_timeslot_id: Optional[int] = None
+    locked_lab_room_id: Optional[int] = None
+    locked_lab_timeslot_id: Optional[int] = None
+    lecture_pattern: Optional[str] = None
+    lab_pattern: Optional[str] = None
+    expected_student_count: Optional[int] = None
+    notes: Optional[str] = None
+
+class CourseOfferingResponse(CourseOfferingBase):
+    offering_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# COURSE_TIMESLOTS
+# ============================================================================
+class CourseTimeslotBase(BaseModel):
+    course_id: int
+    timeslot_id: int
+    meeting_type: MeetingType
+    is_required: bool = False
+
+class CourseTimeslotCreate(CourseTimeslotBase):
+    pass
+
+class CourseTimeslotUpdate(BaseModel):
+    meeting_type: Optional[MeetingType] = None
+    is_required: Optional[bool] = None
+
+class CourseTimeslotResponse(CourseTimeslotBase):
+    course_timeslot_id: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# VIOLATION_RULES
+# ============================================================================
+class ViolationRuleBase(BaseModel):
+    rule_code: str
+    rule_name: str
+    constraint_type: ViolationType
+    penalty_points: int = 0
+    description: Optional[str] = None
+
+class ViolationRuleCreate(ViolationRuleBase):
+    pass
+
+class ViolationRuleUpdate(BaseModel):
+    rule_name: Optional[str] = None
+    constraint_type: Optional[ViolationType] = None
+    penalty_points: Optional[int] = None
+    description: Optional[str] = None
+
+class ViolationRuleResponse(ViolationRuleBase):
+    rule_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# SOLVER_RUNS
+# ============================================================================
+class SolverRunBase(BaseModel):
+    academic_year: int
+    semester: int
+    solver_type: str
+
+class SolverRunCreate(SolverRunBase):
+    pass
+
+class SolverRunResponse(BaseModel):
+    solver_run_id: int
+    academic_year: int
+    semester: int
+    solver_type: str
+    run_timestamp: datetime
+    solver_time_seconds: Optional[float] = None
+    total_violations: int
+    total_penalty_points: int
+    status: SolverStatus
+    error_message: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# MANUAL_SCHEDULE_UPLOADS
+# ============================================================================
+class ManualUploadResponse(BaseModel):
+    upload_id: int
+    filename: str
+    uploaded_by: Optional[str] = None
+    upload_timestamp: datetime
+    academic_year: int
+    semester: int
+    total_entries: int
+    total_violations: int
+    total_penalty_points: int
+    validation_status: ValidationStatus
+    error_summary: Optional[str] = None
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# GENERATED_SCHEDULES
+# ============================================================================
+class GeneratedScheduleBase(BaseModel):
+    offering_id: int
+    room_id: int
+    day_of_week: DayOfWeek
+    start_time: time
+    end_time: time
+    timeslot_id: Optional[int] = None
+    meeting_type: MeetingType
+    meeting_pattern: Optional[str] = None
+    meeting_instance: int = 1
+    schedule_source: ScheduleSource
+
+class GeneratedScheduleResponse(GeneratedScheduleBase):
+    schedule_id: int
+    soft_violation_count: int
+    solver_run_id: Optional[int] = None
+    upload_id: Optional[int] = None
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# SCHEDULE_VIOLATIONS
+# ============================================================================
+class ScheduleViolationResponse(BaseModel):
+    violation_id: int
+    schedule_id: int
+    rule_id: int
+    violation_details: Optional[str] = None
+    detected_at: datetime
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# COMPOSITE/DETAILED RESPONSES
+# ============================================================================
+class GeneratedScheduleWithViolations(GeneratedScheduleResponse):
+    violations: List[ScheduleViolationResponse] = []
+
+class ScheduleReport(BaseModel):
+    total_entries: int
+    total_violations: int
+    total_hard_violations: int
+    total_soft_violations: int
+    total_penalty_points: int
+    schedules: List[GeneratedScheduleWithViolations]
+
+class SolverRunDetail(SolverRunResponse):
+    schedule_count: int
+    violation_count: int

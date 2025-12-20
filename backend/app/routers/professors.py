@@ -1,0 +1,293 @@
+"""
+Professors API endpoints
+"""
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy.orm import Session
+from typing import List, Optional
+
+from app.database import get_db
+from app import models, schemas
+
+router = APIRouter()
+
+# ============================================================================
+# PROFESSORS
+# ============================================================================
+
+@router.get("", response_model=List[schemas.ProfessorResponse])
+def list_professors(
+    skip: int = 0,
+    limit: int = 100,
+    department_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    """Get all professors with optional filters"""
+    query = db.query(models.Professor)
+    
+    if department_id is not None:
+        query = query.filter(models.Professor.department_id == department_id)
+    
+    professors = query.offset(skip).limit(limit).all()
+    return professors
+
+@router.get("/{professor_id}", response_model=schemas.ProfessorResponse)
+def get_professor(professor_id: int, db: Session = Depends(get_db)):
+    """Get a specific professor"""
+    professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id
+    ).first()
+    
+    if not professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found"
+        )
+    
+    return professor
+
+@router.post("", response_model=schemas.ProfessorResponse, status_code=status.HTTP_201_CREATED)
+def create_professor(professor: schemas.ProfessorCreate, db: Session = Depends(get_db)):
+    """Create a new professor"""
+    # Check for duplicate employee_id
+    existing = db.query(models.Professor).filter(
+        models.Professor.employee_id == professor.employee_id
+    ).first()
+    
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Professor with employee_id {professor.employee_id} already exists"
+        )
+    
+    # Verify department exists
+    dept = db.query(models.Department).filter(
+        models.Department.department_id == professor.department_id
+    ).first()
+    
+    if not dept:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Department with id {professor.department_id} not found"
+        )
+    
+    # Validate teaching units
+    if professor.min_teaching_units > professor.max_teaching_units:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="min_teaching_units cannot exceed max_teaching_units"
+        )
+    
+    db_professor = models.Professor(**professor.dict())
+    db.add(db_professor)
+    db.commit()
+    db.refresh(db_professor)
+    
+    return db_professor
+
+@router.put("/{professor_id}", response_model=schemas.ProfessorResponse)
+def update_professor(professor_id: int, professor: schemas.ProfessorUpdate,
+                    db: Session = Depends(get_db)):
+    """Update a professor"""
+    db_professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id
+    ).first()
+    
+    if not db_professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found"
+        )
+    
+    update_data = professor.dict(exclude_unset=True)
+    
+    # Validate teaching units if both are being updated
+    if "min_teaching_units" in update_data and "max_teaching_units" in update_data:
+        if update_data["min_teaching_units"] > update_data["max_teaching_units"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="min_teaching_units cannot exceed max_teaching_units"
+            )
+    
+    for field, value in update_data.items():
+        setattr(db_professor, field, value)
+    
+    db.add(db_professor)
+    db.commit()
+    db.refresh(db_professor)
+    
+    return db_professor
+
+@router.delete("/{professor_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_professor(professor_id: int, db: Session = Depends(get_db)):
+    """Delete a professor (if no references)"""
+    db_professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id
+    ).first()
+    
+    if not db_professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found"
+        )
+    
+    # Check for references
+    offering_count = db.query(models.CourseOffering).filter(
+        models.CourseOffering.professor_id == professor_id
+    ).count()
+    
+    if offering_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot delete professor with {offering_count} course offerings"
+        )
+    
+    db.delete(db_professor)
+    db.commit()
+    
+    return None
+
+@router.get("/{professor_id}/timeslots", response_model=List[schemas.ProfessorTimeslotResponse])
+def get_professor_timeslots(professor_id: int, db: Session = Depends(get_db)):
+    """Get all timeslot constraints for a professor"""
+    professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id
+    ).first()
+    
+    if not professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found"
+        )
+    
+    timeslots = db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id
+    ).all()
+    
+    return timeslots
+
+@router.get("/{professor_id}/courses", response_model=List[schemas.CourseOfferingResponse])
+def get_professor_courses(
+    professor_id: int,
+    academic_year: Optional[int] = Query(None),
+    semester: Optional[int] = Query(None),
+    db: Session = Depends(get_db)
+):
+    """Get all course offerings for a professor"""
+    query = db.query(models.CourseOffering).filter(
+        models.CourseOffering.professor_id == professor_id
+    )
+    
+    if academic_year is not None:
+        query = query.filter(models.CourseOffering.academic_year == academic_year)
+    
+    if semester is not None:
+        query = query.filter(models.CourseOffering.semester == semester)
+    
+    offerings = query.all()
+    
+    if not offerings:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No course offerings found for professor {professor_id}"
+        )
+    
+    return offerings
+
+# ============================================================================
+# PROFESSOR_TIMESLOTS
+# ============================================================================
+
+@router.post("/{professor_id}/timeslots", response_model=schemas.ProfessorTimeslotResponse,
+            status_code=status.HTTP_201_CREATED)
+def add_professor_timeslot(professor_id: int, timeslot: schemas.ProfessorTimeslotCreate,
+                          db: Session = Depends(get_db)):
+    """Add a timeslot constraint for a professor"""
+    # Verify professor exists
+    professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id
+    ).first()
+    
+    if not professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found"
+        )
+    
+    # Verify timeslot exists
+    ts = db.query(models.Timeslot).filter(
+        models.Timeslot.timeslot_id == timeslot.timeslot_id
+    ).first()
+    
+    if not ts:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Timeslot with id {timeslot.timeslot_id} not found"
+        )
+    
+    # Check for duplicate
+    existing = db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id,
+        models.ProfessorTimeslot.timeslot_id == timeslot.timeslot_id
+    ).first()
+    
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Constraint already exists for professor {professor_id} and timeslot {timeslot.timeslot_id}"
+        )
+    
+    db_timeslot = models.ProfessorTimeslot(
+        professor_id=professor_id,
+        **timeslot.dict()
+    )
+    
+    db.add(db_timeslot)
+    db.commit()
+    db.refresh(db_timeslot)
+    
+    return db_timeslot
+
+@router.delete("/{professor_id}/timeslots/{timeslot_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_professor_timeslot(professor_id: int, timeslot_id: int, db: Session = Depends(get_db)):
+    """Remove a timeslot constraint for a professor"""
+    prof_timeslot = db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id,
+        models.ProfessorTimeslot.timeslot_id == timeslot_id
+    ).first()
+    
+    if not prof_timeslot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No constraint found for professor {professor_id} and timeslot {timeslot_id}"
+        )
+    
+    db.delete(prof_timeslot)
+    db.commit()
+    
+    return None
+
+@router.put("/{professor_id}/timeslots/{timeslot_id}", response_model=schemas.ProfessorTimeslotResponse)
+def update_professor_timeslot(professor_id: int, timeslot_id: int,
+                             constraint: schemas.ProfessorTimeslotUpdate,
+                             db: Session = Depends(get_db)):
+    """Update a timeslot constraint for a professor"""
+    prof_timeslot = db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id,
+        models.ProfessorTimeslot.timeslot_id == timeslot_id
+    ).first()
+    
+    if not prof_timeslot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No constraint found for professor {professor_id} and timeslot {timeslot_id}"
+        )
+    
+    update_data = constraint.dict(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(prof_timeslot, field, value)
+    
+    db.add(prof_timeslot)
+    db.commit()
+    db.refresh(prof_timeslot)
+    
+    return prof_timeslot
