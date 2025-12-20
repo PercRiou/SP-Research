@@ -30,7 +30,10 @@ export default function ViolationRules() {
       setIsLoading(true)
       setError('')
       const resp = await violationAPI.list(0, 500)
-      setRules(normalizeList(resp) as ViolationRule[])
+      const allRules = normalizeList(resp) as ViolationRule[]
+      // The backend seeds both thesis-aligned rules (HC*/SC*) and legacy rules (HR*/SR*).
+      // To avoid showing near-duplicate definitions in the UI, only display HC/SC by default.
+      setRules(allRules.filter((r) => /^H[CS]\d+$/i.test(String(r.rule_code || '').trim())))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load violation rules'
       setError(message)

@@ -82,7 +82,7 @@ export default function SolverProgress({ run }: Props) {
       {isFailed && run.error_message && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
           <p className="text-red-700 font-semibold">Error</p>
-          <p className="text-red-600">{run.error_message}</p>
+          <p className="text-red-600 whitespace-pre-wrap">{run.error_message}</p>
         </div>
       )}
 

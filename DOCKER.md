@@ -64,7 +64,7 @@ Seeding is not automatic.
 
 Run the seed container:
 ```bash
-docker compose --profile seed run --rm seed
+docker compose --profile seed run --rm --build seed
 ```
 
 This seeds the **large dataset** (from `backend/seed_large_data.py`).
