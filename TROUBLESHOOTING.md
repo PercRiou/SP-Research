@@ -83,6 +83,44 @@ pip install cryptography
 ```
 *Note: This is already added to `backend/requirements.txt`.*
 
+### 3. Can't connect to MySQL (`ERROR 2003 (HY000)` / `(10061)`)
+
+**Error Message:**
+```
+ERROR 2003 (HY000): Can't connect to MySQL server on 'localhost:3306' (10061)
+```
+
+**Cause (most common):**
+- MySQL Server is **not running** (connection refused = nothing is listening on port 3306)
+- MySQL is running on a **different port**
+- You installed MySQL tools (Workbench/CLI) but **not the server**
+
+**Solution (Windows):**
+
+1) **Confirm the MySQL Windows service is running**
+- Open `Services` (`services.msc`)
+- Look for **MySQL80** (name can vary)
+- Start it (or restart)
+
+2) **Verify something is listening on 3306**
+```powershell
+netstat -ano | findstr ":3306"
+```
+If you see no output, MySQL isn’t listening on that port.
+
+3) **Try connecting explicitly to 127.0.0.1** (rules out some localhost resolution issues)
+```powershell
+mysql -h 127.0.0.1 -P 3306 -u root -p
+```
+
+4) **If you use a non-default port**, update `backend/.env`:
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=3306
+```
+
+5) **If you installed MariaDB/XAMPP instead of MySQL**, ensure its service is running and confirm which port it uses.
+
 ---
 
 ## 🧩 Solver (Clingo) Issues
@@ -147,6 +185,42 @@ The backend is not running, or the frontend is trying to connect to the wrong po
 
 ## 🐍 Python Environment
 
+### `pip install -r requirements.txt` fails on Python 3.13 (pandas/numpy build error)
+
+**Common error symptoms:**
+- `Installing build dependencies ... error`
+- `pandas==2.1.3` downloads a `.tar.gz` and tries to compile
+- `numpy` tries to build with Meson / C compilers
+
+**Cause:**
+This project pins `pandas==2.1.3` (see `backend/requirements.txt`). That version does **not** provide prebuilt wheels for **Python 3.13**, so `pip` falls back to building `pandas` (and `numpy`) from source on Windows, which usually fails unless you have full C/C++ build tooling set up.
+
+**Fix (recommended): use Python 3.10 or 3.11 for this project**
+
+Option A — Conda (easiest on Windows):
+```powershell
+conda create -n sp-research python=3.11 -y
+conda activate sp-research
+python -m pip install -U pip
+pip install -r backend/requirements.txt
+```
+
+Option B — venv (no Conda):
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -U pip
+pip install -r backend/requirements.txt
+```
+
+If `conda` is "not recognized", use the venv option above (or install Miniconda).
+
+**Alternative (not recommended): compile from source**
+You can install Visual Studio Build Tools and try again, but it’s slower and more error-prone than using Python 3.10/3.11.
+
+**If you must stay on Python 3.13:**
+You’ll need to update version pins in `backend/requirements.txt` to versions that publish wheels for 3.13 (especially `pandas` / `numpy`). That’s possible, but it may require code validation to ensure nothing breaks.
+
 ### Python 3.14 Warning
 If you are using Python 3.14 (Preview), many scientific packages (pandas, numpy, clingo) may not have pre-built binaries (wheels) available yet.
 
@@ -162,5 +236,5 @@ Switch to **Python 3.10** or **3.11** for this project to ensure maximum compati
 3.  **Reset Database**: If data is corrupted, you can re-seed:
     ```powershell
     cd backend
-    python seed_database.py
+    python seed_large_data.py
     ```

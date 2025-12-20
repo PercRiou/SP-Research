@@ -13,8 +13,6 @@ This repo contains:
 - **Install**: Node.js **18+** (LTS recommended). npm is included.
 - **Why**: Needed to run the React UI (`npm install`, `npm run dev`).
 - **Docs in this repo**:
-  - [INSTALL_NODEJS.md](INSTALL_NODEJS.md)
-  - [NODE_JS_SETUP.md](NODE_JS_SETUP.md)
   - Scripts: [install-nodejs.ps1](install-nodejs.ps1) / [install-nodejs.bat](install-nodejs.bat)
 
 Quick check:
@@ -24,7 +22,7 @@ npm -v
 ```
 
 ### 2) Python (Backend)
-- **Install**: Python **3.10+** (matches the backend quickstart).
+- **Install**: Python **3.10 or 3.11** (recommended).
 - **Why**: Runs FastAPI/Uvicorn + installs backend dependencies.
 
 Quick check:

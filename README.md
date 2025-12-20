@@ -47,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1 -ApplySchema -Seed
 cd backend
 pip install -r requirements.txt
 mysql -u root -p < ../database/schema.sql
-python seed_database.py
+python seed_large_data.py
 python -m uvicorn app.main:app --reload
 ```
 → API available at `http://localhost:8000/docs`
@@ -103,12 +103,11 @@ C:\Users\Admin\.conda\envs\sp-research\python.exe -m uvicorn app.main:app --app-
 
 **Start Here**:
 - **[WHAT_TO_INSTALL.md](WHAT_TO_INSTALL.md)** - What you need to install (Node.js, MySQL, Python)
-- **[QUICKSTART.md](QUICKSTART.md)** - Backend 5-minute setup
-- **[FRONTEND_SETUP.md](FRONTEND_SETUP.md)** - Frontend installation & development
-- **[INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md)** - Frontend-backend integration & solver architecture
+- **[DOCKER.md](DOCKER.md)** - Run everything with Docker (no local installs)
+- **[SETUP_WINDOWS_GUIDE.md](SETUP_WINDOWS_GUIDE.md)** - One-script Windows setup (local dev)
+- **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** - Common issues and fixes
 
-**Complete Guides**:
-- **[REACT_FRONTEND_SUMMARY.md](REACT_FRONTEND_SUMMARY.md)** - React frontend complete guide
+**API Reference**:
 - **[backend/README.md](backend/README.md)** - Backend API reference (100+ endpoints)
 
 ---
@@ -197,11 +196,7 @@ C:\Users\Admin\.conda\envs\sp-research\python.exe -m uvicorn app.main:app --app-
 
 ### Detailed Implementation Guide
 
-See **[INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md#solver-integration)** for:
-- Complete function signatures
-- Example code for Clingo, CPLEX, and PuLP
-- ASP and ILP model templates
-- Testing instructions
+The solver integration is implemented in the backend scheduler router. If you’re extending it, start from the Scheduler UI flow (`/api/scheduler/runs`) and the backend router logic in `backend/app/routers/scheduler.py`.
 
 ---
 
@@ -228,7 +223,7 @@ See **[INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md#solver-integration)** for:
 - SQLAlchemy 2.0
 - Pydantic 2.5
 - MySQL 8.0
-- Python 3.9+
+- Python 3.10/3.11 recommended (newer versions like 3.13 may require dependency pin updates)
 
 ### Frontend
 - React 18
@@ -252,10 +247,10 @@ See **[INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md#solver-integration)** for:
 ```
 SP-Research/
 ├── README.md                  ← You are here
-├── QUICKSTART.md              # Backend setup
-├── FRONTEND_SETUP.md          # Frontend setup
-├── INTEGRATION_GUIDE.md       # Integration & solver
-├── REACT_FRONTEND_SUMMARY.md  # Frontend guide
+├── DOCKER.md                  # Run everything with Docker
+├── WHAT_TO_INSTALL.md         # Local prerequisites (if not using Docker)
+├── SETUP_WINDOWS_GUIDE.md     # Windows bootstrap script
+├── TROUBLESHOOTING.md         # Common issues
 │
 ├── database/
 │   └── schema.sql             # 17-table schema
@@ -292,7 +287,7 @@ SP-Research/
 cd backend && pip install -r requirements.txt
 cp .env.example .env
 mysql -u root -p < ../database/schema.sql
-python seed_database.py
+python seed_large_data.py
 python -m uvicorn app.main:app --reload
 
 # Terminal 2: Frontend
@@ -367,9 +362,9 @@ Detect violations + Store results
 ## 📝 Next Steps
 
 1. ✅ Read this README
-2. Run [QUICKSTART.md](QUICKSTART.md) (Backend 5-minute setup)
-3. Run [FRONTEND_SETUP.md](FRONTEND_SETUP.md) (Frontend setup)
-4. Implement solver functions (see [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md))
+2. If using Docker, follow [DOCKER.md](DOCKER.md)
+3. If running locally on Windows, follow [SETUP_WINDOWS_GUIDE.md](SETUP_WINDOWS_GUIDE.md)
+4. Review the API in [backend/README.md](backend/README.md) (or open `/docs` when backend is running)
 5. Test end-to-end from Scheduler UI
 6. Deploy to production
 
@@ -377,10 +372,9 @@ Detect violations + Store results
 
 ## 🔧 Support
 
-- **Setup Issues**: See [QUICKSTART.md](QUICKSTART.md), [FRONTEND_SETUP.md](FRONTEND_SETUP.md)
-- **Integration Questions**: See [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md)
+- **Setup Issues**: See [DOCKER.md](DOCKER.md), [SETUP_WINDOWS_GUIDE.md](SETUP_WINDOWS_GUIDE.md)
 - **API Questions**: See [backend/README.md](backend/README.md) or `/docs` endpoint
-- **Solver Help**: See [INTEGRATION_GUIDE.md#solver-integration](INTEGRATION_GUIDE.md)
+- **Common Errors**: See [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
 
 ---
 

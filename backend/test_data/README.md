@@ -20,16 +20,15 @@
 - Columns: course_code, room_code, day_of_week, start_time, end_time, meeting_type, notes
 - Purpose: Test manual schedule upload validation and violation detection
 
-### 4. **Test Database Seed**
-- File: `backend/test_data/seed_test_data.sql`
-- Contains: Departments, professors, courses, rooms, timeslots, violation rules
-- Purpose: Populate database with minimal data for testing
-
 ## Testing Steps
 
 ### Step 1: Seed Database
+
+Use the large dataset seeder:
+
 ```bash
-mysql -u root -p scheduling_system < backend/test_data/seed_test_data.sql
+cd backend
+python seed_large_data.py
 ```
 
 ### Step 2: Test Manual Upload
