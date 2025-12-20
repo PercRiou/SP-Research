@@ -152,17 +152,24 @@ def _build_schedule(assignments: List[Dict], courses: Dict, profs: Dict, rooms: 
         p = profs.get(a["prof"], {"name": a["prof"]})
         r = rooms.get(a["room"], {"name": a["room"]})
         t = slots.get(a["timeslot"], {"day": a["timeslot"], "start": "", "end": ""})
+        
+        # Determine course type (Lab or Lecture)
+        room_type = c.get("room_type", "regular")
+        course_type = "Lab" if room_type in ["lab", "electronics", "computer"] else "Lecture"
+        
         schedule.append({
             "course_id": a["course"],
             "course_name": c.get("name"),
             "units": c.get("units"),
-            "students": c.get("students"),
-            "professor_id": a["prof"],
-            "professor_name": p.get("name"),
-            "room_id": a["room"],
-            "room_name": r.get("name"),
+            "section": c.get("section", "1"),  # Default to section 1
+            "professor": p.get("name"),
+            "room": r.get("name"),
+            "semester": c.get("semester", "1st Semester"),  # Default semester
             "day": t.get("day"),
-            "time": f"{t.get('start')} - {t.get('end')}".strip(),
+            "start_time": t.get("start"),
+            "end_time": t.get("end"),
+            "type": course_type,
+            "source": "automated",  # All generated schedules are automated
         })
     return schedule
 
@@ -231,9 +238,9 @@ def run_scheduling_asp(lp_file: str, output_format: str = "both") -> Tuple[Optio
         csv_path = os.path.join(out_dir, "schedule.csv")
         with open(csv_path, "w", encoding="utf-8", newline="") as cf:
             writer = csv.DictWriter(cf, fieldnames=[
-                "course_id", "course_name", "units", "students",
-                "professor_id", "professor_name", "room_id", "room_name",
-                "day", "time",
+                "course_id", "course_name", "units", "section",
+                "professor", "room", "semester", "day",
+                "start_time", "end_time", "type", "source",
             ])
             writer.writeheader()
             for row in schedule:
