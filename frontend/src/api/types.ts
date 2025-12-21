@@ -80,6 +80,8 @@ export interface Curriculum {
   version_year: number
   active_from: string
   active_until?: string
+  applicable_years?: string
+  description?: string
   created_at: string
   updated_at: string
 }

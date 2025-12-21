@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 import { violationAPI } from '../api/endpoints'
 import { ViolationRule } from '../api/types'
 
@@ -13,6 +14,10 @@ export default function ViolationRules() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
 
   useEffect(() => {
     void loadRules()
@@ -30,7 +35,10 @@ export default function ViolationRules() {
       setIsLoading(true)
       setError('')
       const resp = await violationAPI.list(0, 500)
-      setRules(normalizeList(resp) as ViolationRule[])
+      const allRules = normalizeList(resp) as ViolationRule[]
+      // The backend seeds both thesis-aligned rules (HC*/SC*) and legacy rules (HR*/SR*).
+      // To avoid showing near-duplicate definitions in the UI, only display HC/SC by default.
+      setRules(allRules.filter((r) => /^H[CS]\d+$/i.test(String(r.rule_code || '').trim())))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load violation rules'
       setError(message)
@@ -109,6 +117,54 @@ export default function ViolationRules() {
     }
   }
 
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      await Promise.all(normalized.map((id) => violationAPI.delete(id)))
+      setRules((prev) => prev.filter((r) => !normalized.includes(r.id)))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete rules'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      const updated = await Promise.all(
+        updatedRows.map((r) =>
+          violationAPI.update(Number(r.id), {
+            rule_code: r.rule_code,
+            rule_name: r.rule_name,
+            constraint_type: r.constraint_type,
+            penalty_points: Number(r.penalty_points),
+            description: r.description || '',
+          })
+        )
+      )
+      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
+      setRules((prev) => prev.map((r) => updatedById.get(r.id) ?? r))
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit rules'
+      setBulkError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const columns: Column<ViolationRule>[] = [
     { header: 'Code', key: 'rule_code', width: '90px' },
     { header: 'Name', key: 'rule_name' },
@@ -152,6 +208,8 @@ export default function ViolationRules() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
       />
 
@@ -165,6 +223,18 @@ export default function ViolationRules() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Rules (${bulkIds.length})` : 'Bulk Edit Rules'}
+        isOpen={bulkShowModal}
+        fields={fields}
+        rows={rules.filter((r) => bulkIds.includes(r.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => `${r.rule_code} - ${r.rule_name}`}
       />
     </div>
   )

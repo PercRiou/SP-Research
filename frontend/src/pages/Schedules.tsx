@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw, ChevronDown, ChevronRight, Trash2, Building2, GraduationCap, FileText } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
+import { formatDayPairing } from '../utils/scheduleDays'
 import {
 	courseAPI,
 	curriculumAPI,
@@ -16,6 +17,8 @@ import {
 type ScheduleRow = {
 	id: number
 	schedule_id: number
+	offering_id: number
+	days_list?: string[]
 	department: string
 	year_level: number | null
 	academic_year: number | null
@@ -59,6 +62,7 @@ export default function Schedules() {
 	const [lookupsLoaded, setLookupsLoaded] = useState(false)
 	const [lookupsError, setLookupsError] = useState<string>('')
 	const [scheduleFilter, setScheduleFilter] = useState<string>('latest')
+	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 
 	const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
 	const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
@@ -173,7 +177,7 @@ export default function Schedules() {
 	}, [rawSchedules, runOptions, scheduleFilter])
 
 	const schedules: ScheduleRow[] = useMemo(() => {
-		return (filteredRawSchedules || []).map((s: any) => {
+		const expanded = (filteredRawSchedules || []).map((s: any) => {
 			const offering = offeringsById[s.offering_id]
 			const course = offering ? coursesById[offering.course_id] : null
 			const professor = offering ? professorsById[offering.professor_id] : null
@@ -205,6 +209,7 @@ export default function Schedules() {
 			return {
 				id: s.schedule_id,
 				schedule_id: s.schedule_id,
+				offering_id: Number(s.offering_id),
 				department: deptLabel,
 				year_level: yearLevel,
 				academic_year: ay,
@@ -228,7 +233,130 @@ export default function Schedules() {
 				created_at: s.created_at,
 			}
 		})
+
+		// Collapse duplicate rows that differ only by day_of_week (e.g., Monday+Wednesday at same time)
+		type Bucket = {
+			base: ScheduleRow
+			days: string[]
+		}
+		const buckets = new Map<string, Bucket>()
+		for (const row of expanded) {
+			// Use offering_id as the primary key to avoid collapsing different offerings
+			const key = [
+				row.offering_id,
+				row.room,
+				row.start_time,
+				row.end_time,
+				row.meeting_type,
+				row.solver_run_id ?? 'NA',
+			].join('||')
+
+			if (!buckets.has(key)) {
+				buckets.set(key, { base: row, days: [row.day_of_week] })
+				continue
+			}
+			buckets.get(key)!.days.push(row.day_of_week)
+		}
+
+		return Array.from(buckets.values()).map((b) => ({
+			...b.base,
+			days_list: b.days,
+			day_of_week: formatDayPairing(b.days),
+		}))
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, curriculaById, departmentsById, roomsById, custodiansById, solverRunsById])
+
+	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
+		const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+		const slots: Array<{ start: string; end: string; label: string }> = [
+			{ start: '07:30', end: '09:00', label: '07:30 - 09:00' },
+			{ start: '09:00', end: '10:30', label: '09:00 - 10:30' },
+			{ start: '10:30', end: '12:00', label: '10:30 - 12:00' },
+			{ start: '12:00', end: '13:30', label: '12:00 - 13:30' },
+			{ start: '13:30', end: '15:00', label: '13:30 - 15:00' },
+			{ start: '15:00', end: '16:30', label: '15:00 - 16:30' },
+			{ start: '16:30', end: '18:00', label: '16:30 - 18:00' },
+			{ start: '18:00', end: '19:30', label: '18:00 - 19:30' },
+			{ start: '19:30', end: '21:00', label: '19:30 - 21:00' },
+		]
+
+		const normalizeTime = (value: string) => {
+			const s = String(value || '')
+			// API returns HH:MM:SS; show/compare using HH:MM.
+			return s.length >= 5 ? s.slice(0, 5) : s
+		}
+
+		const eventsFor = (day: string, slotStart: string) => {
+			return (items || []).filter((it) => {
+				const itDays = it.days_list && it.days_list.length > 0 ? it.days_list : [it.day_of_week]
+				const matchesDay = (itDays || []).some((d) => String(d).toLowerCase() === day.toLowerCase())
+				return matchesDay && normalizeTime(it.start_time) === slotStart
+			})
+		}
+
+		return (
+			<div className="p-3">
+				<div className="overflow-x-auto">
+					<div className="min-w-[900px] border border-gray-200 rounded-lg">
+						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
+							<div className="p-2 text-sm font-semibold text-gray-700">Time</div>
+							{days.map((d) => (
+								<div key={d} className="p-2 text-sm font-semibold text-gray-700 border-l border-gray-200">
+									{d}
+								</div>
+							))}
+						</div>
+
+						{slots.map((slot) => (
+							<div key={slot.start} className="grid grid-cols-7 border-b border-gray-200 last:border-b-0">
+								<div className="p-2 text-xs text-gray-600 bg-gray-50">{slot.label}</div>
+								{days.map((day) => {
+									const dayEvents = eventsFor(day, slot.start)
+									return (
+										<div key={day} className="p-2 border-l border-gray-200">
+											{dayEvents.length === 0 ? (
+												<div className="text-xs text-gray-300">—</div>
+											) : (
+												<div className="space-y-1">
+													{dayEvents.map((ev) => (
+														<div
+															key={`${ev.offering_id}||${day}||${slot.start}||${ev.room}||${ev.meeting_type}`}
+															className="rounded border border-gray-200 bg-white px-2 py-1"
+														>
+															<div className="flex items-start justify-between gap-2">
+																<div className="text-xs font-semibold text-gray-800 truncate" title={`${ev.course_code} ${ev.section}`.trim()}>
+																	{ev.course_code} {ev.section}
+																</div>
+																<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.start_time)} - ${normalizeTime(ev.end_time)}`}>
+																	{normalizeTime(ev.start_time)}-{normalizeTime(ev.end_time)}
+																</div>
+															</div>
+															{ev.course_name ? (
+																<div className="text-[11px] text-gray-700 truncate" title={ev.course_name}>
+																	{ev.course_name}
+																</div>
+															) : null}
+															<div className="text-[11px] text-gray-600 truncate" title={ev.professor}>
+																{ev.professor}
+															</div>
+															<div className="text-[11px] text-gray-600">
+																<span className="font-medium" title={ev.room}>{ev.room}</span>
+																<span className="text-gray-400"> • </span>
+																<span className="capitalize" title={ev.meeting_type}>{ev.meeting_type}</span>
+															</div>
+														</div>
+													))}
+												</div>
+											)}
+										</div>
+									)
+								})}
+							</div>
+						))}
+					</div>
+				</div>
+			</div>
+		)
+	}
 
 	const columns: Column<ScheduleRow>[] = [
 		{ header: 'Course', key: 'course_code', width: '120px' },
@@ -238,7 +366,7 @@ export default function Schedules() {
 		{ header: 'Professor', key: 'professor', width: '160px' },
 		{ header: 'Room', key: 'room', width: '80px' },
 		{ header: 'Custodian', key: 'custodian', width: '160px' },
-		{ header: 'Day', key: 'day_of_week', width: '100px' },
+		{ header: 'Day(s)', key: 'day_of_week', width: '100px' },
 		{ header: 'Time', key: 'start_time', width: '140px', render: (_, row) => `${row.start_time} - ${row.end_time}` },
 		{ header: 'Type', key: 'meeting_type', width: '90px', render: (v) => v === 'lecture' ? 'Lec' : v === 'lab' ? 'Lab' : String(v) },
 	]
@@ -346,6 +474,22 @@ export default function Schedules() {
 						<h2 className="text-xl font-bold">View Schedules</h2>
 					</div>
 					<div className="flex items-center gap-3">
+						<div className="inline-flex rounded-lg border border-gray-300 overflow-hidden">
+							<button
+								type="button"
+								onClick={() => setViewMode('table')}
+								className={`px-3 py-2 text-sm ${viewMode === 'table' ? 'bg-gray-100 font-semibold' : 'bg-white'}`}
+							>
+								Table
+							</button>
+							<button
+								type="button"
+								onClick={() => setViewMode('calendar')}
+								className={`px-3 py-2 text-sm border-l border-gray-300 ${viewMode === 'calendar' ? 'bg-gray-100 font-semibold' : 'bg-white'}`}
+							>
+								Calendar
+							</button>
+						</div>
 						<div className="flex items-center gap-2">
 							<label className="text-sm text-gray-700">Filter:</label>
 							<select
@@ -483,12 +627,16 @@ export default function Schedules() {
 
 																	{verExpanded && (
 																		<div className="border-t border-gray-200">
-																			<DataTable
-																				title={undefined}
-																				data={ver.items}
-																				columns={columns}
-																				isLoading={isLoading || !lookupsLoaded}
-																			/>
+																			{viewMode === 'table' ? (
+																				<DataTable
+																					title={undefined}
+																					data={ver.items}
+																					columns={columns}
+																					isLoading={isLoading || !lookupsLoaded}
+																				/>
+																			) : (
+																				<CalendarView items={ver.items} />
+																			)}
 																		</div>
 																	)}
 																</div>

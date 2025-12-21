@@ -3,6 +3,7 @@ import { timeslotAPI } from '../api/endpoints'
 import { Timeslot } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 
 export default function Timeslots() {
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
@@ -12,6 +13,10 @@ export default function Timeslots() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
 
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 
@@ -93,6 +98,53 @@ export default function Timeslots() {
     }
   }
 
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      await Promise.all(normalized.map((id) => timeslotAPI.delete(id)))
+      setTimeslots((prev) => prev.filter((t) => !normalized.includes(t.id)))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete timeslots'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      const updated = await Promise.all(
+        updatedRows.map((r) =>
+          timeslotAPI.update(Number(r.id), {
+            day_of_week: r.day_of_week,
+            start_time: r.start_time,
+            end_time: r.end_time,
+            is_blocked: Boolean(r.is_blocked),
+          })
+        )
+      )
+      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
+      setTimeslots((prev) => prev.map((t) => updatedById.get(t.id) ?? t).filter((t) => !t.is_blocked))
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit timeslots'
+      setBulkError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const columns: Column<Timeslot>[] = [
     {
       header: 'Day',
@@ -161,6 +213,8 @@ export default function Timeslots() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
       />
 
@@ -176,6 +230,18 @@ export default function Timeslots() {
         onValueChange={(name, value) =>
           setFormValues({ ...formValues, [name]: value })
         }
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Timeslots (${bulkIds.length})` : 'Bulk Edit Timeslots'}
+        isOpen={bulkShowModal}
+        fields={fields}
+        rows={timeslots.filter((t) => bulkIds.includes(t.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => `${r.day_of_week} ${r.start_time}-${r.end_time}`}
       />
     </div>
   )

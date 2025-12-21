@@ -302,7 +302,24 @@ class ScheduleValidator:
 
         # normalize common variants
         p = p.replace(" ", "")
-        # Accept "TTH" as "TTh"
+
+        # Accept common institutional labels (paired days)
+        p_norm = p.lower()
+        if p_norm in {"mw", "m-w"}:
+            return {"Monday", "Wednesday"}
+        if p_norm in {"tth", "t-th", "tthu", "tueth", "tuethu"}:
+            return {"Tuesday", "Thursday"}
+        if p_norm in {"frisat", "fri-sat", "fris", "frisat."}:
+            return {"Friday", "Saturday"}
+        # Also accept legacy mixed-case labels
+        if p in {"MW", "M-W"}:
+            return {"Monday", "Wednesday"}
+        if p in {"TTh", "TTH"}:
+            return {"Tuesday", "Thursday"}
+        if p in {"FriSat", "FRISAT", "FRI/SAT"}:
+            return {"Friday", "Saturday"}
+
+        # Accept "TTH" as "TTh" for token parsing
         p = p.replace("TTH", "TTh").replace("tth", "TTh")
 
         tokens: List[str] = []

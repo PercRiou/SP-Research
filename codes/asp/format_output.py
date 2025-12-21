@@ -27,6 +27,27 @@ ROOM_INFO_RE = re.compile(r"room_info\(\"(?P<id>[^\"]+)\",\s*\"(?P<name>[^\"]+)\
 TS_INFO_RE = re.compile(r"timeslot_info\(\"(?P<id>[^\"]+)\",\s*\"(?P<day>[^\"]+)\",\s*\"(?P<start>[^\"]+)\",\s*\"(?P<end>[^\"]+)\"\)\.")
 
 
+def _canonical_day_token(value: str) -> str:
+    """Convert solver day tokens into the required canonical format.
+
+    Required output tokens: mw, tth, frisat.
+    """
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    key = v.lower().replace(" ", "")
+    if key in {"mw", "m-w", "monwed", "mon/wed"}:
+        return "mw"
+    if key in {"tth", "t-th", "tth", "tueth", "tue/thu", "tuethu"}:
+        return "tth"
+    if key in {"frisat", "fri-sat", "fri/sat", "fris", "fsat", "fsa", "frisat."}:
+        return "frisat"
+    # Legacy single-day labels from some LPs: treat as FriSat per project requirement.
+    if key in {"fri", "sat"}:
+        return "frisat"
+    return key
+
+
 def _read_file(path: str) -> str:
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
@@ -52,7 +73,12 @@ def _extract_metadata(lp_text: str) -> Tuple[Dict, Dict, Dict, Dict]:
         rooms[d["id"]] = {"id": d["id"], "name": d["name"], "capacity": int(d["cap"]), "room_type": d["rtype"]}
     for m in TS_INFO_RE.finditer(lp_text):
         d = m.groupdict()
-        slots[d["id"]] = {"id": d["id"], "day": d["day"], "start": d["start"], "end": d["end"]}
+        slots[d["id"]] = {
+            "id": d["id"],
+            "day": _canonical_day_token(d["day"]),
+            "start": d["start"],
+            "end": d["end"],
+        }
     return courses, profs, rooms, slots
 
 

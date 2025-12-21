@@ -1,0 +1,69 @@
+Professor Name,Min Units,Max Units,Course Name,Course Code,Year Level,Curriculum version,Credit Unit,Credit Units Lec,Credit Units Lab,Pay Units,Pay Units Lec,Pay Units Lab,Semester,lab,Room
+-,24,27,"Science, Technology & Society",NSCS101,1,2024,3,3,0,3,3,0,1,no,(missing)
+"OJEDA, CELESTE ",24,27,Chemistry for Engineers Lecture,GESC111,1,2024,3,3,0,3,3,0,1,no,(missing)
+"OJEDA, CELESTE ",24,27,Chemistry for Engineers Laboratory,GESC112,1,2024,1,0,1,3,0,3,1,yes,(missing)
+-,24,27,Basic Engineering Mathematics,GEMT100,1,2024,5,5,0,5,5,0,1,no,(missing)
+"PAJE, JEAN PAUL ",24,27,Engineering Calculus 1: Differential Calculus,GEMT101,1,2024,3,3,0,3,3,0,1,no,(missing)
+"CASIMIRO, ANACLETO",24,27,CAD 1: Fundamentals of CAD,QECC101,1,2024,1,0,1,3,0,3,1,yes,(missing)
+-,24,27,Mathematics for Modern world,MTHS101,1,2024,3,3,0,3,3,0,2,no,(missing)
+"OJEDA, CELESTE ",24,27,Material Science and Engineering,QECA020,1,2024,3,3,0,3,3,0,2,no,D317/COMMLAB
+"PAJE, JEAN PAUL ",24,27,Engineering Physics 1 Lecture,GESC211,1,2024,3,3,0,3,3,0,2,no,AL313
+"PAJE, JEAN PAUL ",24,27,Engineering Physics 1 Laboratory,GESC212,1,2024,1,0,1,3,0,3,2,yes,PSLAB1
+"PAJE, JEAN PAUL ",24,27,Engineering Calculus 2: Integral Calculus,GEMT102,1,2024,3,3,0,3,3,0,2,no,D414
+"DY, EUGENE",24,27,Engineering Physics 2 Lecture: Physics for ECE,QECA221,1,2024,3,3,0,3,3,0,2,no,D414
+"DY, EUGENE",24,27,Engineering Physics 2 Laboratory: Physics for ECE,QECA222,1,2024,1,0,1,3,0,3,2,yes,PSLAB2
+-,24,27,Environmental Sciences & Engineering,QECA030,1,2024,3,3,0,3,3,0,2,no,(missing)
+"CASIMIRO, ANACLETO",24,27,Engineering Electronics 1 Lecture: Electronic Devices and Circuits,QECP111,2,2024,3,3,0,3,3,0,1,no,D316/ELECLAB
+"CASIMIRO, ANACLETO",24,27,Engineering Electronics 1 Laboratory: Electronic Devices and Circuits,QECP112,2,2024,1,0,1,3,0,3,1,yes,D316/ELECLAB
+"CASIMIRO, ANACLETO",24,27,Engineering Electric Circuits 1 Lecture,QECA311,2,2024,3,3,0,3,3,0,1,no,D316/ELECLAB
+"CASIMIRO, ANACLETO",24,27,Engineering Electric Circuits 1 Laboratory,QECA312,2,2024,1,0,1,3,0,3,1,yes,D316/ELECLAB
+"PAJE, JEAN PAUL ",24,27,Differential Equations,GEMT103,2,2024,3,3,0,3,3,0,1,no,(missing)
+"NOCHE, JOEL",24,27,Engineering Data Analysis,GEAL101,2,2024,3,3,0,3,3,0,1,no,CISCOLAB
+"LABRADOR, CORNELIO",24,27,Object Oriented Programming for ECE,QECA010,2,2024,2,0,2,6,0,6,1,yes,(missing)
+"CASIMIRO, ANACLETO",24,27,Engineering Electronics 2 Lecture: Electronic Circuit Analysis and Design,QECP121,2,2024,3,3,0,3,3,0,2,no,D316/ELECLAB
+"CASIMIRO, ANACLETO",24,27,Engineering Electronics 2 Laboratory: Electronic Circuit Analysis and Design,QECP122,2,2024,1,0,1,3,0,3,2,yes,D316/ELECLAB
+"PAJE, JEAN PAUL ",24,27,Engineering Electric Circuits 2 Lecture,QECA321,2,2024,3,3,0,3,3,0,2,no,D318
+"CASIMIRO, ANACLETO",24,27,Engineering Electric Circuits 2 Laboratory,QECA322,2,2024,1,0,1,3,0,3,2,yes,D316/ELECLAB
+"MERCADO, Ryan Alvin",24,27,Advanced Mathematics for ECE,QECP010,2,2024,4,3,1,6,3,3,2,yes,D414
+"NOCHE, JOEL",24,27,Digital Electronics 1 Lecture:Logic Circuits and Switching Theory,QECP211,2,2024,3,3,0,3,3,0,2,no,D318
+"NOCHE, JOEL",24,27,Digital Electronics 1 Laboratory:Logic Circuits and Switching Theory,QECP212,2,2024,1,0,1,3,0,3,2,yes,D316/ELECLAB
+"NOCHE, JOEL",24,27,Engineering Electromagnetics,QECP020,2,2024,4,4,0,4,4,0,2,no,D414
+"CASIMIRO, ANACLETO",24,27,Engineering Electronics 3 Lecture: Electronic Systems and Design,QECP131,3,2024,3,3,0,3,3,0,1,no,D316/ELECLAB
+"CASIMIRO, ANACLETO",24,27,Engineering Electronics 3 Laboratory: Electronic Systems and Design,QECP132,3,2024,1,0,1,3,0,3,1,yes,D316/ELECLAB
+"SORIANO, REFERENDO",24,27,Signal Processing and Fundamentals,QECP310,3,2024,4,3,1,6,3,3,1,yes,D317/COMMLAB
+"DY, EUGENE",24,27,Engineering Communication 1 Lecture: Principles of Communication Systems,QECP411,3,2024,3,3,0,3,3,0,1,no,D414
+"DY, EUGENE",24,27,Engineering Communication 1 Laboratory: Principles of Communication Systems,QECP412,3,2024,1,0,1,3,0,3,1,yes,D414
+"LABRADOR, CORNELIO",24,27,Digital Electronics 2 Lecture: Microprocessor & Microcontroller Systems & Design,QECP221,3,2024,3,3,0,3,3,0,1,no,D316/ELECLAB
+"LABRADOR, CORNELIO",24,27,Digital Electronics 2 Laboratory: Microprocessor & Microcontroller Systems & Design,QECP222,3,2024,1,0,1,3,0,3,1,yes,D316/ELECLAB
+,24,27,Professional Elective 1,QECE001,3,2024,4,3,1,6,3,3,1,yes,(missing)
+"LABRADOR, CORNELIO",24,27,Control Systems Engineering Lecture,QECP511,3,2024,3,3,0,3,3,0,2,no,D418
+"LABRADOR, CORNELIO",24,27,Control Systems Engineering Laboratory,QECP512,3,2024,1,0,1,3,0,3,2,yes,D316/ELECLAB
+"DY, EUGENE",24,27,Engineering Communication 2 Lecture: Modulation and Coding Techniques,QECP421,3,2024,3,3,0,3,3,0,2,no,D414
+"SORIANO, REFERENDO",24,27,Engineering Communication 2 Laboratory: Modulation and Coding Techniques,QECP422,3,2024,1,0,1,3,0,3,2,yes,D317/COMMLAB
+"MERCADO, Ryan Alvin",24,27,Engineering Technopreneurship,GEAL104,3,2024,3,3,0,3,3,0,2,no,D414
+"MERCADO, Ryan Alvin",24,27,Methods of Research for Engineers,QECC210,3,2024,3,3,0,3,3,0,2,no,D418
+"OJEDA, CELESTE ",24,27,Engineering Economics,GEAL102,3,2024,3,3,0,3,3,0,2,no,D318
+,24,27,Professional Elective 2,QECE002,3,2024,4,3,1,6,3,3,2,yes,(missing)
+,24,27,OJT/Industry Immersion for EcE (min. of 240hrs),QECP600,3,2024,3,3,0,3,3,0,Summer,no,(missing)
+"OJEDA, CELESTE ",24,27,Seminars/ Colloquium/Fieldtrips,QECC040,4,2024,1,0,1,3,0,3,1,yes,(missing)
+-,24,27,Engineering Design 1 /Capstone Project 1,QECC220,4,2024,1,0,1,3,0,3,1,yes,(missing)
+"DY, EUGENE",24,27,Engineering Communication 4 Lecture: Data Communications,QECP441,4,2024,3,3,0,3,3,0,1,no,EB213/CMODLAB
+"DY, EUGENE",24,27,Engineering Communication 4 Laboratory: Data Communications,QECP442,4,2024,1,0,1,3,0,3,1,yes,
+"DY, EUGENE",24,27,Engineering Communication 3 Lecture: Transmission Media and Antenna System,QECP431,4,2024,3,3,0,3,3,0,1,no,
+"DY, EUGENE",24,27,Engineering Communication 3 Laboratory: Transmission Media and Antenna System,QECP432,4,2024,1,0,1,3,0,3,1,yes,
+"OJEDA, CELESTE ",24,27,Engineering Management,GEAL103,4,2024,2,2,0,2,2,0,1,no,
+,24,27,Professional Elective 3,QECE003,4,2024,4,3,1,6,3,3,1,yes,
+"OJEDA, CELESTE ",24,27,"ECE/CpE Laws, Contracts, Ethics & Standards",QECC020,4,2024,3,3,0,3,3,0,2,no,
+-,24,27,Engineering Design 2 /Capstone Project 2,QECC230,4,2024,2,0,2,6,0,6,2,yes,
+,24,27,Professional Elective 4,QECE004,4,2024,4,3,1,6,3,3,2,yes,
+,24,27,Professional Elective 5,QECE005,4,2024,4,3,1,6,3,3,2,yes,
+"LABRADOR, CORNELIO",24,27,Computer Networks 1,QECE001,3,2024,4,3,1,6,3,3,1,yes,CISCOLAB
+"LABRADOR, CORNELIO",24,27,Computer Networks 2,QECE002,3,2024,4,3,1,6,3,3,2,yes,CISCOLAB
+"LABRADOR, CORNELIO",24,27,Computer Networks 3,QECE003,4,2024,4,3,1,6,3,3,1,yes,CISCOLAB
+"DY, EUGENE",24,27,Advanced Communication System & Design,QECE450,Elective,2024,4,3,1,6,3,3,Elective,yes,
+"DY, EUGENE",24,27,Advanced Networking,QECE460,Elective,2024,4,3,1,6,3,3,Elective,yes,D317/COMMLAB
+,24,27,Advanced Power Supply Systems,QECE140,Elective,2024,4,3,1,6,3,3,Elective,yes,
+,24,27,Advanced Instrumentation and Control,QECE520,Elective,2024,4,3,1,6,3,3,Elective,yes,
+,24,27,Advanced DSP,QECE320,Elective,2024,4,3,1,6,3,3,Elective,yes,
+,24,27,Internet of Things (IoT) Fundamentals,QECE005,4,2024,4,3,1,6,3,3,2,yes,
+,24,27,Fundamentals of AI,QECE006,Elective,2024,4,3,1,6,3,3,Elective,yes,

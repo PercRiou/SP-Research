@@ -3,6 +3,7 @@ import { departmentAPI } from '../api/endpoints'
 import { Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 
 export default function Departments() {
   const [departments, setDepartments] = useState<Department[]>([])
@@ -12,6 +13,10 @@ export default function Departments() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<Array<string>>([])
+  const [bulkError, setBulkError] = useState('')
 
   useEffect(() => {
     loadDepartments()
@@ -84,6 +89,51 @@ export default function Departments() {
     }
   }
 
+  const openBulkEdit = async (ids: Array<string | number>) => {
+    setBulkIds(ids.map((x) => String(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<string | number>) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const normalized = ids.map((x) => String(x))
+      await Promise.all(normalized.map((id) => departmentAPI.delete(id)))
+      setDepartments((prev) => prev.filter((d) => !normalized.includes(String(d.id))))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete departments'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      const updated = await Promise.all(
+        updatedRows.map((r) =>
+          departmentAPI.update(String(r.id), {
+            department_code: r.department_code,
+            department_name: r.department_name,
+          })
+        )
+      )
+      const updatedById = new Map(updated.map((u: any) => [String(u.id), u]))
+      setDepartments((prev) => prev.map((d) => updatedById.get(String(d.id)) ?? d))
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit departments'
+      setBulkError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const columns: Column<Department>[] = [
     {
       header: 'Code',
@@ -132,6 +182,8 @@ export default function Departments() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
       />
 
@@ -147,6 +199,18 @@ export default function Departments() {
         onValueChange={(name, value) =>
           setFormValues({ ...formValues, [name]: value })
         }
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Departments (${bulkIds.length})` : 'Bulk Edit Departments'}
+        isOpen={bulkShowModal}
+        fields={fields}
+        rows={departments.filter((d) => bulkIds.includes(String(d.id))) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => r.department_name || r.department_code || `#${r.id}`}
       />
     </div>
   )
