@@ -3,6 +3,7 @@ import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, curriculumAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI } from '../api/endpoints'
 import { Play, Trash2, TrendingDown } from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
+import { formatDayPairing } from '../utils/scheduleDays'
 
 type RunScheduleRow = {
   schedule_id: number
@@ -27,6 +28,10 @@ type EnrichedRunScheduleRow = RunScheduleRow & {
   room: string
   academic_year: number | null
   semester: number | null
+}
+
+type CollapsedRunScheduleRow = Omit<EnrichedRunScheduleRow, 'day_of_week'> & {
+  day_of_week: string
 }
 
 export default function Scheduler() {
@@ -475,8 +480,32 @@ export default function Scheduler() {
                   }
                 })
 
-                const groups = new Map<string, { department: string; year_level: number | null; items: EnrichedRunScheduleRow[] }>()
+                // Collapse duplicates that only differ by day_of_week (e.g., M + W same time)
+                const collapsedMap = new Map<string, { base: EnrichedRunScheduleRow; days: string[] }>()
                 for (const row of enriched) {
+                  // Use offering_id as primary key to avoid collapsing different offerings
+                  const key = [
+                    row.offering_id,
+                    row.room,
+                    row.start_time,
+                    row.end_time,
+                    row.meeting_type ?? '',
+                  ].join('||')
+
+                  if (!collapsedMap.has(key)) {
+                    collapsedMap.set(key, { base: row, days: [row.day_of_week] })
+                  } else {
+                    collapsedMap.get(key)!.days.push(row.day_of_week)
+                  }
+                }
+
+                const collapsed: CollapsedRunScheduleRow[] = Array.from(collapsedMap.values()).map((b) => ({
+                  ...b.base,
+                  day_of_week: formatDayPairing(b.days),
+                }))
+
+                const groups = new Map<string, { department: string; year_level: number | null; items: CollapsedRunScheduleRow[] }>()
+                for (const row of collapsed) {
                   const dept = row.department || 'Unknown Department'
                   const year = row.year_level ?? null
                   const key = `${dept}||${year ?? 'NA'}`
@@ -506,7 +535,7 @@ export default function Scheduler() {
                               <th className="px-4 py-2 text-left">Professor</th>
                               <th className="px-4 py-2 text-left">Room</th>
                               <th className="px-4 py-2 text-left">Sem</th>
-                              <th className="px-4 py-2 text-left">Day</th>
+                              <th className="px-4 py-2 text-left">Day(s)</th>
                               <th className="px-4 py-2 text-left">Start</th>
                               <th className="px-4 py-2 text-left">End</th>
                               <th className="px-4 py-2 text-left">Type</th>

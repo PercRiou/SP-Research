@@ -456,6 +456,21 @@ export const courseAPI = {
   delete: async (id: number) => {
     await axiosInstance.delete(`/courses/${id}`)
   },
+  getDepartments: async (courseId: number) => {
+    const { data } = await axiosInstance.get(`/courses/${courseId}/departments`)
+    return data
+  },
+  assignToDepartment: async (courseId: number, department_id: string, is_primary = true) => {
+    const { data } = await axiosInstance.post(`/courses/${courseId}/departments`, {
+      course_id: courseId,
+      department_id,
+      is_primary,
+    })
+    return data
+  },
+  unassignFromDepartment: async (courseId: number, department_id: string) => {
+    await axiosInstance.delete(`/courses/${courseId}/departments/${department_id}`)
+  },
   getTimeslotRequirements: async (courseId: number) => {
     const { data } = await axiosInstance.get(`/courses/${courseId}/timeslots`)
     return (data || []).map((r: any) => ({

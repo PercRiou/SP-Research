@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Edit2, Trash2, Plus } from 'lucide-react'
 
 export interface Column<T> {
@@ -13,6 +14,8 @@ interface DataTableProps<T extends { id: string | number }> {
   onAdd?: () => void
   onEdit?: (row: T) => void
   onDelete?: (id: T['id']) => void
+  onBulkEdit?: (ids: Array<T['id']>) => void | Promise<void>
+  onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
   isLoading?: boolean
   title?: string
 }
@@ -23,9 +26,89 @@ export default function DataTable<T extends { id: string | number }>({
   onAdd,
   onEdit,
   onDelete,
+  onBulkEdit,
+  onBulkDelete,
   isLoading = false,
   title,
 }: DataTableProps<T>) {
+  const selectionEnabled = Boolean(onBulkEdit || onBulkDelete)
+  const [selectedIds, setSelectedIds] = useState<Set<T['id']>>(new Set())
+
+  const visibleIds = useMemo(() => data.map((r) => r.id), [data])
+  const allSelected = useMemo(() => {
+    if (!selectionEnabled) return false
+    if (visibleIds.length === 0) return false
+    return visibleIds.every((id) => selectedIds.has(id))
+  }, [selectionEnabled, visibleIds, selectedIds])
+
+  const someSelected = useMemo(() => {
+    if (!selectionEnabled) return false
+    if (visibleIds.length === 0) return false
+    return visibleIds.some((id) => selectedIds.has(id))
+  }, [selectionEnabled, visibleIds, selectedIds])
+
+  const selectedCount = selectedIds.size
+  const selectAllRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!selectionEnabled) return
+
+    // Remove selections that are no longer visible.
+    setSelectedIds((prev) => {
+      const next = new Set<T['id']>()
+      for (const id of prev) {
+        if (visibleIds.includes(id)) next.add(id)
+      }
+      return next
+    })
+  }, [selectionEnabled, visibleIds])
+
+  useEffect(() => {
+    if (!selectionEnabled) return
+    if (!selectAllRef.current) return
+    selectAllRef.current.indeterminate = someSelected && !allSelected
+  }, [selectionEnabled, someSelected, allSelected])
+
+  const toggleOne = (id: T['id']) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleAllVisible = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      const shouldSelectAll = !visibleIds.every((id) => next.has(id))
+      for (const id of visibleIds) {
+        if (shouldSelectAll) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+
+  const handleBulkDelete = async () => {
+    if (!onBulkDelete) return
+    if (selectedCount === 0) return
+    const ok = window.confirm(`Delete ${selectedCount} selected item(s)?`)
+    if (!ok) return
+    const ids = Array.from(selectedIds)
+    await onBulkDelete(ids)
+    setSelectedIds(new Set())
+  }
+
+  const handleBulkEdit = async () => {
+    if (!onBulkEdit) return
+    if (selectedCount === 0) return
+    const ids = Array.from(selectedIds)
+    await onBulkEdit(ids)
+  }
+
+  const colSpan = columns.length + (selectionEnabled ? 1 : 0) + (onEdit || onDelete ? 1 : 0)
+
   return (
     <div className="card">
       {title && (
@@ -43,10 +126,56 @@ export default function DataTable<T extends { id: string | number }>({
         </div>
       )}
 
+      {selectionEnabled && (
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="text-sm text-gray-600">
+            {selectedCount > 0 ? `${selectedCount} selected` : 'Select rows to bulk edit/delete'}
+          </div>
+          <div className="flex gap-2">
+            {onBulkEdit && (
+              <button
+                type="button"
+                onClick={() => void handleBulkEdit()}
+                className="btn btn-sm btn-secondary flex items-center gap-1"
+                disabled={isLoading || selectedCount === 0}
+                title="Bulk Edit"
+              >
+                <Edit2 size={16} />
+                Bulk Edit
+              </button>
+            )}
+            {onBulkDelete && (
+              <button
+                type="button"
+                onClick={() => void handleBulkDelete()}
+                className="btn btn-sm btn-danger flex items-center gap-1"
+                disabled={isLoading || selectedCount === 0}
+                title="Bulk Delete"
+              >
+                <Trash2 size={16} />
+                Bulk Delete
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
+              {selectionEnabled && (
+                <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700" style={{ width: '48px' }}>
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAllVisible}
+                    aria-label="Select all"
+                    className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                  />
+                </th>
+              )}
               {columns.map((col) => (
                 <th
                   key={String(col.key)}
@@ -67,7 +196,7 @@ export default function DataTable<T extends { id: string | number }>({
             {isLoading ? (
               <tr>
                 <td
-                  colSpan={columns.length + 1}
+                  colSpan={colSpan}
                   className="px-6 py-4 text-center text-gray-500"
                 >
                   Loading...
@@ -76,7 +205,7 @@ export default function DataTable<T extends { id: string | number }>({
             ) : data.length === 0 ? (
               <tr>
                 <td
-                  colSpan={columns.length + 1}
+                  colSpan={colSpan}
                   className="px-6 py-4 text-center text-gray-500"
                 >
                   No data available
@@ -88,6 +217,17 @@ export default function DataTable<T extends { id: string | number }>({
                   key={row.id}
                   className="border-b border-gray-100 hover:bg-gray-50 transition"
                 >
+                  {selectionEnabled && (
+                    <td className="px-4 py-4 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(row.id)}
+                        onChange={() => toggleOne(row.id)}
+                        aria-label={`Select row ${String(row.id)}`}
+                        className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                      />
+                    </td>
+                  )}
                   {columns.map((col) => (
                     <td
                       key={String(col.key)}

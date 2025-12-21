@@ -99,50 +99,51 @@ def _upsert(db, model_cls, *, lookup: dict, values: dict):
 
 
 def _ensure_timeslots(db) -> None:
-    # Only seed if empty.
-    if db.query(models.Timeslot).count() > 0:
-        return
-
-    timeslots_data = [
-        ("Monday", time(8, 0), time(9, 30), 1.5),
-        ("Monday", time(9, 45), time(11, 15), 1.5),
-        ("Monday", time(11, 30), time(13, 0), 1.5),
-        ("Monday", time(13, 15), time(14, 45), 1.5),
-        ("Monday", time(15, 0), time(16, 30), 1.5),
-        ("Monday", time(16, 45), time(18, 15), 1.5),
-        ("Tuesday", time(8, 0), time(9, 30), 1.5),
-        ("Tuesday", time(9, 45), time(11, 15), 1.5),
-        ("Tuesday", time(11, 30), time(13, 0), 1.5),
-        ("Tuesday", time(13, 15), time(14, 45), 1.5),
-        ("Tuesday", time(15, 0), time(16, 30), 1.5),
-        ("Tuesday", time(16, 45), time(18, 15), 1.5),
-        ("Wednesday", time(8, 0), time(9, 30), 1.5),
-        ("Wednesday", time(9, 45), time(11, 15), 1.5),
-        ("Wednesday", time(11, 30), time(13, 0), 1.5),
-        ("Wednesday", time(13, 15), time(14, 45), 1.5),
-        ("Wednesday", time(15, 0), time(16, 30), 1.5),
-        ("Wednesday", time(16, 45), time(18, 15), 1.5),
-        ("Thursday", time(8, 0), time(9, 30), 1.5),
-        ("Thursday", time(9, 45), time(11, 15), 1.5),
-        ("Thursday", time(11, 30), time(13, 0), 1.5),
-        ("Thursday", time(13, 15), time(14, 45), 1.5),
-        ("Thursday", time(15, 0), time(16, 30), 1.5),
-        ("Thursday", time(16, 45), time(18, 15), 1.5),
-        ("Friday", time(8, 0), time(9, 30), 1.5),
-        ("Friday", time(9, 45), time(11, 15), 1.5),
-        ("Friday", time(11, 30), time(13, 0), 1.5),
-        ("Friday", time(13, 15), time(14, 45), 1.5),
-        ("Friday", time(15, 0), time(16, 30), 1.5),
-        ("Friday", time(16, 45), time(18, 15), 1.5),
+    # Target grid: 07:30 AM – 09:00 PM, Monday–Saturday.
+    # Keep timeslots simple & consistent for the solver: contiguous 90-minute blocks.
+    slot_starts = [
+        time(7, 30),
+        time(9, 0),
+        time(10, 30),
+        time(12, 0),
+        time(13, 30),
+        time(15, 0),
+        time(16, 30),
+        time(18, 0),
+        time(19, 30),
     ]
+    days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    timeslots_data: list[tuple[str, time, time, float]] = []
+
+    for day in days:
+        for start in slot_starts:
+            end_hour = start.hour
+            end_minute = start.minute + 90
+            end_hour += end_minute // 60
+            end_minute = end_minute % 60
+            end = time(end_hour, end_minute)
+            timeslots_data.append((day, start, end, 1.5))
 
     for day, start, end, duration in timeslots_data:
-        _upsert(
-            db,
-            models.Timeslot,
-            lookup={"day_of_week": day, "start_time": start, "end_time": end},
-            values={"duration_hours": duration, "is_blocked": False},
+        existing = (
+            db.query(models.Timeslot)
+            .filter_by(day_of_week=day, start_time=start, end_time=end)
+            .one_or_none()
         )
+        if existing is None:
+            db.add(
+                models.Timeslot(
+                    day_of_week=day,
+                    start_time=start,
+                    end_time=end,
+                    duration_hours=duration,
+                    is_blocked=False,
+                )
+            )
+        else:
+            # Keep user-managed fields (e.g., is_blocked/notes) intact.
+            if existing.duration_hours != duration:
+                existing.duration_hours = duration
 
 
 def _canonical_room_code(raw_name: str) -> str:
@@ -238,6 +239,42 @@ def _employee_id_for(dept_id: str, display_name: str) -> str:
     return f"{dept_id}{digest:08d}"[:20]
 
 
+def _normalize_course_code(
+    raw_code: str,
+    *,
+    dept_id: str,
+    course_name: str,
+    year_level: int,
+    semester: Optional[int],
+) -> str:
+    """Return a DB-safe, deterministic course_code.
+
+    The CSVs occasionally contain placeholders like "Track A/B" for professional electives.
+    Since `courses.course_code` is UNIQUE, we must map those placeholders to stable codes
+    (otherwise all electives collapse into a single Course record).
+    """
+
+    code_raw = str(raw_code or "").strip()
+    name_raw = str(course_name or "").strip()
+
+    if "track" in code_raw.lower():
+        # Prefer a readable deterministic code for electives.
+        # Example: CPEPE1Y3S1
+        num = ""
+        m = re.search(r"(\d+)", name_raw)
+        if m:
+            num = m.group(1)
+        sem = semester if semester in (1, 2) else 0
+        base = f"{dept_id}PE{num or 'X'}Y{int(year_level)}S{int(sem)}"
+        base = re.sub(r"[^A-Za-z0-9]+", "", base).upper()
+        return base[:20] if len(base) > 20 else base
+
+    # Normal codes: uppercase, remove whitespace and unsafe chars.
+    code = re.sub(r"\s+", "", code_raw).upper()
+    code = re.sub(r"[^A-Z0-9_]+", "", code)
+    return (code[:20] if len(code) > 20 else code) or "COURSE"
+
+
 @dataclass(frozen=True)
 class CurriculumRow:
     dept_id: str
@@ -260,7 +297,7 @@ def _load_curriculum_rows(csv_path: Path, *, dept_id: str, tag: str) -> list[Cur
         reader = csv.DictReader(f)
         for raw in reader:
             # Normalize keys by direct access; support both file formats.
-            course_code = (
+            course_code_raw = (
                 raw.get("course_code")
                 or raw.get("Course Code")
                 or raw.get("Course Code ")
@@ -268,7 +305,7 @@ def _load_curriculum_rows(csv_path: Path, *, dept_id: str, tag: str) -> list[Cur
                 or raw.get("CourseCode")
                 or ""
             ).strip()
-            if not course_code or course_code in {"-", "(missing)", "missing"}:
+            if not course_code_raw or course_code_raw in {"-", "(missing)", "missing"}:
                 continue
 
             course_name = (
@@ -287,6 +324,14 @@ def _load_curriculum_rows(csv_path: Path, *, dept_id: str, tag: str) -> list[Cur
                 continue
 
             semester = _parse_semester(raw.get("semester") or raw.get("Semester") or raw.get("Sem"))
+
+            course_code = _normalize_course_code(
+                course_code_raw,
+                dept_id=dept_id,
+                course_name=course_name,
+                year_level=int(year_level),
+                semester=semester,
+            )
 
             version_year = _parse_int(
                 raw.get("curriculum_year")
@@ -565,12 +610,33 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
 
         # Curriculum versions (derive version_year from CSV values when possible; otherwise from filename tag)
         curriculum_ids: dict[tuple[str, str], int] = {}
+        default_version_year: dict[tuple[str, str], int] = {
+            ("ECE", "old"): 2018,
+            ("ECE", "new"): 2024,
+            ("CPE", "old"): 2018,
+            ("CPE", "new"): 2024,
+        }
+
+        used_unique_keys: set[tuple[str, int, date]] = set()
         for dept_id in ("ECE", "CPE"):
             for tag in ("old", "new"):
                 yrs = [r.version_year for r in all_rows if r.dept_id == dept_id and r.tag == tag and r.version_year]
                 # If multiple years exist in the file, pick the most common; else fallback.
-                version_year = max(set(yrs), key=yrs.count) if yrs else (2018 if dept_id == "ECE" and tag == "old" else 2024)
+                version_year = int(max(set(yrs), key=yrs.count)) if yrs else int(default_version_year[(dept_id, tag)])
                 active_from = date(int(version_year), 8, 1)
+
+                # Guarantee uniqueness across (department_id, version_year, active_from) for old/new.
+                # Some CSVs omit version columns, and both tags could otherwise collide.
+                while (dept_id, int(version_year), active_from) in used_unique_keys:
+                    # Keep within early August and deterministic.
+                    next_day = active_from.day + 1
+                    if next_day > 10:
+                        raise RuntimeError(
+                            f"Unable to create unique curriculum version for {dept_id} {tag} "
+                            f"(version_year={version_year}) due to repeated collisions"
+                        )
+                    active_from = date(active_from.year, active_from.month, next_day)
+
                 cv, _ = _upsert(
                     db,
                     models.CurriculumVersion,
@@ -581,6 +647,7 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
                         "description": f"{dept_id} curriculum ({tag}, {version_year}) imported from CSV",
                     },
                 )
+                used_unique_keys.add((dept_id, int(version_year), active_from))
                 curriculum_ids[(dept_id, tag)] = cv.curriculum_version_id
 
         # Professors from CSV

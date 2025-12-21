@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 import { professorAPI, timeslotAPI } from '../api/endpoints'
 import { Professor, Timeslot } from '../api/types'
 
@@ -25,6 +26,10 @@ export default function ProfessorTimeslots() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -132,6 +137,70 @@ export default function ProfessorTimeslots() {
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete constraint'
       setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    if (!selectedProfessorId) return
+    try {
+      setIsLoading(true)
+      setError('')
+
+      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      const targets = rows.filter((r) => normalized.includes(r.id))
+
+      await Promise.all(
+        targets.map((r) => professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), r.timeslot_id))
+      )
+      setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete constraints'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    if (!selectedProfessorId) return
+    const professorId = Number(selectedProfessorId)
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      await Promise.all(
+        updatedRows.map(async (r) => {
+          const existing = rows.find((x) => x.id === Number(r.id))
+          if (!existing) return
+
+          const nextTimeslotId = Number(r.timeslot_id)
+          const nextType = r.constraint_type as 'fixed' | 'preferred' | 'forbidden'
+
+          if (nextTimeslotId !== existing.timeslot_id) {
+            await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
+            await professorAPI.addTimeslotConstraint(professorId, {
+              timeslot_id: nextTimeslotId,
+              constraint_type: nextType,
+            })
+          } else {
+            await professorAPI.updateTimeslotConstraint(professorId, existing.timeslot_id, { constraint_type: nextType })
+          }
+        })
+      )
+
+      await loadProfessorConstraints(professorId)
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit constraints'
+      setBulkError(message)
     } finally {
       setIsLoading(false)
     }
@@ -272,6 +341,8 @@ export default function ProfessorTimeslots() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={(id) => handleDelete(Number(id))}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
       />
 
@@ -285,6 +356,18 @@ export default function ProfessorTimeslots() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Constraints (${bulkIds.length})` : 'Bulk Edit Constraints'}
+        isOpen={bulkShowModal}
+        fields={fields}
+        rows={rows.filter((r) => bulkIds.includes(r.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => `#${r.id}`}
       />
     </div>
   )

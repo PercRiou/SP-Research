@@ -1,12 +1,15 @@
-import { useState, useEffect } from 'react'
-import { custodianAPI, roomAPI } from '../api/endpoints'
-import { Custodian, Room } from '../api/types'
+import { useMemo, useState, useEffect } from 'react'
+import { custodianAPI, departmentAPI, roomAPI } from '../api/endpoints'
+import { Custodian, Department, Room } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([])
   const [custodians, setCustodians] = useState<Custodian[]>([])
+  const [departments, setDepartments] = useState<Department[]>([])
+  const [roomDeptIdsMap, setRoomDeptIdsMap] = useState<Record<number, string[]>>({})
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -14,12 +17,14 @@ export default function Rooms() {
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
 
-  useEffect(() => {
-    loadRooms()
-  }, [])
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
+
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
-    void loadCustodians()
+    void loadAll()
   }, [])
 
   const normalizeList = (data: any): any[] => {
@@ -29,24 +34,50 @@ export default function Rooms() {
     return []
   }
 
-  const loadCustodians = async () => {
-    try {
-      const resp = await custodianAPI.list(0, 500)
-      setCustodians(normalizeList(resp) as Custodian[])
-    } catch {
-      // Non-blocking: rooms can still be managed without custodians.
-      setCustodians([])
-    }
+  const loadDepartmentsAndRoomLinks = async (deptList: Department[]) => {
+    // Build map room_id -> [department_id, ...]
+    const map: Record<number, string[]> = {}
+
+    await Promise.all(
+      (deptList || []).map(async (dept) => {
+        try {
+          const resp = await departmentAPI.getRooms(String(dept.id))
+          const rows = normalizeList(resp)
+          for (const r of rows) {
+            const roomId = Number(r.room_id ?? r.id)
+            if (!Number.isFinite(roomId)) continue
+            if (!map[roomId]) map[roomId] = []
+            if (!map[roomId].includes(String(dept.id))) map[roomId].push(String(dept.id))
+          }
+        } catch {
+          // Non-blocking
+        }
+      })
+    )
+
+    setRoomDeptIdsMap(map)
   }
 
-  const loadRooms = async () => {
+  const loadAll = async () => {
     try {
       setIsLoading(true)
       setError('')
-      const response = await roomAPI.list(0, 100)
-      setRooms(response.items || response || [])
+
+      const [roomsResp, custResp, deptResp] = await Promise.all([
+        roomAPI.list(0, 5000),
+        custodianAPI.list(0, 500),
+        departmentAPI.list(0, 500),
+      ])
+
+      const deptList = normalizeList(deptResp) as Department[]
+      setDepartments(deptList)
+      await loadDepartmentsAndRoomLinks(deptList)
+
+      const roomRows = (roomsResp as any)?.items || roomsResp || []
+      setRooms(roomRows)
+      setCustodians(normalizeList(custResp) as Custodian[])
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to load rooms'
+      const message = err?.response?.data?.detail || 'Failed to load rooms'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -89,6 +120,56 @@ export default function Rooms() {
       setIsLoading(false)
     }
   }
+
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      await Promise.all(normalized.map((id) => roomAPI.delete(id)))
+      setRooms((prev) => prev.filter((r) => !normalized.includes(r.id)))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete rooms'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      const updated = await Promise.all(
+        updatedRows.map((r) =>
+          roomAPI.update(Number(r.id), {
+            room_code: r.room_code,
+            capacity: Number(r.capacity),
+            is_lab: Boolean(r.is_lab),
+            custodian_id: r.custodian_id ? Number(r.custodian_id) : undefined,
+          })
+        )
+      )
+
+      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
+      setRooms((prev) => prev.map((r) => updatedById.get(r.id) ?? r))
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit rooms'
+      setBulkError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const toggleGroup = (key: string) => setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
 
   const handleSubmit = async (values: Record<string, any>) => {
     try {
@@ -178,23 +259,113 @@ export default function Rooms() {
     },
   ]
 
+  const departmentsById = useMemo(() => {
+    return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
+  }, [departments])
+
+  const grouped = useMemo(() => {
+    type Group = { key: string; label: string; items: Room[] }
+
+    const preferred = ['cpe/ece', 'ce/archi', 'natschi', 'math']
+    const norm = (v: string) => String(v || '').trim().toLowerCase().replace(/\s+/g, '')
+    const orderIndex = (code?: string) => {
+      const i = preferred.indexOf(norm(code || ''))
+      return i === -1 ? Number.POSITIVE_INFINITY : i
+    }
+
+    const buckets = new Map<string, Room[]>()
+    const sharedKey = '__shared__'
+    const unassignedKey = '__unassigned__'
+
+    for (const room of rooms) {
+      const deptIds = roomDeptIdsMap[room.id] || []
+      if (deptIds.length === 0) {
+        if (!buckets.has(unassignedKey)) buckets.set(unassignedKey, [])
+        buckets.get(unassignedKey)!.push(room)
+        continue
+      }
+      if (deptIds.length > 1) {
+        if (!buckets.has(sharedKey)) buckets.set(sharedKey, [])
+        buckets.get(sharedKey)!.push(room)
+        continue
+      }
+
+      const deptId = String(deptIds[0])
+      if (!buckets.has(deptId)) buckets.set(deptId, [])
+      buckets.get(deptId)!.push(room)
+    }
+
+    const groups: Group[] = Array.from(buckets.entries()).map(([key, items]) => {
+      let label = 'Unassigned Rooms'
+      if (key === sharedKey) label = 'Shared Rooms (Multiple Departments)'
+      else if (key === unassignedKey) label = 'Unassigned Rooms'
+      else {
+        const dept = departmentsById[key]
+        label = dept ? `${dept.department_code} - ${dept.department_name}` : `Department #${key}`
+      }
+      const sorted = [...items].sort((a, b) => a.room_code.localeCompare(b.room_code))
+      return { key, label, items: sorted }
+    })
+
+    groups.sort((a, b) => {
+      // Put real departments first, then shared, then unassigned.
+      const aIsSpecial = a.key.startsWith('__')
+      const bIsSpecial = b.key.startsWith('__')
+      if (aIsSpecial !== bIsSpecial) return aIsSpecial ? 1 : -1
+      if (!aIsSpecial && !bIsSpecial) {
+        const ao = orderIndex(departmentsById[a.key]?.department_code)
+        const bo = orderIndex(departmentsById[b.key]?.department_code)
+        if (ao !== bo) return ao - bo
+      }
+      return a.label.localeCompare(b.label)
+    })
+
+    return groups
+  }, [rooms, roomDeptIdsMap, departmentsById])
+
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">
-          {error}
-        </div>
-      )}
+      {error && <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>}
 
-      <DataTable
-        title="🏫 Rooms"
-        data={rooms}
-        columns={columns}
-        onAdd={handleAdd}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        isLoading={isLoading}
-      />
+      <div className="card">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-2xl font-bold">🏫 Rooms</h2>
+          <button onClick={handleAdd} className="btn btn-primary">+ Add Room</button>
+        </div>
+
+        <div className="space-y-3">
+          {grouped.map((g) => {
+            const expanded = !!expandedGroups[g.key]
+            return (
+              <div key={g.key} className="border border-gray-200 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(g.key)}
+                  className="w-full flex items-center justify-between px-4 py-3 text-left"
+                >
+                  <span className="font-semibold">{g.label}</span>
+                  <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
+                </button>
+
+                {expanded && (
+                  <div className="px-2 pb-2">
+                    <DataTable
+                      title={undefined}
+                      data={g.items}
+                      columns={columns}
+                      onEdit={handleEdit}
+                      onDelete={handleDelete}
+                      onBulkEdit={openBulkEdit}
+                      onBulkDelete={handleBulkDelete}
+                      isLoading={isLoading}
+                    />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
 
       <FormModal
         title={editingId ? 'Edit Room' : 'Add Room'}
@@ -208,6 +379,18 @@ export default function Rooms() {
         onValueChange={(name, value) =>
           setFormValues({ ...formValues, [name]: value })
         }
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Rooms (${bulkIds.length})` : 'Bulk Edit Rooms'}
+        isOpen={bulkShowModal}
+        fields={fields}
+        rows={rooms.filter((r) => bulkIds.includes(r.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => r.room_code || `#${r.id}`}
       />
     </div>
   )

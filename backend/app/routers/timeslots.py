@@ -2,6 +2,7 @@
 Timeslots API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy import case
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import time
@@ -31,6 +32,18 @@ def list_timeslots(
     
     if is_blocked is not None:
         query = query.filter(models.Timeslot.is_blocked == is_blocked)
+
+    day_order = case(
+        (models.Timeslot.day_of_week == "Monday", 1),
+        (models.Timeslot.day_of_week == "Tuesday", 2),
+        (models.Timeslot.day_of_week == "Wednesday", 3),
+        (models.Timeslot.day_of_week == "Thursday", 4),
+        (models.Timeslot.day_of_week == "Friday", 5),
+        (models.Timeslot.day_of_week == "Saturday", 6),
+        (models.Timeslot.day_of_week == "Sunday", 7),
+        else_=99,
+    )
+    query = query.order_by(day_order, models.Timeslot.start_time, models.Timeslot.end_time)
     
     timeslots = query.offset(skip).limit(limit).all()
     return timeslots

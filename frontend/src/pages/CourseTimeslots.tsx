@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 import { courseAPI, timeslotAPI } from '../api/endpoints'
 import { Course, Timeslot } from '../api/types'
 
@@ -26,6 +27,10 @@ export default function CourseTimeslots() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -137,6 +142,75 @@ export default function CourseTimeslots() {
     }
   }
 
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    if (!selectedCourseId) return
+    try {
+      setIsLoading(true)
+      setError('')
+
+      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      const targets = rows.filter((r) => normalized.includes(r.id))
+
+      await Promise.all(
+        targets.map((r) => courseAPI.removeTimeslotRequirement(Number(selectedCourseId), r.timeslot_id, r.meeting_type))
+      )
+      setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete requirements'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    if (!selectedCourseId) return
+    const courseId = Number(selectedCourseId)
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      await Promise.all(
+        updatedRows.map(async (r) => {
+          const existing = rows.find((x) => x.id === Number(r.id))
+          if (!existing) return
+
+          const nextTimeslotId = Number(r.timeslot_id)
+          const nextMeetingType = r.meeting_type as 'lecture' | 'lab'
+          const nextRequired = Boolean(r.is_required)
+
+          if (nextTimeslotId !== existing.timeslot_id || nextMeetingType !== existing.meeting_type) {
+            await courseAPI.removeTimeslotRequirement(courseId, existing.timeslot_id, existing.meeting_type)
+            await courseAPI.addTimeslotRequirement(courseId, {
+              course_id: courseId,
+              timeslot_id: nextTimeslotId,
+              meeting_type: nextMeetingType,
+              is_required: nextRequired,
+            })
+          } else {
+            await courseAPI.updateTimeslotRequirement(courseId, existing.timeslot_id, existing.meeting_type, {
+              is_required: nextRequired,
+            })
+          }
+        })
+      )
+
+      await loadCourseRequirements(courseId)
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit requirements'
+      setBulkError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const handleSubmit = async (values: Record<string, any>) => {
     if (!selectedCourseId) return
 
@@ -199,9 +273,7 @@ export default function CourseTimeslots() {
   ]
 
   const fields: FormField[] = editingId
-    ? [
-        { name: 'is_required', label: 'Required', type: 'checkbox' },
-      ]
+    ? [{ name: 'is_required', label: 'Required', type: 'checkbox' }]
     : [
         { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
         {
@@ -216,6 +288,21 @@ export default function CourseTimeslots() {
         },
         { name: 'is_required', label: 'Required', type: 'checkbox' },
       ]
+
+  const bulkFields: FormField[] = [
+    { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+    {
+      name: 'meeting_type',
+      label: 'Meeting Type',
+      type: 'select',
+      required: true,
+      options: [
+        { value: 'lecture', label: 'Lecture' },
+        { value: 'lab', label: 'Lab' },
+      ],
+    },
+    { name: 'is_required', label: 'Required', type: 'checkbox' },
+  ]
 
   return (
     <div className="space-y-6">
@@ -251,6 +338,8 @@ export default function CourseTimeslots() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={(id) => handleDelete(Number(id))}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
       />
 
@@ -264,6 +353,18 @@ export default function CourseTimeslots() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Requirements (${bulkIds.length})` : 'Bulk Edit Requirements'}
+        isOpen={bulkShowModal}
+        fields={bulkFields}
+        rows={rows.filter((r) => bulkIds.includes(r.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => `#${r.id}`}
       />
     </div>
   )

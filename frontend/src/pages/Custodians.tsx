@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 import { custodianAPI, departmentAPI } from '../api/endpoints'
 import { Custodian, Department } from '../api/types'
 
@@ -14,6 +15,10 @@ export default function Custodians() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
 
   useEffect(() => {
     void loadAll()
@@ -132,6 +137,58 @@ export default function Custodians() {
     }
   }
 
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+      await Promise.all(normalized.map((id) => custodianAPI.delete(id)))
+      setCustodians((prev) => prev.filter((c) => !normalized.includes(c.id)))
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete custodians'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      const updated = await Promise.all(
+        updatedRows.map((r) =>
+          custodianAPI.update(Number(r.id), {
+            employee_id: r.employee_id,
+            first_name: r.first_name,
+            last_name: r.last_name,
+            email: r.email || undefined,
+            department_id: r.department_id || null,
+            work_start_time: r.work_start_time,
+            work_end_time: r.work_end_time,
+            max_daily_hours: Number(r.max_daily_hours),
+            notes: r.notes || undefined,
+          })
+        )
+      )
+      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
+      setCustodians((prev) => prev.map((c) => updatedById.get(c.id) ?? c))
+      setBulkShowModal(false)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk edit custodians'
+      setBulkError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const columns: Column<Custodian>[] = [
     { header: 'Employee ID', key: 'employee_id', width: '140px' },
     {
@@ -184,6 +241,8 @@ export default function Custodians() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
       />
 
@@ -197,6 +256,18 @@ export default function Custodians() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Bulk Edit Custodians (${bulkIds.length})` : 'Bulk Edit Custodians'}
+        isOpen={bulkShowModal}
+        fields={fields}
+        rows={custodians.filter((c) => bulkIds.includes(c.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(r: any) => `${r.first_name} ${r.last_name}`.trim() || `#${r.id}`}
       />
     </div>
   )

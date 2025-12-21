@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -83,6 +84,33 @@ def _parse_semester(value: str) -> Optional[int]:
         return n
     except ValueError:
         return None
+
+
+def _normalize_course_code(
+    raw_code: str,
+    *,
+    dept_id: str,
+    course_name: str,
+    year_level: Optional[int],
+    semester: Optional[int],
+) -> str:
+    code_raw = str(raw_code or "").strip()
+    name_raw = str(course_name or "").strip()
+
+    if "track" in code_raw.lower():
+        num = ""
+        m = re.search(r"(\d+)", name_raw)
+        if m:
+            num = m.group(1)
+        sem = semester if semester in {1, 2} else 0
+        yl = int(year_level) if year_level is not None else 0
+        base = f"{dept_id}PE{num or 'X'}Y{yl}S{int(sem)}"
+        base = re.sub(r"[^A-Za-z0-9]+", "", base).upper()
+        return base[:20] if len(base) > 20 else base
+
+    code = re.sub(r"\s+", "", code_raw).upper()
+    code = re.sub(r"[^A-Z0-9_]+", "", code)
+    return (code[:20] if len(code) > 20 else code) or "COURSE"
 
 
 def _read_csv(path: Path) -> list[dict[str, Any]]:
@@ -182,12 +210,27 @@ def main(argv: list[str]) -> int:
     for (dept, tag), path in curriculum_files.items():
         rows = _read_csv(path)
         for row in rows:
-            code = _get(row, "Course Code", "course_code", "Course")
-            code = code.strip()
+            code_raw = _get(row, "Course Code", "course_code", "Course")
+            course_name = _get(row, "Course Name", "course_name", "Course Title", "Course")
+
+            if not code_raw or code_raw.strip() in {"-", "(missing)", "missing"}:
+                continue
+
             year_level_raw = _get(row, "Year Level", "year_level")
             semester_raw = _get(row, "Semester", "Sem", "semester")
             year_level = _parse_year_level(year_level_raw)
             semester = _parse_semester(semester_raw)
+
+            code = _normalize_course_code(
+                code_raw,
+                dept_id=dept,
+                course_name=course_name,
+                year_level=year_level,
+                semester=semester,
+            )
+
+            if not code or code == "COURSE":
+                continue
 
             # Match seeder behavior:
             # - Non-numeric year levels (often "Elective") are skipped entirely.
