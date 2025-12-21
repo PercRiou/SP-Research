@@ -179,6 +179,14 @@ def _build_adjacent_timeslot_pairs(timeslots: list[models.Timeslot]) -> list[tup
     return pairs
 
 
+def _shared_vars(a: list, b: list) -> list:
+    """Return variables that appear in both lists (preserves duplicates in neither)."""
+    if not a or not b:
+        return []
+    b_ids = {id(v) for v in b}
+    return [v for v in a if id(v) in b_ids]
+
+
 def _build_consecutive_triplets(timeslots: list[models.Timeslot]) -> list[tuple[int, int, int]]:
     """Return (t1, t2, t3) where t1->t2 and t2->t3 are adjacent on the same day."""
     triplets: list[tuple[int, int, int]] = []
@@ -482,6 +490,7 @@ def _run_lp_solver_from_db(
     academic_year: int,
     semester: int,
     solver_run: models.SolverRun,
+    time_limit_seconds: int = 1200,
 ) -> models.SolverRun:
     import time as _time
     import pulp as lp
@@ -804,22 +813,45 @@ def _run_lp_solver_from_db(
     y: dict[tuple[int, str, int, int, int], lp.LpVariable] = {}
     y_pattern: dict[tuple[int, str, int, int, int], str] = {}
 
+    # Consecutive-slot assignment variables: a single meeting can occupy two adjacent
+    # timeslots on the SAME day (used for 3-hour labs when timeslots are 1.5h blocks).
+    z: dict[tuple[int, str, int, int, int], lp.LpVariable] = {}
+
     # Indexes to build constraints efficiently.
     meeting_x_vars: dict[tuple[int, str], list[lp.LpVariable]] = {}
     meeting_y_vars: dict[tuple[int, str], list[lp.LpVariable]] = {}
+    meeting_z_vars: dict[tuple[int, str], list[lp.LpVariable]] = {}
 
     x_by_room_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     y_by_room_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    z_by_room_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     x_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     y_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    z_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     x_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
     y_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
+    z_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
 
     # Specialized indexes for lab-only adjacency constraints.
     x_lab_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     y_lab_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    z_lab_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     x_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
     y_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
+    z_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
+
+    # Determine base timeslot length (hours). The timeslot grid in this repo is intended to be uniform.
+    base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
+    meeting_needs_consecutive_double: dict[tuple[int, str], bool] = {}
+    for mk in meeting_keys:
+        # Timeslots are 1.5h blocks (07:30–21:00 in 1.5h increments). In this project, lab meetings are
+        # expected to run as a continuous 3-hour block, so we always model labs as two adjacent timeslots.
+        #
+        # NOTE: course.lecture_hours/lab_hours are not consistently "per meeting" across seed data
+        # (sometimes they reflect term totals), so we don't infer the per-meeting duration from them.
+        meeting_needs_consecutive_double[mk] = (mk[1] == "lab")
+
+    adjacent_next: dict[int, int] = {int(a): int(b) for a, b in adjacent_pairs}
 
     def _dedupe_vars(vars_list: list[lp.LpVariable]) -> list[lp.LpVariable]:
         # Avoid counting a variable twice in the same constraint.
@@ -853,6 +885,9 @@ def _run_lp_solver_from_db(
         mk = (off_id, mtype)
         prof_id = int(meeting_professor.get(mk) or 0)
         section_id = str(meeting_section.get(mk) or "")
+        # If this meeting needs a 2-slot block (3-hour lab), do not create standalone x-vars.
+        if meeting_needs_consecutive_double.get(mk, False):
+            continue
         for room_id, timeslot_id in pairs:
             key = (off_id, mtype, room_id, timeslot_id)
             var = lp.LpVariable(f"x_{off_id}_{mtype}_{room_id}_{timeslot_id}", cat=lp.LpBinary)
@@ -890,9 +925,65 @@ def _run_lp_solver_from_db(
                 y_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
             # (labs are excluded from pairing candidates)
 
-    # Each meeting scheduled exactly once, either standalone (x) or paired (y).
-    for mk in candidates.keys():
-        vars_for_meeting = (meeting_x_vars.get(mk, []) or []) + (meeting_y_vars.get(mk, []) or [])
+    # Consecutive (same-day) double-slot candidates, used for 3-hour labs.
+    for mk in meeting_keys:
+        if not meeting_needs_consecutive_double.get(mk, False):
+            continue
+        off_id, mtype = mk
+        off = offering_by_id.get(int(off_id))
+        if not off:
+            continue
+        prof_id = int(meeting_professor.get(mk) or 0)
+        section_id = str(meeting_section.get(mk) or "")
+        allowed_pairs = candidates.get(mk, []) or []
+        # Build set for quick membership (room, timeslot)
+        allowed_set = {(int(rid), int(tid)) for rid, tid in allowed_pairs}
+        # If we skipped creating standalone candidates earlier for labs, we still need domain info.
+        if not allowed_set:
+            # Reconstruct from the per-meeting candidates domain (room_candidates x allowed_ts_ids)
+            # by reusing whatever was already in candidates when it was built. If it's empty,
+            # fail early later.
+            pass
+
+        # We can build consecutive options from the allowed_set by checking adjacent next slot.
+        for room_id, ts1_id in list(allowed_set):
+            ts2_id = adjacent_next.get(int(ts1_id))
+            if not ts2_id:
+                continue
+            if (int(room_id), int(ts2_id)) not in allowed_set:
+                continue
+            if prof_id and ((prof_id, int(ts2_id)) in forbidden_set):
+                continue
+            key = (int(off_id), str(mtype), int(room_id), int(ts1_id), int(ts2_id))
+            var = lp.LpVariable(f"z_{off_id}_{mtype}_{room_id}_{ts1_id}_{ts2_id}", cat=lp.LpBinary)
+            z[key] = var
+            meeting_z_vars.setdefault(mk, []).append(var)
+            # Occupies both timeslots.
+            z_by_room_ts.setdefault((int(room_id), int(ts1_id)), []).append(var)
+            z_by_room_ts.setdefault((int(room_id), int(ts2_id)), []).append(var)
+            if prof_id:
+                z_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
+                z_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
+            if section_id:
+                z_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
+                z_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
+            if mtype == "lab":
+                if prof_id:
+                    z_lab_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
+                    z_lab_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
+                if section_id:
+                    z_lab_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
+                    z_lab_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
+
+    # Each meeting scheduled exactly once.
+    for mk in meeting_keys:
+        vars_for_meeting = (meeting_x_vars.get(mk, []) or []) + (meeting_y_vars.get(mk, []) or []) + (meeting_z_vars.get(mk, []) or [])
+        if not vars_for_meeting:
+            solver_run.status = "failed"
+            solver_run.error_message = f"No feasible assignment variables were generated for meeting {mk}."
+            db.commit()
+            db.refresh(solver_run)
+            return solver_run
         model += lp.lpSum(vars_for_meeting) == 1
 
     # Room cannot host multiple offerings in overlapping timeslots
@@ -900,12 +991,13 @@ def _run_lp_solver_from_db(
         rid = int(room.room_id)
         for ts in timeslots:
             tid = int(ts.timeslot_id)
-            vars_for_room_ts = (x_by_room_ts.get((rid, tid), []) or []) + (y_by_room_ts.get((rid, tid), []) or [])
+            vars_for_room_ts = (x_by_room_ts.get((rid, tid), []) or []) + (y_by_room_ts.get((rid, tid), []) or []) + (z_by_room_ts.get((rid, tid), []) or [])
             if vars_for_room_ts:
                 model += lp.lpSum(vars_for_room_ts) <= 1
         for t1_id, t2_id in overlap_pairs:
             vars_for_room_overlap = (x_by_room_ts.get((rid, int(t1_id)), []) or []) + (x_by_room_ts.get((rid, int(t2_id)), []) or [])
             vars_for_room_overlap += (y_by_room_ts.get((rid, int(t1_id)), []) or []) + (y_by_room_ts.get((rid, int(t2_id)), []) or [])
+            vars_for_room_overlap += (z_by_room_ts.get((rid, int(t1_id)), []) or []) + (z_by_room_ts.get((rid, int(t2_id)), []) or [])
             vars_for_room_overlap = _dedupe_vars(vars_for_room_overlap)
             if vars_for_room_overlap:
                 model += lp.lpSum(vars_for_room_overlap) <= 1
@@ -915,15 +1007,35 @@ def _run_lp_solver_from_db(
     for prof_id in prof_ids:
         for ts in timeslots:
             tid = int(ts.timeslot_id)
-            vars_for_prof_ts = (x_by_prof_ts.get((prof_id, tid), []) or []) + (y_by_prof_ts.get((prof_id, tid), []) or [])
+            vars_for_prof_ts = (x_by_prof_ts.get((prof_id, tid), []) or []) + (y_by_prof_ts.get((prof_id, tid), []) or []) + (z_by_prof_ts.get((prof_id, tid), []) or [])
             if vars_for_prof_ts:
                 model += lp.lpSum(vars_for_prof_ts) <= 1
         for t1_id, t2_id in overlap_pairs:
             vars_for_prof_overlap = (x_by_prof_ts.get((prof_id, int(t1_id)), []) or []) + (x_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_prof_overlap += (y_by_prof_ts.get((prof_id, int(t1_id)), []) or []) + (y_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
+            vars_for_prof_overlap += (z_by_prof_ts.get((prof_id, int(t1_id)), []) or []) + (z_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_prof_overlap = _dedupe_vars(vars_for_prof_overlap)
             if vars_for_prof_overlap:
                 model += lp.lpSum(vars_for_prof_overlap) <= 1
+
+    # Section cannot have multiple offerings in overlapping timeslots
+    sections = set(meeting_section.values())
+    for section_id in sections:
+        sid = str(section_id)
+        for ts in timeslots:
+            tid = int(ts.timeslot_id)
+            vars_for_section_ts = (x_by_section_ts.get((sid, tid), []) or [])
+            vars_for_section_ts += (y_by_section_ts.get((sid, tid), []) or [])
+            vars_for_section_ts += (z_by_section_ts.get((sid, tid), []) or [])
+            if vars_for_section_ts:
+                model += lp.lpSum(vars_for_section_ts) <= 1
+        for t1_id, t2_id in overlap_pairs:
+            vars_for_section_overlap = (x_by_section_ts.get((sid, int(t1_id)), []) or []) + (x_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_overlap += (y_by_section_ts.get((sid, int(t1_id)), []) or []) + (y_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_overlap += (z_by_section_ts.get((sid, int(t1_id)), []) or []) + (z_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_overlap = _dedupe_vars(vars_for_section_overlap)
+            if vars_for_section_overlap:
+                model += lp.lpSum(vars_for_section_overlap) <= 1
 
     # HC7: no three consecutive classes for a professor
     for prof_id in prof_ids:
@@ -934,12 +1046,13 @@ def _run_lp_solver_from_db(
             vars_for_prof_triplet += (y_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
             vars_for_prof_triplet += (y_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_prof_triplet += (y_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
-            vars_for_prof_triplet = _dedupe_vars(vars_for_prof_triplet)
+            vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
+            vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
+            vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
             if vars_for_prof_triplet:
                 model += lp.lpSum(vars_for_prof_triplet) <= 2
 
     # HC8: no three consecutive classes for a section
-    sections = set(meeting_section.values())
     for section_id in sections:
         for t1_id, t2_id, t3_id in triplets:
             sid = str(section_id)
@@ -949,7 +1062,9 @@ def _run_lp_solver_from_db(
             vars_for_section_triplet += (y_by_section_ts.get((sid, int(t1_id)), []) or [])
             vars_for_section_triplet += (y_by_section_ts.get((sid, int(t2_id)), []) or [])
             vars_for_section_triplet += (y_by_section_ts.get((sid, int(t3_id)), []) or [])
-            vars_for_section_triplet = _dedupe_vars(vars_for_section_triplet)
+            vars_for_section_triplet += (z_by_section_ts.get((sid, int(t1_id)), []) or [])
+            vars_for_section_triplet += (z_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_triplet += (z_by_section_ts.get((sid, int(t3_id)), []) or [])
             if vars_for_section_triplet:
                 model += lp.lpSum(vars_for_section_triplet) <= 2
 
@@ -960,6 +1075,8 @@ def _run_lp_solver_from_db(
             vars_for_lab_pair += (x_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_lab_pair += (y_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
             vars_for_lab_pair += (y_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
+            vars_for_lab_pair += (z_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
+            vars_for_lab_pair += (z_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
                 model += lp.lpSum(vars_for_lab_pair) <= 1
@@ -971,9 +1088,12 @@ def _run_lp_solver_from_db(
             vars_for_lab_pair += (x_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
             vars_for_lab_pair += (y_lab_by_section_ts.get((sid, int(t1_id)), []) or [])
             vars_for_lab_pair += (y_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_lab_pair += (z_lab_by_section_ts.get((sid, int(t1_id)), []) or [])
+            vars_for_lab_pair += (z_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
                 model += lp.lpSum(vars_for_lab_pair) <= 1
+
 
     # Objective: minimize soft constraint penalties (SC1, SC3) and prefer paired days for lectures.
     soft_terms: list = []
@@ -998,10 +1118,11 @@ def _run_lp_solver_from_db(
         for var in meeting_x_vars.get(mk, []) or []:
             soft_terms.append(int(PAIRING_STANDALONE_PENALTY) * var)
 
+
     model += lp.lpSum(soft_terms) if soft_terms else 0
 
     try:
-        solver = lp.PULP_CBC_CMD(msg=False, timeLimit=60)
+        solver = lp.PULP_CBC_CMD(msg=False, timeLimit=float(time_limit_seconds))
         status = model.solve(solver)
     except Exception as e:
         solver_run.status = "failed"
@@ -1098,6 +1219,33 @@ def _run_lp_solver_from_db(
                 db.add(schedule2)
                 created.append(schedule1)
                 created.append(schedule2)
+
+        for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
+            if var.value() == 1:
+                ts1 = timeslot_by_id.get(int(ts1_id))
+                ts2 = timeslot_by_id.get(int(ts2_id))
+                if not ts1 or not ts2:
+                    continue
+                # Same-day consecutive block
+                schedule = models.GeneratedSchedule(
+                    offering_id=off_id,
+                    room_id=room_id,
+                    day_of_week=ts1.day_of_week,
+                    start_time=ts1.start_time,
+                    end_time=ts2.end_time,
+                    timeslot_id=ts1.timeslot_id,
+                    meeting_type=mtype,
+                    meeting_pattern=(
+                        getattr(offering_by_id.get(off_id), "lab_pattern", None)
+                        if mtype == "lab"
+                        else getattr(offering_by_id.get(off_id), "lecture_pattern", None)
+                    ),
+                    meeting_instance=1,
+                    schedule_source="automated",
+                    solver_run_id=solver_run.solver_run_id,
+                )
+                db.add(schedule)
+                created.append(schedule)
 
         db.commit()
 
@@ -1492,6 +1640,7 @@ def _run_asp_solver_from_db(
             # HC9: no two consecutive labs (professor + section)
             ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,P,_,_,_), meeting(O2,lab,P,_,_,_).",
             ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,_,_,S,_), meeting(O2,lab,_,_,S,_).",
+
             # SC1: professor preferred timeslots
             ":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]",
             # SC3: custodian availability (only when room has custodian)
@@ -1951,7 +2100,13 @@ def trigger_solver_run(
 
             # Reuse existing DB-driven solvers.
             if stype == "lp":
-                _run_lp_solver_from_db(bg_db, academic_year=year, semester=sem, solver_run=run)
+                _run_lp_solver_from_db(
+                    bg_db,
+                    academic_year=year,
+                    semester=sem,
+                    solver_run=run,
+                    time_limit_seconds=int(time_limit_seconds),
+                )
             else:
                 _run_asp_solver_from_db(
                     bg_db,
@@ -2071,6 +2226,7 @@ def trigger_solver_run(
                 academic_year=academic_year,
                 semester=semester,
                 solver_run=solver_run,
+                time_limit_seconds=int(time_limit_seconds),
             )
         elif solver_type == "asp":
             # Use a DB-driven ASP solver so produced schedules map to real DB IDs.

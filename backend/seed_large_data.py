@@ -9,6 +9,9 @@ models.Base.metadata.create_all(bind=engine)
 
 def seed_large_data():
     db = SessionLocal()
+    # Define target term for subsequent normalization passes
+    target_academic_year = 2025
+    target_semester = 1
     try:
         print("Seeding large dataset...")
 
@@ -480,8 +483,8 @@ def seed_large_data():
                 db.query(models.CourseOffering)
                 .join(models.Course, models.CourseOffering.course_id == models.Course.course_id)
                 .filter(
-                    models.CourseOffering.academic_year == target_academic_year,
-                    models.CourseOffering.semester == target_semester,
+                    models.CourseOffering.academic_year == target_academic_year,  # type: ignore[possibly-undefined]
+                    models.CourseOffering.semester == target_semester,  # type: ignore[possibly-undefined]
                     models.CourseOffering.is_professor_locked == False,  # noqa: E712
                     models.Course.course_code.like("CS%"),
                 )
@@ -531,8 +534,8 @@ def seed_large_data():
             target_offs = (
                 db.query(models.CourseOffering)
                 .filter(
-                    models.CourseOffering.academic_year == target_academic_year,
-                    models.CourseOffering.semester == target_semester,
+                    models.CourseOffering.academic_year == target_academic_year,  # type: ignore[possibly-undefined]
+                    models.CourseOffering.semester == target_semester,  # type: ignore[possibly-undefined]
                 )
                 .all()
             )

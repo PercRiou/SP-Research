@@ -3,6 +3,7 @@ FastAPI main application with route setup
 """
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 import logging
 import os
@@ -91,6 +92,39 @@ app.include_router(violations.router, prefix="/api/violations", tags=["violation
 app.include_router(scheduler.router, prefix="/api/scheduler", tags=["scheduler"])
 app.include_router(manual_upload.router, prefix="/api/manual-upload", tags=["manual_upload"])
 app.include_router(schedules.router, prefix="/api/schedules", tags=["schedules"])
+
+
+@app.on_event("startup")
+def _ensure_schema_on_startup() -> None:
+    """Best-effort schema patching for dev/test environments.
+
+    Docker Compose initializes the DB from `database/schema.sql` only on first volume creation.
+    When pulling new code with an existing MySQL volume, missing columns can cause runtime 500s.
+    """
+    db = SessionLocal()
+    try:
+        # Add course_offerings.curriculum_note if missing (introduced in 2025-12 updates).
+        cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'course_offerings'
+                  AND COLUMN_NAME = 'curriculum_note'
+                """
+            )
+        ).scalar_one()
+
+        if int(cnt or 0) == 0:
+            db.execute(text("ALTER TABLE course_offerings ADD COLUMN curriculum_note TEXT NULL"))
+            db.commit()
+            logger.info("Applied schema patch: added course_offerings.curriculum_note")
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Schema patch skipped/failed: %s", exc)
+    finally:
+        db.close()
 
 
 @app.on_event("startup")

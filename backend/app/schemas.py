@@ -349,7 +349,8 @@ class CourseOfferingBase(BaseModel):
     locked_lab_timeslot_id: Optional[int] = None
     lecture_pattern: Optional[str] = None
     lab_pattern: Optional[str] = None
-    curriculum_version_id: int
+    curriculum_version_id: Optional[int] = None
+    curriculum_note: Optional[str] = None
     academic_year: int
     semester: int
     section_id: str
@@ -360,6 +361,7 @@ class CourseOfferingCreate(CourseOfferingBase):
     pass
 
 class CourseOfferingUpdate(BaseModel):
+    course_id: Optional[int] = None
     professor_id: Optional[int] = None
     is_professor_locked: Optional[bool] = None
     locked_lecture_room_id: Optional[int] = None
@@ -368,6 +370,11 @@ class CourseOfferingUpdate(BaseModel):
     locked_lab_timeslot_id: Optional[int] = None
     lecture_pattern: Optional[str] = None
     lab_pattern: Optional[str] = None
+    curriculum_version_id: Optional[int] = None
+    curriculum_note: Optional[str] = None
+    academic_year: Optional[int] = None
+    semester: Optional[int] = None
+    section_id: Optional[str] = None
     expected_student_count: Optional[int] = None
     notes: Optional[str] = None
 

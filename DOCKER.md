@@ -121,6 +121,11 @@ Start again:
 docker compose up -d
 ```
 
+If you pulled new code or changed backend/frontend source files, you must rebuild the images (this repo does not bind-mount source code into containers):
+```bash
+docker compose up -d --build
+```
+
 ---
 
 ## 5) Reset the database (wipe all data)
@@ -136,6 +141,32 @@ docker compose --profile seed run --rm seed
 ---
 
 ## Troubleshooting
+
+### Course Offerings page shows error / 500
+
+If you updated/pulled new code while keeping the existing MySQL Docker volume, the DB schema may be older than the backend models.
+
+If backend logs show something like:
+`Unknown column 'course_offerings.curriculum_note' in 'field list'`
+
+Apply the one-time migration:
+```bash
+docker compose exec -T db mysql -uroot -ppassword -Dscheduling_system \
+	-e "ALTER TABLE course_offerings ADD COLUMN curriculum_note TEXT NULL;"
+```
+
+Or wipe/recreate the DB volume (destructive):
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+### I pulled new code but behavior didn’t change
+
+The backend/frontend containers are built from images (no live code mount). If an API change (e.g. `DELETE /api/offerings/{id}?force=true`) isn’t taking effect, rebuild and restart:
+```bash
+docker compose up -d --build backend frontend
+```
 
 ### Port conflicts
 

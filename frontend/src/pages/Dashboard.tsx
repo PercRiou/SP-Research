@@ -158,9 +158,9 @@ export default function Dashboard() {
                 },
                 {
                   step: 2,
-                  title: 'Curriculum & Offerings',
-                  desc: 'Set up curriculum versions and create course offerings for the semester.',
-                  link: '/curriculum',
+                  title: 'Course Offerings',
+                  desc: 'Create course offerings per year level for the semester (optional curriculum note).',
+                  link: '/offerings',
                 },
                 {
                   step: 3,

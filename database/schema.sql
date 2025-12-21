@@ -201,6 +201,7 @@ CREATE TABLE IF NOT EXISTS course_offerings (
   lecture_pattern VARCHAR(10),
   lab_pattern VARCHAR(10),
   curriculum_version_id INT NOT NULL,
+  curriculum_note TEXT,
   academic_year INT NOT NULL,
   semester INT NOT NULL,
   section_id VARCHAR(10) NOT NULL,
