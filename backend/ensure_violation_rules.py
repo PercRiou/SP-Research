@@ -38,6 +38,14 @@ REQUIRED_RULES = [
     {"rule_code": "HC15", "rule_name": "Locked Room", "constraint_type": "hard", "penalty_points": 30, "description": "There are courses locked to a specific room."},
     {"rule_code": "HC16", "rule_name": "Locked Timeslot", "constraint_type": "hard", "penalty_points": 30, "description": "There are courses locked to a specific timeslot."},
     {"rule_code": "HC17", "rule_name": "Standard Day Pairing", "constraint_type": "hard", "penalty_points": 30, "description": "Classes must follow standard day-pairing patterns."},
+    {"rule_code": "HC18", "rule_name": "No Section Overlap", "constraint_type": "hard", "penalty_points": 40, "description": "A section must not have two classes at the same time."},
+        {
+            "rule_code": "HC19",
+            "rule_name": "Rest Required (No Back-to-Back Classes)",
+            "constraint_type": "soft",
+            "penalty_points": 0,
+            "description": "Back-to-back classes are allowed; this rule is kept for compatibility and is not penalized by default."
+        },
     {"rule_code": "SC1", "rule_name": "Professor Preferred Timeslots", "constraint_type": "soft", "penalty_points": 10, "description": "The preferred timeslots of professors should be respected."},
     {"rule_code": "SC2", "rule_name": "Units Cap (9 units)", "constraint_type": "soft", "penalty_points": 15, "description": "Professors should not exceed a total of 9 teaching units per semester."},
     {"rule_code": "SC3", "rule_name": "Custodian Availability", "constraint_type": "soft", "penalty_points": 10, "description": "Custodian availability should be respected but may allow exceptions."},
@@ -64,9 +72,17 @@ def main() -> None:
             )
             if existing:
                 # Keep user-customized penalties if they already differ; update only missing fields.
-                existing.rule_name = existing.rule_name or rule_data["rule_name"]
-                existing.constraint_type = existing.constraint_type or rule_data["constraint_type"]
-                existing.description = existing.description or rule_data["description"]
+                if existing.rule_code == "HC19":
+                    # Allow policy changes (hard -> soft) to take effect.
+                    existing.rule_name = rule_data["rule_name"]
+                    existing.constraint_type = rule_data["constraint_type"]
+                    existing.description = rule_data["description"]
+                    if existing.penalty_points is None or int(existing.penalty_points) in (40, 10):
+                        existing.penalty_points = rule_data["penalty_points"]
+                else:
+                    existing.rule_name = existing.rule_name or rule_data["rule_name"]
+                    existing.constraint_type = existing.constraint_type or rule_data["constraint_type"]
+                    existing.description = existing.description or rule_data["description"]
                 if existing.penalty_points is None:
                     existing.penalty_points = rule_data["penalty_points"]
             else:

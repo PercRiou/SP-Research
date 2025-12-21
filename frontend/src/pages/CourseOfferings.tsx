@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, ChevronDown, ChevronRight, Building2, BookOpen, GraduationCap } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
@@ -13,7 +13,6 @@ export default function CourseOfferings() {
     reload,
     courses,
     professors,
-    curriculumOptions,
     grouped,
     upsertOffering,
     removeOffering,
@@ -31,13 +30,11 @@ export default function CourseOfferings() {
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
 
-  // Collapsible state for departments, curricula, and year levels
+  // Collapsible state for departments and year levels
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
-  const [expandedCurricula, setExpandedCurricula] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
-  const toggleCurriculum = (key: string) => setExpandedCurricula((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
 
   useEffect(() => {
@@ -51,7 +48,16 @@ export default function CourseOfferings() {
   }, [courses])
 
   const professorOptions = useMemo(() => {
+    const seen = new Set<string>()
     const list = [...(professors || [])]
+      .filter((p) => {
+        const name = (p.professor_name || '').trim()
+        if (!name) return false
+        const key = name.toLowerCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
     list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
     return [{ value: '', label: 'Unassigned' } as any].concat(
       list.map((p) => ({ value: p.id, label: p.professor_name }))
@@ -59,18 +65,13 @@ export default function CourseOfferings() {
   }, [professors])
 
   const allOfferings = useMemo(() => {
-    return grouped.flatMap((deptGroup) =>
-      deptGroup.curricula.flatMap((currGroup) =>
-        currGroup.year_groups.flatMap((yearGroup) => yearGroup.offerings)
-      )
-    )
+    return grouped.flatMap((deptGroup) => deptGroup.year_groups.flatMap((yearGroup) => yearGroup.offerings))
   }, [grouped])
 
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
       course_id: '',
-      curriculum_version_id: '',
       academic_year: new Date().getFullYear(),
       semester: 1,
       section_id: 'A',
@@ -78,6 +79,7 @@ export default function CourseOfferings() {
       is_professor_locked: false,
       professor_id: '',
       auto_split: true,
+      curriculum_note: '',
       notes: '',
     })
     setFormError('')
@@ -88,13 +90,13 @@ export default function CourseOfferings() {
     setEditingId(row.id)
     setFormValues({
       course_id: row.course_id,
-      curriculum_version_id: row.curriculum_version_id,
       academic_year: row.academic_year,
       semester: row.semester,
       section_id: row.section_id,
       expected_student_count: row.expected_student_count ?? '',
       is_professor_locked: row.is_professor_locked,
       professor_id: row.professor_id ?? '',
+      curriculum_note: row.curriculum_note ?? '',
       notes: row.notes ?? '',
     })
     setFormError('')
@@ -105,8 +107,23 @@ export default function CourseOfferings() {
     try {
       setIsMutating(true)
       setPageError('')
-      await offeringAPI.delete(id)
-      removeOffering(id)
+      try {
+        await offeringAPI.delete(id)
+        removeOffering(id)
+      } catch (err: any) {
+        const status = err?.response?.status
+        const detail = err?.response?.data?.detail
+        if (status === 409) {
+          const ok = window.confirm(
+            `${detail || 'This offering has generated schedules.'}\n\nDelete anyway? This will also delete related schedule entries.`
+          )
+          if (!ok) return
+          await offeringAPI.delete(id, { force: true } as any)
+          removeOffering(id)
+        } else {
+          throw err
+        }
+      }
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete offering'
       setPageError(message)
@@ -126,8 +143,36 @@ export default function CourseOfferings() {
       setIsMutating(true)
       setPageError('')
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
-      await Promise.all(normalized.map((id) => offeringAPI.delete(id)))
-      for (const id of normalized) removeOffering(id)
+
+      const ok = window.confirm(
+        `Delete ${normalized.length} selected offering(s)?\n\nThis will also delete related schedule entries.`
+      )
+      if (!ok) return
+
+      const results = await Promise.allSettled(
+        normalized.map(async (id) => {
+          await offeringAPI.delete(id, { force: true } as any)
+          return id
+        })
+      )
+
+      const deleted: number[] = []
+      const failed: Array<{ id: number; message: string }> = []
+      for (const r of results) {
+        if (r.status === 'fulfilled') deleted.push(r.value)
+        else {
+          const err: any = r.reason
+          failed.push({
+            id: Number((err as any)?.config?.url?.split('/').pop?.() ?? NaN) || -1,
+            message: err?.response?.data?.detail || err?.message || 'Failed',
+          })
+        }
+      }
+
+      for (const id of deleted) removeOffering(id)
+      if (failed.length > 0) {
+        setPageError(`Deleted ${deleted.length}. Failed ${failed.length}. First error: ${failed[0].message}`)
+      }
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to bulk delete offerings'
       setPageError(message)
@@ -141,7 +186,7 @@ export default function CourseOfferings() {
       setIsMutating(true)
       setBulkError('')
 
-      const updated = await Promise.all(
+      const results = await Promise.allSettled(
         updatedRows.map(async (r) => {
           const isLocked = Boolean(r.is_professor_locked)
           const profRaw = r.professor_id
@@ -155,21 +200,36 @@ export default function CourseOfferings() {
             course_id: Number(r.course_id),
             professor_id: professorId,
             is_professor_locked: isLocked,
-            curriculum_version_id: Number(r.curriculum_version_id),
             academic_year: Number(r.academic_year),
             semester: Number(r.semester),
             section_id: String(r.section_id || '').trim(),
             expected_student_count:
               r.expected_student_count === '' || r.expected_student_count == null ? null : Number(r.expected_student_count),
+            curriculum_note: r.curriculum_note === '' || r.curriculum_note == null ? null : String(r.curriculum_note),
             notes: r.notes ? String(r.notes) : null,
           }
 
-          return offeringAPI.update(Number(r.id), payload)
+          const updated = await offeringAPI.update(Number(r.id), payload)
+          return updated
         })
       )
 
-      for (const u of updated) upsertOffering(u)
-      setBulkShowModal(false)
+      const succeeded: any[] = []
+      const failed: string[] = []
+      for (const r of results) {
+        if (r.status === 'fulfilled') succeeded.push(r.value)
+        else {
+          const err: any = r.reason
+          failed.push(err?.response?.data?.detail || err?.message || 'Failed')
+        }
+      }
+
+      for (const u of succeeded) upsertOffering(u)
+      if (failed.length === 0) {
+        setBulkShowModal(false)
+      } else {
+        setBulkError(`Saved ${succeeded.length}. Failed ${failed.length}. First error: ${failed[0]}`)
+      }
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to bulk edit offerings'
       setBulkError(message)
@@ -196,7 +256,6 @@ export default function CourseOfferings() {
         course_id: Number(values.course_id),
         professor_id: professorId,
         is_professor_locked: isLocked,
-        curriculum_version_id: Number(values.curriculum_version_id),
         academic_year: Number(values.academic_year),
         semester: Number(values.semester),
         section_id: String(values.section_id || '').trim(),
@@ -204,15 +263,16 @@ export default function CourseOfferings() {
           values.expected_student_count === '' || values.expected_student_count == null
             ? null
             : Number(values.expected_student_count),
+        curriculum_note: values.curriculum_note === '' || values.curriculum_note == null ? null : String(values.curriculum_note),
         notes: values.notes ? String(values.notes) : null,
       }
 
-      if (!payload.course_id || !payload.curriculum_version_id || !payload.academic_year || !payload.semester || !payload.section_id) {
+      if (!payload.course_id || !payload.academic_year || !payload.semester || !payload.section_id) {
         setFormError('Please fill all required fields')
         return
       }
 
-      if (editingId) {
+      if (editingId != null) {
         const updated = await offeringAPI.update(editingId, payload)
         upsertOffering(updated)
       } else {
@@ -232,6 +292,12 @@ export default function CourseOfferings() {
 
   const columns: Column<OfferingRow>[] = [
     { header: 'Course', key: 'course' },
+    {
+      header: 'Curriculum Note',
+      key: 'curriculum_note',
+      width: '180px',
+      render: (v) => (v ? String(v) : '-'),
+    },
     { header: 'AY', key: 'academic_year', width: '80px' },
     { header: 'Sem', key: 'semester', width: '70px' },
     { header: 'Section', key: 'section_id', width: '90px' },
@@ -253,7 +319,6 @@ export default function CourseOfferings() {
   const fields: FormField[] = editingId
     ? [
         { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-        { name: 'curriculum_version_id', label: 'Curriculum', type: 'select', required: true, options: curriculumOptions },
         { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
         {
           name: 'semester',
@@ -269,11 +334,11 @@ export default function CourseOfferings() {
         { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
         { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
         { name: 'professor_id', label: 'Professor', type: 'select', options: professorOptions },
+        { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
         { name: 'notes', label: 'Notes', type: 'textarea' },
       ]
     : [
         { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-        { name: 'curriculum_version_id', label: 'Curriculum', type: 'select', required: true, options: curriculumOptions },
         { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
         {
           name: 'semester',
@@ -290,12 +355,12 @@ export default function CourseOfferings() {
         { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
         { name: 'professor_id', label: 'Professor', type: 'select', options: professorOptions },
         { name: 'auto_split', label: 'Auto-split if oversized', type: 'checkbox' },
+        { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
         { name: 'notes', label: 'Notes', type: 'textarea' },
       ]
 
   const bulkFields: FormField[] = [
     { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-    { name: 'curriculum_version_id', label: 'Curriculum', type: 'select', required: true, options: curriculumOptions },
     { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
     {
       name: 'semester',
@@ -311,6 +376,7 @@ export default function CourseOfferings() {
     { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
     { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
     { name: 'professor_id', label: 'Professor', type: 'select', options: professorOptions },
+    { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
     { name: 'notes', label: 'Notes', type: 'textarea' },
   ]
 
@@ -339,7 +405,7 @@ export default function CourseOfferings() {
           grouped.map((deptGroup) => {
             const deptKey = deptGroup.department?.id ?? deptGroup.department_label
             const deptExpanded = expandedDepts[deptKey] ?? true
-            const totalOfferings = deptGroup.curricula.reduce((s, c) => s + c.total_offerings, 0)
+            const totalOfferings = deptGroup.total_offerings
 
             return (
               <div key={deptKey} className="card border-l-4 border-l-blue-500">
@@ -356,7 +422,7 @@ export default function CourseOfferings() {
                       <div>
                         <div className="text-lg font-bold text-gray-800">{deptGroup.department_label}</div>
                         <div className="text-sm text-gray-500">
-                          {deptGroup.curricula.length} curriculum(s) • {totalOfferings} offering(s)
+                          {deptGroup.year_groups.length} year level(s) • {totalOfferings} offering(s)
                         </div>
                       </div>
                     </div>
@@ -365,65 +431,38 @@ export default function CourseOfferings() {
 
                 {deptExpanded && (
                   <div className="mt-4 ml-6 space-y-4">
-                    {deptGroup.curricula.map((currGroup) => {
-                      const currKey = `${deptKey}||${currGroup.curriculum?.id ?? currGroup.curriculum_label}`
-                      const currExpanded = expandedCurricula[currKey] ?? true
+                    {deptGroup.year_groups.map((yearGroup) => {
+                      const yearKey = `${deptKey}||${yearGroup.year_level ?? 'NA'}`
+                      const yearExpanded = expandedYears[yearKey] ?? true
 
                       return (
-                        <div key={currKey} className="border-l-2 border-l-purple-300 pl-4">
-                          {/* Curriculum Header */}
-                          <button
-                            type="button"
-                            onClick={() => toggleCurriculum(currKey)}
-                            className="w-full text-left mb-3"
-                          >
-                            <div className="flex items-center gap-2">
-                              {currExpanded ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
-                              <BookOpen size={18} className="text-purple-600" />
-                              <span className="font-semibold text-gray-700">{currGroup.curriculum_label}</span>
-                              <span className="text-sm text-gray-500">({currGroup.total_offerings} offerings)</span>
-                            </div>
-                          </button>
+                        <div key={yearKey} className="rounded-lg border border-gray-200 bg-gray-50">
+                          {/* Year Level Header */}
+                          <div className="p-3">
+                            <button
+                              type="button"
+                              onClick={() => toggleYear(yearKey)}
+                              className="flex items-center gap-2 text-left"
+                            >
+                              {yearExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                              <GraduationCap size={16} className="text-green-600" />
+                              <span className="font-medium">{yearGroup.year_label}</span>
+                              <span className="text-sm text-gray-500">({yearGroup.offerings.length} subjects)</span>
+                            </button>
+                          </div>
 
-                          {currExpanded && (
-                            <div className="space-y-3 ml-6">
-                              {currGroup.year_groups.map((yearGroup) => {
-                                const yearKey = `${currKey}||${yearGroup.year_level ?? 'NA'}`
-                                const yearExpanded = expandedYears[yearKey] ?? true
-
-                                return (
-                                  <div key={yearKey} className="rounded-lg border border-gray-200 bg-gray-50">
-                                    {/* Year Level Header */}
-                                    <div className="p-3">
-                                      <button
-                                        type="button"
-                                        onClick={() => toggleYear(yearKey)}
-                                        className="flex items-center gap-2 text-left"
-                                      >
-                                        {yearExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                                        <GraduationCap size={16} className="text-green-600" />
-                                        <span className="font-medium">{yearGroup.year_label}</span>
-                                        <span className="text-sm text-gray-500">({yearGroup.offerings.length} subjects)</span>
-                                      </button>
-                                    </div>
-
-                                    {yearExpanded && (
-                                      <div className="border-t border-gray-200">
-                                        <DataTable
-                                          title={undefined}
-                                          data={yearGroup.offerings}
-                                          columns={columns}
-                                          onEdit={handleEdit}
-                                          onDelete={(id) => handleDelete(Number(id))}
-                                          onBulkEdit={openBulkEdit}
-                                          onBulkDelete={handleBulkDelete}
-                                          isLoading={isLoading || isMutating}
-                                        />
-                                      </div>
-                                    )}
-                                  </div>
-                                )
-                              })}
+                          {yearExpanded && (
+                            <div className="border-t border-gray-200">
+                              <DataTable
+                                title={undefined}
+                                data={yearGroup.offerings}
+                                columns={columns}
+                                onEdit={handleEdit}
+                                onDelete={(id) => handleDelete(Number(id))}
+                                onBulkEdit={openBulkEdit}
+                                onBulkDelete={handleBulkDelete}
+                                isLoading={isLoading || isMutating}
+                              />
                             </div>
                           )}
                         </div>

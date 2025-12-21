@@ -117,6 +117,7 @@ export interface CourseOffering {
   semester: number
   section_id: string
   expected_student_count?: number | null
+  curriculum_note?: string | null
   created_at: string
   updated_at: string
 }

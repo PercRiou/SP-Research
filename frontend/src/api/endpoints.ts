@@ -715,8 +715,10 @@ export const offeringAPI = {
     const { data } = await axiosInstance.put(`/offerings/${id}`, payload)
     return data
   },
-  delete: async (id: number) => {
-    await axiosInstance.delete(`/offerings/${id}`)
+  delete: async (id: number, options?: { force?: boolean }) => {
+    await axiosInstance.delete(`/offerings/${id}`, {
+      params: options?.force ? { force: true } : undefined,
+    })
   },
 }
 

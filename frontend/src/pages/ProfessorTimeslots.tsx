@@ -76,7 +76,16 @@ export default function ProfessorTimeslots() {
   }, [timeslots])
 
   const professorOptions = useMemo(() => {
+    const seen = new Set<string>()
     const list = [...(professors || [])]
+      .filter((p) => {
+        const name = (p.professor_name || '').trim()
+        if (!name) return false
+        const key = name.toLowerCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
     list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
     return list
   }, [professors])

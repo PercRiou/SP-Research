@@ -95,6 +95,86 @@ class ScheduleValidator:
                 return False, f"Professor conflict at {day_of_week} {start_time}-{end_time}", "HC2"
         
         return True, "OK", None
+
+    def check_section_conflicts(
+        self,
+        section_id: str,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        exclude_schedule_id: int | None = None,
+        solver_run_id: int | None = None,
+    ) -> Tuple[bool, str, str | None]:
+        """Hard constraint (HC18): a section cannot have two classes at the same time."""
+        conflicting = (
+            self.db.query(GeneratedSchedule)
+            .join(CourseOffering, GeneratedSchedule.offering_id == CourseOffering.offering_id)
+            .filter(
+                CourseOffering.section_id == section_id,
+                GeneratedSchedule.day_of_week == day_of_week,
+            )
+        )
+
+        if solver_run_id is not None:
+            conflicting = conflicting.filter(GeneratedSchedule.solver_run_id == solver_run_id)
+
+        if exclude_schedule_id:
+            conflicting = conflicting.filter(GeneratedSchedule.schedule_id != exclude_schedule_id)
+
+        for schedule in conflicting.all():
+            if self._times_overlap(start_time, end_time, schedule.start_time, schedule.end_time):
+                return False, f"Section conflict at {day_of_week} {start_time}-{end_time}", "HC18"
+
+        return True, "OK", None
+
+    def _covered_timeslot_ids(
+        self,
+        timeslot_id: int,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+    ) -> List[int]:
+        """Return the list of timeslot_ids covered by a schedule entry.
+
+        Supports multi-timeslot blocks where the schedule spans multiple consecutive timeslots
+        on the same day (e.g., 3-hour lab occupying two 1.5-hour timeslots).
+        """
+        if not timeslot_id:
+            return []
+
+        ts0 = self.db.query(Timeslot).filter(Timeslot.timeslot_id == timeslot_id).first()
+        if not ts0:
+            return [timeslot_id]
+
+        # Fast path: exact match to the referenced slot.
+        if ts0.day_of_week == day_of_week and ts0.start_time == start_time and ts0.end_time == end_time:
+            return [int(timeslot_id)]
+
+        # Build covered set from the day grid.
+        day_slots = (
+            self.db.query(Timeslot)
+            .filter(Timeslot.day_of_week == day_of_week)
+            .order_by(Timeslot.start_time.asc())
+            .all()
+        )
+        if not day_slots:
+            return [int(timeslot_id)]
+
+        # Select slots fully contained within [start_time, end_time]
+        covered = [s for s in day_slots if s.start_time >= start_time and s.end_time <= end_time]
+        if not covered:
+            return [int(timeslot_id)]
+
+        covered_sorted = sorted(covered, key=lambda s: (s.start_time, s.end_time, s.timeslot_id))
+        if covered_sorted[0].start_time != start_time or covered_sorted[-1].end_time != end_time:
+            return [int(timeslot_id)]
+
+        # Require consecutiveness
+        for i in range(len(covered_sorted) - 1):
+            if covered_sorted[i].end_time != covered_sorted[i + 1].start_time:
+                return [int(timeslot_id)]
+
+        return [int(s.timeslot_id) for s in covered_sorted]
     
     def check_professor_timeslot_constraints(self, professor_id: int, timeslot_id: int) -> Tuple[bool, str, str | None]:
         """Hard constraint: professor forbidden/fixed timeslots.
@@ -184,10 +264,11 @@ class ScheduleValidator:
         return True, "OK", None
 
     def check_timeslot_duration(self, timeslot_id: int, start_time: time, end_time: time) -> Tuple[bool, str, str | None]:
-        """Hard constraint (HC6): scheduled duration must match the referenced timeslot duration.
+        """Hard constraint (HC6): scheduled duration must match the timeslot grid.
 
-        Note: course.lecture_hours/lab_hours in this repo's seed data represent total contact hours per term,
-        so we do not compare against those fields here.
+        Accepts either:
+        - a single timeslot exact match, OR
+        - a consecutive multi-timeslot block whose summed duration equals the scheduled duration.
         """
         ts = self.db.query(Timeslot).filter(Timeslot.timeslot_id == timeslot_id).first()
         if not ts:
@@ -200,7 +281,18 @@ class ScheduleValidator:
             return True, "OK", None
 
         if sched_minutes != ts_minutes:
-            return False, f"Scheduled duration {sched_minutes}min does not match timeslot duration {ts_minutes}min", "HC6"
+            # Try multi-slot block validation.
+            ids = self._covered_timeslot_ids(int(timeslot_id), str(ts.day_of_week), start_time, end_time)
+            if len(ids) <= 1:
+                return False, f"Scheduled duration {sched_minutes}min does not match timeslot duration {ts_minutes}min", "HC6"
+
+            slots = self.db.query(Timeslot).filter(Timeslot.timeslot_id.in_(ids)).all()
+            slot_minutes = 0
+            for s in slots:
+                slot_minutes += int(round(float(getattr(s, "duration_hours", 0) or 0) * 60))
+
+            if slot_minutes != sched_minutes:
+                return False, f"Scheduled duration {sched_minutes}min does not match timeslot block duration {slot_minutes}min", "HC6"
 
         return True, "OK", None
 
@@ -451,10 +543,12 @@ class ScheduleValidator:
 
         # Activity period check (HC12)
         if timeslot_id:
-            valid, msg, code = self.check_activity_period(timeslot_id)
-            if not valid:
-                results["violations"].append({"rule_code": code, "message": msg})
-                results["is_valid"] = False
+            covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
+            for tid in covered_ids:
+                valid, msg, code = self.check_activity_period(tid)
+                if not valid:
+                    results["violations"].append({"rule_code": code, "message": msg})
+                    results["is_valid"] = False
 
         # Duration check (HC6)
         if timeslot_id:
@@ -480,6 +574,19 @@ class ScheduleValidator:
         ).first()
         
         if offering:
+            # Section overlap (HC18)
+            valid, msg, code = self.check_section_conflicts(
+                str(offering.section_id),
+                day_of_week,
+                start_time,
+                end_time,
+                exclude_schedule_id=exclude_schedule_id,
+                solver_run_id=solver_run_id,
+            )
+            if not valid:
+                results["violations"].append({"rule_code": code, "message": msg})
+                results["is_valid"] = False
+
             # Offering-level locked room/timeslot (HC15)
             for valid, msg, code in self.check_offering_room_timeslot_locks(
                 offering_id,
@@ -519,22 +626,43 @@ class ScheduleValidator:
 
                 # Hard: professor forbidden/fixed timeslot constraints (HC13)
                 if timeslot_id:
-                    valid, msg, code = self.check_professor_timeslot_constraints(offering.professor_id, timeslot_id)
-                    if not valid:
-                        results["violations"].append({"rule_code": code, "message": msg})
-                        results["is_valid"] = False
+                    covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
+                    for tid in covered_ids:
+                        valid, msg, code = self.check_professor_timeslot_constraints(offering.professor_id, tid)
+                        if not valid:
+                            results["violations"].append({"rule_code": code, "message": msg})
+                            results["is_valid"] = False
 
                     # Soft: professor preferred timeslot (SC1)
-                    valid, msg, code = self.check_professor_preference(offering.professor_id, timeslot_id)
-                    if not valid:
-                        results["warnings"].append({"rule_code": code, "message": msg})
+                    # Warn if any covered slot is not preferred.
+                    for tid in covered_ids:
+                        valid, msg, code = self.check_professor_preference(offering.professor_id, tid)
+                        if not valid:
+                            results["warnings"].append({"rule_code": code, "message": msg})
 
             # Course timeslot requirement check
             if meeting_type:
-                valid, msg, code = self.check_course_timeslot_requirement(offering.course_id, timeslot_id, meeting_type)
-                if not valid:
-                    results["violations"].append({"rule_code": code, "message": msg})
-                    results["is_valid"] = False
+                if timeslot_id:
+                    covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
+                    # All covered timeslots must be allowed; if required slots exist, at least one covered slot must be required.
+                    rows = self.db.query(CourseTimeslot).filter(
+                        CourseTimeslot.course_id == offering.course_id,
+                        CourseTimeslot.meeting_type == meeting_type,
+                    ).all()
+                    if rows:
+                        required_ids = {int(r.timeslot_id) for r in rows if bool(r.is_required)}
+                        allowed_ids = {int(r.timeslot_id) for r in rows}
+                        if any(int(tid) not in allowed_ids for tid in covered_ids):
+                            results["violations"].append({"rule_code": "HC16", "message": f"Course {offering.course_id} not allowed at one or more timeslots for {meeting_type}"})
+                            results["is_valid"] = False
+                        elif required_ids and not any(int(tid) in required_ids for tid in covered_ids):
+                            results["violations"].append({"rule_code": "HC16", "message": f"Course {offering.course_id} must be scheduled in a required timeslot for {meeting_type}"})
+                            results["is_valid"] = False
+                else:
+                    valid, msg, code = self.check_course_timeslot_requirement(offering.course_id, timeslot_id, meeting_type)
+                    if not valid:
+                        results["violations"].append({"rule_code": code, "message": msg})
+                        results["is_valid"] = False
         
         return results
 
@@ -599,81 +727,127 @@ class ScheduleValidator:
                     "message": msg,
                 })
 
-        # HC7: professor max consecutive classes
-        by_prof_day: Dict[Tuple[int, str], List[GeneratedSchedule]] = {}
+        # HC7: professor must not have 3 consecutive timeslots scheduled
+        # HC8: section must not have 3 consecutive timeslots scheduled
+        #
+        # Important: GeneratedSchedule may span multiple consecutive timeslots (e.g., 3-hour labs).
+        # Validate consecutive streaks at the timeslot level, not by schedule row count.
+
+        # day -> ordered day slots (by start time)
+        day_slots_cache: Dict[str, List[Timeslot]] = {}
+
+        def _day_slots(day: str) -> List[Timeslot]:
+            if day in day_slots_cache:
+                return day_slots_cache[day]
+            slots = (
+                self.db.query(Timeslot)
+                .filter(Timeslot.day_of_week == day)
+                .order_by(Timeslot.start_time.asc(), Timeslot.end_time.asc(), Timeslot.timeslot_id.asc())
+                .all()
+            )
+            day_slots_cache[day] = slots
+            return slots
+
+        def _append_consecutive_violations(rule_code: str, message: str, schedule_ids: set[int]) -> None:
+            for sid in schedule_ids:
+                results.append({
+                    "schedule_id": sid,
+                    "rule_code": rule_code,
+                    "message": message,
+                })
+
+        # Build prof/day -> timeslot occupancy -> schedule_id mapping
+        prof_day_slot_to_scheds: Dict[Tuple[int, str], Dict[int, set[int]]] = {}
+        section_day_slot_to_scheds: Dict[Tuple[str, str], Dict[int, set[int]]] = {}
+
         for s in schedules:
             off = offering_by_id.get(s.offering_id)
             if not off:
                 continue
-            if off.professor_id is None:
+
+            day = str(s.day_of_week)
+            covered_ids = self._covered_timeslot_ids(int(s.timeslot_id or 0), day, s.start_time, s.end_time)
+            if not covered_ids:
                 continue
-            by_prof_day.setdefault((off.professor_id, str(s.day_of_week)), []).append(s)
 
-        for (prof_id, day), items in by_prof_day.items():
-            prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
-            max_cons = int(getattr(prof, "max_consecutive_classes", 3) or 3)
-            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            if off.professor_id is not None:
+                key = (int(off.professor_id), day)
+                m = prof_day_slot_to_scheds.setdefault(key, {})
+                for tid in covered_ids:
+                    m.setdefault(int(tid), set()).add(int(s.schedule_id))
 
-            run: List[GeneratedSchedule] = []
-            for it in items_sorted:
-                if not run:
-                    run = [it]
-                    continue
-                prev = run[-1]
-                if prev.end_time == it.start_time:
-                    run.append(it)
+            skey = (str(off.section_id), day)
+            m2 = section_day_slot_to_scheds.setdefault(skey, {})
+            for tid in covered_ids:
+                m2.setdefault(int(tid), set()).add(int(s.schedule_id))
+
+        # Scan runs for professors
+        for (prof_id, day), slot_map in prof_day_slot_to_scheds.items():
+            slots = _day_slots(day)
+            if not slots:
+                continue
+            slot_ids = [int(t.timeslot_id) for t in slots]
+            run_len = 0
+            run_scheds: set[int] = set()
+            for tid in slot_ids:
+                if tid in slot_map:
+                    run_len += 1
+                    run_scheds |= slot_map[tid]
                 else:
-                    if len(run) > max_cons:
-                        for r in run:
-                            results.append({
-                                "schedule_id": r.schedule_id,
-                                "rule_code": "HC7",
-                                "message": f"Professor has {len(run)} consecutive classes on {day} (limit {max_cons})",
-                            })
-                    run = [it]
+                    if run_len >= 3:
+                        _append_consecutive_violations(
+                            "HC7",
+                            f"Professor has {run_len} consecutive timeslots on {day}",
+                            set(run_scheds),
+                        )
+                    run_len = 0
+                    run_scheds = set()
+            if run_len >= 3:
+                _append_consecutive_violations(
+                    "HC7",
+                    f"Professor has {run_len} consecutive timeslots on {day}",
+                    set(run_scheds),
+                )
 
-            if run and len(run) > max_cons:
-                for r in run:
-                    results.append({
-                        "schedule_id": r.schedule_id,
-                        "rule_code": "HC7",
-                        "message": f"Professor has {len(run)} consecutive classes on {day} (limit {max_cons})",
-                    })
+        # Scan runs for sections
+        for (section, day), slot_map in section_day_slot_to_scheds.items():
+            slots = _day_slots(day)
+            if not slots:
+                continue
+            slot_ids = [int(t.timeslot_id) for t in slots]
+            run_len = 0
+            run_scheds: set[int] = set()
+            for tid in slot_ids:
+                if tid in slot_map:
+                    run_len += 1
+                    run_scheds |= slot_map[tid]
+                else:
+                    if run_len >= 3:
+                        _append_consecutive_violations(
+                            "HC8",
+                            f"Section {section} has {run_len} consecutive timeslots on {day}",
+                            set(run_scheds),
+                        )
+                    run_len = 0
+                    run_scheds = set()
+            if run_len >= 3:
+                _append_consecutive_violations(
+                    "HC8",
+                    f"Section {section} has {run_len} consecutive timeslots on {day}",
+                    set(run_scheds),
+                )
 
-        # HC8: section has three consecutive classes
-        by_section_day: Dict[Tuple[str, str], List[GeneratedSchedule]] = {}
+        # Build schedule lists by professor/day and section/day for HC9 checks.
+        by_prof_day = {}
+        by_section_day = {}
         for s in schedules:
             off = offering_by_id.get(s.offering_id)
             if not off:
                 continue
-            by_section_day.setdefault((str(off.section_id), str(s.day_of_week)), []).append(s)
-
-        for (section, day), items in by_section_day.items():
-            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
-            run: List[GeneratedSchedule] = []
-            for it in items_sorted:
-                if not run:
-                    run = [it]
-                    continue
-                prev = run[-1]
-                if prev.end_time == it.start_time:
-                    run.append(it)
-                else:
-                    if len(run) >= 3:
-                        for r in run:
-                            results.append({
-                                "schedule_id": r.schedule_id,
-                                "rule_code": "HC8",
-                                "message": f"Section {section} has {len(run)} consecutive classes on {day}",
-                            })
-                    run = [it]
-            if run and len(run) >= 3:
-                for r in run:
-                    results.append({
-                        "schedule_id": r.schedule_id,
-                        "rule_code": "HC8",
-                        "message": f"Section {section} has {len(run)} consecutive classes on {day}",
-                    })
+            day = str(s.day_of_week)
+            if off.professor_id is not None:
+                by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
+            by_section_day.setdefault((str(off.section_id), day), []).append(s)
 
         # HC9: two consecutive laboratory classes not allowed (professor + section)
         def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:

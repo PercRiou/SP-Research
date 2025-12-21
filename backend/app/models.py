@@ -284,6 +284,7 @@ class CourseOffering(Base):
     lecture_pattern = Column(String(10))
     lab_pattern = Column(String(10))
     curriculum_version_id = Column(Integer, ForeignKey("curriculum_versions.curriculum_version_id", ondelete="RESTRICT"), nullable=False)
+    curriculum_note = Column(Text)
     academic_year = Column(Integer, nullable=False)
     semester = Column(Integer, nullable=False)
     section_id = Column(String(10), nullable=False)
