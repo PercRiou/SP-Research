@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import time
 from typing import Dict, List, Tuple
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models import (
     GeneratedSchedule,
@@ -24,6 +25,10 @@ class ScheduleValidator:
     def __init__(self, db: Session):
         self.db = db
         self.violations = []
+
+    @staticmethod
+    def _normalize_section_id(section_id: object | None) -> str:
+        return str(section_id or "").strip().upper()
     
     def check_room_capacity(self, offering_id: int, room_id: int) -> Tuple[bool, str, str | None]:
         """Check if room capacity is sufficient for course"""
@@ -106,11 +111,15 @@ class ScheduleValidator:
         solver_run_id: int | None = None,
     ) -> Tuple[bool, str, str | None]:
         """Hard constraint (HC18): a section cannot have two classes at the same time."""
+        section_norm = self._normalize_section_id(section_id)
+        if not section_norm:
+            return False, "Missing section_id (cannot enforce section overlap constraint)", "HC18"
+
         conflicting = (
             self.db.query(GeneratedSchedule)
             .join(CourseOffering, GeneratedSchedule.offering_id == CourseOffering.offering_id)
             .filter(
-                CourseOffering.section_id == section_id,
+                func.upper(func.trim(CourseOffering.section_id)) == section_norm,
                 GeneratedSchedule.day_of_week == day_of_week,
             )
         )
@@ -575,8 +584,9 @@ class ScheduleValidator:
         
         if offering:
             # Section overlap (HC18)
+            section_norm = self._normalize_section_id(getattr(offering, "section_id", None))
             valid, msg, code = self.check_section_conflicts(
-                str(offering.section_id),
+                section_norm,
                 day_of_week,
                 start_time,
                 end_time,
@@ -685,6 +695,25 @@ class ScheduleValidator:
 
         results: List[Dict[str, object]] = []
 
+        # HC1: offering should not be assigned to multiple rooms within the same run (same meeting_type).
+        by_offering_meeting: Dict[Tuple[int, str], Dict[str, object]] = {}
+        for s in schedules:
+            k = (int(s.offering_id), str(s.meeting_type))
+            b = by_offering_meeting.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
+            b["room_ids"].add(int(s.room_id))
+            b["schedule_ids"].add(int(s.schedule_id))
+
+        for (off_id, mtype), b in by_offering_meeting.items():
+            room_ids = b["room_ids"]
+            if len(room_ids) > 1:
+                sched_ids = b["schedule_ids"]
+                for sid in sched_ids:
+                    results.append({
+                        "schedule_id": sid,
+                        "rule_code": "HC1",
+                        "message": f"Offering {off_id} ({mtype}) is scheduled in multiple rooms in the same run: {sorted(room_ids)}",
+                    })
+
         # HC14: locked professor must be present
         for s in schedules:
             off = offering_by_id.get(s.offering_id)
@@ -776,7 +805,7 @@ class ScheduleValidator:
                 for tid in covered_ids:
                     m.setdefault(int(tid), set()).add(int(s.schedule_id))
 
-            skey = (str(off.section_id), day)
+            skey = (self._normalize_section_id(getattr(off, "section_id", None)), day)
             m2 = section_day_slot_to_scheds.setdefault(skey, {})
             for tid in covered_ids:
                 m2.setdefault(int(tid), set()).add(int(s.schedule_id))
@@ -847,7 +876,7 @@ class ScheduleValidator:
             day = str(s.day_of_week)
             if off.professor_id is not None:
                 by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
-            by_section_day.setdefault((str(off.section_id), day), []).append(s)
+            by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
 
         # HC9: two consecutive laboratory classes not allowed (professor + section)
         def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:

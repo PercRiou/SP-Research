@@ -623,7 +623,7 @@ def _run_lp_solver_from_db(
 
         expected_students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
-        section_id = str(off.section_id)
+        section_id = str(getattr(off, "section_id", "") or "").strip().upper()
 
         # Model lecture + lab as separate meetings when hours > 0
         if int(getattr(course, "lecture_hours", 0) or 0) > 0:
@@ -1309,7 +1309,7 @@ def _run_lp_solver_from_db(
                 model += lp.lpSum(vars_for_prof_overlap) <= 1
 
     # Section cannot have multiple offerings in overlapping timeslots
-    sections = set(meeting_section.values())
+    sections = {str(s) for s in meeting_section.values() if str(s).strip()}
     for section_id in sections:
         sid = str(section_id)
         for ts in timeslots:
@@ -1748,7 +1748,7 @@ def _run_asp_solver_from_db(
         prof_key = int(off.professor_id) if off.professor_id is not None else (1_000_000 + int(off.offering_id))
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
-        section_id = str(off.section_id)
+        section_id = str(getattr(off, "section_id", "") or "").strip().upper()
         if section_id not in section_to_key:
             section_to_key[section_id] = next_section_key
             next_section_key += 1

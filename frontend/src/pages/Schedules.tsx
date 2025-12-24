@@ -379,10 +379,15 @@ export default function Schedules() {
 		solver_run_id: number | null
 		items: ScheduleRow[]
 	}
+	type SectionGroup = {
+		key: string
+		section: string
+		versions: VersionGroup[]
+	}
 	type YearGroup = {
 		key: string
 		year_level: number | null
-		versions: VersionGroup[]
+		sections: SectionGroup[]
 	}
 	type DepartmentGroup = {
 		key: string
@@ -391,48 +396,67 @@ export default function Schedules() {
 	}
 
 	const grouped = useMemo(() => {
-		// Department first → Year Level → Schedule Version (manual / run)
-		const deptMap = new Map<string, Map<string, Map<string, VersionGroup>>>()
+		// Department → Year Level → Section → Schedule Version (manual / run)
+		const deptMap = new Map<string, Map<string, Map<string, Map<string, VersionGroup>>>>()
+
+		const normalizeSection = (value: any) => String(value || '').trim()
 
 		for (const s of schedules) {
 			const dept = s.department || 'Unknown Department'
 			const year = s.year_level ?? null
 			const yearKey = year == null ? 'NA' : String(year)
+			const section = normalizeSection(s.section)
+			const sectionKey = section ? section.toUpperCase() : 'NA'
 			const versionLabel = s.schedule_source === 'manual' || !s.solver_run_id ? 'Manual' : `Run #${s.solver_run_id}`
 			const versionKey = versionLabel
 
 			if (!deptMap.has(dept)) deptMap.set(dept, new Map())
 			const yearMap = deptMap.get(dept)!
 			if (!yearMap.has(yearKey)) yearMap.set(yearKey, new Map())
-			const versionMap = yearMap.get(yearKey)!
+			const sectionMap = yearMap.get(yearKey)!
+			if (!sectionMap.has(sectionKey)) sectionMap.set(sectionKey, new Map())
+			const versionMap = sectionMap.get(sectionKey)!
 			if (!versionMap.has(versionKey)) {
 				versionMap.set(versionKey, {
-					key: `ver::${dept}||${yearKey}||${versionKey}`,
+					key: `ver::${dept}||${yearKey}||${sectionKey}||${versionKey}`,
 					version_label: versionLabel,
 					solver_run_id: s.solver_run_id ?? null,
 					items: [],
 				})
 			}
-			versionMap.get(versionKey)!.items.push(s)
+			versionMap.get(versionKey)!.items.push({
+				...s,
+				section: section,
+			})
 		}
 
 		const departments: DepartmentGroup[] = []
 		for (const [dept, yearMap] of deptMap.entries()) {
 			const years: YearGroup[] = []
-			for (const [yearKey, versionMap] of yearMap.entries()) {
-				const versions = Array.from(versionMap.values())
-				versions.sort((a, b) => {
-					// Solver runs first (higher id first), manual last
-					const aRun = a.solver_run_id ?? -1
-					const bRun = b.solver_run_id ?? -1
-					if (aRun !== bRun) return bRun - aRun
-					return a.version_label.localeCompare(b.version_label)
-				})
+			for (const [yearKey, sectionMap] of yearMap.entries()) {
+				const sections: SectionGroup[] = []
+				for (const [sectionKey, versionMap] of sectionMap.entries()) {
+					const versions = Array.from(versionMap.values())
+					versions.sort((a, b) => {
+						// Solver runs first (higher id first), manual last
+						const aRun = a.solver_run_id ?? -1
+						const bRun = b.solver_run_id ?? -1
+						if (aRun !== bRun) return bRun - aRun
+						return a.version_label.localeCompare(b.version_label)
+					})
 
+					const displaySection = sectionKey === 'NA' ? 'N/A' : sectionKey
+					sections.push({
+						key: `sec::${dept}||${yearKey}||${sectionKey}`,
+						section: displaySection,
+						versions,
+					})
+				}
+				sections.sort((a, b) => a.section.localeCompare(b.section))
 				years.push({
 					key: `year::${dept}||${yearKey}`,
 					year_level: yearKey === 'NA' ? null : Number(yearKey),
-					versions,
+					sections,
 				})
 			}
 			years.sort((a, b) => (a.year_level ?? 999) - (b.year_level ?? 999))
@@ -546,7 +570,11 @@ export default function Schedules() {
 			) : (
 				grouped.map((dept) => {
 					const deptExpanded = expandedGroups[dept.key] ?? true
-					const totalItems = dept.years.reduce((sum, yr) => sum + yr.versions.reduce((s, v) => s + v.items.length, 0), 0)
+					const totalItems = dept.years.reduce(
+						(sum, yr) =>
+							sum + yr.sections.reduce((sy, sec) => sy + sec.versions.reduce((sv, v) => sv + v.items.length, 0), 0),
+						0,
+					)
 					return (
 						<div key={dept.key} className="card border-l-4 border-l-blue-500">
 							{/* Department Header */}
@@ -573,7 +601,10 @@ export default function Schedules() {
 								<div className="mt-4 ml-6 space-y-4">
 									{dept.years.map((yr) => {
 										const yrExpanded = expandedGroups[yr.key] ?? true
-										const yrItems = yr.versions.reduce((s, v) => s + v.items.length, 0)
+										const yrItems = yr.sections.reduce(
+											(sy, sec) => sy + sec.versions.reduce((sv, v) => sv + v.items.length, 0),
+											0,
+										)
 										return (
 											<div key={yr.key} className="border-l-2 border-l-purple-300 pl-4">
 												{/* Year Level Header */}
@@ -594,54 +625,78 @@ export default function Schedules() {
 
 												{yrExpanded && (
 													<div className="space-y-3">
-														{yr.versions.map((ver) => {
-															const verExpanded = !!expandedGroups[ver.key]
-															const isManual = ver.solver_run_id == null
-															return (
-																<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
-																	{/* Version Header */}
-																	<div className="p-3 flex items-center justify-between">
+															{yr.sections.map((sec) => {
+																const secExpanded = expandedGroups[sec.key] ?? true
+																const secItems = sec.versions.reduce((sv, v) => sv + v.items.length, 0)
+																return (
+																	<div key={sec.key} className="border-l-2 border-l-gray-200 pl-4">
 																		<button
 																			type="button"
-																			onClick={() => toggleGroup(ver.key)}
-																			className="flex items-center gap-2 text-left"
+																			onClick={() => toggleGroup(sec.key)}
+																			className="w-full text-left mb-3"
 																		>
-																			{verExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-																			<FileText size={16} className={isManual ? 'text-green-600' : 'text-gray-600'} />
-																			<span className="font-medium">{ver.version_label}</span>
-																			<span className="text-sm text-gray-500">({ver.items.length} items)</span>
+																			<div className="flex items-center gap-2">
+																				{secExpanded ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
+																				<span className="font-semibold text-gray-700">Section {sec.section}</span>
+																				<span className="text-sm text-gray-500">({secItems} schedules)</span>
+																			</div>
 																		</button>
-																		<div className="flex items-center gap-2">
-																			{!isManual && (
-																				<button
-																					type="button"
-																					className="btn btn-sm text-red-600 hover:bg-red-100 flex items-center gap-1 px-2 py-1 rounded"
-																					onClick={() => void deleteVersion(ver.solver_run_id as number)}
-																				>
-																					<Trash2 size={14} />
-																					Delete
-																				</button>
-																			)}
-																		</div>
-																	</div>
 
-																	{verExpanded && (
-																		<div className="border-t border-gray-200">
-																			{viewMode === 'table' ? (
-																				<DataTable
-																					title={undefined}
-																					data={ver.items}
-																					columns={columns}
-																					isLoading={isLoading || !lookupsLoaded}
-																				/>
-																			) : (
-																				<CalendarView items={ver.items} />
-																			)}
+																		{secExpanded && (
+																			<div className="space-y-3">
+																				{sec.versions.map((ver) => {
+																					const verExpanded = !!expandedGroups[ver.key]
+																					const isManual = ver.solver_run_id == null
+																					return (
+																						<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
+																							{/* Version Header */}
+																						<div className="p-3 flex items-center justify-between">
+																							<button
+																								type="button"
+																								onClick={() => toggleGroup(ver.key)}
+																								className="flex items-center gap-2 text-left"
+																							>
+																								{verExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+																								<FileText size={16} className={isManual ? 'text-green-600' : 'text-gray-600'} />
+																								<span className="font-medium">{ver.version_label}</span>
+																								<span className="text-sm text-gray-500">({ver.items.length} items)</span>
+																							</button>
+																							<div className="flex items-center gap-2">
+																								{!isManual && (
+																									<button
+																										type="button"
+																										className="btn btn-sm text-red-600 hover:bg-red-100 flex items-center gap-1 px-2 py-1 rounded"
+																										onClick={() => void deleteVersion(ver.solver_run_id as number)}
+																									>
+																										<Trash2 size={14} />
+																										Delete
+																									</button>
+																								)}
+																							</div>
+																						</div>
+
+																						{verExpanded && (
+																							<div className="border-t border-gray-200">
+																								{viewMode === 'table' ? (
+																									<DataTable
+																										title={undefined}
+																										data={ver.items}
+																										columns={columns}
+																										isLoading={isLoading || !lookupsLoaded}
+																									/>
+																								) : (
+																									<CalendarView items={ver.items} />
+																								)}
+																							</div>
+																						)}
+																					</div>
+																				)
+																			})}
 																		</div>
-																	)}
-																</div>
-															)
-														})}
+																		)}
+																	</div>
+																)
+															})}
 													</div>
 												)}
 											</div>
