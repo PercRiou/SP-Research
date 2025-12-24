@@ -323,13 +323,16 @@ export default function Schedules() {
 															className="rounded border border-gray-200 bg-white px-2 py-1"
 														>
 															<div className="flex items-start justify-between gap-2">
-																<div className="text-xs font-semibold text-gray-800 truncate" title={`${ev.course_code} ${ev.section}`.trim()}>
-																	{ev.course_code} {ev.section}
-																</div>
+																		<div className="text-xs font-semibold text-gray-800 truncate" title={ev.course_code}>
+																			{ev.course_code}
+																		</div>
 																<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.start_time)} - ${normalizeTime(ev.end_time)}`}>
 																	{normalizeTime(ev.start_time)}-{normalizeTime(ev.end_time)}
 																</div>
 															</div>
+																	{ev.section ? (
+																		<div className="text-[11px] text-gray-700" title={`Section ${ev.section}`}>Section {ev.section}</div>
+																	) : null}
 															{ev.course_name ? (
 																<div className="text-[11px] text-gray-700 truncate" title={ev.course_name}>
 																	{ev.course_name}
@@ -645,7 +648,7 @@ export default function Schedules() {
 																		{secExpanded && (
 																			<div className="space-y-3">
 																				{sec.versions.map((ver) => {
-																					const verExpanded = !!expandedGroups[ver.key]
+																					const verExpanded = expandedGroups[ver.key] ?? true
 																					const isManual = ver.solver_run_id == null
 																					return (
 																						<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
