@@ -153,6 +153,14 @@ export default function Schedules() {
 		return runs
 	}, [solverRunsById])
 
+	const currentRunId = useMemo(() => {
+		if (scheduleFilter === 'latest') {
+			return runOptions[0]?.id ?? null
+		}
+		const runId = Number(scheduleFilter)
+		return Number.isFinite(runId) ? runId : null
+	}, [runOptions, scheduleFilter])
+
 	useEffect(() => {
 		// If we have runs, default to latest to reduce noise.
 		if (scheduleFilter === 'latest' && runOptions.length === 0) {
@@ -475,6 +483,67 @@ export default function Schedules() {
 		}
 	}
 
+	const bulkDeleteGenerated = async () => {
+		try {
+			setError('')
+
+			if (scheduleFilter === 'manual') {
+				setError('Manual-only filter selected. Switch filter to a Run, Latest, or All to delete generated schedules.')
+				return
+			}
+
+			const params: any = {}
+			let label = 'all generated schedules'
+			if (scheduleFilter === 'latest' && currentRunId) {
+				params.solver_run_id = currentRunId
+				label = `generated schedules from latest run (#${currentRunId})`
+			} else if (currentRunId) {
+				params.solver_run_id = currentRunId
+				label = `generated schedules from run #${currentRunId}`
+			}
+
+			if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
+			setIsLoading(true)
+			await scheduleAPI.deleteGenerated(params)
+			await loadSchedules()
+		} catch (err: any) {
+			const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
+
+	const downloadExcel = async () => {
+		try {
+			setError('')
+			setIsLoading(true)
+
+			const params: any = {}
+			if (scheduleFilter === 'manual') {
+				params.schedule_source = 'manual'
+			} else if (scheduleFilter !== 'all') {
+				// Latest or a specific run -> include solver_run_id when available
+				if (currentRunId) params.solver_run_id = currentRunId
+			}
+
+			const { blob, filename } = await scheduleAPI.exportExcel(params)
+			const url = window.URL.createObjectURL(blob)
+			const a = document.createElement('a')
+			a.href = url
+			a.download = filename || 'schedules.xlsx'
+			document.body.appendChild(a)
+			a.click()
+			a.remove()
+			window.URL.revokeObjectURL(url)
+		} catch (err: any) {
+			const message = err?.response?.data?.detail || 'Failed to download Excel'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
+
 	return (
 		<div className="space-y-6">
 			{/* Header Card with Filter and Refresh */}
@@ -526,6 +595,23 @@ export default function Schedules() {
 						>
 							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
 							Refresh
+						</button>
+						<button
+							type="button"
+							onClick={() => void downloadExcel()}
+							disabled={isLoading}
+							className="btn btn-secondary"
+						>
+							Download Excel
+						</button>
+						<button
+							type="button"
+							onClick={() => void bulkDeleteGenerated()}
+							disabled={isLoading}
+							className="btn btn-secondary text-red-600 hover:bg-red-50"
+							title="Bulk delete generated (automated) schedules"
+						>
+							Bulk Delete Generated
 						</button>
 					</div>
 				</div>
