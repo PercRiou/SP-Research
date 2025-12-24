@@ -63,6 +63,8 @@ export default function Schedules() {
 	const [lookupsError, setLookupsError] = useState<string>('')
 	const [scheduleFilter, setScheduleFilter] = useState<string>('latest')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
+	const [deleteScope, setDeleteScope] = useState<string>('run:latest')
+	const [exportScope, setExportScope] = useState<string>('run:latest')
 
 	const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
 	const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
@@ -323,13 +325,16 @@ export default function Schedules() {
 															className="rounded border border-gray-200 bg-white px-2 py-1"
 														>
 															<div className="flex items-start justify-between gap-2">
-																<div className="text-xs font-semibold text-gray-800 truncate" title={`${ev.course_code} ${ev.section}`.trim()}>
-																	{ev.course_code} {ev.section}
-																</div>
+																		<div className="text-xs font-semibold text-gray-800 truncate" title={ev.course_code}>
+																			{ev.course_code}
+																		</div>
 																<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.start_time)} - ${normalizeTime(ev.end_time)}`}>
 																	{normalizeTime(ev.start_time)}-{normalizeTime(ev.end_time)}
 																</div>
 															</div>
+																	{ev.section ? (
+																		<div className="text-[11px] text-gray-700" title={`Section ${ev.section}`}>Section {ev.section}</div>
+																	) : null}
 															{ev.course_name ? (
 																<div className="text-[11px] text-gray-700 truncate" title={ev.course_name}>
 																	{ev.course_name}
@@ -391,8 +396,10 @@ export default function Schedules() {
 	}
 
 	const grouped = useMemo(() => {
-		// Department first → Year Level → Schedule Version (manual / run)
+		// Department → Year Level → Schedule Version (manual / run)
 		const deptMap = new Map<string, Map<string, Map<string, VersionGroup>>>()
+
+		const normalizeSection = (value: any) => String(value || '').trim()
 
 		for (const s of schedules) {
 			const dept = s.department || 'Unknown Department'
@@ -413,7 +420,10 @@ export default function Schedules() {
 					items: [],
 				})
 			}
-			versionMap.get(versionKey)!.items.push(s)
+			versionMap.get(versionKey)!.items.push({
+				...s,
+				section: normalizeSection(s.section),
+			})
 		}
 
 		const departments: DepartmentGroup[] = []
@@ -442,8 +452,11 @@ export default function Schedules() {
 		return departments
 	}, [schedules])
 
-	const toggleGroup = (key: string) => {
-		setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+	const toggleGroup = (key: string, defaultExpanded = true) => {
+		setExpandedGroups((prev) => {
+			const current = prev[key] ?? defaultExpanded
+			return { ...prev, [key]: !current }
+		})
 	}
 
 	const deleteVersion = async (runId: number) => {
@@ -458,6 +471,98 @@ export default function Schedules() {
 			await loadAll()
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to delete solver run'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
+
+	const bulkDeleteGenerated = async () => {
+		try {
+			setError('')
+
+			const params: any = {}
+			let label = 'all generated schedules'
+
+			if (deleteScope === 'all_generated') {
+				// no filters
+			} else if (deleteScope === 'run:latest') {
+				const latest = runOptions[0]
+				if (!latest?.id) {
+					setError('No solver runs available to target latest run.')
+					return
+				}
+				params.solver_run_id = latest.id
+				label = `generated schedules from latest run (#${latest.id})`
+			} else if (deleteScope.startsWith('run:')) {
+				const runId = Number(deleteScope.slice('run:'.length))
+				if (!Number.isFinite(runId)) {
+					setError('Invalid run selected for bulk delete.')
+					return
+				}
+				params.solver_run_id = runId
+				label = `generated schedules from run #${runId}`
+			}
+
+			if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
+			setIsLoading(true)
+			const res = await scheduleAPI.deleteGenerated(params)
+			await loadSchedules()
+			addToast(`Deleted ${res?.deleted ?? 0} schedule(s).`)
+		} catch (err: any) {
+			const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
+
+	const addToast = (message: string) => {
+		// Reuse existing error UI; keep it minimal.
+		// This app currently doesn't have a global toast system on this page.
+		// Using window.alert keeps UX simple and consistent with existing confirms.
+		window.alert(message)
+	}
+
+	const downloadExcel = async () => {
+		try {
+			setError('')
+			setIsLoading(true)
+
+			const params: any = {}
+			if (exportScope === 'all') {
+				// no filters
+			} else if (exportScope === 'manual') {
+				params.schedule_source = 'manual'
+			} else if (exportScope === 'generated') {
+				params.schedule_source = 'automated'
+			} else if (exportScope === 'run:latest') {
+				const latest = runOptions[0]
+				if (!latest?.id) {
+					setError('No solver runs available to target latest run.')
+					return
+				}
+				params.solver_run_id = latest.id
+			} else if (exportScope.startsWith('run:')) {
+				const runId = Number(exportScope.slice('run:'.length))
+				if (!Number.isFinite(runId)) {
+					setError('Invalid run selected for export.')
+					return
+				}
+				params.solver_run_id = runId
+			}
+
+			const { blob, filename } = await scheduleAPI.exportExcel(params)
+			const url = window.URL.createObjectURL(blob)
+			const a = document.createElement('a')
+			a.href = url
+			a.download = filename || 'schedules.xlsx'
+			document.body.appendChild(a)
+			a.click()
+			a.remove()
+			window.URL.revokeObjectURL(url)
+		} catch (err: any) {
+			const message = err?.response?.data?.detail || 'Failed to download Excel'
 			setError(message)
 		} finally {
 			setIsLoading(false)
@@ -507,6 +612,40 @@ export default function Schedules() {
 								))}
 							</select>
 						</div>
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700">Delete:</label>
+							<select
+								value={deleteScope}
+								onChange={(e) => setDeleteScope(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+							>
+								<option value="run:latest">Generated (Latest Run)</option>
+								{runOptions.map((r: any) => (
+									<option key={`del-${r.id}`} value={`run:${r.id}`}>
+										Generated (Run #{r.id})
+									</option>
+								))}
+								<option value="all_generated">Generated (All)</option>
+							</select>
+						</div>
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700">Export:</label>
+							<select
+								value={exportScope}
+								onChange={(e) => setExportScope(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+							>
+								<option value="run:latest">Latest Run</option>
+								{runOptions.map((r: any) => (
+									<option key={`exp-${r.id}`} value={`run:${r.id}`}>
+										Run #{r.id}
+									</option>
+								))}
+								<option value="generated">Generated (All)</option>
+								<option value="manual">Manual (All)</option>
+								<option value="all">All Schedules</option>
+							</select>
+						</div>
 						<button
 							type="button"
 							onClick={() => void loadAll()}
@@ -515,6 +654,18 @@ export default function Schedules() {
 						>
 							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
 							Refresh
+						</button>
+						<button type="button" onClick={() => void downloadExcel()} disabled={isLoading} className="btn btn-secondary">
+							Download Excel
+						</button>
+						<button
+							type="button"
+							onClick={() => void bulkDeleteGenerated()}
+							disabled={isLoading}
+							className="btn btn-secondary text-red-600 hover:bg-red-50"
+							title="Bulk delete generated (automated) schedules"
+						>
+							Bulk Delete Generated
 						</button>
 					</div>
 				</div>
@@ -546,13 +697,17 @@ export default function Schedules() {
 			) : (
 				grouped.map((dept) => {
 					const deptExpanded = expandedGroups[dept.key] ?? true
-					const totalItems = dept.years.reduce((sum, yr) => sum + yr.versions.reduce((s, v) => s + v.items.length, 0), 0)
+					const totalItems = dept.years.reduce(
+						(sum, yr) =>
+							sum + yr.versions.reduce((sv, v) => sv + v.items.length, 0),
+						0,
+					)
 					return (
 						<div key={dept.key} className="card border-l-4 border-l-blue-500">
 							{/* Department Header */}
 							<button
 								type="button"
-								onClick={() => toggleGroup(dept.key)}
+								onClick={() => toggleGroup(dept.key, true)}
 								className="w-full text-left"
 							>
 								<div className="flex items-center justify-between gap-3">
@@ -573,13 +728,13 @@ export default function Schedules() {
 								<div className="mt-4 ml-6 space-y-4">
 									{dept.years.map((yr) => {
 										const yrExpanded = expandedGroups[yr.key] ?? true
-										const yrItems = yr.versions.reduce((s, v) => s + v.items.length, 0)
+										const yrItems = yr.versions.reduce((sv, v) => sv + v.items.length, 0)
 										return (
 											<div key={yr.key} className="border-l-2 border-l-purple-300 pl-4">
 												{/* Year Level Header */}
 												<button
 													type="button"
-													onClick={() => toggleGroup(yr.key)}
+													onClick={() => toggleGroup(yr.key, true)}
 													className="w-full text-left mb-3"
 												>
 													<div className="flex items-center gap-2">
@@ -594,54 +749,54 @@ export default function Schedules() {
 
 												{yrExpanded && (
 													<div className="space-y-3">
-														{yr.versions.map((ver) => {
-															const verExpanded = !!expandedGroups[ver.key]
-															const isManual = ver.solver_run_id == null
-															return (
-																<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
-																	{/* Version Header */}
-																	<div className="p-3 flex items-center justify-between">
-																		<button
-																			type="button"
-																			onClick={() => toggleGroup(ver.key)}
-																			className="flex items-center gap-2 text-left"
-																		>
-																			{verExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-																			<FileText size={16} className={isManual ? 'text-green-600' : 'text-gray-600'} />
-																			<span className="font-medium">{ver.version_label}</span>
-																			<span className="text-sm text-gray-500">({ver.items.length} items)</span>
-																		</button>
-																		<div className="flex items-center gap-2">
-																			{!isManual && (
-																				<button
-																					type="button"
-																					className="btn btn-sm text-red-600 hover:bg-red-100 flex items-center gap-1 px-2 py-1 rounded"
-																					onClick={() => void deleteVersion(ver.solver_run_id as number)}
-																				>
-																					<Trash2 size={14} />
-																					Delete
-																				</button>
-																			)}
+															{yr.versions.map((ver) => {
+																const verExpanded = expandedGroups[ver.key] ?? true
+																const isManual = ver.solver_run_id == null
+																return (
+																	<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
+																		{/* Version Header */}
+																		<div className="p-3 flex items-center justify-between">
+																			<button
+																				type="button"
+																				onClick={() => toggleGroup(ver.key, true)}
+																				className="flex items-center gap-2 text-left"
+																			>
+																				{verExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+																				<FileText size={16} className={isManual ? 'text-green-600' : 'text-gray-600'} />
+																				<span className="font-medium">{ver.version_label}</span>
+																				<span className="text-sm text-gray-500">({ver.items.length} items)</span>
+																			</button>
+																			<div className="flex items-center gap-2">
+																				{!isManual && (
+																					<button
+																						type="button"
+																						className="btn btn-sm text-red-600 hover:bg-red-100 flex items-center gap-1 px-2 py-1 rounded"
+																						onClick={() => void deleteVersion(ver.solver_run_id as number)}
+																					>
+																						<Trash2 size={14} />
+																						Delete
+																					</button>
+																				)}
+																			</div>
 																		</div>
-																	</div>
 
 																	{verExpanded && (
-																		<div className="border-t border-gray-200">
-																			{viewMode === 'table' ? (
-																				<DataTable
-																					title={undefined}
-																					data={ver.items}
-																					columns={columns}
-																					isLoading={isLoading || !lookupsLoaded}
-																				/>
-																			) : (
-																				<CalendarView items={ver.items} />
-																			)}
-																		</div>
-																	)}
-																</div>
-															)
-														})}
+																			<div className="border-t border-gray-200">
+																				{viewMode === 'table' ? (
+																					<DataTable
+																						title={undefined}
+																						data={ver.items}
+																						columns={columns}
+																						isLoading={isLoading || !lookupsLoaded}
+																					/>
+																				) : (
+																					<CalendarView items={ver.items} />
+																				)}
+																			</div>
+																		)}
+																	</div>
+																)
+															})}
 													</div>
 												)}
 											</div>

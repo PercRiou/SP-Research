@@ -12,6 +12,10 @@ from app import models, schemas
 router = APIRouter()
 
 
+def _normalize_section_id(section_id: str | None) -> str:
+    return str(section_id or "").strip().upper()
+
+
 def _pick_default_curriculum_version_id(db: Session, *, course_id: int) -> int:
     """Pick a deterministic CurriculumVersion for a course when the client does not provide one.
 
@@ -149,7 +153,7 @@ def _auto_split_offering_if_needed(db: Session, offering: models.CourseOffering)
 
     # Collect existing section ids for this (course, term)
     existing_sections = {
-        str(s)
+        _normalize_section_id(s)
         for (s,) in (
             db.query(models.CourseOffering.section_id)
             .filter(
@@ -166,7 +170,7 @@ def _auto_split_offering_if_needed(db: Session, offering: models.CourseOffering)
     db.add(offering)
 
     created = 0
-    base_section = str(offering.section_id)
+    base_section = _normalize_section_id(offering.section_id)
     for idx in range(1, sections_needed):
         new_section_id = _generate_next_section_id(existing=existing_sections, base=base_section)
         existing_sections.add(new_section_id)
@@ -315,11 +319,18 @@ def create_course_offering(
             )
     
     # Check for duplicate
+    normalized_section_id = _normalize_section_id(getattr(offering, "section_id", None))
+    if not normalized_section_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="section_id is required",
+        )
+
     existing = db.query(models.CourseOffering).filter(
         models.CourseOffering.course_id == offering.course_id,
         models.CourseOffering.academic_year == offering.academic_year,
         models.CourseOffering.semester == offering.semester,
-        models.CourseOffering.section_id == offering.section_id
+        models.CourseOffering.section_id == normalized_section_id,
     ).first()
     
     if existing:
@@ -330,6 +341,7 @@ def create_course_offering(
     
     payload = offering.dict()
     payload["curriculum_version_id"] = curriculum_version_id
+    payload["section_id"] = normalized_section_id
     db_offering = models.CourseOffering(**payload)
     db.add(db_offering)
     db.commit()
@@ -356,6 +368,14 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
         )
     
     update_data = offering.dict(exclude_unset=True)
+
+    if "section_id" in update_data:
+        update_data["section_id"] = _normalize_section_id(update_data.get("section_id"))
+        if not update_data["section_id"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="section_id is required",
+            )
 
     # If the course_id is being changed, ensure it exists.
     next_course_id = update_data.get("course_id", db_offering.course_id)
@@ -441,6 +461,7 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
     next_academic_year = update_data.get("academic_year", db_offering.academic_year)
     next_semester = update_data.get("semester", db_offering.semester)
     next_section_id = update_data.get("section_id", db_offering.section_id)
+    next_section_id_norm = _normalize_section_id(str(next_section_id) if next_section_id is not None else None)
     if any(k in update_data for k in ("course_id", "academic_year", "semester", "section_id")):
         duplicate = (
             db.query(models.CourseOffering)
@@ -449,7 +470,7 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 models.CourseOffering.course_id == int(next_course_id),
                 models.CourseOffering.academic_year == int(next_academic_year),
                 models.CourseOffering.semester == int(next_semester),
-                models.CourseOffering.section_id == str(next_section_id),
+                models.CourseOffering.section_id == str(next_section_id_norm),
             )
             .first()
         )

@@ -888,6 +888,20 @@ export const scheduleAPI = {
     const { data } = await axiosInstance.get('/schedules', { params: { skip, limit } })
     return data
   },
+  deleteGenerated: async (params?: { solver_run_id?: number; academic_year?: number; semester?: number }) => {
+    const { data } = await axiosInstance.delete('/schedules/generated', { params: params || {} })
+    return data
+  },
+  exportExcel: async (params?: { solver_run_id?: number; academic_year?: number; semester?: number; schedule_source?: string }) => {
+    const resp = await axiosInstance.get('/schedules/export/excel', {
+      params: params || {},
+      responseType: 'blob',
+    })
+    const cd = (resp.headers as any)?.['content-disposition'] || ''
+    const match = /filename\s*=\s*"?([^";]+)"?/i.exec(String(cd))
+    const filename = match?.[1] || 'schedules.xlsx'
+    return { blob: resp.data as Blob, filename }
+  },
   getByProfessor: async (professor_id: number) => {
     const { data } = await axiosInstance.get(`/schedules/by-professor/${professor_id}`)
     return data
