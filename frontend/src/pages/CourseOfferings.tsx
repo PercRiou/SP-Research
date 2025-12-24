@@ -65,7 +65,7 @@ export default function CourseOfferings() {
   }, [professors])
 
   const allOfferings = useMemo(() => {
-    return grouped.flatMap((deptGroup) => deptGroup.year_groups.flatMap((yearGroup) => yearGroup.offerings))
+    return grouped.flatMap((deptGroup: any) => deptGroup.year_groups.flatMap((yearGroup: any) => yearGroup.offerings))
   }, [grouped])
 
   const handleAdd = () => {
@@ -402,7 +402,7 @@ export default function CourseOfferings() {
             <p className="text-gray-500">Add course offerings to get started.</p>
           </div>
         ) : (
-          grouped.map((deptGroup) => {
+          grouped.map((deptGroup: any) => {
             const deptKey = deptGroup.department?.id ?? deptGroup.department_label
             const deptExpanded = expandedDepts[deptKey] ?? true
             const totalOfferings = deptGroup.total_offerings
@@ -431,7 +431,7 @@ export default function CourseOfferings() {
 
                 {deptExpanded && (
                   <div className="mt-4 ml-6 space-y-4">
-                    {deptGroup.year_groups.map((yearGroup) => {
+                    {deptGroup.year_groups.map((yearGroup: any) => {
                       const yearKey = `${deptKey}||${yearGroup.year_level ?? 'NA'}`
                       const yearExpanded = expandedYears[yearKey] ?? true
 
@@ -452,17 +452,32 @@ export default function CourseOfferings() {
                           </div>
 
                           {yearExpanded && (
-                            <div className="border-t border-gray-200">
-                              <DataTable
-                                title={undefined}
-                                data={yearGroup.offerings}
-                                columns={columns}
-                                onEdit={handleEdit}
-                                onDelete={(id) => handleDelete(Number(id))}
-                                onBulkEdit={openBulkEdit}
-                                onBulkDelete={handleBulkDelete}
-                                isLoading={isLoading || isMutating}
-                              />
+                            <div className="border-t border-gray-200 p-3 space-y-4">
+                              {([1, 2] as const).map((sem) => {
+                                const semOfferings = (yearGroup.offerings || []).filter((o: OfferingRow) => Number(o.semester) === sem)
+                                const semLabel = sem === 1 ? '1st Semester' : '2nd Semester'
+
+                                return (
+                                  <div key={`${yearKey}||sem${sem}`} className="rounded-lg border border-gray-200 bg-white">
+                                    <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                                      <div className="text-sm font-semibold text-gray-700">{semLabel}</div>
+                                      <div className="text-xs text-gray-500">{semOfferings.length} offering(s)</div>
+                                    </div>
+                                    <div className="p-2">
+                                      <DataTable
+                                        title={undefined}
+                                        data={semOfferings}
+                                        columns={columns}
+                                        onEdit={handleEdit}
+                                        onDelete={(id) => handleDelete(Number(id))}
+                                        onBulkEdit={openBulkEdit}
+                                        onBulkDelete={handleBulkDelete}
+                                        isLoading={isLoading || isMutating}
+                                      />
+                                    </div>
+                                  </div>
+                                )
+                              })}
                             </div>
                           )}
                         </div>
@@ -492,7 +507,7 @@ export default function CourseOfferings() {
         title={bulkIds.length > 0 ? `Bulk Edit Offerings (${bulkIds.length})` : 'Bulk Edit Offerings'}
         isOpen={bulkShowModal}
         fields={bulkFields}
-        rows={allOfferings.filter((o) => bulkIds.includes(o.id)) as any}
+        rows={allOfferings.filter((o: OfferingRow) => bulkIds.includes(o.id)) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading || isMutating}
