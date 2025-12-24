@@ -63,6 +63,8 @@ export default function Schedules() {
 	const [lookupsError, setLookupsError] = useState<string>('')
 	const [scheduleFilter, setScheduleFilter] = useState<string>('latest')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
+	const [deleteScope, setDeleteScope] = useState<string>('run:latest')
+	const [exportScope, setExportScope] = useState<string>('run:latest')
 
 	const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
 	const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
@@ -152,14 +154,6 @@ export default function Schedules() {
 		runs.sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0))
 		return runs
 	}, [solverRunsById])
-
-	const currentRunId = useMemo(() => {
-		if (scheduleFilter === 'latest') {
-			return runOptions[0]?.id ?? null
-		}
-		const runId = Number(scheduleFilter)
-		return Number.isFinite(runId) ? runId : null
-	}, [runOptions, scheduleFilter])
 
 	useEffect(() => {
 		// If we have runs, default to latest to reduce noise.
@@ -487,25 +481,34 @@ export default function Schedules() {
 		try {
 			setError('')
 
-			if (scheduleFilter === 'manual') {
-				setError('Manual-only filter selected. Switch filter to a Run, Latest, or All to delete generated schedules.')
-				return
-			}
-
 			const params: any = {}
 			let label = 'all generated schedules'
-			if (scheduleFilter === 'latest' && currentRunId) {
-				params.solver_run_id = currentRunId
-				label = `generated schedules from latest run (#${currentRunId})`
-			} else if (currentRunId) {
-				params.solver_run_id = currentRunId
-				label = `generated schedules from run #${currentRunId}`
+
+			if (deleteScope === 'all_generated') {
+				// no filters
+			} else if (deleteScope === 'run:latest') {
+				const latest = runOptions[0]
+				if (!latest?.id) {
+					setError('No solver runs available to target latest run.')
+					return
+				}
+				params.solver_run_id = latest.id
+				label = `generated schedules from latest run (#${latest.id})`
+			} else if (deleteScope.startsWith('run:')) {
+				const runId = Number(deleteScope.slice('run:'.length))
+				if (!Number.isFinite(runId)) {
+					setError('Invalid run selected for bulk delete.')
+					return
+				}
+				params.solver_run_id = runId
+				label = `generated schedules from run #${runId}`
 			}
 
 			if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
 			setIsLoading(true)
-			await scheduleAPI.deleteGenerated(params)
+			const res = await scheduleAPI.deleteGenerated(params)
 			await loadSchedules()
+			addToast(`Deleted ${res?.deleted ?? 0} schedule(s).`)
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
 			setError(message)
@@ -514,17 +517,39 @@ export default function Schedules() {
 		}
 	}
 
+	const addToast = (message: string) => {
+		// Reuse existing error UI; keep it minimal.
+		// This app currently doesn't have a global toast system on this page.
+		// Using window.alert keeps UX simple and consistent with existing confirms.
+		window.alert(message)
+	}
+
 	const downloadExcel = async () => {
 		try {
 			setError('')
 			setIsLoading(true)
 
 			const params: any = {}
-			if (scheduleFilter === 'manual') {
+			if (exportScope === 'all') {
+				// no filters
+			} else if (exportScope === 'manual') {
 				params.schedule_source = 'manual'
-			} else if (scheduleFilter !== 'all') {
-				// Latest or a specific run -> include solver_run_id when available
-				if (currentRunId) params.solver_run_id = currentRunId
+			} else if (exportScope === 'generated') {
+				params.schedule_source = 'automated'
+			} else if (exportScope === 'run:latest') {
+				const latest = runOptions[0]
+				if (!latest?.id) {
+					setError('No solver runs available to target latest run.')
+					return
+				}
+				params.solver_run_id = latest.id
+			} else if (exportScope.startsWith('run:')) {
+				const runId = Number(exportScope.slice('run:'.length))
+				if (!Number.isFinite(runId)) {
+					setError('Invalid run selected for export.')
+					return
+				}
+				params.solver_run_id = runId
 			}
 
 			const { blob, filename } = await scheduleAPI.exportExcel(params)
@@ -587,6 +612,40 @@ export default function Schedules() {
 								))}
 							</select>
 						</div>
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700">Delete:</label>
+							<select
+								value={deleteScope}
+								onChange={(e) => setDeleteScope(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+							>
+								<option value="run:latest">Generated (Latest Run)</option>
+								{runOptions.map((r: any) => (
+									<option key={`del-${r.id}`} value={`run:${r.id}`}>
+										Generated (Run #{r.id})
+									</option>
+								))}
+								<option value="all_generated">Generated (All)</option>
+							</select>
+						</div>
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700">Export:</label>
+							<select
+								value={exportScope}
+								onChange={(e) => setExportScope(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+							>
+								<option value="run:latest">Latest Run</option>
+								{runOptions.map((r: any) => (
+									<option key={`exp-${r.id}`} value={`run:${r.id}`}>
+										Run #{r.id}
+									</option>
+								))}
+								<option value="generated">Generated (All)</option>
+								<option value="manual">Manual (All)</option>
+								<option value="all">All Schedules</option>
+							</select>
+						</div>
 						<button
 							type="button"
 							onClick={() => void loadAll()}
@@ -596,12 +655,7 @@ export default function Schedules() {
 							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
 							Refresh
 						</button>
-						<button
-							type="button"
-							onClick={() => void downloadExcel()}
-							disabled={isLoading}
-							className="btn btn-secondary"
-						>
+						<button type="button" onClick={() => void downloadExcel()} disabled={isLoading} className="btn btn-secondary">
 							Download Excel
 						</button>
 						<button

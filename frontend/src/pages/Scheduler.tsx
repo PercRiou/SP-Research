@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSchedulerStore, useUIStore } from '../store'
-import { courseAPI, curriculumAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI } from '../api/endpoints'
+import { courseAPI, curriculumAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
 import { Play, Trash2, TrendingDown } from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
@@ -42,6 +42,8 @@ export default function Scheduler() {
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
   const [schedulesError, setSchedulesError] = useState<string | null>(null)
+
+  const [actionScope, setActionScope] = useState<'run' | 'term' | 'all'>('run')
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -243,6 +245,85 @@ export default function Scheduler() {
     }
   }
 
+  const bulkDeleteGenerated = async () => {
+    try {
+      if (!selectedRun && actionScope === 'run') {
+        addNotification('error', 'Select a run first.')
+        return
+      }
+
+      const selected = runs.find((r) => r.id === selectedRun) || currentRun
+      const params: any = {}
+      let label = 'all generated schedules'
+      if (actionScope === 'run') {
+        params.solver_run_id = selectedRun
+        label = `generated schedules for Run #${selectedRun}`
+      } else if (actionScope === 'term') {
+        if (!selected) {
+          addNotification('error', 'Select a run first to infer term.')
+          return
+        }
+        params.academic_year = selected.academic_year
+        params.semester = selected.semester
+        label = `generated schedules for AY ${selected.academic_year}-${selected.academic_year + 1} / Sem ${selected.semester}`
+      }
+
+      if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
+
+      setSchedulesLoading(true)
+      const res = await scheduleAPI.deleteGenerated(params)
+      addNotification('success', `Deleted ${res?.deleted ?? 0} generated schedule(s).`)
+
+      if (selectedRun) {
+        await loadRunSchedules(selectedRun)
+      }
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
+      addNotification('error', message)
+    } finally {
+      setSchedulesLoading(false)
+    }
+  }
+
+  const downloadExcel = async () => {
+    try {
+      const selected = runs.find((r) => r.id === selectedRun) || currentRun
+      const params: any = {}
+
+      if (actionScope === 'run') {
+        if (!selectedRun) {
+          addNotification('error', 'Select a run first.')
+          return
+        }
+        params.solver_run_id = selectedRun
+      } else if (actionScope === 'term') {
+        if (!selected) {
+          addNotification('error', 'Select a run first to infer term.')
+          return
+        }
+        params.academic_year = selected.academic_year
+        params.semester = selected.semester
+      }
+
+      setSchedulesLoading(true)
+      const { blob, filename } = await scheduleAPI.exportExcel(params)
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename || 'schedules.xlsx'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      window.URL.revokeObjectURL(url)
+      addNotification('success', 'Excel downloaded')
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to download Excel'
+      addNotification('error', message)
+    } finally {
+      setSchedulesLoading(false)
+    }
+  }
+
   const handleCancelRun = async () => {
     if (!currentRun?.id) return
     if (!window.confirm('Cancel the running solver?')) return
@@ -433,7 +514,38 @@ export default function Scheduler() {
         {/* Selected Run Schedules */}
         {selectedRun && (
           <div className="mt-8">
-            <h3 className="text-lg font-semibold mb-4">Generated Schedules (Run #{selectedRun})</h3>
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+              <h3 className="text-lg font-semibold">Generated Schedules (Run #{selectedRun})</h3>
+              <div className="flex items-center gap-2">
+                <label className="text-sm text-gray-700">Scope:</label>
+                <select
+                  value={actionScope}
+                  onChange={(e) => setActionScope(e.target.value as any)}
+                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                >
+                  <option value="run">This Run</option>
+                  <option value="term">This Term (AY/Sem)</option>
+                  <option value="all">All</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void downloadExcel()}
+                  disabled={schedulesLoading}
+                  className="btn btn-secondary"
+                >
+                  Download Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void bulkDeleteGenerated()}
+                  disabled={schedulesLoading}
+                  className="btn btn-secondary text-red-600 hover:bg-red-50"
+                  title="Bulk delete generated schedules"
+                >
+                  Bulk Delete Generated
+                </button>
+              </div>
+            </div>
 
             {lookupError && (
               <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4">
