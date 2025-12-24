@@ -613,6 +613,8 @@ def _run_lp_solver_from_db(
     meeting_required_hours: dict[tuple[int, str], float] = {}
     meeting_professor: dict[tuple[int, str], int] = {}
     meeting_section: dict[tuple[int, str], str] = {}
+    meeting_locked_room: dict[tuple[int, str], int | None] = {}
+    meeting_locked_timeslot: dict[tuple[int, str], int | None] = {}
 
     for off in offerings:
         course = off.course
@@ -675,6 +677,272 @@ def _run_lp_solver_from_db(
             lines.append(f"- {_fmt_meeting_name(off, mtype)}: {int(n)} option(s)")
         return "\n".join(lines)
 
+    def _diagnose_infeasibility(limit: int = 10) -> str:
+        """Best-effort diagnostics for LP infeasibility.
+
+        This is intentionally heuristic (necessary-but-not-sufficient checks) but aims to surface
+        obvious hard conflicts like forced timeslot collisions for a professor/section or locked
+        room+timeslot clashes.
+        """
+
+        def mk_label(mk: tuple[int, str]) -> str:
+            off_id, mtype = mk
+            return _fmt_meeting_name(offering_by_id.get(off_id), mtype)
+
+        if not candidates:
+            return ""
+
+        def fmt_time(t: dt_time) -> str:
+            try:
+                return t.strftime("%H:%M")
+            except Exception:
+                return str(t)
+
+        timeslot_label_by_id: dict[int, str] = {}
+        for ts in timeslots:
+            timeslot_label_by_id[int(ts.timeslot_id)] = f"{ts.day_of_week} {fmt_time(ts.start_time)}-{fmt_time(ts.end_time)}"
+
+        room_label_by_id: dict[int, str] = {int(r.room_id): str(getattr(r, "room_code", r.room_id)) for r in rooms}
+
+        def ts_label(ts_id: int) -> str:
+            return timeslot_label_by_id.get(int(ts_id), f"timeslot_id={int(ts_id)}")
+
+        total_pairs = sum(len(v) for v in candidates.values())
+        meeting_count = len(candidates)
+        avg_options = (total_pairs / meeting_count) if meeting_count else 0
+
+        lecture_meetings = sum(1 for _off_id, mt in candidates.keys() if str(mt) == "lecture")
+        lab_meetings = sum(1 for _off_id, mt in candidates.keys() if str(mt) == "lab")
+        required_occupied_slots_min = int(lecture_meetings + 2 * lab_meetings)
+        room_timeslot_capacity = int(len(rooms) * len(timeslots))
+
+        # -----------------------------------------------------
+        # Capacity heuristics for consecutive-class constraints
+        # -----------------------------------------------------
+        # HC7/HC8: no 3 consecutive classes (same-day adjacency chains)
+        # For a chain of length n, max occupied slots without 3 consecutive is n - floor(n/3).
+        # HC9: no 2 consecutive labs. For a chain of length n, max occupied labs is ceil(n/2).
+
+        def _day_chains(day_ts: list[models.Timeslot]) -> list[int]:
+            if not day_ts:
+                return []
+            ordered = sorted(day_ts, key=lambda t: (t.start_time, t.end_time, int(t.timeslot_id)))
+            chains: list[int] = []
+            current = 1
+            for i in range(len(ordered) - 1):
+                if ordered[i].end_time == ordered[i + 1].start_time:
+                    current += 1
+                else:
+                    chains.append(current)
+                    current = 1
+            chains.append(current)
+            return chains
+
+        def _max_no_three_consecutive(n: int) -> int:
+            if n <= 0:
+                return 0
+            return int(n - (n // 3))
+
+        def _max_no_two_consecutive(n: int) -> int:
+            if n <= 0:
+                return 0
+            return int((n + 1) // 2)
+
+        by_day: dict[str, list[models.Timeslot]] = {}
+        for ts in timeslots:
+            by_day.setdefault(str(ts.day_of_week), []).append(ts)
+
+        hc7_capacity_week = 0
+        hc9_lab_capacity_week = 0
+        lab_double_block_slots_per_week = 0
+        chains_debug: list[str] = []
+        for day, day_ts in sorted(by_day.items(), key=lambda kv: kv[0]):
+            chains = _day_chains(day_ts)
+            if not chains:
+                continue
+            hc7_day = sum(_max_no_three_consecutive(n) for n in chains)
+            hc9_day = sum(_max_no_two_consecutive(n) for n in chains)
+            lab_blocks_day = sum(int(n // 2) for n in chains)
+            hc7_capacity_week += hc7_day
+            hc9_lab_capacity_week += hc9_day
+            lab_double_block_slots_per_week += lab_blocks_day
+            chains_debug.append(
+                f"- {day}: timeslots={len(day_ts)}, chains={chains}, HC7max={hc7_day}, HC9labmax={hc9_day}, Lab2SlotBlocksMax={lab_blocks_day}"
+            )
+
+        # Meeting counts per professor/section.
+        # NOTE (LP model specifics): labs are modeled as 2 consecutive timeslots (z vars), so they
+        # consume 2 occupied slots. Lectures can be single-slot (x) or paired-days (y) but pairing
+        # is a soft preference, so the minimum required occupied slots for feasibility is:
+        #   occupied_slots_min = lecture_count * 1 + lab_count * 2
+        prof_meeting_counts: dict[int, int] = {}
+        prof_lab_counts: dict[int, int] = {}
+        prof_lecture_counts: dict[int, int] = {}
+        section_meeting_counts: dict[str, int] = {}
+        section_lab_counts: dict[str, int] = {}
+        section_lecture_counts: dict[str, int] = {}
+        for mk in candidates.keys():
+            _, mtype = mk
+            prof_id = meeting_professor.get(mk)
+            section_id = meeting_section.get(mk)
+            if prof_id is not None:
+                pid = int(prof_id)
+                prof_meeting_counts[pid] = prof_meeting_counts.get(pid, 0) + 1
+                if str(mtype) == "lab":
+                    prof_lab_counts[pid] = prof_lab_counts.get(pid, 0) + 1
+                elif str(mtype) == "lecture":
+                    prof_lecture_counts[pid] = prof_lecture_counts.get(pid, 0) + 1
+            if section_id is not None:
+                sid = str(section_id)
+                section_meeting_counts[sid] = section_meeting_counts.get(sid, 0) + 1
+                if str(mtype) == "lab":
+                    section_lab_counts[sid] = section_lab_counts.get(sid, 0) + 1
+                elif str(mtype) == "lecture":
+                    section_lecture_counts[sid] = section_lecture_counts.get(sid, 0) + 1
+
+        prof_required_slots: dict[int, int] = {}
+        for pid in prof_meeting_counts.keys():
+            prof_required_slots[pid] = int(prof_lecture_counts.get(pid, 0) + 2 * prof_lab_counts.get(pid, 0))
+
+        section_required_slots: dict[str, int] = {}
+        for sid in section_meeting_counts.keys():
+            section_required_slots[sid] = int(section_lecture_counts.get(sid, 0) + 2 * section_lab_counts.get(sid, 0))
+
+        def _top_over_capacity(items: list[tuple[str, int, int]], header: str) -> list[str]:
+            over = [it for it in items if it[1] > it[2]]
+            if not over:
+                return []
+            over.sort(key=lambda x: (x[1] - x[2]), reverse=True)
+            lines = [header]
+            for label, cnt, cap in over[:limit]:
+                lines.append(f"- {label}: meetings={cnt} > capacity={cap}")
+            return lines
+
+        # Derive per-meeting timeslot options (ignoring rooms)
+        ts_options: dict[tuple[int, str], set[int]] = {}
+        for mk, pairs in candidates.items():
+            ts_options[mk] = {int(ts_id) for _, ts_id in pairs}
+
+        forced_ts_meetings = [mk for mk, ts_set in ts_options.items() if len(ts_set) == 1]
+        forced_pair_meetings = [mk for mk, pairs in candidates.items() if len(pairs) == 1]
+        locked_ts_meetings = [mk for mk, ts_id in meeting_locked_timeslot.items() if ts_id is not None]
+        locked_room_meetings = [mk for mk, room_id in meeting_locked_room.items() if room_id is not None]
+
+        # Forced-timeslot collisions
+        prof_forced: dict[str, list[tuple[int, str]]] = {}
+        sect_forced: dict[str, list[tuple[int, str]]] = {}
+        for mk in forced_ts_meetings:
+            ts_id = next(iter(ts_options[mk]))
+            prof_id = meeting_professor.get(mk)
+            section_id = meeting_section.get(mk)
+            if prof_id is not None:
+                prof_forced.setdefault(f"professor_id={int(prof_id)}, timeslot={ts_label(int(ts_id))}", []).append(mk)
+            if section_id is not None:
+                sect_forced.setdefault(f"section_id={str(section_id)}, timeslot={ts_label(int(ts_id))}", []).append(mk)
+
+        room_forced: dict[str, list[tuple[int, str]]] = {}
+        for mk in forced_pair_meetings:
+            room_id, ts_id = candidates[mk][0]
+            room_forced.setdefault(
+                f"room={room_label_by_id.get(int(room_id), int(room_id))}, timeslot={ts_label(int(ts_id))}",
+                [],
+            ).append(mk)
+
+        def _top_conflicts(conflicts: dict[object, list[tuple[int, str]]], header: str) -> list[str]:
+            items = [(k, v) for k, v in conflicts.items() if len(v) > 1]
+            if not items:
+                return []
+            items.sort(key=lambda kv: len(kv[1]), reverse=True)
+            lines = [header]
+            for k, v in items[:limit]:
+                names = ", ".join(mk_label(mk) for mk in v[:5])
+                extra = f" (+{len(v) - 5} more)" if len(v) > 5 else ""
+                lines.append(f"- {k}: {len(v)} forced clash(es): {names}{extra}")
+            return lines
+
+        # Scarcity heuristic: meetings vs unique timeslots (ignoring rooms)
+        prof_meetings: dict[int, list[tuple[int, str]]] = {}
+        prof_ts_union: dict[int, set[int]] = {}
+        for mk in candidates.keys():
+            prof_id = meeting_professor.get(mk)
+            if prof_id is None:
+                continue
+            pid = int(prof_id)
+            prof_meetings.setdefault(pid, []).append(mk)
+            prof_ts_union.setdefault(pid, set()).update(ts_options.get(mk, set()))
+
+        scarce_profs = []
+        for pid, mks in prof_meetings.items():
+            ts_cnt = len(prof_ts_union.get(pid, set()))
+            scarce_profs.append((pid, len(mks), ts_cnt))
+        scarce_profs.sort(key=lambda x: (x[2] - x[1], x[2]), reverse=False)
+
+        lab_room_count = sum(1 for r in rooms if bool(getattr(r, "is_lab", False)))
+        lab_2slot_block_capacity_total = int(lab_room_count * lab_double_block_slots_per_week)
+
+        lines = [
+            "Infeasibility diagnostics (heuristics):",
+            f"- meetings={meeting_count}, total_candidate_pairs={total_pairs}, avg_options_per_meeting={avg_options:.1f}",
+            f"- lecture_meetings={lecture_meetings}, lab_meetings={lab_meetings}, required_occupied_slots_min(lecture=1,lab=2)={required_occupied_slots_min}",
+            f"- total_room_timeslot_capacity={room_timeslot_capacity} (=rooms*timeslots)",
+            f"- lab_rooms={lab_room_count}, lab_2slot_block_capacity_total={lab_2slot_block_capacity_total} (=lab_rooms*sum_floor(chain/2))",
+            f"- forced_timeslot_meetings={len(forced_ts_meetings)}, forced_single_pair_meetings={len(forced_pair_meetings)}",
+            f"- locked_timeslot_meetings={len(locked_ts_meetings)}, locked_room_meetings={len(locked_room_meetings)}",
+            f"- HC7/HC8 theoretical weekly capacity (no 3 consecutive)={hc7_capacity_week}",
+            f"- HC9 theoretical weekly lab capacity (no consecutive labs)={hc9_lab_capacity_week}",
+        ]
+
+        if lab_meetings and lab_2slot_block_capacity_total and lab_meetings > lab_2slot_block_capacity_total:
+            lines.append(
+                f"Necessary infeasibility (lab room capacity, lab=2-slot): lab_meetings={lab_meetings} > lab_2slot_block_capacity_total={lab_2slot_block_capacity_total}"
+            )
+
+        if chains_debug:
+            lines.append("Timeslot chains by day (for consecutive constraints):")
+            lines += chains_debug[: min(len(chains_debug), limit)]
+
+        lines += _top_conflicts(prof_forced, "Potential hard conflicts: professor forced-timeslot collisions")
+        lines += _top_conflicts(sect_forced, "Potential hard conflicts: section forced-timeslot collisions")
+        lines += _top_conflicts(room_forced, "Potential hard conflicts: room forced (room,timeslot) collisions")
+
+        # Capacity violations are necessary conditions for infeasibility under HC7/HC8/HC9.
+        lines += _top_over_capacity(
+            [(f"professor_id={pid}", cnt, hc7_capacity_week) for pid, cnt in prof_meeting_counts.items()],
+            "Necessary infeasibility: professor meetings exceed HC7/HC8 capacity",
+        )
+        lines += _top_over_capacity(
+            [(f"section_id={sid}", cnt, hc7_capacity_week) for sid, cnt in section_meeting_counts.items()],
+            "Necessary infeasibility: section meetings exceed HC7/HC8 capacity",
+        )
+        lines += _top_over_capacity(
+            [(f"professor_id={pid}", cnt, hc7_capacity_week) for pid, cnt in prof_required_slots.items()],
+            "Necessary infeasibility: professor minimum required occupied slots (lecture=1, lab=2) exceed HC7/HC8 capacity",
+        )
+        lines += _top_over_capacity(
+            [(f"section_id={sid}", cnt, hc7_capacity_week) for sid, cnt in section_required_slots.items()],
+            "Necessary infeasibility: section minimum required occupied slots (lecture=1, lab=2) exceed HC7/HC8 capacity",
+        )
+        lines += _top_over_capacity(
+            [(f"professor_id={pid}", cnt, hc9_lab_capacity_week) for pid, cnt in prof_lab_counts.items()],
+            "Necessary infeasibility: professor lab meetings exceed HC9 capacity",
+        )
+        lines += _top_over_capacity(
+            [(f"section_id={sid}", cnt, hc9_lab_capacity_week) for sid, cnt in section_lab_counts.items()],
+            "Necessary infeasibility: section lab meetings exceed HC9 capacity",
+        )
+
+        scarcity_lines = []
+        for pid, m_cnt, ts_cnt in [x for x in scarce_profs if x[1] > 1][:limit]:
+            if ts_cnt == 0:
+                continue
+            if m_cnt > ts_cnt:
+                scarcity_lines.append(f"- professor_id={pid}: meetings={m_cnt} > unique_timeslots_available={ts_cnt} (necessary infeasibility condition)")
+        if scarcity_lines:
+            lines.append("Scarcity warnings: professors with fewer unique timeslots than meetings")
+            lines += scarcity_lines
+
+        return "\n".join(lines)
+
     for mk in meeting_keys:
         off_id, meeting_type = mk
         off = offering_by_id.get(off_id)
@@ -694,6 +962,9 @@ def _run_lp_solver_from_db(
         elif meeting_type == "lab":
             locked_room_id = getattr(off, "locked_lab_room_id", None)
             locked_timeslot_id = getattr(off, "locked_lab_timeslot_id", None)
+
+        meeting_locked_room[mk] = int(locked_room_id) if locked_room_id else None
+        meeting_locked_timeslot[mk] = int(locked_timeslot_id) if locked_timeslot_id else None
 
         ts_rows = course_ts_map.get((off.course_id, meeting_type), [])
         required_ids: set[int] = set()
@@ -842,14 +1113,33 @@ def _run_lp_solver_from_db(
 
     # Determine base timeslot length (hours). The timeslot grid in this repo is intended to be uniform.
     base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
+
+    # Meeting duration modeling:
+    # - Lectures are modeled as single-slot meetings (pairing across days is a soft preference).
+    # - Labs are modeled as either:
+    #     * single-slot, OR
+    #     * 2 consecutive slots on the SAME day
+    #   depending on the required lab hours.
+    #
+    # Important: In this codebase, course.lab_hours can be inconsistent across seed data.
+    # We therefore use a conservative rule:
+    # - If lab_hours >= (2 * base_slot_hours) treat as 2-slot lab (e.g., 3.0h with 1.5h grid)
+    # - Otherwise treat as 1-slot lab.
     meeting_needs_consecutive_double: dict[tuple[int, str], bool] = {}
     for mk in meeting_keys:
-        # Timeslots are 1.5h blocks (07:30–21:00 in 1.5h increments). In this project, lab meetings are
-        # expected to run as a continuous 3-hour block, so we always model labs as two adjacent timeslots.
-        #
-        # NOTE: course.lecture_hours/lab_hours are not consistently "per meeting" across seed data
-        # (sometimes they reflect term totals), so we don't infer the per-meeting duration from them.
-        meeting_needs_consecutive_double[mk] = (mk[1] == "lab")
+        if mk[1] != "lab":
+            meeting_needs_consecutive_double[mk] = False
+            continue
+
+        off = offering_by_id.get(int(mk[0]))
+        lab_hours = 0.0
+        try:
+            if off and off.course and getattr(off.course, "lab_hours", None) is not None:
+                lab_hours = float(off.course.lab_hours or 0)
+        except Exception:
+            lab_hours = 0.0
+
+        meeting_needs_consecutive_double[mk] = bool(lab_hours >= (2.0 * float(base_slot_hours) - 1e-6))
 
     adjacent_next: dict[int, int] = {int(a): int(b) for a, b in adjacent_pairs}
 
@@ -1138,6 +1428,8 @@ def _run_lp_solver_from_db(
             "All meetings had at least one option, so infeasibility is caused by global conflicts "
             "(e.g., room/professor overlap constraints and consecutive-class constraints).\n"
             + _constrained_meetings_summary(limit=10)
+            + "\n\n"
+            + _diagnose_infeasibility(limit=10)
         )
         db.commit()
         db.refresh(solver_run)
@@ -1444,6 +1736,8 @@ def _run_asp_solver_from_db(
     facts: list[str] = []
     meeting_keys: list[tuple[int, str]] = []
 
+    base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
+
     for off in offerings:
         if not off.course:
             continue
@@ -1476,6 +1770,15 @@ def _run_asp_solver_from_db(
         if lab_hours > 0:
             meeting_keys.append((off.offering_id, "lab"))
             facts.append(f"meeting({off.offering_id},lab,{prof_key},{students},{section_key},0).")
+
+            # Lab duration model: 1 slot by default, 2 consecutive slots when lab_hours requires ~3h.
+            # (Rule: lab_hours >= 2 * base_slot_hours => 2-slot lab.)
+            lab_slots = 1
+            try:
+                lab_slots = 2 if float(lab_hours) >= (2.0 * float(base_slot_hours) - 1e-6) else 1
+            except Exception:
+                lab_slots = 1
+            facts.append(f"lab_slots({off.offering_id},{lab_slots}).")
 
             if getattr(off, "locked_lab_room_id", None):
                 facts.append(f"locked_room({off.offering_id},lab,{int(off.locked_lab_room_id)}).")
@@ -1601,12 +1904,19 @@ def _run_asp_solver_from_db(
             # ---------------------------------------------------------
             # Choose either a standalone placement (single day) OR a paired placement (two days).
             "1 { choose_single(O,lecture,T,R) : valid_room(O,lecture,R), valid_time(O,lecture,T); choose_pair(O,lecture,T1,T2,R,P) : pair_cand(O,lecture,T1,T2,R,P) } 1 :- meeting(O,lecture,_,_,_,_).",
-            "1 { choose_single(O,lab,T,R) : valid_room(O,lab,R), valid_time(O,lab,T) } 1 :- meeting(O,lab,_,_,_,_).",
+
+            # Labs: either single-slot or 2 consecutive slots on the same day (depending on lab_slots/2).
+            "lab_slots(O,1) :- meeting(O,lab,_,_,_,_), not lab_slots(O,_).",
+            "1 { choose_single(O,lab,T,R) : valid_room(O,lab,R), valid_time(O,lab,T) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,1).",
+            "lab2_cand(O,lab,T1,T2,R) :- meeting(O,lab,_,_,_,_), lab_slots(O,2), valid_room(O,lab,R), valid_time(O,lab,T1), valid_time(O,lab,T2), adj(T1,T2).",
+            "1 { choose_lab2(O,lab,T1,T2,R) : lab2_cand(O,lab,T1,T2,R) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,2).",
 
             # Derive occupied timeslots as assign/4 atoms so existing constraints remain valid.
             "assign(O,M,T,R) :- choose_single(O,M,T,R).",
             "assign(O,lecture,T1,R) :- choose_pair(O,lecture,T1,T2,R,_).",
             "assign(O,lecture,T2,R) :- choose_pair(O,lecture,T1,T2,R,_).",
+            "assign(O,lab,T1,R) :- choose_lab2(O,lab,T1,T2,R).",
+            "assign(O,lab,T2,R) :- choose_lab2(O,lab,T1,T2,R).",
             
             # ---------------------------------------------------------
             # Constraints
@@ -1630,6 +1940,14 @@ def _run_asp_solver_from_db(
             # 4. Same professor, overlapping timeslots
             ":- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
             ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
+
+            # 5. Same section, same timeslot (HC18)
+            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.",
+            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
+
+            # 6. Same section, overlapping timeslots (HC18)
+            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
+            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
             
             # NOTE: HC4, HC5, HC13, HC15, HC16 are now enforced implicitly by the generator domain.
             
@@ -1638,8 +1956,10 @@ def _run_asp_solver_from_db(
             # HC8: no three consecutive classes for section
             ":- triple(T1,T2,T3), assign(O1,M1,T1,_), assign(O2,M2,T2,_), assign(O3,M3,T3,_), meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), meeting(O3,M3,_,_,S,_).",
             # HC9: no two consecutive labs (professor + section)
-            ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,P,_,_,_), meeting(O2,lab,P,_,_,_).",
-            ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,_,_,S,_), meeting(O2,lab,_,_,S,_).",
+            # NOTE: labs may occupy two adjacent timeslots when lab_slots(O,2). Do NOT forbid the
+            # adjacency inside the same lab block; only forbid adjacency between DIFFERENT lab meetings.
+            ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,P,_,_,_), meeting(O2,lab,P,_,_,_), O1 != O2.",
+            ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,_,_,S,_), meeting(O2,lab,_,_,S,_), O1 != O2.",
 
             # SC1: professor preferred timeslots
             ":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]",
@@ -1823,6 +2143,126 @@ def _run_asp_solver_from_db(
                 lines.append(f"- {_fmt_meeting_name(off, mtype)}: {int(n)} option(s)")
             details = "\n" + "\n".join(lines)
 
+        # Additional necessary-condition diagnostics for consecutive constraints (mirrors LP heuristics).
+        def _day_chains(day_ts: list[models.Timeslot]) -> list[int]:
+            if not day_ts:
+                return []
+            ordered = sorted(day_ts, key=lambda t: (t.start_time, t.end_time, int(t.timeslot_id)))
+            chains: list[int] = []
+            current = 1
+            for i in range(len(ordered) - 1):
+                if ordered[i].end_time == ordered[i + 1].start_time:
+                    current += 1
+                else:
+                    chains.append(current)
+                    current = 1
+            chains.append(current)
+            return chains
+
+        def _max_no_three_consecutive(n: int) -> int:
+            return int(n - (n // 3)) if n > 0 else 0
+
+        def _max_no_two_consecutive(n: int) -> int:
+            return int((n + 1) // 2) if n > 0 else 0
+
+        by_day: dict[str, list[models.Timeslot]] = {}
+        for ts in timeslots:
+            by_day.setdefault(str(ts.day_of_week), []).append(ts)
+
+        hc7_capacity_week = 0
+        hc9_lab_capacity_week = 0
+        chains_debug: list[str] = []
+        for day, day_ts in sorted(by_day.items(), key=lambda kv: kv[0]):
+            chains = _day_chains(day_ts)
+            if not chains:
+                continue
+            hc7_day = sum(_max_no_three_consecutive(n) for n in chains)
+            hc9_day = sum(_max_no_two_consecutive(n) for n in chains)
+            hc7_capacity_week += hc7_day
+            hc9_lab_capacity_week += hc9_day
+            chains_debug.append(f"- {day}: timeslots={len(day_ts)}, chains={chains}, HC7max={hc7_day}, HC9labmax={hc9_day}")
+
+        prof_meeting_counts: dict[int, int] = {}
+        prof_lab_counts: dict[int, int] = {}
+        prof_lecture_counts: dict[int, int] = {}
+        section_meeting_counts: dict[str, int] = {}
+        section_lab_counts: dict[str, int] = {}
+        section_lecture_counts: dict[str, int] = {}
+        for off_id, mtype in meeting_keys:
+            off = offering_by_id.get(off_id)
+            if not off:
+                continue
+            prof_id = getattr(off, "professor_id", None)
+            section_id = (str(getattr(off, "section_id", "")) or "").strip()
+            if prof_id is not None:
+                pid = int(prof_id)
+                prof_meeting_counts[pid] = prof_meeting_counts.get(pid, 0) + 1
+                if str(mtype) == "lab":
+                    prof_lab_counts[pid] = prof_lab_counts.get(pid, 0) + 1
+                elif str(mtype) == "lecture":
+                    prof_lecture_counts[pid] = prof_lecture_counts.get(pid, 0) + 1
+            if section_id:
+                section_meeting_counts[section_id] = section_meeting_counts.get(section_id, 0) + 1
+                if str(mtype) == "lab":
+                    section_lab_counts[section_id] = section_lab_counts.get(section_id, 0) + 1
+                elif str(mtype) == "lecture":
+                    section_lecture_counts[section_id] = section_lecture_counts.get(section_id, 0) + 1
+
+        # If labs are intended to occupy two adjacent timeslots (3h block in 1.5h grid),
+        # a necessary condition is: lecture_count + 2*lab_count <= HC7/HC8 capacity.
+        prof_required_slots_if_lab_double: dict[int, int] = {
+            pid: int(prof_lecture_counts.get(pid, 0) + 2 * prof_lab_counts.get(pid, 0)) for pid in prof_meeting_counts.keys()
+        }
+        section_required_slots_if_lab_double: dict[str, int] = {
+            sid: int(section_lecture_counts.get(sid, 0) + 2 * section_lab_counts.get(sid, 0)) for sid in section_meeting_counts.keys()
+        }
+
+        def _top_over_capacity(items: list[tuple[str, int, int]], header: str, limit: int = 10) -> list[str]:
+            over = [it for it in items if it[1] > it[2]]
+            if not over:
+                return []
+            over.sort(key=lambda x: (x[1] - x[2]), reverse=True)
+            out = [header]
+            for label, cnt, cap in over[:limit]:
+                out.append(f"- {label}: meetings={cnt} > capacity={cap}")
+            return out
+
+        capacity_lines = [
+            "Consecutive-constraint capacity diagnostics (necessary conditions):",
+            f"- HC7/HC8 theoretical weekly capacity (no 3 consecutive)={hc7_capacity_week}",
+            f"- HC9 theoretical weekly lab capacity (no consecutive labs)={hc9_lab_capacity_week}",
+        ]
+        if chains_debug:
+            capacity_lines.append("Timeslot chains by day:")
+            capacity_lines += chains_debug
+
+        capacity_lines += _top_over_capacity(
+            [(f"professor_id={pid}", cnt, hc7_capacity_week) for pid, cnt in prof_meeting_counts.items()],
+            "Necessary infeasibility: professor meetings exceed HC7/HC8 capacity",
+        )
+        capacity_lines += _top_over_capacity(
+            [(f"section_id={sid}", cnt, hc7_capacity_week) for sid, cnt in section_meeting_counts.items()],
+            "Necessary infeasibility: section meetings exceed HC7/HC8 capacity",
+        )
+        capacity_lines += _top_over_capacity(
+            [(f"professor_id={pid}", cnt, hc7_capacity_week) for pid, cnt in prof_required_slots_if_lab_double.items()],
+            "Necessary infeasibility (if labs are double-slot): professor minimum required occupied slots (lecture=1, lab=2) exceed HC7/HC8 capacity",
+        )
+        capacity_lines += _top_over_capacity(
+            [(f"section_id={sid}", cnt, hc7_capacity_week) for sid, cnt in section_required_slots_if_lab_double.items()],
+            "Necessary infeasibility (if labs are double-slot): section minimum required occupied slots (lecture=1, lab=2) exceed HC7/HC8 capacity",
+        )
+        capacity_lines += _top_over_capacity(
+            [(f"professor_id={pid}", cnt, hc9_lab_capacity_week) for pid, cnt in prof_lab_counts.items()],
+            "Necessary infeasibility: professor lab meetings exceed HC9 capacity",
+        )
+        capacity_lines += _top_over_capacity(
+            [(f"section_id={sid}", cnt, hc9_lab_capacity_week) for sid, cnt in section_lab_counts.items()],
+            "Necessary infeasibility: section lab meetings exceed HC9 capacity",
+        )
+
+        details += "\n" + "\n".join(capacity_lines)
+
         # Prefer clingo's own result string when available.
         if clingo_result:
             # Include minimal JSON + stderr/stdout previews to help diagnose UNKNOWN/UNSAT cases.
@@ -1895,15 +2335,33 @@ def _run_asp_solver_from_db(
         frozenset(["Friday", "Saturday"]): "FriSat",
     }
 
+    # Determine lab slot requirements by offering (must match fact generation above).
+    base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
+    lab_slots_by_offering_id: dict[int, int] = {}
+    for off in offerings:
+        try:
+            lh = float(getattr(off.course, "lab_hours", 0) or 0) if off and off.course else 0.0
+        except Exception:
+            lh = 0.0
+        if lh <= 0:
+            continue
+        lab_slots_by_offering_id[int(off.offering_id)] = 2 if lh >= (2.0 * float(base_slot_hours) - 1e-6) else 1
+
     grouped: dict[tuple[int, str, int, dt_time, dt_time], list[tuple[int, models.Timeslot]]] = {}
+    grouped_lab2: dict[tuple[int, int, str], list[tuple[int, models.Timeslot]]] = {}
     for off_id, mtype, ts_id, room_id in model_atoms:
         ts = timeslot_by_id.get(ts_id)
         room = room_by_id.get(room_id)
         if not ts or not room:
             continue
-        key = (int(off_id), str(mtype), int(room_id), ts.start_time, ts.end_time)
-        grouped.setdefault(key, []).append((int(ts_id), ts))
+        if str(mtype) == "lab" and int(lab_slots_by_offering_id.get(int(off_id), 1)) == 2:
+            key2 = (int(off_id), int(room_id), str(ts.day_of_week))
+            grouped_lab2.setdefault(key2, []).append((int(ts_id), ts))
+        else:
+            key = (int(off_id), str(mtype), int(room_id), ts.start_time, ts.end_time)
+            grouped.setdefault(key, []).append((int(ts_id), ts))
 
+    # Regular entries (including lectures and 1-slot labs)
     for (off_id, mtype, room_id, st, et), entries in grouped.items():
         entries_sorted = sorted(entries, key=lambda it: day_order.get(str(it[1].day_of_week), 999))
         days = [str(ts.day_of_week) for _, ts in entries_sorted]
@@ -1927,6 +2385,47 @@ def _run_asp_solver_from_db(
             )
             db.add(sched)
             created.append(sched)
+
+    # 2-slot labs: merge into a single 3-hour block on the same day
+    for (off_id, room_id, day), entries in grouped_lab2.items():
+        entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
+        if len(entries_sorted) < 2:
+            # Fallback: store as-is
+            for ts_id, ts in entries_sorted:
+                sched = models.GeneratedSchedule(
+                    offering_id=off_id,
+                    room_id=room_id,
+                    day_of_week=ts.day_of_week,
+                    start_time=ts.start_time,
+                    end_time=ts.end_time,
+                    timeslot_id=ts_id,
+                    meeting_type="lab",
+                    meeting_pattern=None,
+                    meeting_instance=1,
+                    schedule_source="automated",
+                    solver_run_id=solver_run.solver_run_id,
+                )
+                db.add(sched)
+                created.append(sched)
+            continue
+
+        ts1_id, ts1 = entries_sorted[0]
+        ts2_id, ts2 = entries_sorted[-1]
+        sched = models.GeneratedSchedule(
+            offering_id=off_id,
+            room_id=room_id,
+            day_of_week=ts1.day_of_week,
+            start_time=ts1.start_time,
+            end_time=ts2.end_time,
+            timeslot_id=int(ts1_id),
+            meeting_type="lab",
+            meeting_pattern=None,
+            meeting_instance=1,
+            schedule_source="automated",
+            solver_run_id=solver_run.solver_run_id,
+        )
+        db.add(sched)
+        created.append(sched)
 
     db.commit()
     for sched in created:
