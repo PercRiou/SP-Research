@@ -1,5 +1,5 @@
 -- ============================================================================
--- Scheduling System: MySQL Database Schema (17 Tables)
+-- Scheduling System: MySQL Database Schema (18 Tables)
 -- ============================================================================
 -- All master/structural data is pre-populated via SQL scripts or admin tooling.
 -- CSV/Excel upload is only for manual schedule validation, not data entry.

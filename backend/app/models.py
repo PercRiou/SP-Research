@@ -1,6 +1,4 @@
-"""
-SQLAlchemy ORM models for all 17 tables
-"""
+"""SQLAlchemy ORM models for all 18 tables."""
 from sqlalchemy import Column, Integer, String, Text, DateTime, Date, Time, Boolean, Enum, ForeignKey, Numeric, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func

@@ -1,16 +1,18 @@
-# Academic Scheduling System - Developer Tutorial
+# Academic Scheduling System — Developer Tutorial (4 Developers)
 
-A comprehensive guide to recreating this scheduling system from scratch.
+An extremely detailed guide to recreating this scheduling system from scratch, organized into **four developer workstreams** (Frontend, Backend, ASP, LP) with a **step-by-step build order**.
 
 ---
 
 ## Table of Contents
 
 1. [System Overview](#system-overview)
-2. [Part 1: Backend (FastAPI/Python)](#part-1-backend-fastapipython)
-3. [Part 2: Frontend (React/TypeScript)](#part-2-frontend-reacttypescript)
-4. [Part 3: LP Solver (PuLP/CBC)](#part-3-lp-solver-pulpcbc)
-5. [Part 4: ASP Solver (Clingo)](#part-4-asp-solver-clingo)
+2. [How to Split Work Across 4 Developers](#how-to-split-work-across-4-developers)
+3. [Systematic Build Order (Implement This First)](#systematic-build-order-implement-this-first)
+4. [Part 1: Backend (FastAPI/Python) — Dev A](#part-1-backend-fastapipython--dev-a)
+5. [Part 2: Frontend (React/TypeScript) — Dev B](#part-2-frontend-reacttypescript--dev-b)
+6. [Part 3: LP Solver (PuLP/CBC) — Dev D](#part-3-lp-solver-pulpcbc--dev-d)
+7. [Part 4: ASP Solver (Clingo) — Dev C](#part-4-asp-solver-clingo--dev-c)
 
 ---
 
@@ -48,7 +50,116 @@ A comprehensive guide to recreating this scheduling system from scratch.
 
 ---
 
-## Part 1: Backend (FastAPI/Python)
+## How to Split Work Across 4 Developers
+
+This project is easiest to build when you treat the solvers as “workers” behind a stable API.
+
+### Developer A — Backend (FastAPI + DB + orchestration)
+
+Owns:
+
+- MySQL schema + SQLAlchemy models + session management
+- All CRUD endpoints (departments/professors/rooms/timeslots/courses/offerings/...)
+- Validator + violation rule registry
+- Scheduler orchestration endpoint (`POST /api/scheduler/runs`) and run tracking
+- Persistence of solver outputs (`generated_schedules`, `schedule_violations`)
+
+Deliverables:
+
+- Stable API contracts for Dev B (frontend) and Dev C/D (solvers)
+- Seed scripts produce a runnable dataset
+
+### Developer B — Frontend (React + Vite + UI workflows)
+
+Owns:
+
+- API client wrappers
+- CRUD pages
+- Scheduler page (trigger runs, poll status, display schedules + violations)
+- Bulk delete flows that match the currently displayed scope
+
+Deliverables:
+
+- A UI that can fully operate the system without direct DB edits
+
+### Developer C — ASP Solver (clingo)
+
+Owns:
+
+- ASP modeling (facts, constraints, optimization)
+- Performance and grounding control
+- Clingo execution, JSON output parsing, diagnostics
+
+Deliverables:
+
+- `run_asp_solver_from_db(...)` writes results + violations
+
+### Developer D — LP Solver (PuLP/CBC)
+
+Owns:
+
+- ILP model (decision variables, constraints, objective)
+- CBC time limit behavior and feasible-solution handling
+- Diagnostics for infeasible models
+
+Deliverables:
+
+- `run_lp_solver_from_db(...)` writes results + violations
+
+---
+
+## Systematic Build Order (Implement This First)
+
+To learn this manually, follow this exact sequence. Each step produces something testable.
+
+### Step 1 — Database schema + seed dataset (Backend)
+
+1. Apply schema: `database/schema.sql`
+2. Seed a small dataset (a few rooms, a few timeslots, a few offerings)
+3. Verify with SQL: offerings exist for the term you will schedule
+
+### Step 2 — CRUD API + validator scaffolding (Backend)
+
+1. Implement DB connection + ORM
+2. Implement CRUD endpoints
+3. Implement violation rule upsert (HC*/SC* codes)
+4. Implement the validator so it can evaluate schedules (even dummy ones)
+
+### Step 3 — Frontend CRUD pages (Frontend)
+
+1. Build pages for departments/professors/rooms/timeslots/courses/offerings
+2. Confirm you can create a term’s data entirely from the UI
+
+### Step 4 — Scheduler run orchestration (Backend)
+
+1. Implement `POST /api/scheduler/runs` to create a run record (status=running)
+2. Run solver logic in background
+3. Implement polling endpoints (`GET /api/scheduler/runs/{id}`, `/schedules`, `/violations`)
+
+### Step 5 — Implement LP solver first (LP)
+
+LP is usually easier to debug than ASP.
+
+1. Implement candidate generation (room/time options per meeting)
+2. Implement constraints, then objective
+3. Persist results and run validator
+
+### Step 6 — Implement ASP solver (ASP)
+
+1. Implement facts and constraints
+2. Add performance pruning
+3. Add clingo stats on failure/timeout
+
+### Step 7 — Finish Scheduler UX (Frontend)
+
+1. Add solver type selector (ASP/LP)
+2. Add time limit control
+3. Add run history, schedule viewer, violation viewer
+4. Add bulk delete for run/term/all
+
+---
+
+## Part 1: Backend (FastAPI/Python) — Dev A
 
 ### 1.1 Project Structure
 
@@ -58,7 +169,7 @@ backend/
 │   ├── __init__.py
 │   ├── main.py           # FastAPI app entry point
 │   ├── database.py       # SQLAlchemy connection
-│   ├── models.py         # ORM models (17 tables)
+│   ├── models.py         # ORM models (18 tables)
 │   ├── schemas.py        # Pydantic request/response schemas
 │   ├── validators.py     # Schedule validation logic
 │   ├── routers/          # API route handlers
@@ -68,320 +179,97 @@ backend/
 │   │   ├── timeslots.py
 │   │   ├── courses.py
 │   │   ├── offerings.py
-│   │   ├── scheduler.py  # Contains LP + ASP solvers
+│   │   ├── scheduler.py  # Thin orchestration API (calls app.solvers.*)
 │   │   └── ...
 │   └── solvers/
-│       └── shared.py     # Shared solver utilities
+│       ├── asp_solver.py # ASP implementation (clingo)
+│       ├── lp_solver.py  # LP implementation (PuLP/CBC)
+│       └── shared.py     # Shared solver utilities (no FastAPI imports)
 ├── requirements.txt
 ├── Dockerfile
 └── seed_database.py      # Sample data seeding
 ```
 
-### 1.2 Database Schema (17 Tables)
+### 1.2 Database Schema (18 Tables)
 
-Create `database/schema.sql`:
+**Source of truth:** [database/schema.sql](database/schema.sql)
 
-```sql
--- Core entities
-CREATE TABLE departments (
-  department_id VARCHAR(10) PRIMARY KEY,
-  department_code VARCHAR(10) NOT NULL UNIQUE,
-  department_name VARCHAR(100) NOT NULL,
-  description TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+Do **not** hand-write a different schema from the one in the repo. The schema is a hard contract for:
 
-CREATE TABLE professors (
-  professor_id INT AUTO_INCREMENT PRIMARY KEY,
-  employee_id VARCHAR(20) NOT NULL UNIQUE,
-  first_name VARCHAR(50) NOT NULL,
-  last_name VARCHAR(50) NOT NULL,
-  department_id VARCHAR(10) NOT NULL,
-  max_teaching_units INT NOT NULL DEFAULT 15,
-  min_teaching_units INT NOT NULL DEFAULT 8,
-  max_consecutive_classes INT NOT NULL DEFAULT 3,
-  notes TEXT,
-  FOREIGN KEY (department_id) REFERENCES departments(department_id)
-);
+- SQLAlchemy models ([backend/app/models.py](backend/app/models.py))
+- CRUD routers (everything under [backend/app/routers/](backend/app/routers/))
+- Both solvers (they query the DB and write results back)
+- Validators (they interpret schedules + raise HC*/SC* violations)
 
-CREATE TABLE timeslots (
-  timeslot_id INT AUTO_INCREMENT PRIMARY KEY,
-  day_of_week ENUM('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday') NOT NULL,
-  start_time TIME NOT NULL,
-  end_time TIME NOT NULL,
-  duration_hours DECIMAL(5,2) NOT NULL,
-  is_blocked TINYINT(1) NOT NULL DEFAULT 0,
-  UNIQUE KEY unique_timeslot (day_of_week, start_time, end_time)
-);
+**Tables you must understand for scheduling:**
 
-CREATE TABLE rooms (
-  room_id INT AUTO_INCREMENT PRIMARY KEY,
-  room_code VARCHAR(20) NOT NULL UNIQUE,
-  room_name VARCHAR(100) NOT NULL,
-  capacity INT NOT NULL,
-  is_lab TINYINT(1) NOT NULL DEFAULT 0,
-  custodian_id INT
-);
+- `course_offerings` (what must be scheduled, and what is locked)
+- `timeslots` + `rooms` (+ `course_timeslots` and professor constraints)
+- `solver_runs` (run metadata + status)
+- `generated_schedules` (solver output)
+- `schedule_violations` (validator output)
+- `unmatched_solver_entries` (diagnostics: solver emitted an assignment that could not be mapped to a known offering/room/timeslot)
 
-CREATE TABLE courses (
-  course_id INT AUTO_INCREMENT PRIMARY KEY,
-  course_code VARCHAR(20) NOT NULL UNIQUE,
-  course_name VARCHAR(100) NOT NULL,
-  year_level INT NOT NULL,
-  is_lab TINYINT(1) NOT NULL DEFAULT 0,
-  units INT NOT NULL,
-  lecture_hours INT NOT NULL,
-  lab_hours INT NOT NULL DEFAULT 0
-);
+**How to apply the schema**
 
-CREATE TABLE course_offerings (
-  offering_id INT AUTO_INCREMENT PRIMARY KEY,
-  course_id INT NOT NULL,
-  professor_id INT,
-  curriculum_version_id INT NOT NULL,
-  academic_year INT NOT NULL,
-  semester INT NOT NULL,
-  section_id VARCHAR(10) NOT NULL,
-  expected_student_count INT,
-  lecture_pattern VARCHAR(10),
-  lab_pattern VARCHAR(10),
-  FOREIGN KEY (course_id) REFERENCES courses(course_id),
-  FOREIGN KEY (professor_id) REFERENCES professors(professor_id),
-  UNIQUE KEY unique_offering (course_id, academic_year, semester, section_id)
-);
+- **Docker Compose path (recommended):** bring up MySQL via `docker-compose.yml`. On first volume creation, the DB is initialized from [database/schema.sql](database/schema.sql).
+- **Direct MySQL path (manual):** create the database (default name is `scheduling_system`) and run the SQL file:
 
-CREATE TABLE generated_schedules (
-  schedule_id INT AUTO_INCREMENT PRIMARY KEY,
-  offering_id INT NOT NULL,
-  room_id INT NOT NULL,
-  day_of_week ENUM('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday') NOT NULL,
-  start_time TIME NOT NULL,
-  end_time TIME NOT NULL,
-  timeslot_id INT,
-  meeting_type ENUM('lecture','lab','seminar','tutorial') NOT NULL,
-  meeting_pattern VARCHAR(10),
-  schedule_source ENUM('automated','manual') NOT NULL,
-  solver_run_id INT,
-  FOREIGN KEY (offering_id) REFERENCES course_offerings(offering_id),
-  FOREIGN KEY (room_id) REFERENCES rooms(room_id)
-);
+  - Create DB: `CREATE DATABASE scheduling_system CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+  - Apply schema: run [database/schema.sql](database/schema.sql) against that DB.
 
--- Additional tables: professor_timeslots, custodians, room_department,
--- curriculum_versions, course_departments, course_timeslots,
--- violation_rules, solver_runs, manual_schedule_uploads, schedule_violations
-```
+### 1.3 SQLAlchemy Models (Mirror the Schema)
 
-### 1.3 SQLAlchemy Models
+**Source of truth:** [backend/app/models.py](backend/app/models.py)
 
-Create `app/models.py`:
+Implementation rules:
 
-```python
-from sqlalchemy import Column, Integer, String, Text, DateTime, Time, Boolean, Enum, ForeignKey, Numeric
-from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
-from app.database import Base
+- Every `CREATE TABLE` in the schema must have a matching ORM class.
+- Foreign key `ondelete` behaviors should match schema intent (e.g., `RESTRICT`, `CASCADE`, `SET NULL`).
+- Relationship names matter because routers/schemas frequently rely on them.
 
-class Department(Base):
-    __tablename__ = "departments"
-    department_id = Column(String(10), primary_key=True)
-    department_code = Column(String(10), unique=True, nullable=False)
-    department_name = Column(String(100), nullable=False)
-    description = Column(Text)
-    created_at = Column(DateTime, default=func.now())
-    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
-    
-    professors = relationship("Professor", back_populates="department")
-    course_departments = relationship("CourseDepartment", back_populates="department")
+### 1.4 Database Connection (SQLAlchemy Engine + Session)
 
-class Professor(Base):
-    __tablename__ = "professors"
-    professor_id = Column(Integer, primary_key=True)
-    employee_id = Column(String(20), unique=True, nullable=False)
-    first_name = Column(String(50), nullable=False)
-    last_name = Column(String(50), nullable=False)
-    department_id = Column(String(10), ForeignKey("departments.department_id"), nullable=False)
-    max_teaching_units = Column(Integer, default=15)
-    min_teaching_units = Column(Integer, default=8)
-    max_consecutive_classes = Column(Integer, default=3)
-    
-    department = relationship("Department", back_populates="professors")
-    timeslot_constraints = relationship("ProfessorTimeslot", back_populates="professor")
-    course_offerings = relationship("CourseOffering", back_populates="professor")
+**Source of truth:** [backend/app/database.py](backend/app/database.py)
 
-class Room(Base):
-    __tablename__ = "rooms"
-    room_id = Column(Integer, primary_key=True)
-    room_code = Column(String(20), unique=True, nullable=False)
-    room_name = Column(String(100), nullable=False)
-    capacity = Column(Integer, nullable=False)
-    is_lab = Column(Boolean, default=False)
-    custodian_id = Column(Integer, ForeignKey("custodians.custodian_id"))
-    
-    custodian = relationship("Custodian", back_populates="rooms")
-    generated_schedules = relationship("GeneratedSchedule", back_populates="room")
+Key points you must keep consistent:
 
-class Timeslot(Base):
-    __tablename__ = "timeslots"
-    timeslot_id = Column(Integer, primary_key=True)
-    day_of_week = Column(Enum('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'), nullable=False)
-    start_time = Column(Time, nullable=False)
-    end_time = Column(Time, nullable=False)
-    duration_hours = Column(Numeric(5,2), nullable=False)
-    is_blocked = Column(Boolean, default=False)
+- Uses env vars: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`.
+- URL-encodes the password (important if it contains special characters).
+- Exposes `get_db()` as a FastAPI dependency.
+- Best-effort `Base.metadata.create_all(...)` is used to reduce dev friction, but the authoritative schema is still [database/schema.sql](database/schema.sql).
 
-class Course(Base):
-    __tablename__ = "courses"
-    course_id = Column(Integer, primary_key=True)
-    course_code = Column(String(20), unique=True, nullable=False)
-    course_name = Column(String(100), nullable=False)
-    year_level = Column(Integer, nullable=False)
-    is_lab = Column(Boolean, default=False)
-    units = Column(Integer, nullable=False)
-    lecture_hours = Column(Integer, nullable=False)
-    lab_hours = Column(Integer, default=0)
-    
-    departments = relationship("CourseDepartment", back_populates="course")
-    offerings = relationship("CourseOffering", back_populates="course")
+### 1.5 FastAPI Application + Router Registration
 
-class CourseOffering(Base):
-    __tablename__ = "course_offerings"
-    offering_id = Column(Integer, primary_key=True)
-    course_id = Column(Integer, ForeignKey("courses.course_id"), nullable=False)
-    professor_id = Column(Integer, ForeignKey("professors.professor_id"))
-    curriculum_version_id = Column(Integer, ForeignKey("curriculum_versions.curriculum_version_id"), nullable=False)
-    academic_year = Column(Integer, nullable=False)
-    semester = Column(Integer, nullable=False)
-    section_id = Column(String(10), nullable=False)
-    expected_student_count = Column(Integer)
-    lecture_pattern = Column(String(10))
-    lab_pattern = Column(String(10))
-    
-    course = relationship("Course", back_populates="offerings")
-    professor = relationship("Professor", back_populates="course_offerings")
-    schedules = relationship("GeneratedSchedule", back_populates="offering")
+**Source of truth:** [backend/app/main.py](backend/app/main.py)
 
-class GeneratedSchedule(Base):
-    __tablename__ = "generated_schedules"
-    schedule_id = Column(Integer, primary_key=True)
-    offering_id = Column(Integer, ForeignKey("course_offerings.offering_id"), nullable=False)
-    room_id = Column(Integer, ForeignKey("rooms.room_id"), nullable=False)
-    day_of_week = Column(Enum('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'), nullable=False)
-    start_time = Column(Time, nullable=False)
-    end_time = Column(Time, nullable=False)
-    timeslot_id = Column(Integer, ForeignKey("timeslots.timeslot_id"))
-    meeting_type = Column(Enum('lecture','lab','seminar','tutorial'), nullable=False)
-    meeting_pattern = Column(String(10))
-    schedule_source = Column(Enum('automated','manual'), nullable=False)
-    solver_run_id = Column(Integer, ForeignKey("solver_runs.solver_run_id"))
-    
-    offering = relationship("CourseOffering", back_populates="schedules")
-    room = relationship("Room", back_populates="generated_schedules")
-```
+The API wires up routers under these prefixes (this is what the frontend calls):
 
-### 1.4 Database Connection
+- `/api/departments`, `/api/professors`, `/api/custodians`
+- `/api/rooms`, `/api/timeslots`, `/api/courses`, `/api/curriculum`, `/api/offerings`
+- `/api/violations`
+- `/api/scheduler` (run orchestration)
+- `/api/manual-upload` (manual schedule CSV/JSON validation)
+- `/api/schedules` (schedule listing access)
 
-Create `app/database.py`:
+Startup behavior to preserve:
 
-```python
-import os
-from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+- Upserts required violation rule codes so validators never break if the DB is empty.
+- Applies a small schema patch for backwards-compatible dev DB volumes (so old volumes don’t crash the API after a pull).
 
-DB_USER = os.getenv("DB_USER", "root")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "password")
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = os.getenv("DB_PORT", "3306")
-DB_NAME = os.getenv("DB_NAME", "scheduling_system")
+### 1.6 Router Pattern (Example: Departments)
 
-DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+**Source of truth:** [backend/app/routers/departments.py](backend/app/routers/departments.py)
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base = declarative_base()
+The pattern used across CRUD routers:
 
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-```
+- `GET ""` list with pagination
+- `GET "/{id}"` get-by-id
+- `POST ""` create (validates duplicates)
+- `PUT "/{id}"` update (partial update via `exclude_unset=True`)
+- `DELETE "/{id}"` delete (rejects if referenced)
 
-### 1.5 FastAPI Main Application
-
-Create `app/main.py`:
-
-```python
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from app.routers import departments, professors, rooms, timeslots, courses, offerings, scheduler
-
-app = FastAPI(title="Scheduling System API", version="0.1.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Register routers
-app.include_router(departments.router, prefix="/api/departments", tags=["departments"])
-app.include_router(professors.router, prefix="/api/professors", tags=["professors"])
-app.include_router(rooms.router, prefix="/api/rooms", tags=["rooms"])
-app.include_router(timeslots.router, prefix="/api/timeslots", tags=["timeslots"])
-app.include_router(courses.router, prefix="/api/courses", tags=["courses"])
-app.include_router(offerings.router, prefix="/api/offerings", tags=["offerings"])
-app.include_router(scheduler.router, prefix="/api/scheduler", tags=["scheduler"])
-
-@app.get("/health")
-def health_check():
-    return {"status": "ok"}
-```
-
-### 1.6 Example Router (Departments)
-
-Create `app/routers/departments.py`:
-
-```python
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-from typing import List
-from app.database import get_db
-from app import models, schemas
-
-router = APIRouter()
-
-@router.get("", response_model=List[schemas.DepartmentResponse])
-def list_departments(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    departments = db.query(models.Department).offset(skip).limit(limit).all()
-    return departments
-
-@router.get("/{department_id}", response_model=schemas.DepartmentResponse)
-def get_department(department_id: str, db: Session = Depends(get_db)):
-    dept = db.query(models.Department).filter(models.Department.department_id == department_id).first()
-    if not dept:
-        raise HTTPException(status_code=404, detail="Department not found")
-    return dept
-
-@router.post("", response_model=schemas.DepartmentResponse)
-def create_department(dept: schemas.DepartmentCreate, db: Session = Depends(get_db)):
-    db_dept = models.Department(**dept.dict())
-    db.add(db_dept)
-    db.commit()
-    db.refresh(db_dept)
-    return db_dept
-
-@router.get("/{department_id}/courses", response_model=List[schemas.CourseResponse])
-def get_department_courses(department_id: str, db: Session = Depends(get_db)):
-    course_departments = db.query(models.CourseDepartment).filter(
-        models.CourseDepartment.department_id == department_id
-    ).all()
-    return [cd.course for cd in course_departments]
-```
+Also note the nested “by department” endpoints (professors/rooms/courses) which the frontend uses for filtered views.
 
 ### 1.7 Requirements
 
@@ -391,7 +279,7 @@ Create `requirements.txt`:
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
 sqlalchemy==2.0.23
-pymysql==1.1.0
+pymysql==1.1.2
 cryptography>=42.0.0
 pydantic==2.5.0
 pydantic-settings==2.1.0
@@ -401,12 +289,17 @@ clingo==5.8.0
 pulp==3.3.0
 pandas==2.1.3
 openpyxl==3.1.2
-python-multipart==0.0.6
+python-multipart==0.0.21
+pytest==8.4.2
 ```
 
 ---
 
-## Part 2: Frontend (React/TypeScript)
+## Part 2: Frontend (React/TypeScript) — Dev B
+
+**Goal:** implement the user-facing UI to manage master data and operate solver runs.
+
+**Dependencies:** Backend CRUD endpoints + Scheduler endpoints must exist.
 
 ### 2.1 Project Structure
 
@@ -437,365 +330,240 @@ frontend/
 └── tsconfig.json
 ```
 
-### 2.2 Initialize Project
+### 2.2 Initialize the Frontend (Repo-Accurate)
 
-```bash
-npm create vite@latest frontend -- --template react-ts
-cd frontend
-npm install react-router-dom axios zustand @tanstack/react-table lucide-react recharts date-fns clsx
-npm install -D tailwindcss postcss autoprefixer
-npx tailwindcss init -p
-```
+**Source of truth:**
 
-### 2.3 API Client
+- Dependencies/scripts: [frontend/package.json](frontend/package.json)
+- Vite entry + Tailwind: [frontend/index.html](frontend/index.html), [frontend/src/main.tsx](frontend/src/main.tsx), [frontend/src/index.css](frontend/src/index.css)
 
-Create `src/api/client.ts`:
+If you are recreating this from scratch:
 
-```typescript
-import axios from 'axios'
+1. Scaffold: `npm create vite@latest frontend -- --template react-ts`
+2. Copy Tailwind config files from the repo:
+   - [frontend/tailwind.config.js](frontend/tailwind.config.js) (or .ts if you prefer)
+   - [frontend/postcss.config.js](frontend/postcss.config.js)
+3. Align your `package.json` dependencies with the repo exactly.
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'
+**Security note:** the repo uses an `overrides` pin to force a patched `esbuild` version. Keep that field in [frontend/package.json](frontend/package.json).
 
-const axiosInstance = axios.create({
-  baseURL: API_BASE_URL,
-  headers: { 'Content-Type': 'application/json' },
-})
+### 2.3 Routing + Layout
 
-export default axiosInstance
-```
+**Source of truth:**
 
-### 2.4 API Types
+- App routes: [frontend/src/App.tsx](frontend/src/App.tsx)
+- Shell layout + sidebar nav: [frontend/src/components/Layout.tsx](frontend/src/components/Layout.tsx)
 
-Create `src/api/types.ts`:
+Recreate the route map as implemented:
 
-```typescript
-export interface Department {
-  id: string
-  department_code: string
-  department_name: string
-}
+- Master data: `/departments`, `/professors`, `/rooms`, `/courses`, `/offerings`, `/timeslots`
+- Constraints & scoring: `/custodians`, `/professor-timeslots`, `/course-timeslots`, `/violation-rules`
+- Scheduling: `/scheduler`, `/schedules`, `/manual-upload`
 
-export interface Professor {
-  id: number
-  employee_id: string
-  first_name: string
-  last_name: string
-  department_id: string
-}
+### 2.4 API Layer (client + endpoints + types)
 
-export interface Room {
-  id: number
-  room_code: string
-  room_name: string
-  capacity: number
-  is_lab: boolean
-}
+**Source of truth:**
 
-export interface Course {
-  id: number
-  course_code: string
-  course_name: string
-  year_level: number
-  units: number
-  lecture_hours: number
-  lab_hours: number
-}
+- Axios client: [frontend/src/api/client.ts](frontend/src/api/client.ts)
+- TypeScript types: [frontend/src/api/types.ts](frontend/src/api/types.ts)
+- Backend→frontend mapping layer: [frontend/src/api/endpoints.ts](frontend/src/api/endpoints.ts)
 
-export interface SolverRun {
-  solver_run_id: number
-  academic_year: number
-  semester: number
-  solver_type: string
-  status: 'pending' | 'running' | 'completed' | 'failed'
-  error_message?: string
-}
-```
+Important implementation details you must preserve:
 
-### 2.5 Main App with Routing
+- `VITE_API_BASE_URL` controls the backend base URL (default `http://localhost:8000/api`).
+- The `endpoints.ts` layer intentionally **maps backend snake_case IDs** (e.g., `solver_run_id`) to frontend-friendly `id` fields.
+- The Scheduler endpoints are called with **query params** (not JSON body): see `schedulerAPI.triggerRun(...)`.
 
-Create `src/App.tsx`:
+### 2.5 UI State (Zustand stores)
 
-```tsx
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
-import Dashboard from './pages/Dashboard'
-import Courses from './pages/Courses'
-import Scheduler from './pages/Scheduler'
+**Source of truth:** [frontend/src/store/index.ts](frontend/src/store/index.ts)
 
-export default function App() {
-  return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-gray-100">
-        <nav className="bg-white shadow p-4">
-          <div className="flex gap-6">
-            <Link to="/" className="font-bold text-blue-600">Dashboard</Link>
-            <Link to="/courses" className="text-gray-600 hover:text-blue-600">Courses</Link>
-            <Link to="/scheduler" className="text-gray-600 hover:text-blue-600">Scheduler</Link>
-          </div>
-        </nav>
-        
-        <main className="p-6">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/courses" element={<Courses />} />
-            <Route path="/scheduler" element={<Scheduler />} />
-          </Routes>
-        </main>
-      </div>
-    </BrowserRouter>
-  )
-}
-```
+There are three stores:
+
+- `useSchedulerStore`: run list + current run + schedules + violations
+- `useMasterDataStore`: cached lists for master data pages
+- `useUIStore`: sidebar state + toast notifications
+
+### 2.6 CRUD Pages (Master Data)
+
+**Source of truth:** pages under [frontend/src/pages/](frontend/src/pages/)
+
+The CRUD pages follow a consistent pattern:
+
+1. Load list using the relevant API wrapper in [frontend/src/api/endpoints.ts](frontend/src/api/endpoints.ts)
+2. Render `DataTable` with selection enabled
+3. Use `FormModal` for create/edit
+4. Use `BulkEditModal` for bulk update/delete
+
+Concrete examples you can follow:
+
+- Departments: [frontend/src/pages/Departments.tsx](frontend/src/pages/Departments.tsx)
+- Course offerings (grouped UX + special rules): [frontend/src/pages/CourseOfferings.tsx](frontend/src/pages/CourseOfferings.tsx)
+- Professor timeslot constraints: [frontend/src/pages/ProfessorTimeslots.tsx](frontend/src/pages/ProfessorTimeslots.tsx)
+
+### 2.7 Scheduler Page (Run Solvers + Display Output)
+
+**Source of truth:** [frontend/src/pages/Scheduler.tsx](frontend/src/pages/Scheduler.tsx)
+
+The Scheduler UI implements this full flow:
+
+1. **List runs** on mount: `schedulerAPI.listRuns(skip, limit)`
+2. **Start a run**: `schedulerAPI.triggerRun(academicYear, semester, solverType, timeLimitSeconds)`
+3. **Poll run status** every ~2s while `status === 'running'`: `schedulerAPI.getRun(runId)`
+4. **Load run schedules** when a run is selected: `schedulerAPI.getSchedules(runId)`
+5. **Load lookup tables** (departments/professors/rooms/courses/curriculum/offerings) so IDs can be rendered as names
+6. **Show violations** modal per run: `schedulerAPI.getViolations(runId)`
+7. **Delete/cancel** runs using `schedulerAPI.deleteRun(runId)` / `schedulerAPI.cancelRun(runId)`
+
+Design constraint: the backend returns schedule rows as IDs; the frontend enriches those rows by joining against lookup data loaded for the term.
 
 ---
 
-## Part 3: LP Solver (PuLP/CBC)
+## Part 3: LP Solver (PuLP/CBC) — Dev D
+
+**Goal:** implement the ILP model and persist feasible schedules to the database.
+
+**Dependencies:** DB schema + Offerings/Rooms/Timeslots data + violation rules.
 
 ### 3.1 Overview
 
 The Linear Programming solver uses PuLP with CBC to solve the scheduling problem as an integer linear program (ILP).
 
-### 3.2 Decision Variables
+### 3.2 Source of Truth + Contract
 
-```python
-import pulp as lp
+**Source of truth:**
 
-# x[offering_id, meeting_type, room_id, timeslot_id] = 1 if assigned
-x = {}
-for off in offerings:
-    for room in candidate_rooms:
-        for ts in candidate_timeslots:
-            for mtype in ['lecture', 'lab']:
-                key = (off.offering_id, mtype, room.room_id, ts.timeslot_id)
-                x[key] = lp.LpVariable(f"x_{key}", cat='Binary')
-```
+- LP implementation: [backend/app/solvers/lp_solver.py](backend/app/solvers/lp_solver.py)
+- Shared utilities used by both solvers: [backend/app/solvers/shared.py](backend/app/solvers/shared.py)
+- Run orchestration (HTTP API): [backend/app/routers/scheduler.py](backend/app/routers/scheduler.py)
 
-### 3.3 Constraints
+The required public entry point is:
 
-```python
-model = lp.LpProblem("CourseScheduling", lp.LpMinimize)
+- `run_lp_solver_from_db(db, academic_year, semester, solver_run, time_limit_seconds)`
 
-# HC1: Each meeting must be assigned exactly once
-for off in offerings:
-    for mtype in ['lecture', 'lab']:
-        vars_for_meeting = [x[k] for k in x if k[0] == off.offering_id and k[1] == mtype]
-        if vars_for_meeting:
-            model += lp.lpSum(vars_for_meeting) == 1
+**Inputs (from DB):** offerings, rooms, timeslots, course_timeslots, professor_timeslots, custodians.
 
-# HC2: Room cannot be double-booked
-for room in rooms:
-    for ts in timeslots:
-        vars_for_room_ts = [x[k] for k in x if k[2] == room.room_id and k[3] == ts.timeslot_id]
-        if vars_for_room_ts:
-            model += lp.lpSum(vars_for_room_ts) <= 1
+**Outputs (written to DB):**
 
-# HC3: Professor cannot be double-booked
-for prof_id in professor_ids:
-    for ts in timeslots:
-        vars_for_prof_ts = [x[k] for k in x 
-                           if offerings_by_id[k[0]].professor_id == prof_id and k[3] == ts.timeslot_id]
-        if vars_for_prof_ts:
-            model += lp.lpSum(vars_for_prof_ts) <= 1
+- `solver_runs`: `status`, `solver_time_seconds`, `total_violations`, `total_penalty_points`, `error_message`
+- `generated_schedules`: one row per assigned meeting component (lecture/lab)
+- `schedule_violations`: populated by the validator after schedules are written
+- `unmatched_solver_entries`: optional diagnostics if mapping fails (more relevant for legacy/non-DB solvers)
 
-# HC7: No three consecutive classes for professor
-for prof_id in professor_ids:
-    for t1, t2, t3 in consecutive_triplets:
-        vars_for_triplet = []
-        for ts_id in [t1, t2, t3]:
-            vars_for_triplet += [x[k] for k in x 
-                                 if offerings_by_id[k[0]].professor_id == prof_id and k[3] == ts_id]
-        if vars_for_triplet:
-            model += lp.lpSum(vars_for_triplet) <= 2
-```
+### 3.3 Preflight + Auto-Repair Behavior (Must Match Repo)
 
-### 3.4 Solving
+The repo’s LP solver is intentionally defensive so “bad” master data fails with a clear message instead of producing silent garbage:
 
-```python
-solver = lp.PULP_CBC_CMD(msg=False, timeLimit=300)
-status = model.solve(solver)
+1. Load offerings for the term via `_query_offerings_for_term(...)`.
+2. If any offering is oversize, automatically split it into additional sections (so capacity constraints can be satisfied).
+3. If any offering is unlocked from a professor (`is_professor_locked=false`) and `professor_id` is missing, the LP solver assigns a deterministic eligible professor (department-matching when possible).
+4. Timeslots with `is_blocked=true` are excluded.
 
-if lp.LpStatus[status] in ('Optimal', 'Feasible'):
-    for k, var in x.items():
-        if var.value() == 1:
-            off_id, mtype, room_id, ts_id = k
-            schedule = models.GeneratedSchedule(
-                offering_id=off_id,
-                room_id=room_id,
-                timeslot_id=ts_id,
-                meeting_type=mtype,
-                schedule_source='automated'
-            )
-            db.add(schedule)
-    db.commit()
-```
+If you recreate the LP solver, implement these behaviors first so the UI can give users actionable feedback.
+
+### 3.4 Model Structure (High-Level)
+
+The repo uses a classic assignment ILP:
+
+- Decision variables represent choosing a `(room_id, timeslot_id)` for each meeting `(offering_id, meeting_type)`.
+- Hard constraints enforce non-overlap for rooms/professors/sections, capacity, room type, locked room/timeslot, and adjacency/consecutive rules.
+- Soft constraints add penalties (e.g., professor preferred timeslots and custodian availability) rather than outright rejecting schedules.
+
+**Key helper data structures (generated before solving):**
+
+- Overlapping timeslot pairs: `_build_overlapping_timeslot_pairs(timeslots)`
+- Adjacent pairs and 3-slot triplets: `_build_adjacent_timeslot_pairs(...)`, `_build_consecutive_triplets(...)`
+
+### 3.5 Persisting Results + Validation
+
+After the solver finds a feasible/optimal assignment:
+
+1. Insert `generated_schedules` rows with:
+   - `solver_run_id = solver_run.solver_run_id`
+   - `timeslot_id` and also denormalized `day_of_week/start_time/end_time`
+   - `meeting_type` in `{lecture, lab}`
+   - `schedule_source = 'automated'`
+2. Run `ScheduleValidator(db)` to populate `schedule_violations` and compute totals.
+3. Update the `solver_run` record with totals and status.
+
+### 3.6 Infeasibility Diagnostics
+
+The repo includes heuristics to summarize “most constrained meetings” and provide best-effort infeasibility hints. When recreating, keep diagnostics even if your first model is simpler — the UI depends on clear failure messaging.
 
 ---
 
-## Part 4: ASP Solver (Clingo)
+## Part 4: ASP Solver (Clingo) — Dev C
+
+**Goal:** implement the ASP model and persist feasible schedules to the database.
+
+**Dependencies:** Same as LP, plus clingo executable available in the runtime.
 
 ### 4.1 Overview
 
 Answer Set Programming (ASP) using Clingo provides a declarative approach where the problem is encoded as logic rules and constraints.
 
-### 4.2 Facts Generation (Python → ASP)
+### 4.2 Source of Truth + Contract
 
-```python
-facts = []
+**Source of truth:**
 
-# Meetings
-for off in offerings:
-    prof_key = off.professor_id or (1_000_000 + off.offering_id)
-    students = off.expected_student_count or 0
-    section_key = section_to_key[off.section_id]
-    
-    if off.course.lecture_hours > 0:
-        facts.append(f"meeting({off.offering_id},lecture,{prof_key},{students},{section_key},0).")
-    if off.course.lab_hours > 0:
-        facts.append(f"meeting({off.offering_id},lab,{prof_key},{students},{section_key},0).")
+- ASP implementation: [backend/app/solvers/asp_solver.py](backend/app/solvers/asp_solver.py)
+- Shared utilities: [backend/app/solvers/shared.py](backend/app/solvers/shared.py)
+- Orchestration API: [backend/app/routers/scheduler.py](backend/app/routers/scheduler.py)
 
-# Rooms
-for room in rooms:
-    is_lab = 1 if room.is_lab else 0
-    facts.append(f"room({room.room_id},{room.capacity},{is_lab}).")
+The required public entry point is:
 
-# Timeslots
-for ts in timeslots:
-    facts.append(f'ts({ts.timeslot_id},"{ts.day_of_week}",{start_mins},{end_mins}).')
+- `run_asp_solver_from_db(db, academic_year, semester, solver_run, time_limit_seconds)`
 
-# Overlapping timeslots
-for t1, t2 in overlapping_pairs:
-    facts.append(f"overlap({t1},{t2}).")
+This module is designed to run via the **clingo CLI** (not the Python bindings). The solver locates clingo using `shutil.which("clingo")`.
 
-# Adjacent timeslots
-for t1, t2 in adjacent_pairs:
-    facts.append(f"adj({t1},{t2}).")
+### 4.3 Facts and Predicates (What the Repo Actually Emits)
 
-# Candidate rooms/timeslots per meeting
-for off_id, mtype in meeting_keys:
-    for room_id in candidate_rooms[off_id, mtype]:
-        facts.append(f"cand_room({off_id},{mtype},{room_id}).")
-    for ts_id in candidate_timeslots[off_id, mtype]:
-        facts.append(f"cand_time({off_id},{mtype},{ts_id}).")
-```
+The repo constructs ASP facts from DB rows. Key predicates include:
 
-### 4.3 ASP Program (Rules)
+- `meeting(offering_id, lecture|lab, professor_key, students, section_key, 0).`
+- `lab_slots(offering_id, n).` (lab meetings may consume multiple adjacent slots depending on duration)
+- `room(room_id, capacity, is_lab, has_custodian, custodian_start_minutes, custodian_end_minutes).`
+- `ts(timeslot_id, "Day", start_minutes, end_minutes, duration_minutes).`
+- `overlap(t1, t2).`, `adj(t1, t2).`, `triple(t1, t2, t3).`
+- `forbidden(prof_id, ts_id).`, `fixed(prof_id, ts_id).`, `pref(prof_id, ts_id).`
+- `allowed_ts(offering_id, meeting_type, ts_id).` (from `course_timeslots` constraints)
+- `locked_room(offering_id, meeting_type, room_id).`, `locked_ts(offering_id, meeting_type, ts_id).`
 
-```prolog
-% Generator: Choose exactly one room and timeslot for each meeting
-1 { choose_room(O,M,R) : cand_room(O,M,R) } 1 :- meeting(O,M,_,_,_,_).
-1 { choose_time(O,M,T) : cand_time(O,M,T) } 1 :- meeting(O,M,_,_,_,_).
+If you recreate the ASP solver, keep predicate naming stable; it’s the internal contract between fact generation and the ASP program string.
 
-% Derive assignment
-assign(O,M,T,R) :- choose_room(O,M,R), choose_time(O,M,T).
+### 4.4 Running Clingo + Handling Cancellation
 
-% HC2: No room double-booking
-:- assign(O1,M1,T,R), assign(O2,M2,T,R), O1 < O2.
+The repo supports cancellation by checking the DB for `solver_run.status != 'running'` while preparing and before/after clingo execution. If you add longer preprocessing, insert additional cancellation checks.
 
-% HC3: No professor double-booking
-:- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), 
-   assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.
+### 4.5 Persisting Results + Validation
 
-% HC7: No three consecutive classes for professor
-triple(T1,T2,T3) :- adj(T1,T2), adj(T2,T3).
-:- triple(T1,T2,T3), assign(O1,M1,T1,_), assign(O2,M2,T2,_), assign(O3,M3,T3,_),
-   meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), meeting(O3,M3,P,_,_,_).
+The ASP solver mirrors the LP post-processing pipeline:
 
-% HC9: No two consecutive lab meetings
-:- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_),
-   meeting(O1,lab,P,_,_,_), meeting(O2,lab,P,_,_,_), O1 != O2.
-
-% Soft constraints (weak constraints)
-:~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]
-
-#show assign/4.
-```
-
-### 4.4 Running Clingo
-
-```python
-import subprocess
-import json
-
-program = "\n".join(facts + rules)
-
-result = subprocess.run(
-    [sys.executable, "-m", "clingo", "--warn=none", "--outf=2", "--opt-mode=opt", "-"],
-    input=program,
-    text=True,
-    capture_output=True,
-    timeout=1200
-)
-
-data = json.loads(result.stdout)
-witnesses = data.get("Call", [{}])[0].get("Witnesses", [])
-
-if witnesses:
-    atoms = witnesses[-1].get("Value", [])
-    for atom in atoms:
-        match = re.match(r"assign\((\d+),(lecture|lab),(\d+),(\d+)\)", atom)
-        if match:
-            off_id, mtype, ts_id, room_id = match.groups()
-            # Create schedule entry
-```
+1. Parse clingo output into chosen assignments.
+2. Insert `generated_schedules` rows (with `solver_run_id`, `meeting_type`, `schedule_source='automated'`, and denormalized day/time fields from `timeslots`).
+3. Run `ScheduleValidator(db)` to write `schedule_violations` and compute totals.
+4. Update `solver_runs` totals + status.
 
 ---
 
 ## Docker Deployment
 
-### docker-compose.yml
+**Source of truth:** [docker-compose.yml](docker-compose.yml)
 
-```yaml
-services:
-  db:
-    image: mysql:8.0
-    environment:
-      MYSQL_ROOT_PASSWORD: password
-      MYSQL_DATABASE: scheduling_system
-    ports:
-      - "3307:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+Key details to preserve when recreating:
 
-  backend:
-    build: ./backend
-    environment:
-      DB_HOST: db
-      DB_PORT: "3306"
-      DB_PASSWORD: password
-    ports:
-      - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-
-  frontend:
-    build: ./frontend
-    environment:
-      VITE_API_BASE_URL: http://localhost:8000/api
-    ports:
-      - "5173:5173"
-
-volumes:
-  mysql_data:
-```
+- DB initialization mounts [database/schema.sql](database/schema.sql) into `/docker-entrypoint-initdb.d/01-schema.sql`.
+- Backend uses `UPLOAD_DIRECTORY=/data/uploads` and mounts a named volume for uploads.
+- Frontend embeds `VITE_API_BASE_URL` into the built JS.
+- There is a `seed` service profile (`--profile seed`) that runs `seed_cpe_ece_sample.py --purge`.
 
 ---
 
 ## Constraint Reference
 
-| Code | Type | Description |
-|------|------|-------------|
-| HC1 | Hard | Each meeting must be scheduled exactly once |
-| HC2 | Hard | Room cannot be double-booked |
-| HC3 | Hard | Professor cannot be double-booked |
-| HC4 | Hard | Room capacity must accommodate students |
-| HC5 | Hard | Lab meetings require lab rooms |
-| HC7 | Hard | No three consecutive classes for professor |
-| HC8 | Hard | No three consecutive classes for section |
-| HC9 | Hard | No two consecutive lab meetings |
-| HC18 | Hard | Section cannot have overlapping classes |
-| SC1 | Soft | Professor preferred timeslots |
-| SC3 | Soft | Custodian availability |
+**Source of truth:** [backend/ensure_violation_rules.py](backend/ensure_violation_rules.py)
+
+The canonical HC*/SC* list (and legacy HR*/SR* compatibility codes) is maintained in `REQUIRED_RULES`. The backend also upserts these rules automatically on startup so validators can always resolve rule codes.
 
 ---
 
@@ -803,8 +571,8 @@ volumes:
 
 This tutorial covered:
 
-1. **Backend**: FastAPI + SQLAlchemy + Pydantic with 17-table schema
-2. **Frontend**: React + Vite + TailwindCSS with type-safe API client
+1. **Backend**: FastAPI + SQLAlchemy + Pydantic with 18-table schema
+2. **Frontend**: React + Vite + TailwindCSS with a mapping layer (`endpoints.ts`) that normalizes backend responses
 3. **LP Solver**: PuLP/CBC for integer linear programming approach
 4. **ASP Solver**: Clingo for declarative logic programming approach
 
