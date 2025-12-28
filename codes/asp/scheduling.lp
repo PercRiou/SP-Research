@@ -153,6 +153,7 @@ room_can_fit(R, C) :-
 #include "constraints/hard/hc15.lp".
 #include "constraints/hard/hc16.lp".
 #include "constraints/hard/hc17.lp".
+#include "constraints/hard/hc18.lp".
 
 #include "constraints/soft/sc1.lp".
 #include "constraints/soft/sc2.lp".

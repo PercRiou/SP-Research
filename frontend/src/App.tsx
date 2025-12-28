@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
+import Toast from './components/Toast'
 import Dashboard from './pages/Dashboard'
 import Departments from './pages/Departments'
 import Professors from './pages/Professors'
@@ -18,6 +19,7 @@ import CourseTimeslots from './pages/CourseTimeslots'
 function App() {
   return (
     <Router>
+      <Toast />
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<Dashboard />} />

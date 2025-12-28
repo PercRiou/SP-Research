@@ -47,7 +47,7 @@ REQUIRED_RULES = [
             "description": "Back-to-back classes are allowed; this rule is kept for compatibility and is not penalized by default."
         },
     {"rule_code": "SC1", "rule_name": "Professor Preferred Timeslots", "constraint_type": "soft", "penalty_points": 10, "description": "The preferred timeslots of professors should be respected."},
-    {"rule_code": "SC2", "rule_name": "Units Cap (9 units)", "constraint_type": "soft", "penalty_points": 15, "description": "Professors should not exceed a total of 9 teaching units per semester."},
+    {"rule_code": "SC2", "rule_name": "Units Cap", "constraint_type": "soft", "penalty_points": 15, "description": "Professors should not exceed their maximum teaching units per semester (default 27)."},
     {"rule_code": "SC3", "rule_name": "Custodian Availability", "constraint_type": "soft", "penalty_points": 10, "description": "Custodian availability should be respected but may allow exceptions."},
 
     # Backward-compatible legacy codes (kept so old data doesn't break)

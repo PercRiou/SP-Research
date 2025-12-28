@@ -907,8 +907,14 @@ class ScheduleValidator:
                 if a.end_time == b.start_time and a.meeting_type == "lab" and b.meeting_type == "lab":
                     _add_consecutive_lab_violations("section_id", str(section), day, a, b)
 
-        # SC2: professor should not exceed 9 teaching units per semester
-        max_units = 9
+        # SC2: professor should not exceed their max_teaching_units per semester
+        # Gather professor max_teaching_units from database
+        prof_ids_in_run = {off.professor_id for off in offering_rows if off.professor_id is not None}
+        professors_by_id: Dict[int, Professor] = {}
+        if prof_ids_in_run:
+            profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids_in_run)).all()
+            professors_by_id = {p.professor_id: p for p in profs}
+
         # total units per professor based on distinct offerings
         by_prof_offs: Dict[int, set[int]] = {}
         for s in schedules:
@@ -926,6 +932,10 @@ class ScheduleValidator:
                 if not off or not off.course:
                     continue
                 total_units += int(getattr(off.course, "units", 0) or 0)
+
+            # Use professor's max_teaching_units (default 27 if not set)
+            prof = professors_by_id.get(prof_id)
+            max_units = int(getattr(prof, "max_teaching_units", 27) or 27) if prof else 27
 
             if total_units <= max_units:
                 continue

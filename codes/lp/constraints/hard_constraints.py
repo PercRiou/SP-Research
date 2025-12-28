@@ -244,4 +244,78 @@ def add_hard_constraints(model, x, courses, professors, rooms, timeslots):
                 f"HC16_course_{c['id']}_locked_time"
             )
     
+    # HC6: Duration validation - scheduled duration must match course requirements
+    print("Adding HC6: Duration validation...")
+    for c in courses:
+        required_duration = c.get('duration', None)
+        if required_duration is not None and required_duration > 0:
+            for t in timeslots:
+                t_duration = t.get('duration', 0)
+                # If timeslot duration doesn't match, forbid assignment
+                if t_duration > 0 and t_duration != required_duration:
+                    model += (
+                        lp.lpSum(x[(c['id'], p['id'], r['id'], t['id'])]
+                                 for p in professors
+                                 for r in rooms) == 0,
+                        f"HC6_duration_{c['id']}_{t['id']}"
+                    )
+    
+    # HC17: Day pairing constraint - classes follow MW/TTh/FriSat patterns
+    print("Adding HC17: Day pairing patterns...")
+    # Build day-pair groups
+    day_pairs = {
+        'MW': ['Monday', 'Wednesday'],
+        'TTh': ['Tuesday', 'Thursday'],
+        'FriSat': ['Friday', 'Saturday'],
+    }
+    
+    # Group timeslots by (start_time, end_time) and day pattern
+    time_to_pattern_slots = {}
+    for t in timeslots:
+        day = t.get('day_of_week', t.get('day', ''))
+        start = t.get('start_time', '')
+        end = t.get('end_time', '')
+        key = (start, end)
+        time_to_pattern_slots.setdefault(key, {}).setdefault(day, []).append(t['id'])
+    
+    # For courses that should follow day pairings, encourage paired assignments
+    # This is enforced as a soft preference through the day_pairing attribute
+    for c in courses:
+        if c.get('day_pairing'):
+            pattern = c['day_pairing']
+            if pattern in day_pairs:
+                allowed_days = day_pairs[pattern]
+                for t in timeslots:
+                    day = t.get('day_of_week', t.get('day', ''))
+                    if day not in allowed_days:
+                        # Forbid assignment to non-pattern days
+                        model += (
+                            lp.lpSum(x[(c['id'], p['id'], r['id'], t['id'])]
+                                     for p in professors
+                                     for r in rooms) == 0,
+                            f"HC17_pairing_{c['id']}_{t['id']}"
+                        )
+    
+    # HC18: Section/Student group overlap constraint
+    print("Adding HC18: Section overlap prevention...")
+    # Group courses by section
+    section_to_courses = {}
+    for c in courses:
+        section = c.get('section', c.get('section_id'))
+        if section:
+            section_to_courses.setdefault(section, []).append(c)
+    
+    # For each section with multiple courses, prevent overlapping timeslots
+    for section, section_courses in section_to_courses.items():
+        if len(section_courses) > 1:
+            for t in timeslots:
+                # At most one course from this section can be assigned to this timeslot
+                model += (
+                    lp.lpSum(x[(c['id'], p['id'], r['id'], t['id'])]
+                             for c in section_courses
+                             for p in professors
+                             for r in rooms) <= 1,
+                    f"HC18_section_{section}_time_{t['id']}"
+                )
+    
     print(f"✓ Hard constraints added (total: {len(model.constraints)})")

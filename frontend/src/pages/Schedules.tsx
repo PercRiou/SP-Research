@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw, ChevronDown, ChevronRight, Trash2, Building2, GraduationCap, FileText } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
+import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
 import {
 	courseAPI,
@@ -162,6 +163,23 @@ export default function Schedules() {
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [runOptions.length])
+
+	useEffect(() => {
+		// Keep the delete dropdown aligned with what the user is viewing.
+		// This fixes cases where "Bulk Delete" targets a different run than the current filter.
+		if (scheduleFilter === 'latest') {
+			setDeleteScope('run:latest')
+			return
+		}
+		if (scheduleFilter === 'all') {
+			setDeleteScope('all_generated')
+			return
+		}
+		const runId = Number(scheduleFilter)
+		if (Number.isFinite(runId)) {
+			setDeleteScope(`run:${runId}`)
+		}
+	}, [scheduleFilter])
 
 	const filteredRawSchedules = useMemo(() => {
 		if (scheduleFilter === 'all') return rawSchedules
@@ -508,7 +526,7 @@ export default function Schedules() {
 			setIsLoading(true)
 			const res = await scheduleAPI.deleteGenerated(params)
 			await loadSchedules()
-			addToast(`Deleted ${res?.deleted ?? 0} schedule(s).`)
+			addNotification('success', `Deleted ${res?.deleted ?? 0} schedule(s).`)
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
 			setError(message)
@@ -517,12 +535,7 @@ export default function Schedules() {
 		}
 	}
 
-	const addToast = (message: string) => {
-		// Reuse existing error UI; keep it minimal.
-		// This app currently doesn't have a global toast system on this page.
-		// Using window.alert keeps UX simple and consistent with existing confirms.
-		window.alert(message)
-	}
+	const { addNotification } = useUIStore()
 
 	const downloadExcel = async () => {
 		try {
@@ -530,33 +543,41 @@ export default function Schedules() {
 			setIsLoading(true)
 
 			const params: any = {}
+			let label = 'all'
+
 			if (exportScope === 'all') {
-				// no filters
+				// no filters – export everything
 			} else if (exportScope === 'manual') {
 				params.schedule_source = 'manual'
+				label = 'manual'
 			} else if (exportScope === 'generated') {
 				params.schedule_source = 'automated'
+				label = 'generated'
 			} else if (exportScope === 'run:latest') {
 				const latest = runOptions[0]
 				if (!latest?.id) {
-					setError('No solver runs available to target latest run.')
+					setError('No solver runs available to export.')
+					setIsLoading(false)
 					return
 				}
 				params.solver_run_id = latest.id
+				label = `run-${latest.id}`
 			} else if (exportScope.startsWith('run:')) {
 				const runId = Number(exportScope.slice('run:'.length))
 				if (!Number.isFinite(runId)) {
 					setError('Invalid run selected for export.')
+					setIsLoading(false)
 					return
 				}
 				params.solver_run_id = runId
+				label = `run-${runId}`
 			}
 
 			const { blob, filename } = await scheduleAPI.exportExcel(params)
 			const url = window.URL.createObjectURL(blob)
 			const a = document.createElement('a')
 			a.href = url
-			a.download = filename || 'schedules.xlsx'
+			a.download = filename || `schedules_${label}.xlsx`
 			document.body.appendChild(a)
 			a.click()
 			a.remove()
@@ -573,12 +594,16 @@ export default function Schedules() {
 		<div className="space-y-6">
 			{/* Header Card with Filter and Refresh */}
 			<div className="card">
-				<div className="flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
+				<div className="flex flex-col gap-4">
+					{/* Title row */}
 					<div className="flex items-center gap-2">
 						<span className="text-2xl">📅</span>
 						<h2 className="text-xl font-bold">View Schedules</h2>
 					</div>
-					<div className="flex items-center gap-3">
+
+					{/* Controls – wrap nicely */}
+					<div className="flex flex-wrap items-center gap-3">
+						{/* View toggle */}
 						<div className="inline-flex rounded-lg border border-gray-300 overflow-hidden">
 							<button
 								type="button"
@@ -595,12 +620,14 @@ export default function Schedules() {
 								Calendar
 							</button>
 						</div>
+
+						{/* Filter dropdown */}
 						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700">Filter:</label>
+							<label className="text-sm text-gray-700 whitespace-nowrap">Filter:</label>
 							<select
 								value={scheduleFilter}
 								onChange={(e) => setScheduleFilter(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
 								<option value="latest">Latest Run</option>
 								<option value="all">All Schedules</option>
@@ -612,28 +639,28 @@ export default function Schedules() {
 								))}
 							</select>
 						</div>
+
+						{/* Refresh button */}
+						<button
+							type="button"
+							onClick={() => void loadAll()}
+							disabled={isLoading}
+							className="btn btn-secondary flex items-center gap-2"
+						>
+							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
+							Refresh
+						</button>
+					</div>
+
+					{/* Export & Delete row */}
+					<div className="flex flex-wrap items-center gap-3 pt-3 border-t border-gray-200">
+						{/* Export scope dropdown + button */}
 						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700">Delete:</label>
-							<select
-								value={deleteScope}
-								onChange={(e) => setDeleteScope(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
-							>
-								<option value="run:latest">Generated (Latest Run)</option>
-								{runOptions.map((r: any) => (
-									<option key={`del-${r.id}`} value={`run:${r.id}`}>
-										Generated (Run #{r.id})
-									</option>
-								))}
-								<option value="all_generated">Generated (All)</option>
-							</select>
-						</div>
-						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700">Export:</label>
+							<label className="text-sm text-gray-700 whitespace-nowrap">Export:</label>
 							<select
 								value={exportScope}
 								onChange={(e) => setExportScope(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
 								<option value="run:latest">Latest Run</option>
 								{runOptions.map((r: any) => (
@@ -645,28 +672,42 @@ export default function Schedules() {
 								<option value="manual">Manual (All)</option>
 								<option value="all">All Schedules</option>
 							</select>
+							<button
+								type="button"
+								onClick={() => void downloadExcel()}
+								disabled={isLoading}
+								className="btn btn-secondary"
+							>
+								Download Excel
+							</button>
 						</div>
-						<button
-							type="button"
-							onClick={() => void loadAll()}
-							disabled={isLoading}
-							className="btn btn-secondary flex items-center gap-2"
-						>
-							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-							Refresh
-						</button>
-						<button type="button" onClick={() => void downloadExcel()} disabled={isLoading} className="btn btn-secondary">
-							Download Excel
-						</button>
-						<button
-							type="button"
-							onClick={() => void bulkDeleteGenerated()}
-							disabled={isLoading}
-							className="btn btn-secondary text-red-600 hover:bg-red-50"
-							title="Bulk delete generated (automated) schedules"
-						>
-							Bulk Delete Generated
-						</button>
+
+						{/* Delete scope dropdown + button */}
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700 whitespace-nowrap">Delete:</label>
+							<select
+								value={deleteScope}
+								onChange={(e) => setDeleteScope(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
+							>
+								<option value="run:latest">Generated (Latest Run)</option>
+								{runOptions.map((r: any) => (
+									<option key={`del-${r.id}`} value={`run:${r.id}`}>
+										Generated (Run #{r.id})
+									</option>
+								))}
+								<option value="all_generated">Generated (All)</option>
+							</select>
+							<button
+								type="button"
+								onClick={() => void bulkDeleteGenerated()}
+								disabled={isLoading}
+								className="btn btn-secondary text-red-600 hover:bg-red-50"
+								title="Bulk delete generated (automated) schedules"
+							>
+								Bulk Delete
+							</button>
+						</div>
 					</div>
 				</div>
 			</div>

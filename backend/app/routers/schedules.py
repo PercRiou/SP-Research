@@ -46,6 +46,195 @@ def list_schedules(
     schedules = query.offset(skip).limit(limit).all()
     return schedules
 
+
+# ============================================================================
+# GENERATED_SCHEDULES - BULK DELETE & EXPORT
+#
+# NOTE: These must be declared BEFORE the dynamic "/{schedule_id}" route.
+# Otherwise, requests like "/schedules/export/excel" can be captured by the
+# schedule_id path parameter and return a 422.
+# ============================================================================
+
+
+@router.delete("/generated")
+def bulk_delete_generated_schedules(
+    solver_run_id: Optional[int] = Query(None),
+    academic_year: Optional[int] = Query(None),
+    semester: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Bulk delete generated (automated) schedules.
+
+    - If solver_run_id is provided: deletes only schedules from that run.
+    - If academic_year/semester are provided: deletes only schedules for that term.
+    - Manual schedules are never deleted by this endpoint.
+    """
+
+    id_query = db.query(models.GeneratedSchedule.schedule_id).filter(
+        models.GeneratedSchedule.schedule_source == "automated"
+    )
+
+    if solver_run_id is not None:
+        id_query = id_query.filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
+
+    if academic_year is not None or semester is not None:
+        id_query = id_query.join(models.CourseOffering)
+        if academic_year is not None:
+            id_query = id_query.filter(models.CourseOffering.academic_year == academic_year)
+        if semester is not None:
+            id_query = id_query.filter(models.CourseOffering.semester == semester)
+
+    schedule_ids = [row[0] for row in id_query.all()]
+    if not schedule_ids:
+        return {"deleted": 0}
+
+    deleted = (
+        db.query(models.GeneratedSchedule)
+        .filter(models.GeneratedSchedule.schedule_id.in_(schedule_ids))
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"deleted": int(deleted or 0)}
+
+
+@router.get("/export/excel")
+def export_schedules_excel(
+    solver_run_id: Optional[int] = Query(None),
+    academic_year: Optional[int] = Query(None),
+    semester: Optional[int] = Query(None),
+    schedule_source: Optional[str] = Query(None, description="'automated' or 'manual'"),
+    db: Session = Depends(get_db),
+):
+    """Export schedules to an Excel (.xlsx) file.
+
+    By default, exports all schedules. Provide filters to narrow the export.
+    """
+
+    query = db.query(models.GeneratedSchedule)
+
+    if schedule_source:
+        query = query.filter(models.GeneratedSchedule.schedule_source == schedule_source)
+
+    if solver_run_id is not None:
+        query = query.filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
+
+    if academic_year is not None or semester is not None:
+        query = query.join(models.CourseOffering)
+        if academic_year is not None:
+            query = query.filter(models.CourseOffering.academic_year == academic_year)
+        if semester is not None:
+            query = query.filter(models.CourseOffering.semester == semester)
+
+    schedules = query.all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Schedules"
+
+    headers = [
+        "Schedule ID",
+        "Solver Run ID",
+        "Source",
+        "Course Code",
+        "Course Name",
+        "Section",
+        "Professor",
+        "Room",
+        "Day",
+        "Start",
+        "End",
+        "Type",
+    ]
+    ws.append(headers)
+
+    day_order = {
+        "Monday": 1,
+        "Tuesday": 2,
+        "Wednesday": 3,
+        "Thursday": 4,
+        "Friday": 5,
+        "Saturday": 6,
+        "Sunday": 7,
+    }
+
+    def _fmt_time(t) -> str:
+        try:
+            return t.strftime("%H:%M")
+        except Exception:
+            return str(t)
+
+    def _fmt_professor(off: models.CourseOffering) -> str:
+        prof = getattr(off, "professor", None)
+        if not prof:
+            return ""
+        first = (getattr(prof, "first_name", "") or "").strip()
+        last = (getattr(prof, "last_name", "") or "").strip()
+        return (first + " " + last).strip()
+
+    # Sort for readability
+    schedules_sorted = sorted(
+        schedules,
+        key=lambda s: (
+            int(day_order.get(str(s.day_of_week), 99)),
+            getattr(s, "start_time", None),
+            getattr(s, "end_time", None),
+            int(getattr(s, "solver_run_id", 0) or 0),
+            int(getattr(s, "offering_id", 0) or 0),
+        ),
+    )
+
+    for s in schedules_sorted:
+        off = getattr(s, "offering", None)
+        course = getattr(off, "course", None) if off else None
+        room = getattr(s, "room", None)
+
+        ws.append(
+            [
+                int(s.schedule_id),
+                int(s.solver_run_id) if s.solver_run_id is not None else "",
+                str(s.schedule_source),
+                (getattr(course, "course_code", "") or "") if course else "",
+                (getattr(course, "course_name", "") or "") if course else "",
+                (getattr(off, "section_id", "") or "") if off else "",
+                _fmt_professor(off) if off else "",
+                (getattr(room, "room_code", "") or "") if room else "",
+                str(s.day_of_week),
+                _fmt_time(s.start_time),
+                _fmt_time(s.end_time),
+                str(s.meeting_type),
+            ]
+        )
+
+    # Basic column sizing
+    for col_idx, header in enumerate(headers, start=1):
+        max_len = len(header)
+        for cell in ws.iter_cols(min_col=col_idx, max_col=col_idx, min_row=2, values_only=True):
+            for v in cell:
+                if v is None:
+                    continue
+                max_len = max(max_len, len(str(v)))
+        ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = min(max_len + 2, 50)
+
+    bio = BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+
+    parts: list[str] = ["schedules"]
+    if schedule_source:
+        parts.append(schedule_source)
+    if solver_run_id is not None:
+        parts.append(f"run-{solver_run_id}")
+    if academic_year is not None and semester is not None:
+        parts.append(f"AY{academic_year}-S{semester}")
+
+    filename = "_".join(parts) + ".xlsx"
+    headers_resp = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    return StreamingResponse(
+        bio,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers_resp,
+    )
+
 @router.get("/{schedule_id}", response_model=schemas.GeneratedScheduleResponse)
 def get_schedule(schedule_id: int, db: Session = Depends(get_db)):
     """Get a specific schedule entry"""
@@ -153,185 +342,6 @@ def get_course_schedule(
     query = db.query(models.GeneratedSchedule).join(
         models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id
     ).filter(models.CourseOffering.course_id == course_id)
-    
-
-    @router.delete("/generated")
-    def bulk_delete_generated_schedules(
-        solver_run_id: Optional[int] = Query(None),
-        academic_year: Optional[int] = Query(None),
-        semester: Optional[int] = Query(None),
-        db: Session = Depends(get_db),
-    ):
-        """Bulk delete generated (automated) schedules.
-
-        - If solver_run_id is provided: deletes only schedules from that run.
-        - If academic_year/semester are provided: deletes only schedules for that term.
-        - Manual schedules are never deleted by this endpoint.
-        """
-
-        id_query = db.query(models.GeneratedSchedule.schedule_id).filter(
-            models.GeneratedSchedule.schedule_source == "automated"
-        )
-
-        if solver_run_id is not None:
-            id_query = id_query.filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
-
-        if academic_year is not None or semester is not None:
-            id_query = id_query.join(models.CourseOffering)
-            if academic_year is not None:
-                id_query = id_query.filter(models.CourseOffering.academic_year == academic_year)
-            if semester is not None:
-                id_query = id_query.filter(models.CourseOffering.semester == semester)
-
-        schedule_ids = [row[0] for row in id_query.all()]
-        if not schedule_ids:
-            return {"deleted": 0}
-
-        deleted = (
-            db.query(models.GeneratedSchedule)
-            .filter(models.GeneratedSchedule.schedule_id.in_(schedule_ids))
-            .delete(synchronize_session=False)
-        )
-        db.commit()
-        return {"deleted": int(deleted or 0)}
-
-    @router.get("/export/excel")
-    def export_schedules_excel(
-        solver_run_id: Optional[int] = Query(None),
-        academic_year: Optional[int] = Query(None),
-        semester: Optional[int] = Query(None),
-        schedule_source: Optional[str] = Query(None, description="'automated' or 'manual'"),
-        db: Session = Depends(get_db),
-    ):
-        """Export schedules to an Excel (.xlsx) file.
-
-        By default, exports all schedules. Provide filters to narrow the export.
-        """
-
-        query = db.query(models.GeneratedSchedule)
-
-        if schedule_source:
-            query = query.filter(models.GeneratedSchedule.schedule_source == schedule_source)
-
-        if solver_run_id is not None:
-            query = query.filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
-
-        if academic_year is not None or semester is not None:
-            query = query.join(models.CourseOffering)
-            if academic_year is not None:
-                query = query.filter(models.CourseOffering.academic_year == academic_year)
-            if semester is not None:
-                query = query.filter(models.CourseOffering.semester == semester)
-
-        schedules = query.all()
-
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Schedules"
-
-        headers = [
-            "Schedule ID",
-            "Solver Run ID",
-            "Source",
-            "Course Code",
-            "Course Name",
-            "Section",
-            "Professor",
-            "Room",
-            "Day",
-            "Start",
-            "End",
-            "Type",
-        ]
-        ws.append(headers)
-
-        day_order = {
-            "Monday": 1,
-            "Tuesday": 2,
-            "Wednesday": 3,
-            "Thursday": 4,
-            "Friday": 5,
-            "Saturday": 6,
-            "Sunday": 7,
-        }
-
-        def _fmt_time(t) -> str:
-            try:
-                return t.strftime("%H:%M")
-            except Exception:
-                return str(t)
-
-        def _fmt_professor(off: models.CourseOffering) -> str:
-            prof = getattr(off, "professor", None)
-            if not prof:
-                return ""
-            first = (getattr(prof, "first_name", "") or "").strip()
-            last = (getattr(prof, "last_name", "") or "").strip()
-            return (first + " " + last).strip()
-
-        # Sort for readability
-        schedules_sorted = sorted(
-            schedules,
-            key=lambda s: (
-                int(day_order.get(str(s.day_of_week), 99)),
-                getattr(s, "start_time", None),
-                getattr(s, "end_time", None),
-                int(getattr(s, "solver_run_id", 0) or 0),
-                int(getattr(s, "offering_id", 0) or 0),
-            ),
-        )
-
-        for s in schedules_sorted:
-            off = getattr(s, "offering", None)
-            course = getattr(off, "course", None) if off else None
-            room = getattr(s, "room", None)
-
-            ws.append(
-                [
-                    int(s.schedule_id),
-                    int(s.solver_run_id) if s.solver_run_id is not None else "",
-                    str(s.schedule_source),
-                    (getattr(course, "course_code", "") or "") if course else "",
-                    (getattr(course, "course_name", "") or "") if course else "",
-                    (getattr(off, "section_id", "") or "") if off else "",
-                    _fmt_professor(off) if off else "",
-                    (getattr(room, "room_code", "") or "") if room else "",
-                    str(s.day_of_week),
-                    _fmt_time(s.start_time),
-                    _fmt_time(s.end_time),
-                    str(s.meeting_type),
-                ]
-            )
-
-        # Basic column sizing
-        for col_idx, header in enumerate(headers, start=1):
-            max_len = len(header)
-            for cell in ws.iter_cols(min_col=col_idx, max_col=col_idx, min_row=2, values_only=True):
-                for v in cell:
-                    if v is None:
-                        continue
-                    max_len = max(max_len, len(str(v)))
-            ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = min(max_len + 2, 50)
-
-        bio = BytesIO()
-        wb.save(bio)
-        bio.seek(0)
-
-        parts: list[str] = ["schedules"]
-        if schedule_source:
-            parts.append(schedule_source)
-        if solver_run_id is not None:
-            parts.append(f"run-{solver_run_id}")
-        if academic_year is not None and semester is not None:
-            parts.append(f"AY{academic_year}-S{semester}")
-
-        filename = "_".join(parts) + ".xlsx"
-        headers_resp = {"Content-Disposition": f'attachment; filename="{filename}"'}
-        return StreamingResponse(
-            bio,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers=headers_resp,
-        )
     if academic_year is not None:
         query = query.filter(models.CourseOffering.academic_year == academic_year)
     

@@ -24,7 +24,7 @@ type DepartmentGroup = {
   total_courses: number
 }
 
-const PREFERRED_DEPARTMENT_ORDER = ['cpe/ece', 'ce/archi', 'natschi', 'math']
+const PREFERRED_DEPARTMENT_ORDER = ['cpe', 'ece', 'cpe/ece', 'ce/archi', 'natschi', 'math']
 
 function normalizeDeptCode(value: string): string {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, '')
@@ -39,7 +39,7 @@ function departmentOrderIndex(deptCode: string): number {
 export default function Courses() {
   const [courses, setCourses] = useState<CourseRow[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
-  const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string>>({})
+  const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string[]>>({})
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -86,25 +86,29 @@ export default function Courses() {
       setDepartments(deptList)
 
       // For each department, get its courses to build the mapping
-      const deptCourseMap: Record<number, string> = {}
-
+      const deptCourseMap: Record<number, string[]> = {}
       await Promise.all(
         deptList.map(async (dept) => {
           try {
             const deptCourses = await departmentAPI.getCourses(dept.id)
             const deptCourseList = normalizeList(deptCourses)
+
             for (const dc of deptCourseList) {
               const courseId = dc.course_id ?? dc.id
               if (courseId) {
-                deptCourseMap[courseId] = dept.id
+                if (!deptCourseMap[courseId]) {
+                  deptCourseMap[courseId] = []
+                }
+                if (!deptCourseMap[courseId].includes(dept.id)) {
+                  deptCourseMap[courseId].push(dept.id)
+                }
               }
             }
-          } catch {
-            // Department may not have courses endpoint
+          } catch (e: any) {
+            // Ignore per-department mapping failures; other departments may still load.
           }
         })
       )
-
       setCourseDeptMap(deptCourseMap)
       setCourses(courseList)
     } catch (err: any) {
@@ -124,13 +128,24 @@ export default function Courses() {
     const unknownDeptKey = '__unknown__'
 
     for (const course of courses) {
-      const deptId = courseDeptMap[course.id] ?? unknownDeptKey
+      const deptIds = courseDeptMap[course.id] ?? []
       const yearLevel = course.year_level ?? null
 
-      if (!deptBuckets.has(deptId)) deptBuckets.set(deptId, new Map())
-      const yearBuckets = deptBuckets.get(deptId)!
-      if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
-      yearBuckets.get(yearLevel)!.push(course)
+      // If course has no departments, put in unknown bucket
+      if (deptIds.length === 0) {
+        if (!deptBuckets.has(unknownDeptKey)) deptBuckets.set(unknownDeptKey, new Map())
+        const yearBuckets = deptBuckets.get(unknownDeptKey)!
+        if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
+        yearBuckets.get(yearLevel)!.push(course)
+      } else {
+        // Add course to each department it belongs to
+        for (const deptId of deptIds) {
+          if (!deptBuckets.has(deptId)) deptBuckets.set(deptId, new Map())
+          const yearBuckets = deptBuckets.get(deptId)!
+          if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
+          yearBuckets.get(yearLevel)!.push(course)
+        }
+      }
     }
 
     const groups: DepartmentGroup[] = []
@@ -209,7 +224,7 @@ export default function Courses() {
     setFormValues({
       course_code: course.course_code,
       course_name: course.course_name,
-      department_id: courseDeptMap[course.id] ?? '',
+      department_id: (courseDeptMap[course.id] ?? [])[0] ?? '',
       year_level: course.year_level,
       is_lab: course.is_lab,
       units: (course as any).units ?? 3,
@@ -264,7 +279,7 @@ export default function Courses() {
         updatedRows.map(async (r) => {
           const courseId = Number(r.id)
           const nextDeptId = String(r.department_id || '')
-          const currentDeptId = String(courseDeptMap[courseId] || '')
+          const currentDeptId = String((courseDeptMap[courseId] ?? [])[0] || '')
 
           const res = await courseAPI.update(courseId, {
             course_code: r.course_code,
@@ -317,7 +332,7 @@ export default function Courses() {
         const updated = await courseAPI.update(editingId, payload)
         setCourses(courses.map((c) => (c.id === editingId ? updated : c)))
 
-        const currentDeptId = String(courseDeptMap[editingId] || '')
+        const currentDeptId = String((courseDeptMap[editingId] ?? [])[0] || '')
         if (nextDeptId !== currentDeptId) {
           if (currentDeptId) {
             await courseAPI.unassignFromDepartment(editingId, currentDeptId)
@@ -369,7 +384,7 @@ export default function Courses() {
     const selected = courses.filter((c) => bulkIds.includes(c.id))
     return selected.map((c) => ({
       ...c,
-      department_id: courseDeptMap[c.id] ?? '',
+      department_id: (courseDeptMap[c.id] ?? [])[0] ?? '',
     }))
   }, [bulkIds, courses, courseDeptMap])
 
@@ -378,6 +393,7 @@ export default function Courses() {
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>
       )}
+
 
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold">📚 Courses</h2>
