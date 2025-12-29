@@ -1,0 +1,2042 @@
+[
+  {
+    "course_id": 1,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 1,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 2,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 3,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 4,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 5,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 6,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 15,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 16,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 17,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 18,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 19,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 20,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 21,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 30,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 31,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 32,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 33,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 34,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 35,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 36,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 37,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 47,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 48,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 49,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 50,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 51,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 52,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 53,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 54,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 38,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 39,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 2,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 3,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 29,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 30,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 11,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 12,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 20,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 60,
+    "timeslot_id": 21,
+    "meeting_type": "lecture",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 41,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 42,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 5,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 6,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 32,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 33,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 14,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 15,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 23,
+    "meeting_type": "lab",
+    "is_required": false
+  },
+  {
+    "course_id": 61,
+    "timeslot_id": 24,
+    "meeting_type": "lab",
+    "is_required": false
+  }
+]

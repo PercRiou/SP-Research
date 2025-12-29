@@ -1,5 +1,5 @@
 -- ============================================================================
--- Scheduling System: MySQL Database Schema (17 Tables)
+-- Scheduling System: MySQL Database Schema (18 Tables)
 -- ============================================================================
 -- All master/structural data is pre-populated via SQL scripts or admin tooling.
 -- CSV/Excel upload is only for manual schedule validation, not data entry.
@@ -346,6 +346,20 @@ CREATE TABLE IF NOT EXISTS schedule_violations (
   INDEX idx_schedule (schedule_id),
   INDEX idx_rule (rule_id),
   INDEX idx_detected_at (detected_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
+-- 18. UNMATCHED_SOLVER_ENTRIES
+-- ============================================================================
+-- Tracks solver output items that could not be matched to database entities
+CREATE TABLE IF NOT EXISTS unmatched_solver_entries (
+  entry_id INT AUTO_INCREMENT PRIMARY KEY,
+  solver_run_id INT NOT NULL,
+  raw_data TEXT NOT NULL,
+  reason VARCHAR(255) NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (solver_run_id) REFERENCES solver_runs(solver_run_id) ON DELETE CASCADE,
+  INDEX idx_solver_run (solver_run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

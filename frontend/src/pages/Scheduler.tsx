@@ -38,12 +38,18 @@ export default function Scheduler() {
   const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
   const [semester, setSemester] = useState(1)
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
+  const [timeLimitSeconds, setTimeLimitSeconds] = useState(1200)
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
   const [schedulesError, setSchedulesError] = useState<string | null>(null)
 
   const [actionScope, setActionScope] = useState<'run' | 'term' | 'all'>('run')
+
+  // Violations modal state
+  const [showViolationsModal, setShowViolationsModal] = useState(false)
+  const [violationsData, setViolationsData] = useState<any>(null)
+  const [violationsLoading, setViolationsLoading] = useState(false)
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -205,7 +211,7 @@ export default function Scheduler() {
     try {
       setIsLoading(true)
       setError(null)
-      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType)
+      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType, timeLimitSeconds)
       addRun(newRun)
       setCurrentRun(newRun)
       setSelectedRun(newRun.id)
@@ -225,6 +231,21 @@ export default function Scheduler() {
       addNotification('error', message)
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const handleShowViolations = async (runId: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation()
+    try {
+      setViolationsLoading(true)
+      const data = await schedulerAPI.getViolations(runId)
+      setViolationsData(data)
+      setShowViolationsModal(true)
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load violations'
+      addNotification('error', message)
+    } finally {
+      setViolationsLoading(false)
     }
   }
 
@@ -251,21 +272,16 @@ export default function Scheduler() {
         addNotification('error', 'Select a run first.')
         return
       }
-
-      const selected = runs.find((r) => r.id === selectedRun) || currentRun
       const params: any = {}
       let label = 'all generated schedules'
       if (actionScope === 'run') {
         params.solver_run_id = selectedRun
         label = `generated schedules for Run #${selectedRun}`
       } else if (actionScope === 'term') {
-        if (!selected) {
-          addNotification('error', 'Select a run first to infer term.')
-          return
-        }
-        params.academic_year = selected.academic_year
-        params.semester = selected.semester
-        label = `generated schedules for AY ${selected.academic_year}-${selected.academic_year + 1} / Sem ${selected.semester}`
+        // Use the currently selected AY/Sem controls on this page.
+        params.academic_year = academicYear
+        params.semester = semester
+        label = `generated schedules for AY ${academicYear}-${academicYear + 1} / Sem ${semester}`
       }
 
       if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
@@ -351,7 +367,7 @@ export default function Scheduler() {
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">Trigger New Solver Run</h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 {/* Additional comments can be added here */}
@@ -394,6 +410,20 @@ export default function Scheduler() {
                 <option value="lp">Linear Programming (LP)</option>
                 <option value="asp">Answer Set Programming (ASP)</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Time Limit (seconds)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={7200}
+                value={timeLimitSeconds}
+                onChange={(e) => setTimeLimitSeconds(Number(e.target.value))}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
             </div>
 
             <div className="flex items-end">
@@ -480,7 +510,17 @@ export default function Scheduler() {
                         <StatusBadge status={run.status} />
                       </td>
                       <td className="px-4 py-2">
-                        {run.total_violations || '-'}
+                        {run.total_violations ? (
+                          <button
+                            onClick={(e) => handleShowViolations(run.id, e)}
+                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                            title="Click to view violations"
+                          >
+                            {run.total_violations}
+                          </button>
+                        ) : (
+                          '-'
+                        )}
                       </td>
                       <td className="px-4 py-2">
                         {run.total_penalty_points || '-'}
@@ -682,6 +722,125 @@ export default function Scheduler() {
           </div>
         )}
       </div>
+
+      {/* Violations Modal */}
+      {showViolationsModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between p-4 border-b">
+              <h3 className="text-lg font-semibold">
+                🚨 Violations for Run #{violationsData?.solver_run_id}
+              </h3>
+              <button
+                onClick={() => setShowViolationsModal(false)}
+                className="text-gray-500 hover:text-gray-700"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1">
+              {violationsLoading ? (
+                <div className="text-center py-8 text-gray-500">Loading violations...</div>
+              ) : !violationsData?.violations?.length ? (
+                <div className="text-center py-8 text-gray-500">No violations found.</div>
+              ) : (
+                <>
+                  {/* Summary by rule */}
+                  <div className="mb-6">
+                    <h4 className="font-semibold mb-3">Summary by Constraint</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {violationsData.summary?.map((s: any) => (
+                        <div
+                          key={s.rule_code}
+                          className={`p-3 rounded-lg border ${
+                            s.constraint_type === 'hard'
+                              ? 'bg-red-50 border-red-200'
+                              : 'bg-yellow-50 border-yellow-200'
+                          }`}
+                        >
+                          <div className="font-mono text-sm font-semibold">
+                            {s.rule_code}
+                            <span
+                              className={`ml-2 px-2 py-0.5 rounded text-xs ${
+                                s.constraint_type === 'hard'
+                                  ? 'bg-red-200 text-red-800'
+                                  : 'bg-yellow-200 text-yellow-800'
+                              }`}
+                            >
+                              {s.constraint_type}
+                            </span>
+                          </div>
+                          <div className="text-sm text-gray-700">{s.rule_name}</div>
+                          <div className="text-lg font-bold mt-1">{s.count} violation(s)</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Detailed violations table */}
+                  <div>
+                    <h4 className="font-semibold mb-3">
+                      All Violations ({violationsData.total_violations})
+                    </h4>
+                    <div className="overflow-x-auto border rounded-lg">
+                      <table className="w-full text-sm">
+                        <thead className="bg-gray-100">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Rule</th>
+                            <th className="px-3 py-2 text-left">Type</th>
+                            <th className="px-3 py-2 text-left">Course</th>
+                            <th className="px-3 py-2 text-left">Day</th>
+                            <th className="px-3 py-2 text-left">Time</th>
+                            <th className="px-3 py-2 text-left">Details</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {violationsData.violations.map((v: any, idx: number) => (
+                            <tr key={idx} className="border-t hover:bg-gray-50">
+                              <td className="px-3 py-2 font-mono">
+                                {v.rule_code}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-xs ${
+                                    v.constraint_type === 'hard'
+                                      ? 'bg-red-100 text-red-800'
+                                      : 'bg-yellow-100 text-yellow-800'
+                                  }`}
+                                >
+                                  {v.constraint_type}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2">{v.course_code}</td>
+                              <td className="px-3 py-2">{v.day_of_week}</td>
+                              <td className="px-3 py-2 font-mono text-xs">
+                                {v.start_time?.slice(0, 5)} - {v.end_time?.slice(0, 5)}
+                              </td>
+                              <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
+                                {v.violation_details}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="p-4 border-t flex justify-end">
+              <button
+                onClick={() => setShowViolationsModal(false)}
+                className="btn btn-secondary"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

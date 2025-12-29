@@ -34,5 +34,8 @@
     "eslint": "^8.53.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react": "^7.33.2"
+  },
+  "overrides": {
+    "esbuild": "0.27.2"
   }
 }

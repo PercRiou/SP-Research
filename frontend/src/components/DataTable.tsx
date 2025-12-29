@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Edit2, Trash2, Plus } from 'lucide-react'
+import { Edit2, Trash2, Plus, ChevronLeft, ChevronRight } from 'lucide-react'
 
 export interface Column<T> {
   header: string
@@ -18,6 +18,7 @@ interface DataTableProps<T extends { id: string | number }> {
   onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
   isLoading?: boolean
   title?: string
+  pageSize?: number
 }
 
 export default function DataTable<T extends { id: string | number }>({
@@ -30,11 +31,27 @@ export default function DataTable<T extends { id: string | number }>({
   onBulkDelete,
   isLoading = false,
   title,
+  pageSize = 25,
 }: DataTableProps<T>) {
   const selectionEnabled = Boolean(onBulkEdit || onBulkDelete)
   const [selectedIds, setSelectedIds] = useState<Set<T['id']>>(new Set())
+  const [currentPage, setCurrentPage] = useState(1)
 
-  const visibleIds = useMemo(() => data.map((r) => r.id), [data])
+  // Pagination calculations
+  const totalItems = data.length
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+  const startIndex = (currentPage - 1) * pageSize
+  const endIndex = Math.min(startIndex + pageSize, totalItems)
+  const paginatedData = useMemo(() => data.slice(startIndex, endIndex), [data, startIndex, endIndex])
+
+  // Reset to page 1 when data changes significantly
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(Math.max(1, totalPages))
+    }
+  }, [totalPages, currentPage])
+
+  const visibleIds = useMemo(() => paginatedData.map((r) => r.id), [paginatedData])
   const allSelected = useMemo(() => {
     if (!selectionEnabled) return false
     if (visibleIds.length === 0) return false
@@ -212,7 +229,7 @@ export default function DataTable<T extends { id: string | number }>({
                 </td>
               </tr>
             ) : (
-              data.map((row) => (
+              paginatedData.map((row) => (
                 <tr
                   key={row.id}
                   className="border-b border-gray-100 hover:bg-gray-50 transition"
@@ -278,6 +295,38 @@ export default function DataTable<T extends { id: string | number }>({
           </tbody>
         </table>
       </div>
+
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between mt-4 px-2">
+          <div className="text-sm text-gray-600">
+            Showing {startIndex + 1}–{endIndex} of {totalItems} items
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="btn btn-sm btn-secondary flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft size={16} />
+              Prev
+            </button>
+            <span className="text-sm text-gray-700">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              className="btn btn-sm btn-secondary flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Next
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -33,18 +33,23 @@ export default function Dashboard() {
 
   const loadStats = async () => {
     try {
+      // Fetch larger samples to get accurate counts
+      // Backend returns arrays directly, so we count the items
       const [deps, profs, rooms, courses, runs] = await Promise.all([
-        departmentAPI.list(0, 1),
-        professorAPI.list(0, 1),
-        roomAPI.list(0, 1),
-        courseAPI.list(0, 1),
-        schedulerAPI.listRuns(0, 1),
+        departmentAPI.list(0, 1000),
+        professorAPI.list(0, 5000),
+        roomAPI.list(0, 1000),
+        courseAPI.list(0, 5000),
+        schedulerAPI.listRuns(0, 500),
       ])
 
       // Some APIs return { items: [], total: N } or just []
-      // We'll try to infer counts. If list returns array, use length (imperfect if paginated)
-      // Ideally backend returns counts, but we can approximate or check if response has 'total'
-      const getCount = (res: any) => (res.total !== undefined ? res.total : Array.isArray(res) ? res.length : 0)
+      const getCount = (res: any): number => {
+        if (res?.total !== undefined) return res.total
+        if (Array.isArray(res)) return res.length
+        if (Array.isArray(res?.items)) return res.items.length
+        return 0
+      }
 
       setStats({
         departments: getCount(deps),
@@ -96,7 +101,7 @@ export default function Dashboard() {
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
+          <h1 className="text-3xl font-bold text-gray-900">📊 Dashboard</h1>
           <p className="text-gray-500 mt-1">Overview of your academic scheduling system</p>
         </div>
         <div className="flex gap-3">

@@ -800,10 +800,20 @@ export const violationAPI = {
 // Scheduler (Solver)
 // ============================================================================
 export const schedulerAPI = {
-  triggerRun: async (academic_year: number, semester: number, solver_type: 'asp' | 'lp' = 'lp') => {
+  triggerRun: async (
+    academic_year: number,
+    semester: number,
+    solver_type: 'asp' | 'lp' = 'lp',
+    time_limit_seconds?: number,
+  ) => {
     // Backend expects query params (not JSON body)
     const { data } = await axiosInstance.post('/scheduler/runs', null, {
-      params: { academic_year, semester, solver_type },
+      params: {
+        academic_year,
+        semester,
+        solver_type,
+        ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
+      },
     })
     return {
       id: data.solver_run_id,
@@ -876,6 +886,10 @@ export const schedulerAPI = {
   },
   getStatistics: async (run_id: number) => {
     const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/statistics`)
+    return data
+  },
+  getViolations: async (run_id: number) => {
+    const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/violations`)
     return data
   },
 }
