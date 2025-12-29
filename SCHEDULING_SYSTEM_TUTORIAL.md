@@ -118,6 +118,12 @@ To learn this manually, follow this exact sequence. Each step produces something
 2. Seed a small dataset (a few rooms, a few timeslots, a few offerings)
 3. Verify with SQL: offerings exist for the term you will schedule
 
+Optional but recommended for realistic terms:
+
+- If your `course_timeslots` table is mostly empty for the term, the solvers treat courses as unconstrained and can become very slow. Use the repo helper to add an *allowed* timeslot policy (does not change solver code):
+   - Dry-run: `python backend/apply_course_timeslots_policy.py --academic-year 2025 --semester 1`
+   - Apply: `python backend/apply_course_timeslots_policy.py --academic-year 2025 --semester 1 --apply`
+
 ### Step 2 — CRUD API + validator scaffolding (Backend)
 
 1. Implement DB connection + ORM
@@ -255,7 +261,7 @@ The API wires up routers under these prefixes (this is what the frontend calls):
 Startup behavior to preserve:
 
 - Upserts required violation rule codes so validators never break if the DB is empty.
-- Applies a small schema patch for backwards-compatible dev DB volumes (so old volumes don’t crash the API after a pull).
+- Applies a small schema patch for backwards-compatible dev DB volumes (notably adding `course_offerings.curriculum_note` if missing).
 
 ### 1.6 Router Pattern (Example: Departments)
 

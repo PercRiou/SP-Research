@@ -45,12 +45,21 @@ backend/
 │   │   └── violations.py
 │   ├── solvers/
 │   │   ├── __init__.py
+│   │   ├── asp_solver.py    # ASP implementation (clingo)
+│   │   ├── lp_solver.py     # LP implementation (PuLP/CBC)
 │   │   └── shared.py        # Shared utilities
 │   └── utils/
 │       └── solver_mapping.py
 ├── tests/
 │   └── test_solver_mapping.py
 ├── seed_data/               # CSV seed files
+├── apply_course_timeslots_policy.py  # Optional DB policy to reduce solver search space
+├── ensure_violation_rules.py         # Canonical HC*/SC* (and legacy) rule registry
+├── run_server.ps1           # Windows-friendly backend runner
+├── run_server.bat           # Windows-friendly backend runner
+├── seed_database.py         # Small example dataset
+├── seed_cpe_ece_sample.py   # Realistic CPE/ECE dataset from CSVs
+├── seed_large_data.py       # Stress-test dataset
 ├── requirements.txt
 ├── Dockerfile
 ├── .env.example
@@ -66,7 +75,7 @@ uvicorn[standard]==0.24.0
 
 # Database
 sqlalchemy==2.0.23
-pymysql==1.1.0
+pymysql==1.1.2
 cryptography>=42.0.0
 
 # Validation & Settings
@@ -84,7 +93,7 @@ pandas==2.1.3
 openpyxl==3.1.2
 
 # File Upload
-python-multipart==0.0.6
+python-multipart==0.0.21
 
 # Authentication (optional)
 passlib[bcrypt]==1.7.4
@@ -107,6 +116,9 @@ DB_NAME=scheduling_system
 API_TITLE=Scheduling System API
 API_VERSION=0.1.0
 CORS_ORIGINS=http://localhost:5173,http://localhost:3000
+
+# Uploads (manual schedule validation)
+UPLOAD_DIRECTORY=./uploads
 ```
 
 ### 1.4 Dockerfile
@@ -160,7 +172,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload
                     └─────────────────┘
 ```
 
-### 2.2 Complete Schema (17 Tables)
+### 2.2 Complete Schema (18 Tables)
 
 ```sql
 -- ============================================================================
@@ -412,7 +424,8 @@ CREATE TABLE solver_runs (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_academic_year_semester (academic_year, semester),
-  INDEX idx_status (status)
+    INDEX idx_status (status),
+    INDEX idx_run_timestamp (run_timestamp)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================================
@@ -430,7 +443,10 @@ CREATE TABLE manual_schedule_uploads (
   total_penalty_points INT DEFAULT 0,
   validation_status ENUM('pending','validated','invalid') NOT NULL DEFAULT 'pending',
   error_summary TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_academic_year_semester (academic_year, semester),
+    INDEX idx_validation_status (validation_status),
+    INDEX idx_upload_timestamp (upload_timestamp)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================================
@@ -460,7 +476,10 @@ CREATE TABLE generated_schedules (
   FOREIGN KEY (upload_id) REFERENCES manual_schedule_uploads(upload_id) ON DELETE SET NULL,
   INDEX idx_offering (offering_id),
   INDEX idx_room (room_id),
-  INDEX idx_day_time (day_of_week, start_time)
+    INDEX idx_day_time (day_of_week, start_time),
+    INDEX idx_source (schedule_source),
+    INDEX idx_solver_run (solver_run_id),
+    INDEX idx_upload (upload_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================================
@@ -476,7 +495,22 @@ CREATE TABLE schedule_violations (
   FOREIGN KEY (schedule_id) REFERENCES generated_schedules(schedule_id) ON DELETE CASCADE,
   FOREIGN KEY (rule_id) REFERENCES violation_rules(rule_id) ON DELETE RESTRICT,
   INDEX idx_schedule (schedule_id),
-  INDEX idx_rule (rule_id)
+    INDEX idx_rule (rule_id),
+    INDEX idx_detected_at (detected_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================================================
+-- 18. UNMATCHED_SOLVER_ENTRIES
+-- ============================================================================
+-- Tracks solver output items that could not be matched to database entities
+CREATE TABLE unmatched_solver_entries (
+    entry_id INT AUTO_INCREMENT PRIMARY KEY,
+    solver_run_id INT NOT NULL,
+    raw_data TEXT NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (solver_run_id) REFERENCES solver_runs(solver_run_id) ON DELETE CASCADE,
+    INDEX idx_solver_run (solver_run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
@@ -527,7 +561,7 @@ def get_db():
 
 ```python
 """
-SQLAlchemy ORM models for all 17 tables
+SQLAlchemy ORM models for all 18 tables
 """
 from sqlalchemy import (
     Column, Integer, String, Text, DateTime, Date, Time,
@@ -1214,7 +1248,7 @@ def test_get_department_not_found(client):
 This backend tutorial covered:
 
 1. **Project Setup** - Directory structure, dependencies, Docker
-2. **Database Design** - 17-table schema with relationships
+2. **Database Design** - 18-table schema with relationships
 3. **SQLAlchemy Models** - ORM models with relationships
 4. **Pydantic Schemas** - Request/response validation
 5. **API Routers** - RESTful endpoints for all entities
