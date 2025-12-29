@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
-import { professorAPI, timeslotAPI } from '../api/endpoints'
-import { Professor, Timeslot } from '../api/types'
+import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
+import { Department, Professor, Timeslot } from '../api/types'
 
 type ProfessorTimeslotRow = {
   id: number
@@ -14,9 +14,11 @@ type ProfessorTimeslotRow = {
 }
 
 export default function ProfessorTimeslots() {
+  const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
   const [selectedProfessorId, setSelectedProfessorId] = useState<number | ''>('')
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
 
   const [rows, setRows] = useState<ProfessorTimeslotRow[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -56,11 +58,13 @@ export default function ProfessorTimeslots() {
       setIsLoading(true)
       setError('')
 
-      const [profs, tss] = await Promise.all([
+      const [deps, profs, tss] = await Promise.all([
+        departmentAPI.list(0, 5000),
         professorAPI.list(0, 5000),
         timeslotAPI.list(0, 5000),
       ])
 
+      setDepartments(normalizeList(deps) as Department[])
       setProfessors(normalizeList(profs) as Professor[])
       setTimeslots(normalizeList(tss) as Timeslot[])
     } catch (err: any) {
@@ -78,6 +82,7 @@ export default function ProfessorTimeslots() {
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
     const list = [...(professors || [])]
+      .filter((p) => (selectedDepartmentId ? p.department_id === selectedDepartmentId : true))
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
@@ -88,7 +93,13 @@ export default function ProfessorTimeslots() {
       })
     list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
     return list
-  }, [professors])
+  }, [professors, selectedDepartmentId])
+
+  const departmentsSorted = useMemo(() => {
+    const list = [...(departments || [])]
+    list.sort((a, b) => a.department_code.localeCompare(b.department_code))
+    return list
+  }, [departments])
 
   const timeslotOptions = (timeslots || []).map((t) => ({
     value: t.id,
@@ -325,6 +336,25 @@ export default function ProfessorTimeslots() {
       <div className="card">
         <h2 className="text-2xl font-bold mb-4">🧑‍🏫 Professor Timeslot Constraints</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Department</label>
+            <select
+              value={selectedDepartmentId}
+              onChange={(e) => {
+                setSelectedDepartmentId(e.target.value || '')
+                setSelectedProfessorId('')
+              }}
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            >
+              <option value="">All Departments</option>
+              {departmentsSorted.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.department_code} - {d.department_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">Professor</label>
             <select
