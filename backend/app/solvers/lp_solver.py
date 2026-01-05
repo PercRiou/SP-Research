@@ -76,12 +76,20 @@ def run_lp_solver_from_db(
                 db.refresh(solver_run)
                 return solver_run
 
-            course_depts = db.query(models.CourseDepartment).filter(models.CourseDepartment.course_id == off.course_id).all()
-            allowed_dept_ids = {cd.department_id for cd in course_depts}
-            if allowed_dept_ids:
-                candidates = [p for p in all_professors if p.department_id in allowed_dept_ids]
+            off_dept = getattr(off, "department_id", None)
+            if off_dept is not None:
+                candidates = [p for p in all_professors if str(p.department_id) == str(off_dept)]
             else:
-                candidates = list(all_professors)
+                course_depts = (
+                    db.query(models.CourseDepartment)
+                    .filter(models.CourseDepartment.course_id == off.course_id)
+                    .all()
+                )
+                allowed_dept_ids = {cd.department_id for cd in course_depts}
+                if allowed_dept_ids:
+                    candidates = [p for p in all_professors if p.department_id in allowed_dept_ids]
+                else:
+                    candidates = list(all_professors)
 
             if not candidates:
                 solver_run.status = "failed"

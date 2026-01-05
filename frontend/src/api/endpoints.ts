@@ -1,5 +1,5 @@
 import axiosInstance from './client'
-import { Department, Professor, Room, Course, Timeslot, Curriculum, CourseOffering, ViolationRule, Custodian } from './types'
+import { Department, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian } from './types'
 
 // ============================================================================
 // Departments
@@ -608,90 +608,6 @@ export const custodianAPI = {
 }
 
 // ============================================================================
-// Curriculum
-// ============================================================================
-export const curriculumAPI = {
-  list: async (skip = 0, limit = 100) => {
-    const { data } = await axiosInstance.get('/curriculum', { params: { skip, limit } })
-    const mapped = (data || []).map((c: any) => ({
-      id: c.curriculum_version_id,
-      curriculum_name: c.description || `Curriculum ${c.version_year}`,
-      department_id: c.department_id,
-      version_year: c.version_year,
-      active_from: c.active_from,
-      active_until: c.active_until,
-      created_at: c.created_at,
-      updated_at: c.updated_at,
-      ...(c.applicable_years ? { applicable_years: c.applicable_years } : {}),
-      ...(c.description ? { description: c.description } : {}),
-    }))
-    return mapped
-  },
-  get: async (id: number) => {
-    const { data } = await axiosInstance.get(`/curriculum/${id}`)
-    return {
-      id: data.curriculum_version_id,
-      curriculum_name: data.description || `Curriculum ${data.version_year}`,
-      department_id: data.department_id,
-      version_year: data.version_year,
-      active_from: data.active_from,
-      active_until: data.active_until,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-      ...(data.applicable_years ? { applicable_years: data.applicable_years } : {}),
-      ...(data.description ? { description: data.description } : {}),
-    }
-  },
-  create: async (payload: Partial<Curriculum>) => {
-    const backendPayload: any = {
-      department_id: payload.department_id,
-      version_year: payload.version_year,
-      applicable_years: (payload as any).applicable_years || '1,2,3,4',
-      active_from: payload.active_from,
-      active_until: payload.active_until,
-      description: payload.curriculum_name,
-    }
-    const { data } = await axiosInstance.post('/curriculum', backendPayload)
-    return {
-      id: data.curriculum_version_id,
-      curriculum_name: data.description || `Curriculum ${data.version_year}`,
-      department_id: data.department_id,
-      version_year: data.version_year,
-      active_from: data.active_from,
-      active_until: data.active_until,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
-  },
-  update: async (id: number, payload: Partial<Curriculum>) => {
-    const backendPayload: any = {
-      version_year: payload.version_year,
-      applicable_years: (payload as any).applicable_years,
-      active_until: payload.active_until,
-      description: payload.curriculum_name,
-    }
-    const { data } = await axiosInstance.put(`/curriculum/${id}`, backendPayload)
-    return {
-      id: data.curriculum_version_id,
-      curriculum_name: data.description || `Curriculum ${data.version_year}`,
-      department_id: data.department_id,
-      version_year: data.version_year,
-      active_from: data.active_from,
-      active_until: data.active_until,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
-  },
-  delete: async (id: number) => {
-    await axiosInstance.delete(`/curriculum/${id}`)
-  },
-  getCourses: async (id: number) => {
-    const { data } = await axiosInstance.get(`/curriculum/${id}/courses`)
-    return data
-  },
-}
-
-// ============================================================================
 // Course Offerings
 // ============================================================================
 export const offeringAPI = {
@@ -916,6 +832,19 @@ export const scheduleAPI = {
     const filename = match?.[1] || 'schedules.xlsx'
     return { blob: resp.data as Blob, filename }
   },
+  exportInstructorExcel: async (
+    professor_id: number,
+    params?: { solver_run_id?: number; academic_year?: number; semester?: number; schedule_source?: string }
+  ) => {
+    const resp = await axiosInstance.get(`/schedules/export/instructor/${professor_id}/excel`, {
+      params: params || {},
+      responseType: 'blob',
+    })
+    const cd = (resp.headers as any)?.['content-disposition'] || ''
+    const match = /filename\s*=\s*"?([^";]+)"?/i.exec(String(cd))
+    const filename = match?.[1] || `instructor_schedule_prof-${professor_id}.xlsx`
+    return { blob: resp.data as Blob, filename }
+  },
   getByProfessor: async (professor_id: number) => {
     const { data } = await axiosInstance.get(`/schedules/by-professor/${professor_id}`)
     return data
@@ -932,8 +861,8 @@ export const scheduleAPI = {
     const { data } = await axiosInstance.get(`/schedules/by-offering/${offering_id}`)
     return data
   },
-  getByCurriculum: async (curriculum_id: number) => {
-    const { data } = await axiosInstance.get(`/schedules/by-curriculum/${curriculum_id}`)
+  getByDepartment: async (department_id: string) => {
+    const { data } = await axiosInstance.get(`/schedules/by-department/${department_id}`)
     return data
   },
   getViolations: async (skip = 0, limit = 100) => {

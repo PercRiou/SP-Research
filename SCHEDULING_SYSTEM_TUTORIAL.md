@@ -252,7 +252,7 @@ Key points you must keep consistent:
 The API wires up routers under these prefixes (this is what the frontend calls):
 
 - `/api/departments`, `/api/professors`, `/api/custodians`
-- `/api/rooms`, `/api/timeslots`, `/api/courses`, `/api/curriculum`, `/api/offerings`
+- `/api/rooms`, `/api/timeslots`, `/api/courses`, `/api/offerings`
 - `/api/violations`
 - `/api/scheduler` (run orchestration)
 - `/api/manual-upload` (manual schedule CSV/JSON validation)
@@ -417,7 +417,7 @@ The Scheduler UI implements this full flow:
 2. **Start a run**: `schedulerAPI.triggerRun(academicYear, semester, solverType, timeLimitSeconds)`
 3. **Poll run status** every ~2s while `status === 'running'`: `schedulerAPI.getRun(runId)`
 4. **Load run schedules** when a run is selected: `schedulerAPI.getSchedules(runId)`
-5. **Load lookup tables** (departments/professors/rooms/courses/curriculum/offerings) so IDs can be rendered as names
+5. **Load lookup tables** (departments/professors/rooms/courses/offerings) so IDs can be rendered as names
 6. **Show violations** modal per run: `schedulerAPI.getViolations(runId)`
 7. **Delete/cancel** runs using `schedulerAPI.deleteRun(runId)` / `schedulerAPI.cancelRun(runId)`
 

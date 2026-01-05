@@ -21,9 +21,9 @@ class Department(Base):
     
     # Relationships
     professors = relationship("Professor", back_populates="department", cascade="all, delete-orphan")
-    curriculum_versions = relationship("CurriculumVersion", back_populates="department", cascade="all, delete-orphan")
     room_departments = relationship("RoomDepartment", back_populates="department", cascade="all, delete-orphan")
     course_departments = relationship("CourseDepartment", back_populates="department", cascade="all, delete-orphan")
+    course_offerings = relationship("CourseOffering", back_populates="department", cascade="all, delete-orphan")
 
 
 # ============================================================================
@@ -185,35 +185,7 @@ class RoomDepartment(Base):
 
 
 # ============================================================================
-# 8. CURRICULUM_VERSIONS
-# ============================================================================
-class CurriculumVersion(Base):
-    __tablename__ = "curriculum_versions"
-    
-    curriculum_version_id = Column(Integer, primary_key=True)
-    department_id = Column(String(10), ForeignKey("departments.department_id", ondelete="CASCADE"), nullable=False)
-    version_year = Column(Integer, nullable=False)
-    applicable_years = Column(String(50))
-    active_from = Column(Date, nullable=False)
-    active_until = Column(Date)
-    description = Column(Text)
-    created_at = Column(DateTime, default=func.now())
-    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
-    
-    # Relationships
-    department = relationship("Department", back_populates="curriculum_versions")
-    course_offerings = relationship("CourseOffering", back_populates="curriculum_version", cascade="all, delete-orphan")
-    
-    __table_args__ = (
-        UniqueConstraint('department_id', 'version_year', 'active_from', name='unique_curriculum'),
-        Index('idx_department', 'department_id'),
-        Index('idx_version_year', 'version_year'),
-        Index('idx_active_from', 'active_from'),
-    )
-
-
-# ============================================================================
-# 9. COURSES
+# 8. COURSES
 # ============================================================================
 class Course(Base):
     __tablename__ = "courses"
@@ -243,7 +215,7 @@ class Course(Base):
 
 
 # ============================================================================
-# 10. COURSE_DEPARTMENTS
+# 9. COURSE_DEPARTMENTS
 # ============================================================================
 class CourseDepartment(Base):
     __tablename__ = "course_departments"
@@ -266,7 +238,7 @@ class CourseDepartment(Base):
 
 
 # ============================================================================
-# 11. COURSE_OFFERINGS
+# 10. COURSE_OFFERINGS
 # ============================================================================
 class CourseOffering(Base):
     __tablename__ = "course_offerings"
@@ -281,7 +253,7 @@ class CourseOffering(Base):
     locked_lab_timeslot_id = Column(Integer, ForeignKey("timeslots.timeslot_id", ondelete="SET NULL"))
     lecture_pattern = Column(String(10))
     lab_pattern = Column(String(10))
-    curriculum_version_id = Column(Integer, ForeignKey("curriculum_versions.curriculum_version_id", ondelete="RESTRICT"), nullable=False)
+    department_id = Column(String(10), ForeignKey("departments.department_id", ondelete="RESTRICT"), nullable=False)
     curriculum_note = Column(Text)
     academic_year = Column(Integer, nullable=False)
     semester = Column(Integer, nullable=False)
@@ -294,7 +266,7 @@ class CourseOffering(Base):
     # Relationships
     course = relationship("Course", back_populates="course_offerings")
     professor = relationship("Professor", back_populates="course_offerings")
-    curriculum_version = relationship("CurriculumVersion", back_populates="course_offerings")
+    department = relationship("Department", back_populates="course_offerings")
     generated_schedules = relationship("GeneratedSchedule", back_populates="offering", cascade="all, delete-orphan")
     
     __table_args__ = (
@@ -302,7 +274,7 @@ class CourseOffering(Base):
         Index('idx_academic_year_semester', 'academic_year', 'semester'),
         Index('idx_professor', 'professor_id'),
         Index('idx_course', 'course_id'),
-        Index('idx_curriculum', 'curriculum_version_id'),
+        Index('idx_department', 'department_id'),
     )
 
 

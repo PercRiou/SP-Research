@@ -73,19 +73,6 @@ export interface Timeslot {
   updated_at: string
 }
 
-export interface Curriculum {
-  id: number
-  curriculum_name: string
-  department_id: string
-  version_year: number
-  active_from: string
-  active_until?: string
-  applicable_years?: string
-  description?: string
-  created_at: string
-  updated_at: string
-}
-
 export interface Course {
   id: number
   course_code: string
@@ -112,7 +99,7 @@ export interface CourseOffering {
   course_id: number
   professor_id?: number | null
   is_professor_locked?: boolean
-  curriculum_version_id?: number
+  department_id?: string
   academic_year: number
   semester: number
   section_id: string

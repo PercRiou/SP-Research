@@ -121,6 +121,41 @@ DB_PORT=3306
 
 5) **If you installed MariaDB/XAMPP instead of MySQL**, ensure its service is running and confirm which port it uses.
 
+### 4. Docker schema mismatch (`Unknown column 'course_offerings.department_id'`)
+
+**Symptoms:**
+- Backend returns **HTTP 500** on endpoints like `/api/offerings`.
+- Backend logs show:
+    ```
+    sqlalchemy.exc.OperationalError: (pymysql.err.OperationalError) (1054, "Unknown column 'course_offerings.department_id' in 'field list'")
+    ```
+
+**Cause:**
+Your MySQL Docker volume (`mysql_data`) was initialized with an older schema. MySQL only runs `docker-entrypoint-initdb.d/*` on the **first** initialization of a fresh data directory, so updates to `database/schema.sql` won't be applied automatically.
+
+**Fix (Option A — destructive, simplest): reset the DB volume**
+```powershell
+docker compose down -v
+docker compose up -d
+```
+This wipes the DB and recreates it using the latest `database/schema.sql`.
+
+**Fix (Option B — preserves data): run the migration**
+From the repo root:
+```bash
+docker compose exec -T db mysql -uroot -ppassword < database/migrations/001_curriculum_versions_to_department_id.sql
+```
+
+PowerShell alternative:
+```powershell
+Get-Content -Raw .\database\migrations\001_curriculum_versions_to_department_id.sql |
+    docker compose exec -T db mysql -uroot -ppassword
+```
+Then restart the backend:
+```powershell
+docker restart sp-research-backend
+```
+
 ---
 
 ## 🧩 Solver (Clingo) Issues

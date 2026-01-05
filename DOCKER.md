@@ -78,12 +78,12 @@ COMPOSE_PROFILES=seed docker compose run --rm --build seed
 ```
 
 This seeds the **CPE/ECE dataset from CSVs** (from `backend/seed_cpe_ece_sample.py`).
-It purges existing non-system data first, then recreates only **ECE + CPE** departments, rooms, professors, courses, curricula, and offerings.
+It purges existing non-system data first, then recreates only **ECE + CPE** departments, rooms, professors, courses, course↔department links, and offerings.
 
 Note: when running in Docker, the seed script uses the bundled CSVs under `backend/seed_data/cpe_ece_department/` (unless you set `CPE_ECE_DATA_DIR`).
 
-Both **OLD** and **NEW** curriculum versions are created for each department (ECE and CPE) at the same time.
-Offerings are then generated using a rollout mapping by year level (so multiple cohorts can coexist in one database).
+The seed script uses the legacy **"old"** and **"new"** curriculum CSV files as *inputs* (to support multiple cohorts), but **`curriculum_versions` is no longer a database table**.
+Offerings are generated using a rollout mapping by year level (so multiple cohorts can coexist in one database).
 
 ---
 
@@ -146,16 +146,25 @@ docker compose --profile seed run --rm seed
 
 If you updated/pulled new code while keeping the existing MySQL Docker volume, the DB schema may be older than the backend models.
 
-If backend logs show something like:
-`Unknown column 'course_offerings.curriculum_note' in 'field list'`
+If backend logs show a schema mismatch (example):
+`Unknown column 'course_offerings.department_id' in 'field list'`
 
-Apply the one-time migration:
+This usually means your existing MySQL volume was initialized with an older schema. Choose one:
+
+Option A (preserve data): apply the migration
 ```bash
-docker compose exec -T db mysql -uroot -ppassword -Dscheduling_system \
-	-e "ALTER TABLE course_offerings ADD COLUMN curriculum_note TEXT NULL;"
+docker compose exec -T db mysql -uroot -ppassword < database/migrations/001_curriculum_versions_to_department_id.sql
+docker compose restart backend
 ```
 
-Or wipe/recreate the DB volume (destructive):
+On Windows PowerShell, if input redirection is problematic:
+```powershell
+Get-Content -Raw .\database\migrations\001_curriculum_versions_to_department_id.sql |
+	docker compose exec -T db mysql -uroot -ppassword
+docker compose restart backend
+```
+
+Option B (destructive): wipe/recreate the DB volume
 ```bash
 docker compose down -v
 docker compose up -d --build

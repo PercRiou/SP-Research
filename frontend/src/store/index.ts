@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { SolverRun, GeneratedSchedule, ScheduleViolation, Department, Professor, Room, Course, Timeslot, Curriculum, CourseOffering } from '../api/types'
+import { SolverRun, GeneratedSchedule, ScheduleViolation, Department, Professor, Room, Course, Timeslot, CourseOffering } from '../api/types'
 
 export interface SchedulerStore {
   // State
@@ -80,7 +80,6 @@ export interface MasterDataStore {
   rooms: any[]
   courses: any[]
   timeslots: any[]
-  curriculum: any[]
   offerings: any[]
   isLoading: boolean
   error: string | null
@@ -91,7 +90,6 @@ export interface MasterDataStore {
   setRooms: (data: any[]) => void
   setCourses: (data: any[]) => void
   setTimeslots: (data: any[]) => void
-  setCurriculum: (data: any[]) => void
   setOfferings: (data: any[]) => void
   setIsLoading: (loading: boolean) => void
   setError: (error: string | null) => void
@@ -104,7 +102,6 @@ export const useMasterDataStore = create<MasterDataStore>((set: any) => ({
   rooms: [],
   courses: [],
   timeslots: [],
-  curriculum: [],
   offerings: [],
   isLoading: false,
   error: null,
@@ -114,7 +111,6 @@ export const useMasterDataStore = create<MasterDataStore>((set: any) => ({
   setRooms: (data: Room[]) => set({ rooms: data }),
   setCourses: (data: Course[]) => set({ courses: data }),
   setTimeslots: (data: Timeslot[]) => set({ timeslots: data }),
-  setCurriculum: (data: Curriculum[]) => set({ curriculum: data }),
   setOfferings: (data: CourseOffering[]) => set({ offerings: data }),
   setIsLoading: (loading: boolean) => set({ isLoading: loading }),
   setError: (error: string | null) => set({ error }),
@@ -124,7 +120,6 @@ export const useMasterDataStore = create<MasterDataStore>((set: any) => ({
     rooms: [],
     courses: [],
     timeslots: [],
-    curriculum: [],
     offerings: [],
     isLoading: false,
     error: null,

@@ -212,7 +212,7 @@ def _query_offerings_for_term(db: Session, *, academic_year: int, semester: int)
 
 
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
-    """Validate professor assignment and curriculum mapping per offering."""
+    """Validate professor assignment and department mapping per offering."""
 
     if not offerings:
         return []
@@ -221,24 +221,37 @@ def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOfferi
     for off in offerings:
         prof = off.professor
         course = off.course
-        curr = off.curriculum_version
-        if not prof or not course or not curr:
+        if not prof or not course:
             continue
 
+        off_dept = getattr(off, "department_id", None)
+        if off_dept is not None:
+            if str(prof.department_id) == str(off_dept):
+                continue
+
+            course_depts = db.query(models.CourseDepartment).filter(models.CourseDepartment.course_id == off.course_id).all()
+            course_dept_ids = {cd.department_id for cd in course_depts}
+            if course_dept_ids and prof.department_id in course_dept_ids:
+                continue
+
+            if course_dept_ids:
+                errors.append(
+                    f"offering_id={off.offering_id}: professor_id={prof.professor_id} department_id={prof.department_id} "
+                    f"not eligible for offering.department_id={off_dept} (course_departments={sorted(course_dept_ids)})"
+                )
+            else:
+                errors.append(
+                    f"offering_id={off.offering_id}: professor_id={prof.professor_id} department_id={prof.department_id} "
+                    f"does not match offering.department_id={off_dept}"
+                )
+            continue
+
+        # Fallback only when offering.department_id is missing.
         course_depts = db.query(models.CourseDepartment).filter(models.CourseDepartment.course_id == off.course_id).all()
         course_dept_ids = {cd.department_id for cd in course_depts}
-        if not course_dept_ids:
-            continue
-
-        if prof.department_id not in course_dept_ids:
+        if course_dept_ids and prof.department_id not in course_dept_ids:
             errors.append(
                 f"offering_id={off.offering_id}: professor_id={prof.professor_id} department_id={prof.department_id} "
-                f"not in course_departments={sorted(course_dept_ids)}"
-            )
-
-        if curr.department_id not in course_dept_ids:
-            errors.append(
-                f"offering_id={off.offering_id}: curriculum_version_id={curr.curriculum_version_id} department_id={curr.department_id} "
                 f"not in course_departments={sorted(course_dept_ids)}"
             )
 
@@ -375,7 +388,7 @@ def _auto_fix_expected_and_split_oversize_offerings(
                 locked_lab_timeslot_id=None,
                 lecture_pattern=getattr(off, "lecture_pattern", None),
                 lab_pattern=getattr(off, "lab_pattern", None),
-                curriculum_version_id=off.curriculum_version_id,
+                department_id=off.department_id,
                 academic_year=off.academic_year,
                 semester=off.semester,
                 section_id=new_section_id,

@@ -16,12 +16,13 @@ def _normalize_section_id(section_id: str | None) -> str:
     return str(section_id or "").strip().upper()
 
 
-def _pick_default_curriculum_version_id(db: Session, *, course_id: int) -> int:
-    """Pick a deterministic CurriculumVersion for a course when the client does not provide one.
+def _pick_default_department_id(db: Session, *, course_id: int) -> str:
+    """Pick a deterministic department for a course when the client does not provide one.
 
     Strategy:
-    - If the course is mapped to departments, prefer the primary department (if any), else the first.
-    - Pick the latest curriculum version for that department by (version_year, active_from, curriculum_version_id).
+    - If exactly one primary department exists, use it.
+    - If the course is mapped to exactly one department, use it.
+    - Otherwise, refuse to guess and require the client to provide department_id.
     """
     course_depts = (
         db.query(models.CourseDepartment)
@@ -32,26 +33,30 @@ def _pick_default_curriculum_version_id(db: Session, *, course_id: int) -> int:
     if not course_depts:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Course {course_id} is not assigned to any department; cannot auto-select curriculum.",
+            detail=f"Course {course_id} is not assigned to any department; cannot auto-select department.",
         )
 
-    dept_id = str(course_depts[0].department_id)
-    curr = (
-        db.query(models.CurriculumVersion)
-        .filter(models.CurriculumVersion.department_id == dept_id)
-        .order_by(
-            models.CurriculumVersion.version_year.desc(),
-            models.CurriculumVersion.active_from.desc(),
-            models.CurriculumVersion.curriculum_version_id.desc(),
-        )
-        .first()
-    )
-    if not curr:
+    primary = [cd for cd in course_depts if bool(getattr(cd, "is_primary", False))]
+    if len(primary) == 1:
+        return str(primary[0].department_id)
+    if len(primary) > 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"No curriculum versions exist for department {dept_id}; seed/create one first.",
+            detail=(
+                f"Course {course_id} is assigned to multiple PRIMARY departments; "
+                "please specify department_id explicitly (or fix course_departments primary flags)."
+            ),
         )
-    return int(curr.curriculum_version_id)
+    if len(course_depts) == 1:
+        return str(course_depts[0].department_id)
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail=(
+            f"Course {course_id} is assigned to multiple departments; "
+            "please specify department_id explicitly."
+        ),
+    )
 
 
 def _compute_capacity_limits(db: Session) -> tuple[int, int]:
@@ -185,7 +190,7 @@ def _auto_split_offering_if_needed(db: Session, offering: models.CourseOffering)
             locked_lab_timeslot_id=None,
             lecture_pattern=getattr(offering, "lecture_pattern", None),
             lab_pattern=getattr(offering, "lab_pattern", None),
-            curriculum_version_id=offering.curriculum_version_id,
+            department_id=offering.department_id,
             curriculum_note=getattr(offering, "curriculum_note", None),
             academic_year=offering.academic_year,
             semester=offering.semester,
@@ -276,45 +281,36 @@ def create_course_offering(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Professor with id {offering.professor_id} not found"
             )
-    
-    curriculum_version_id = offering.curriculum_version_id
-    if curriculum_version_id is None:
-        curriculum_version_id = _pick_default_curriculum_version_id(db, course_id=offering.course_id)
 
-    curriculum = (
-        db.query(models.CurriculumVersion)
-        .filter(models.CurriculumVersion.curriculum_version_id == curriculum_version_id)
-        .first()
-    )
-    if not curriculum:
+    department_id = offering.department_id
+    if not department_id:
+        department_id = _pick_default_department_id(db, course_id=offering.course_id)
+
+    dept = db.query(models.Department).filter(models.Department.department_id == str(department_id)).first()
+    if not dept:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Curriculum version with id {curriculum_version_id} not found",
+            detail=f"Department with id {department_id} not found",
         )
 
-    # Enforce department-based mastery (minimal implementation):
-    # - Professor must belong to a department that the course is mapped to (course_departments)
-    # - Curriculum version's department must also match the course's mapped departments
-    course_depts = db.query(models.CourseDepartment).filter(
-        models.CourseDepartment.course_id == offering.course_id
-    ).all()
-    course_dept_ids = {cd.department_id for cd in course_depts}
-
-    if course_dept_ids and professor is not None:
-        if professor.department_id not in course_dept_ids:
+    # Enforce refined mastery (HC10 heuristic):
+    # - If professor is assigned, they must match offering.department_id OR be eligible via course_departments
+    #   (shared/general courses).
+    if professor is not None and str(professor.department_id) != str(department_id):
+        course_depts = (
+            db.query(models.CourseDepartment)
+            .filter(models.CourseDepartment.course_id == offering.course_id)
+            .all()
+        )
+        course_dept_ids = {cd.department_id for cd in course_depts}
+        if course_dept_ids and professor.department_id in course_dept_ids:
+            pass
+        else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
-                    f"Professor {offering.professor_id} is not qualified to teach course {offering.course_id} "
-                    f"(department mismatch)."
-                ),
-            )
-        if curriculum.department_id not in course_dept_ids:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Curriculum version {curriculum_version_id} does not match course {offering.course_id} "
-                    f"(department mismatch)."
+                    f"Professor {offering.professor_id} department ({professor.department_id}) is not eligible for "
+                    f"offering department ({department_id})."
                 ),
             )
     
@@ -340,7 +336,7 @@ def create_course_offering(
         )
     
     payload = offering.dict()
-    payload["curriculum_version_id"] = curriculum_version_id
+    payload["department_id"] = str(department_id)
     payload["section_id"] = normalized_section_id
     db_offering = models.CourseOffering(**payload)
     db.add(db_offering)
@@ -387,22 +383,22 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 detail=f"Course with id {next_course_id} not found",
             )
 
-    # If curriculum_version_id is provided, validate it exists; if course_id changed and curriculum omitted,
-    # auto-pick a curriculum for the new course to keep curriculum_versions internal.
-    if "curriculum_version_id" in update_data and update_data["curriculum_version_id"] is not None:
-        curriculum = (
-            db.query(models.CurriculumVersion)
-            .filter(models.CurriculumVersion.curriculum_version_id == int(update_data["curriculum_version_id"]))
+    # If department_id is provided, validate it exists; if course_id changed and department omitted,
+    # auto-pick a department for the new course.
+    if "department_id" in update_data and update_data["department_id"] is not None:
+        dept = (
+            db.query(models.Department)
+            .filter(models.Department.department_id == str(update_data["department_id"]))
             .first()
         )
-        if not curriculum:
+        if not dept:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Curriculum version with id {update_data['curriculum_version_id']} not found",
+                detail=f"Department with id {update_data['department_id']} not found",
             )
     elif "course_id" in update_data:
-        # course_id changed, but curriculum not specified
-        update_data["curriculum_version_id"] = _pick_default_curriculum_version_id(db, course_id=int(next_course_id))
+        # course_id changed, but department not specified
+        update_data["department_id"] = _pick_default_department_id(db, course_id=int(next_course_id))
 
     # Validate professor reference if being updated
     if "professor_id" in update_data and update_data["professor_id"] is not None:
@@ -424,38 +420,29 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="professor_id is required when is_professor_locked is true",
             )
-    # Enforce department-based mastery when course/curriculum/professor change.
-    if any(k in update_data for k in ("course_id", "curriculum_version_id", "professor_id")):
-        course_depts = (
-            db.query(models.CourseDepartment)
-            .filter(models.CourseDepartment.course_id == int(next_course_id))
-            .all()
-        )
-        course_dept_ids = {cd.department_id for cd in course_depts}
-
-        # professor qualification
+    # Enforce department-centric mastery when course/department/professor change.
+    if any(k in update_data for k in ("course_id", "department_id", "professor_id")):
         prof_id = update_data.get("professor_id", db_offering.professor_id)
-        if course_dept_ids and prof_id is not None:
+        dept_id = update_data.get("department_id", db_offering.department_id)
+        if prof_id is not None and dept_id is not None:
             prof = db.query(models.Professor).filter(models.Professor.professor_id == int(prof_id)).first()
-            if prof and prof.department_id not in course_dept_ids:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Professor {prof_id} is not qualified to teach course {next_course_id} (department mismatch)."
-                    ),
+            if prof and str(prof.department_id) != str(dept_id):
+                course_id_for_check = int(update_data.get("course_id", db_offering.course_id))
+                course_depts = (
+                    db.query(models.CourseDepartment)
+                    .filter(models.CourseDepartment.course_id == course_id_for_check)
+                    .all()
                 )
-
-        # curriculum vs course department
-        curr_id = update_data.get("curriculum_version_id", db_offering.curriculum_version_id)
-        if course_dept_ids and curr_id is not None:
-            curr = db.query(models.CurriculumVersion).filter(models.CurriculumVersion.curriculum_version_id == int(curr_id)).first()
-            if curr and curr.department_id not in course_dept_ids:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Curriculum version {curr_id} does not match course {next_course_id} (department mismatch)."
-                    ),
-                )
+                course_dept_ids = {cd.department_id for cd in course_depts}
+                if course_dept_ids and prof.department_id in course_dept_ids:
+                    pass
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Professor {prof_id} department ({prof.department_id}) is not eligible for offering department ({dept_id})."
+                        ),
+                    )
 
     # Uniqueness check if identity fields change
     next_academic_year = update_data.get("academic_year", db_offering.academic_year)
@@ -522,7 +509,19 @@ def delete_course_offering(
         )
 
     if schedule_count > 0 and force:
-        # Best-effort cleanup. Most deployments should also have FK ON DELETE CASCADE.
+        # Best-effort cleanup for DBs without cascades.
+        schedule_ids = [
+            int(sid)
+            for (sid,) in (
+                db.query(models.GeneratedSchedule.schedule_id)
+                .filter(models.GeneratedSchedule.offering_id == offering_id)
+                .all()
+            )
+        ]
+        if schedule_ids:
+            db.query(models.ScheduleViolation).filter(
+                models.ScheduleViolation.schedule_id.in_(schedule_ids)
+            ).delete(synchronize_session=False)
         db.query(models.GeneratedSchedule).filter(
             models.GeneratedSchedule.offering_id == offering_id
         ).delete(synchronize_session=False)

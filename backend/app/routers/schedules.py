@@ -235,6 +235,175 @@ def export_schedules_excel(
         headers=headers_resp,
     )
 
+
+@router.get("/export/instructor/{professor_id}/excel")
+def export_instructor_schedule_excel(
+    professor_id: int,
+    solver_run_id: Optional[int] = Query(None),
+    academic_year: Optional[int] = Query(None),
+    semester: Optional[int] = Query(None),
+    schedule_source: Optional[str] = Query(None, description="'automated' or 'manual'"),
+    db: Session = Depends(get_db),
+):
+    """Export one instructor's schedule to an Excel (.xlsx) file.
+
+    Includes all schedule entries for the instructor (across departments) matching the filters,
+    using a column layout compatible with the requested Excel template.
+    """
+
+    professor = db.query(models.Professor).filter(models.Professor.professor_id == professor_id).first()
+    if not professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found",
+        )
+
+    query = (
+        db.query(models.GeneratedSchedule)
+        .join(models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id)
+        .filter(models.CourseOffering.professor_id == professor_id)
+    )
+
+    if schedule_source:
+        query = query.filter(models.GeneratedSchedule.schedule_source == schedule_source)
+
+    if solver_run_id is not None:
+        query = query.filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
+
+    if academic_year is not None:
+        query = query.filter(models.CourseOffering.academic_year == academic_year)
+    if semester is not None:
+        query = query.filter(models.CourseOffering.semester == semester)
+
+    schedules = query.all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Instructor Schedule"
+
+    headers = [
+        "SECTION",
+        "SUBJECT_TITLE",
+        "UNITS",
+        "LEC",
+        "LAB",
+        "DAY",
+        "TIMEFROM",
+        "TIMETO",
+        "ROOM",
+        "TEACHER",
+        "SUBJECT_ID",
+        "TYPE",
+        "MAXSLOT",
+    ]
+    ws.append(headers)
+
+    day_order = {
+        "Monday": 1,
+        "Tuesday": 2,
+        "Wednesday": 3,
+        "Thursday": 4,
+        "Friday": 5,
+        "Saturday": 6,
+        "Sunday": 7,
+    }
+
+    def _fmt_time(t) -> str:
+        try:
+            return t.strftime("%H:%M")
+        except Exception:
+            return str(t)
+
+    def _fmt_professor(p: models.Professor) -> str:
+        first = (getattr(p, "first_name", "") or "").strip()
+        last = (getattr(p, "last_name", "") or "").strip()
+        return (first + " " + last).strip()
+
+    def _maxslot_hours(s: models.GeneratedSchedule) -> float | str:
+        ts = getattr(s, "timeslot", None)
+        if ts and getattr(ts, "duration_hours", None) is not None:
+            try:
+                return float(ts.duration_hours)
+            except Exception:
+                return str(ts.duration_hours)
+        # Fallback: compute from start/end times.
+        try:
+            start = getattr(s, "start_time", None)
+            end = getattr(s, "end_time", None)
+            if start is None or end is None:
+                return ""
+            start_min = start.hour * 60 + start.minute
+            end_min = end.hour * 60 + end.minute
+            if end_min <= start_min:
+                return ""
+            return round((end_min - start_min) / 60.0, 2)
+        except Exception:
+            return ""
+
+    schedules_sorted = sorted(
+        schedules,
+        key=lambda s: (
+            int(day_order.get(str(s.day_of_week), 99)),
+            getattr(s, "start_time", None),
+            getattr(s, "end_time", None),
+            int(getattr(s, "solver_run_id", 0) or 0),
+            int(getattr(s, "offering_id", 0) or 0),
+        ),
+    )
+
+    teacher_name = _fmt_professor(professor)
+    for s in schedules_sorted:
+        off = getattr(s, "offering", None)
+        course = getattr(off, "course", None) if off else None
+        room = getattr(s, "room", None)
+
+        ws.append(
+            [
+                (getattr(off, "section_id", "") or "") if off else "",
+                (getattr(course, "course_name", "") or "") if course else "",
+                int(getattr(course, "units", 0) or 0) if course else "",
+                int(getattr(course, "lecture_hours", 0) or 0) if course else "",
+                int(getattr(course, "lab_hours", 0) or 0) if course else "",
+                str(s.day_of_week),
+                _fmt_time(s.start_time),
+                _fmt_time(s.end_time),
+                (getattr(room, "room_code", "") or "") if room else "",
+                teacher_name,
+                (getattr(course, "course_code", "") or "") if course else "",
+                str(s.meeting_type),
+                _maxslot_hours(s),
+            ]
+        )
+
+    for col_idx, header in enumerate(headers, start=1):
+        max_len = len(header)
+        for cell in ws.iter_cols(min_col=col_idx, max_col=col_idx, min_row=2, values_only=True):
+            for v in cell:
+                if v is None:
+                    continue
+                max_len = max(max_len, len(str(v)))
+        ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = min(max_len + 2, 50)
+
+    bio = BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+
+    parts: list[str] = ["instructor_schedule", f"prof-{professor_id}"]
+    if schedule_source:
+        parts.append(schedule_source)
+    if solver_run_id is not None:
+        parts.append(f"run-{solver_run_id}")
+    if academic_year is not None and semester is not None:
+        parts.append(f"AY{academic_year}-S{semester}")
+
+    filename = "_".join(parts) + ".xlsx"
+    headers_resp = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    return StreamingResponse(
+        bio,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers_resp,
+    )
+
 @router.get("/{schedule_id}", response_model=schemas.GeneratedScheduleResponse)
 def get_schedule(schedule_id: int, db: Session = Depends(get_db)):
     """Get a specific schedule entry"""
@@ -373,17 +542,17 @@ def get_offering_schedule(offering_id: int, db: Session = Depends(get_db)):
     
     return schedules
 
-@router.get("/by-curriculum/{curriculum_id}", response_model=List[schemas.GeneratedScheduleResponse])
-def get_curriculum_schedule(
-    curriculum_id: int,
+@router.get("/by-department/{department_id}", response_model=List[schemas.GeneratedScheduleResponse])
+def get_department_schedule(
+    department_id: str,
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
     db: Session = Depends(get_db)
 ):
-    """Get schedule for all courses in a curriculum"""
+    """Get schedule for all offerings in a department"""
     query = db.query(models.GeneratedSchedule).join(
         models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id
-    ).filter(models.CourseOffering.curriculum_version_id == curriculum_id)
+    ).filter(models.CourseOffering.department_id == department_id)
     
     if academic_year is not None:
         query = query.filter(models.CourseOffering.academic_year == academic_year)
@@ -396,10 +565,18 @@ def get_curriculum_schedule(
     if not schedules:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No schedules found for curriculum {curriculum_id}"
+            detail=f"No schedules found for department {department_id}"
         )
     
     return schedules
+
+
+@router.get("/by-curriculum/{curriculum_id}")
+def get_curriculum_schedule_removed(curriculum_id: int):
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Curriculum schedules endpoint removed; use /by-department/{department_id}.",
+    )
 
 # ============================================================================
 # VIOLATION ANALYSIS

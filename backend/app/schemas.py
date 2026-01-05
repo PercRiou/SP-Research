@@ -258,34 +258,6 @@ class RoomDepartmentResponse(RoomDepartmentBase):
         from_attributes = True
 
 # ============================================================================
-# CURRICULUM_VERSIONS
-# ============================================================================
-class CurriculumVersionBase(BaseModel):
-    department_id: str
-    version_year: int
-    applicable_years: Optional[str] = None
-    active_from: date
-    active_until: Optional[date] = None
-    description: Optional[str] = None
-
-class CurriculumVersionCreate(CurriculumVersionBase):
-    pass
-
-class CurriculumVersionUpdate(BaseModel):
-    version_year: Optional[int] = None
-    applicable_years: Optional[str] = None
-    active_until: Optional[date] = None
-    description: Optional[str] = None
-
-class CurriculumVersionResponse(CurriculumVersionBase):
-    curriculum_version_id: int
-    created_at: datetime
-    updated_at: datetime
-    
-    class Config:
-        from_attributes = True
-
-# ============================================================================
 # COURSES
 # ============================================================================
 class CourseBase(BaseModel):
@@ -349,7 +321,7 @@ class CourseOfferingBase(BaseModel):
     locked_lab_timeslot_id: Optional[int] = None
     lecture_pattern: Optional[str] = None
     lab_pattern: Optional[str] = None
-    curriculum_version_id: Optional[int] = None
+    department_id: Optional[str] = None
     curriculum_note: Optional[str] = None
     academic_year: int
     semester: int
@@ -370,7 +342,7 @@ class CourseOfferingUpdate(BaseModel):
     locked_lab_timeslot_id: Optional[int] = None
     lecture_pattern: Optional[str] = None
     lab_pattern: Optional[str] = None
-    curriculum_version_id: Optional[int] = None
+    department_id: Optional[str] = None
     curriculum_note: Optional[str] = None
     academic_year: Optional[int] = None
     semester: Optional[int] = None

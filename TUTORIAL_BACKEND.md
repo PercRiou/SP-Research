@@ -37,7 +37,7 @@ backend/
 │   │   ├── timeslots.py
 │   │   ├── courses.py
 │   │   ├── offerings.py
-│   │   ├── curriculum.py
+│   │   ├── curriculum.py     # Deprecated: returns HTTP 410 Gone
 │   │   ├── custodians.py
 │   │   ├── scheduler.py     # Solver integration
 │   │   ├── schedules.py
@@ -155,10 +155,15 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload
                     │  prof_timeslots │          │
                     └────────┬────────┘          │
                              │                    │
-┌─────────────┐     ┌────────▼────────┐   ┌──────▼──────┐
-│  timeslots  │────<│course_offerings │>──│  curriculum │
-└─────────────┘     └────────┬────────┘   │  _versions  │
-                             │            └─────────────┘
+┌─────────────┐     ┌────────▼────────┐
+│  timeslots  │────<│course_offerings │
+└─────────────┘     └────────┬────────┘
+                 │
+                 │ (belongs to)
+                 ▼
+              ┌─────────────┐
+              │ departments │
+              └─────────────┘
 ┌─────────────┐     ┌────────▼────────┐
 │    rooms    │────<│  gen_schedules  │
 └─────────────┘     └────────┬────────┘
@@ -172,7 +177,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload
                     └─────────────────┘
 ```
 
-### 2.2 Complete Schema (18 Tables)
+### 2.2 Complete Schema (17 Tables)
 
 ```sql
 -- ============================================================================
@@ -293,21 +298,9 @@ CREATE TABLE room_department (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================================================
--- 8. CURRICULUM_VERSIONS
+-- 8. (REMOVED) CURRICULUM_VERSIONS
 -- ============================================================================
-CREATE TABLE curriculum_versions (
-  curriculum_version_id INT AUTO_INCREMENT PRIMARY KEY,
-  department_id VARCHAR(10) NOT NULL,
-  version_year INT NOT NULL,
-  applicable_years VARCHAR(50),
-  active_from DATE NOT NULL,
-  active_until DATE,
-  description TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE CASCADE,
-  UNIQUE KEY unique_curriculum (department_id, version_year, active_from)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+> Note: The `curriculum_versions` table has been removed. Course offerings now attach directly to a `department_id`.
 
 -- ============================================================================
 -- 9. COURSES
@@ -356,7 +349,7 @@ CREATE TABLE course_offerings (
   locked_lab_timeslot_id INT,
   lecture_pattern VARCHAR(10),
   lab_pattern VARCHAR(10),
-  curriculum_version_id INT NOT NULL,
+    department_id VARCHAR(10) NOT NULL,
   curriculum_note TEXT,
   academic_year INT NOT NULL,
   semester INT NOT NULL,
@@ -371,7 +364,7 @@ CREATE TABLE course_offerings (
   FOREIGN KEY (locked_lecture_timeslot_id) REFERENCES timeslots(timeslot_id) ON DELETE SET NULL,
   FOREIGN KEY (locked_lab_room_id) REFERENCES rooms(room_id) ON DELETE SET NULL,
   FOREIGN KEY (locked_lab_timeslot_id) REFERENCES timeslots(timeslot_id) ON DELETE SET NULL,
-  FOREIGN KEY (curriculum_version_id) REFERENCES curriculum_versions(curriculum_version_id) ON DELETE RESTRICT,
+    FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE RESTRICT,
   UNIQUE KEY unique_offering (course_id, academic_year, semester, section_id),
   INDEX idx_academic_year_semester (academic_year, semester)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -586,7 +579,7 @@ class Department(Base):
     
     # Relationships
     professors = relationship("Professor", back_populates="department")
-    curriculum_versions = relationship("CurriculumVersion", back_populates="department")
+    course_offerings = relationship("CourseOffering", back_populates="department")
     room_departments = relationship("RoomDepartment", back_populates="department")
     course_departments = relationship("CourseDepartment", back_populates="department")
 
@@ -667,7 +660,7 @@ class ProfessorTimeslot(Base):
     )
 
 # ... Additional models for Custodian, Room, RoomDepartment,
-# CurriculumVersion, Course, CourseDepartment, CourseOffering,
+# Course, CourseDepartment, CourseOffering,
 # CourseTimeslot, ViolationRule, SolverRun, ManualScheduleUpload,
 # GeneratedSchedule, ScheduleViolation
 ```
@@ -1248,7 +1241,7 @@ def test_get_department_not_found(client):
 This backend tutorial covered:
 
 1. **Project Setup** - Directory structure, dependencies, Docker
-2. **Database Design** - 18-table schema with relationships
+2. **Database Design** - 17-table schema with relationships
 3. **SQLAlchemy Models** - ORM models with relationships
 4. **Pydantic Schemas** - Request/response validation
 5. **API Routers** - RESTful endpoints for all entities

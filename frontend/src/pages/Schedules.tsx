@@ -5,7 +5,6 @@ import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
 import {
 	courseAPI,
-	curriculumAPI,
 	custodianAPI,
 	departmentAPI,
 	offeringAPI,
@@ -66,13 +65,13 @@ export default function Schedules() {
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 	const [deleteScope, setDeleteScope] = useState<string>('run:latest')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
+	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 
-	const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
+	const [departmentsById, setDepartmentsById] = useState<Record<string, any>>({})
 	const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
 	const [roomsById, setRoomsById] = useState<Record<number, any>>({})
 	const [custodiansById, setCustodiansById] = useState<Record<number, any>>({})
 	const [coursesById, setCoursesById] = useState<Record<number, any>>({})
-	const [curriculaById, setCurriculaById] = useState<Record<number, any>>({})
 	const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 	const [solverRunsById, setSolverRunsById] = useState<Record<number, any>>({})
 
@@ -91,13 +90,12 @@ export default function Schedules() {
 		try {
 			setLookupsError('')
 			setLookupsLoaded(false)
-			const [deps, profs, rooms, custodians, courses, curr, offs, runs] = await Promise.all([
+			const [deps, profs, rooms, custodians, courses, offs, runs] = await Promise.all([
 				departmentAPI.list(0, 500),
 				professorAPI.list(0, 5000),
 				roomAPI.list(0, 5000),
 				custodianAPI.list(0, 5000),
 				courseAPI.list(0, 5000),
-				curriculumAPI.list(0, 5000),
 				offeringAPI.list(0, 10000),
 				schedulerAPI.listRuns(0, 500),
 			])
@@ -107,16 +105,14 @@ export default function Schedules() {
 			const roomList = normalizeList(rooms)
 			const custodianList = normalizeList(custodians)
 			const courseList = normalizeList(courses)
-			const currList = normalizeList(curr)
 			const offList = normalizeList(offs)
 			const runsList = normalizeList(runs)
 
-			setDepartmentsById(Object.fromEntries(depList.map((d: any) => [d.id, d])))
+			setDepartmentsById(Object.fromEntries(depList.map((d: any) => [String(d.id), d])))
 			setProfessorsById(Object.fromEntries(profList.map((p: any) => [p.id, p])))
 			setRoomsById(Object.fromEntries(roomList.map((r: any) => [r.id, r])))
 			setCustodiansById(Object.fromEntries(custodianList.map((c: any) => [c.id, c])))
 			setCoursesById(Object.fromEntries(courseList.map((c: any) => [c.id, c])))
-			setCurriculaById(Object.fromEntries(currList.map((c: any) => [c.id, c])))
 			// Offerings are not mapped in endpoints.ts, so support both offering_id and id
 			setOfferingsById(Object.fromEntries(offList.map((o: any) => [o.offering_id ?? o.id, o])))
 			// Solver runs - map by id
@@ -155,6 +151,61 @@ export default function Schedules() {
 		runs.sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0))
 		return runs
 	}, [solverRunsById])
+
+	const exportFilteredRawSchedules = useMemo(() => {
+		if (exportScope === 'all') return rawSchedules
+		if (exportScope === 'manual') {
+			return (rawSchedules || []).filter((s) => s.schedule_source === 'manual' || !s.solver_run_id)
+		}
+		if (exportScope === 'generated') {
+			return (rawSchedules || []).filter((s) => s.schedule_source === 'automated' || !!s.solver_run_id)
+		}
+		if (exportScope === 'run:latest') {
+			const latest = runOptions[0]
+			if (!latest?.id) return rawSchedules
+			return (rawSchedules || []).filter((s) => s.solver_run_id === latest.id)
+		}
+		if (exportScope.startsWith('run:')) {
+			const runId = Number(exportScope.slice('run:'.length))
+			if (!Number.isFinite(runId)) return rawSchedules
+			return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
+		}
+		return rawSchedules
+	}, [exportScope, rawSchedules, runOptions])
+
+	const exportableProfessors = useMemo(() => {
+		const ids = new Set<number>()
+		for (const s of exportFilteredRawSchedules || []) {
+			const offering = offeringsById[(s as any).offering_id]
+			const pid = offering?.professor_id
+			if (pid != null) ids.add(Number(pid))
+		}
+
+		const list = Array.from(ids)
+			.map((id) => {
+				const p = professorsById[id]
+				return {
+					id,
+					label: p?.professor_name || `PROF#${id}`,
+				}
+			})
+			.sort((a, b) => a.label.localeCompare(b.label))
+
+		return list
+	}, [exportFilteredRawSchedules, offeringsById, professorsById])
+
+	useEffect(() => {
+		// Keep instructor selection valid for the selected export scope.
+		if (!exportProfessorId) return
+		const current = Number(exportProfessorId)
+		if (!Number.isFinite(current)) {
+			setExportProfessorId('')
+			return
+		}
+		if (!exportableProfessors.some((p) => p.id === current)) {
+			setExportProfessorId('')
+		}
+	}, [exportProfessorId, exportableProfessors])
 
 	useEffect(() => {
 		// If we have runs, default to latest to reduce noise.
@@ -201,8 +252,7 @@ export default function Schedules() {
 			const offering = offeringsById[s.offering_id]
 			const course = offering ? coursesById[offering.course_id] : null
 			const professor = offering ? professorsById[offering.professor_id] : null
-			const curriculum = offering ? curriculaById[offering.curriculum_version_id] : null
-			const department = curriculum ? departmentsById[curriculum.department_id] : null
+			const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
 			const room = roomsById[s.room_id]
 			const custodian = room?.custodian_id ? custodiansById[room.custodian_id] : null
 			const solverRun = s.solver_run_id ? solverRunsById[s.solver_run_id] : null
@@ -283,7 +333,7 @@ export default function Schedules() {
 			days_list: b.days,
 			day_of_week: formatDayPairing(b.days),
 		}))
-	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, curriculaById, departmentsById, roomsById, custodiansById, solverRunsById])
+	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
 
 	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
 		const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -590,6 +640,66 @@ export default function Schedules() {
 		}
 	}
 
+	const downloadInstructorExcel = async () => {
+		try {
+			setError('')
+			const profIdNum = Number(exportProfessorId)
+			if (!Number.isFinite(profIdNum) || profIdNum <= 0) {
+				setError('Select an instructor to export.')
+				return
+			}
+
+			setIsLoading(true)
+
+			const params: any = {}
+			let label = 'all'
+
+			if (exportScope === 'all') {
+				// no filters
+			} else if (exportScope === 'manual') {
+				params.schedule_source = 'manual'
+				label = 'manual'
+			} else if (exportScope === 'generated') {
+				params.schedule_source = 'automated'
+				label = 'generated'
+			} else if (exportScope === 'run:latest') {
+				const latest = runOptions[0]
+				if (!latest?.id) {
+					setError('No solver runs available to export.')
+					setIsLoading(false)
+					return
+				}
+				params.solver_run_id = latest.id
+				label = `run-${latest.id}`
+			} else if (exportScope.startsWith('run:')) {
+				const runId = Number(exportScope.slice('run:'.length))
+				if (!Number.isFinite(runId)) {
+					setError('Invalid run selected for export.')
+					setIsLoading(false)
+					return
+				}
+				params.solver_run_id = runId
+				label = `run-${runId}`
+			}
+
+			const { blob, filename } = await scheduleAPI.exportInstructorExcel(profIdNum, params)
+			const url = window.URL.createObjectURL(blob)
+			const a = document.createElement('a')
+			a.href = url
+			a.download = filename || `instructor_schedule_prof-${profIdNum}_${label}.xlsx`
+			document.body.appendChild(a)
+			a.click()
+			a.remove()
+			window.URL.revokeObjectURL(url)
+			addNotification('success', 'Instructor schedule downloaded')
+		} catch (err: any) {
+			const message = err?.response?.data?.detail || 'Failed to download instructor schedule'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
+
 	return (
 		<div className="space-y-6">
 			{/* Header Card with Filter and Refresh */}
@@ -679,6 +789,31 @@ export default function Schedules() {
 								className="btn btn-secondary"
 							>
 								Download Excel
+							</button>
+						</div>
+
+						{/* Instructor export */}
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700 whitespace-nowrap">Instructor:</label>
+							<select
+								value={exportProfessorId}
+								onChange={(e) => setExportProfessorId(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[220px]"
+							>
+								<option value="">Select instructor…</option>
+								{exportableProfessors.map((p) => (
+									<option key={`prof-exp-${p.id}`} value={String(p.id)}>
+										{p.label}
+									</option>
+								))}
+							</select>
+							<button
+								type="button"
+								onClick={() => void downloadInstructorExcel()}
+								disabled={isLoading || !exportProfessorId}
+								className="btn btn-secondary"
+							>
+								Download Instructor Excel
 							</button>
 						</div>
 
