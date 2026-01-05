@@ -319,8 +319,13 @@ class ScheduleValidator:
     def check_professor_mastery(self, offering_id: int) -> Tuple[bool, str, str | None]:
         """Hard constraint (HC10): professor must only teach courses in their mastery.
 
-        Current schema has no explicit mastery table. We interpret mastery as:
-        professor.department_id must be one of the course_departments for offering.course_id.
+                Current schema has no explicit mastery table.
+
+                Department-centric interpretation (post-refactor):
+                - If offering.department_id is set, professor.department_id must match offering.department_id,
+                    OR professor.department_id must be in course_departments for offering.course_id (shared/general courses).
+                - If offering.department_id is missing, fall back to the legacy heuristic:
+                    professor.department_id must be one of the course_departments for offering.course_id.
         """
         offering = self.db.query(CourseOffering).filter(CourseOffering.offering_id == offering_id).first()
         if not offering:
@@ -341,10 +346,17 @@ class ScheduleValidator:
 
         dept_rows = self.db.query(CourseDepartment).filter(CourseDepartment.course_id == offering.course_id).all()
         allowed_depts = {r.department_id for r in dept_rows}
-        if not allowed_depts:
-            return True, "OK", None
 
-        if prof.department_id not in allowed_depts:
+        off_dept = getattr(offering, "department_id", None)
+        if off_dept is not None:
+            if str(prof.department_id) == str(off_dept):
+                return True, "OK", None
+            if allowed_depts and prof.department_id in allowed_depts:
+                return True, "OK", None
+            return False, "Professor not eligible for offering department/course mapping (mastery mismatch)", "HC10"
+
+        # Legacy fallback: if offering.department_id is missing, require course_departments match (if any).
+        if allowed_depts and prof.department_id not in allowed_depts:
             return False, "Professor department not in course_departments (mastery mismatch)", "HC10"
 
         return True, "OK", None

@@ -4,7 +4,7 @@ This project works best when you upload *one folder* containing a few CSVs with 
 
 The backend seeder already supports these filenames:
 - Rooms: `ECE-CPE Department - Rooms _ Custodians.csv` (fallback: `room.csv`)
-- Curricula:
+- Course lists (legacy filenames):
   - `new ece curriculum.csv`
   - `old ece curriculum.csv`
   - `new cpe curriculum.csv`
@@ -45,22 +45,26 @@ Room Name,Lab?,Custodian id
 
 ---
 
-## 2) Curriculum CSV (optimized)
+## 2) Course List CSV (legacy “curriculum” files)
 
-You will typically have *one CSV per department per curriculum version* (ex: ECE-old, ECE-new, CPE-old, CPE-new).
+You will typically have *one CSV per department per cohort tag* (ex: ECE-old, ECE-new, CPE-old, CPE-new).
+
+Note: `curriculum_versions` is **not** a DB table anymore. These files are still used as inputs to create **courses**, link them to a **department** (`course_departments`), and generate **offerings**.
 
 ### Canonical headers (use these going forward)
 
-These are the minimum fields the system needs to create **courses**, attach them to a **curriculum version**, and create **offerings**.
+These are the minimum fields the system needs to create **courses**, link them to a **department**, and create **offerings**.
 
 **Required columns**
 - `course_code` (string): unique identifier (max 20 chars recommended). Example: `NSCS101`.
 - `course_name` (string)
 - `year_level` (int): `1`–`4`
 - `semester` (int): `1` or `2` (see note below)
-- `curriculum_year` (int): e.g. `2018`, `2024`, `2025`
 - `units` (int): total units
 - `is_lab` (Yes/No or True/False)
+
+**Optional columns**
+- `curriculum_year` (int): still accepted from older CSVs (e.g. `2018`, `2024`, `2025`), but it is not stored as a separate table.
 
 **Optional columns (strongly recommended)**
 - `lecture_units` (int)
@@ -78,7 +82,7 @@ These are the minimum fields the system needs to create **courses**, attach them
 
 Example header (optimized):
 ```
-course_code,course_name,year_level,semester,curriculum_year,units,lecture_units,lab_units,is_lab,professor_name,room_hint
+course_code,course_name,year_level,semester,units,lecture_units,lab_units,is_lab,professor_name,room_hint
 ```
 
 ### Backward compatible headers (currently supported)
@@ -94,7 +98,7 @@ If you can, prefer the optimized headers to keep everything consistent.
 
 ## 3) Optional: Sections CSV (optimized)
 
-The curriculum files define **what subjects exist**. A separate offerings/sections file defines **what sections you are scheduling** (and expected student counts).
+The course list files define **what subjects exist**. A separate offerings/sections file defines **what sections you are scheduling** (and expected student counts).
 
 **Filename (suggested):** `sections.csv`
 

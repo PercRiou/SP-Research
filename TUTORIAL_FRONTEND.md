@@ -419,17 +419,6 @@ export interface Course {
   updated_at?: string
 }
 
-export interface Curriculum {
-  id: number
-  curriculum_name: string
-  department_id: string
-  version_year: number
-  active_from?: string
-  active_until?: string
-  created_at?: string
-  updated_at?: string
-}
-
 export interface CourseOffering {
   offering_id: number
   course_id: number
@@ -441,7 +430,7 @@ export interface CourseOffering {
   locked_lab_timeslot_id?: number
   lecture_pattern?: string
   lab_pattern?: string
-  curriculum_version_id: number
+  department_id: string
   curriculum_note?: string
   academic_year: number
   semester: number
@@ -617,7 +606,7 @@ export default axiosInstance
 
 ```typescript
 import axiosInstance from './client'
-import { Department, Professor, Room, Course, Timeslot, Curriculum, CourseOffering, ViolationRule, Custodian, SolverRun, GeneratedSchedule, ScheduleViolation } from './types'
+import { Department, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian, SolverRun, GeneratedSchedule, ScheduleViolation } from './types'
 
 // ============================================================================
 // Departments
@@ -1266,7 +1255,7 @@ The Scheduler page is the most complex page. It implements:
 ```typescript
 import { useState, useEffect, useRef } from 'react'
 import { Play, Square, Trash2, RefreshCw, Loader2, AlertTriangle, CheckCircle } from 'lucide-react'
-import { schedulerAPI, departmentAPI, professorAPI, roomAPI, courseAPI, offeringAPI, curriculumAPI } from '../api/endpoints'
+import { schedulerAPI, departmentAPI, professorAPI, roomAPI, courseAPI, offeringAPI } from '../api/endpoints'
 import { useSchedulerStore, useUIStore } from '../store'
 
 export default function Scheduler() {

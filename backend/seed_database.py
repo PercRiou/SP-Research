@@ -265,40 +265,6 @@ def seed_database():
         # You can add constraints here after fetching timeslots
         
         # ============================================================================
-        # CURRICULUM_VERSIONS
-        # ============================================================================
-        print("Creating curriculum versions...")
-        curr_cs_2024, _ = _upsert(
-            db,
-            models.CurriculumVersion,
-            lookup={
-                "department_id": dept_cs.department_id,
-                "version_year": 2024,
-                "active_from": date(2024, 9, 1),
-            },
-            values={
-                "applicable_years": "1,2,3,4",
-                "active_until": date(2025, 8, 31),
-                "description": "Computer Science Program 2024-2025",
-            },
-        )
-        curr_math_2024, _ = _upsert(
-            db,
-            models.CurriculumVersion,
-            lookup={
-                "department_id": dept_math.department_id,
-                "version_year": 2024,
-                "active_from": date(2024, 9, 1),
-            },
-            values={
-                "applicable_years": "1,2,3,4",
-                "active_until": date(2025, 8, 31),
-                "description": "Mathematics Program 2024-2025",
-            },
-        )
-        db.commit()
-        
-        # ============================================================================
         # COURSES
         # ============================================================================
         print("Creating courses...")
@@ -390,7 +356,7 @@ def seed_database():
             },
             values={
                 "professor_id": prof1.professor_id,
-                "curriculum_version_id": curr_cs_2024.curriculum_version_id,
+                "department_id": dept_cs.department_id,
                 "expected_student_count": 45,
                 "notes": "Morning section",
             },
@@ -406,7 +372,7 @@ def seed_database():
             },
             values={
                 "professor_id": prof2.professor_id,
-                "curriculum_version_id": curr_cs_2024.curriculum_version_id,
+                "department_id": dept_cs.department_id,
                 "expected_student_count": 25,
                 "notes": "Lab section",
             },
@@ -422,7 +388,7 @@ def seed_database():
             },
             values={
                 "professor_id": prof3.professor_id,
-                "curriculum_version_id": curr_math_2024.curriculum_version_id,
+                "department_id": dept_math.department_id,
                 "expected_student_count": 50,
                 "notes": "Main section",
             },

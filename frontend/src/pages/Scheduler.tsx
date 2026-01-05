@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSchedulerStore, useUIStore } from '../store'
-import { courseAPI, curriculumAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
+import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
 import { Play, Trash2, TrendingDown } from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
@@ -53,11 +53,10 @@ export default function Scheduler() {
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
-  const [departmentsById, setDepartmentsById] = useState<Record<number, any>>({})
+  const [departmentsById, setDepartmentsById] = useState<Record<string, any>>({})
   const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
   const [roomsById, setRoomsById] = useState<Record<number, any>>({})
   const [coursesById, setCoursesById] = useState<Record<number, any>>({})
-  const [curriculaById, setCurriculaById] = useState<Record<number, any>>({})
   const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 
   const {
@@ -114,12 +113,11 @@ export default function Scheduler() {
       setLookupLoading(true)
       setLookupError(null)
 
-      const [deps, profs, rooms, courses, curr, offs] = await Promise.all([
+      const [deps, profs, rooms, courses, offs] = await Promise.all([
         departmentAPI.list(0, 500),
         professorAPI.list(0, 5000),
         roomAPI.list(0, 5000),
         courseAPI.list(0, 5000),
-        curriculumAPI.list(0, 5000),
         offeringAPI.list(0, 10000, { academic_year, semester: semesterVal }),
       ])
 
@@ -127,14 +125,12 @@ export default function Scheduler() {
       const profList = normalizeList(profs)
       const roomList = normalizeList(rooms)
       const courseList = normalizeList(courses)
-      const currList = normalizeList(curr)
       const offList = normalizeList(offs)
 
-      setDepartmentsById(Object.fromEntries(depList.map((d: any) => [d.id, d])))
+      setDepartmentsById(Object.fromEntries(depList.map((d: any) => [String(d.id), d])))
       setProfessorsById(Object.fromEntries(profList.map((p: any) => [p.id, p])))
       setRoomsById(Object.fromEntries(roomList.map((r: any) => [r.id, r])))
       setCoursesById(Object.fromEntries(courseList.map((c: any) => [c.id, c])))
-      setCurriculaById(Object.fromEntries(currList.map((c: any) => [c.id, c])))
       setOfferingsById(Object.fromEntries(offList.map((o: any) => [o.offering_id ?? o.id, o])))
     } catch (e: any) {
       setLookupError(e?.response?.data?.detail || 'Failed to load schedule reference data')
@@ -609,8 +605,7 @@ export default function Scheduler() {
                   const offering = offeringsById[s.offering_id]
                   const course = offering ? coursesById[offering.course_id] : null
                   const professor = offering ? professorsById[offering.professor_id] : null
-                  const curriculum = offering ? curriculaById[offering.curriculum_version_id] : null
-                  const department = curriculum ? departmentsById[curriculum.department_id] : null
+                  const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
                   const room = roomsById[s.room_id]
 
                   const deptLabel = department

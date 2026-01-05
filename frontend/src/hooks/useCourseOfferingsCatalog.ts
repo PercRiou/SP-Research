@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { courseAPI, curriculumAPI, departmentAPI, offeringAPI, professorAPI } from '../api/endpoints'
+import { courseAPI, departmentAPI, offeringAPI, professorAPI } from '../api/endpoints'
 import type { Course, Department, Professor } from '../api/types'
 
 export type OfferingRow = {
@@ -9,7 +9,7 @@ export type OfferingRow = {
   professor_id: number | null
   professor: string
   is_professor_locked: boolean
-  curriculum_version_id?: number | null
+  department_id?: string | null
   academic_year: number
   semester: number
   section_id: string
@@ -45,7 +45,6 @@ export function useCourseOfferingsCatalog() {
   const [courses, setCourses] = useState<Course[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
-  const [curricula, setCurricula] = useState<any[]>([])
 
   const [rawOfferings, setRawOfferings] = useState<any[]>([])
 
@@ -56,8 +55,6 @@ export function useCourseOfferingsCatalog() {
     () => Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>,
     [departments]
   )
-
-  const curriculaById = useMemo(() => Object.fromEntries((curricula || []).map((c: any) => [c.id ?? c.curriculum_version_id, c])) as Record<number, any>, [curricula])
 
   const offeringRows: OfferingRow[] = useMemo(() => {
     const list = normalizeList(rawOfferings)
@@ -81,7 +78,7 @@ export function useCourseOfferingsCatalog() {
           professor_id: professorId,
           professor: professorLabel,
           is_professor_locked: Boolean(o.is_professor_locked),
-          curriculum_version_id: o.curriculum_version_id ?? null,
+          department_id: o.department_id ?? null,
           academic_year: Number(o.academic_year),
           semester: Number(o.semester),
           section_id: String(o.section_id ?? ''),
@@ -101,9 +98,7 @@ export function useCourseOfferingsCatalog() {
       const yearLevel = course?.year_level ?? null
       const yearLabel = yearLevel != null ? `Year ${yearLevel}` : 'Year N/A'
 
-      const curriculumId = row.curriculum_version_id != null ? Number(row.curriculum_version_id) : null
-      const curriculum = curriculumId != null ? curriculaById[curriculumId] : null
-      const deptId = curriculum?.department_id != null ? String(curriculum.department_id) : ''
+      const deptId = row.department_id != null ? String(row.department_id) : ''
       const dept = deptId ? departmentsById[deptId] : null
       const deptLabel = dept ? `${dept.department_code} - ${dept.department_name}` : 'Unknown Department'
       const deptKey = dept?.id ? String(dept.id) : deptLabel
@@ -143,25 +138,23 @@ export function useCourseOfferingsCatalog() {
 
     groups.sort((a, b) => a.department_label.localeCompare(b.department_label))
     return groups
-  }, [offeringRows, coursesById, curriculaById, departmentsById])
+  }, [offeringRows, coursesById, departmentsById])
 
   const reload = async () => {
     try {
       setIsLoading(true)
       setError('')
 
-      const [cs, ps, ds, curr, offs] = await Promise.all([
+      const [cs, ps, ds, offs] = await Promise.all([
         courseAPI.list(0, 5000),
         professorAPI.list(0, 5000),
         departmentAPI.list(0, 500),
-        curriculumAPI.list(0, 5000),
         offeringAPI.list(0, 20000),
       ])
 
       setCourses(normalizeList(cs) as Course[])
       setProfessors(normalizeList(ps) as Professor[])
       setDepartments(normalizeList(ds) as Department[])
-      setCurricula(normalizeList(curr) as any[])
       setRawOfferings(normalizeList(offs))
     } catch (e: any) {
       setError(e?.response?.data?.detail || 'Failed to load course offerings catalog')
@@ -195,6 +188,7 @@ export function useCourseOfferingsCatalog() {
     reload,
     courses,
     professors,
+    departments,
     grouped,
     upsertOffering,
     removeOffering,

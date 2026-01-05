@@ -21,7 +21,6 @@ TABLES_IN_DROP_ORDER = [
     "course_offerings",
     "course_departments",
     "courses",
-    "curriculum_versions",
     "room_department",
     "rooms",
     "custodians",

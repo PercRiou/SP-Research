@@ -378,21 +378,7 @@ def seed_large_data():
                         )
             db.commit()
 
-        # 5. Curriculum Versions
-        print("Creating curriculum versions...")
-        for dept in dept_objs:
-            for year in (2024, 2025):
-                if not db.query(models.CurriculumVersion).filter_by(department_id=dept.department_id, version_year=year).first():
-                    cv = models.CurriculumVersion(
-                        department_id=dept.department_id,
-                        version_year=year,
-                        active_from=date(year, 1, 1),
-                        description=f"{year} Curriculum for {dept.department_id}"
-                    )
-                    db.add(cv)
-        db.commit()
-
-        # 6. Course Offerings
+        # 5. Course Offerings
         print("Creating course offerings...")
         profs = db.query(models.Professor).all()
         rooms = db.query(models.Room).all()
@@ -412,14 +398,6 @@ def seed_large_data():
 
                     course_dept = db.query(models.CourseDepartment).filter_by(course_id=course.course_id, is_primary=True).first()
                     if not course_dept:
-                        continue
-
-                    cv = (
-                        db.query(models.CurriculumVersion)
-                        .filter_by(department_id=course_dept.department_id, version_year=academic_year)
-                        .first()
-                    )
-                    if not cv:
                         continue
 
                     existing = (
@@ -466,7 +444,7 @@ def seed_large_data():
                         course_id=course.course_id,
                         professor_id=prof.professor_id,
                         is_professor_locked=False,
-                        curriculum_version_id=cv.curriculum_version_id,
+                        department_id=course_dept.department_id,
                         academic_year=academic_year,
                         semester=semester,
                         section_id=section_id,

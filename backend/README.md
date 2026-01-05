@@ -6,7 +6,7 @@ A comprehensive FastAPI-based REST API for academic course scheduling with autom
 
 This system manages all aspects of academic scheduling:
 
-- **Master Data Management**: Departments, professors, rooms, courses, curricula, and timeslots
+- **Master Data Management**: Departments, professors, rooms, courses, and timeslots
 - **Schedule Generation**: Automatic scheduling via solver (ASP/ILP)
 - **Schedule Validation**: Manual schedule checking via CSV/Excel upload
 - **Constraint Management**: Hard and soft constraint enforcement
@@ -22,7 +22,7 @@ This system manages all aspects of academic scheduling:
 - **Data Processing**: Pandas
 - **Async**: Uvicorn (ASGI server)
 
-### 17 Normalized Tables
+### Normalized Tables
 
 1. **departments** - Organizational units
 2. **professors** - Faculty with teaching loads and constraints
@@ -31,16 +31,15 @@ This system manages all aspects of academic scheduling:
 5. **rooms** - Teaching spaces (labs and classrooms)
 6. **room_department** - Room ownership mapping
 7. **timeslots** - Canonical time blocks
-8. **curriculum_versions** - Curriculum revisions per department
-9. **courses** - Course catalog
-10. **course_departments** - Course ownership mapping
-11. **course_offerings** - Actual course sections
-12. **course_timeslots** - Course-level timing requirements
-13. **violation_rules** - Hard/soft constraint definitions
-14. **solver_runs** - Scheduling attempt metadata
-15. **manual_schedule_uploads** - Manual schedule validation records
-16. **generated_schedules** - Final timetable entries
-17. **schedule_violations** - Constraint violation log
+8. **courses** - Course catalog
+9. **course_departments** - Course ownership mapping
+10. **course_offerings** - Actual course sections (linked directly to `department_id`)
+11. **course_timeslots** - Course-level timing requirements
+12. **violation_rules** - Hard/soft constraint definitions
+13. **solver_runs** - Scheduling attempt metadata
+14. **manual_schedule_uploads** - Manual schedule validation records
+15. **generated_schedules** - Final timetable entries
+16. **schedule_violations** - Constraint violation log
 
 ## Setup Instructions
 
@@ -99,7 +98,7 @@ Interactive docs: `http://localhost:8000/docs`
 
 ## Seeding: CPE/ECE Sample Data
 
-If you want a realistic sample dataset for the **ECE** and **CPE** departments (rooms imported from CSV + curriculum versions + year-level offerings), run:
+If you want a realistic sample dataset for the **ECE** and **CPE** departments (rooms imported from CSV + year-level offerings), run:
 
 - Local (uses your configured DB env vars): `python backend/seed_cpe_ece_sample.py`
 - Docker (backend container): `docker compose exec backend python seed_cpe_ece_sample.py`
@@ -107,7 +106,7 @@ If you want a realistic sample dataset for the **ECE** and **CPE** departments (
 By default, the seeder reads CSV inputs from the repo folder `cpe_ece_department/`:
 
 - Rooms: `ECE-CPE Department - Rooms _ Custodians.csv` (fallback: `room.csv`)
-- Curricula: `new ece curriculum.csv`, `old ece curriculum.csv`, `new cpe curriculum.csv`, `old cpe curriculum.csv`
+- Curricula CSVs are still used as seed inputs for courses/offerings, but `curriculum_versions` is no longer a DB table.
 
 In Docker, since the image only copies `backend/`, the same CSVs are also bundled under `backend/seed_data/cpe_ece_department/` and the seeder will automatically fall back to that path.
 
@@ -180,13 +179,9 @@ $env:CPE_ECE_DATA_DIR = "C:\\path\\to\\your\\csvs"; python backend/seed_cpe_ece_
 - `POST /api/courses/{id}/timeslots` - Add requirement
 - `DELETE /api/courses/{id}/timeslots/{ts_id}/{type}` - Remove requirement
 
-#### Curriculum Versions
-- `GET /api/curriculum` - List (filterable by department, version_year)
-- `GET /api/curriculum/{id}` - Get specific
-- `POST /api/curriculum` - Create
-- `PUT /api/curriculum/{id}` - Update
-- `DELETE /api/curriculum/{id}` - Delete
-- `GET /api/curriculum/{id}/courses` - Get courses in curriculum
+#### Curriculum (Removed)
+
+The `/api/curriculum` endpoints were removed (the router returns HTTP 410 Gone). Course offerings now use `department_id` directly.
 
 #### Course Offerings
 - `GET /api/offerings` - List (filterable by academic_year, semester, course, professor)
@@ -229,7 +224,7 @@ $env:CPE_ECE_DATA_DIR = "C:\\path\\to\\your\\csvs"; python backend/seed_cpe_ece_
 - `GET /api/schedules/by-room/{room_id}` - Get room schedule
 - `GET /api/schedules/by-course/{course_id}` - Get course schedule
 - `GET /api/schedules/by-offering/{offering_id}` - Get offering schedule
-- `GET /api/schedules/by-curriculum/{curr_id}` - Get curriculum schedule
+- `GET /api/schedules/by-department/{department_id}` - Get department schedule
 - `GET /api/schedules/violations/by-schedule/{schedule_id}` - Detailed violation info
 - `GET /api/schedules/report/by-year-semester` - Comprehensive report
 

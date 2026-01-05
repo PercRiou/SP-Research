@@ -13,6 +13,7 @@ export default function CourseOfferings() {
     reload,
     courses,
     professors,
+    departments,
     grouped,
     upsertOffering,
     removeOffering,
@@ -47,6 +48,12 @@ export default function CourseOfferings() {
     return list.map((c) => ({ value: c.id, label: `${c.course_code} - ${c.course_name}` }))
   }, [courses])
 
+  const departmentOptions = useMemo(() => {
+    const list = [...(departments || [])]
+    list.sort((a: any, b: any) => String(a.department_code || '').localeCompare(String(b.department_code || '')))
+    return list.map((d: any) => ({ value: d.id, label: `${d.department_code} - ${d.department_name}` }))
+  }, [departments])
+
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
     const list = [...(professors || [])]
@@ -72,6 +79,7 @@ export default function CourseOfferings() {
     setEditingId(null)
     setFormValues({
       course_id: '',
+      department_id: '',
       academic_year: new Date().getFullYear(),
       semester: 1,
       section_id: 'A',
@@ -90,6 +98,7 @@ export default function CourseOfferings() {
     setEditingId(row.id)
     setFormValues({
       course_id: row.course_id,
+      department_id: row.department_id ?? '',
       academic_year: row.academic_year,
       semester: row.semester,
       section_id: row.section_id,
@@ -254,6 +263,7 @@ export default function CourseOfferings() {
 
       const payload: any = {
         course_id: Number(values.course_id),
+        department_id: values.department_id === '' || values.department_id == null ? null : String(values.department_id),
         professor_id: professorId,
         is_professor_locked: isLocked,
         academic_year: Number(values.academic_year),
@@ -267,7 +277,7 @@ export default function CourseOfferings() {
         notes: values.notes ? String(values.notes) : null,
       }
 
-      if (!payload.course_id || !payload.academic_year || !payload.semester || !payload.section_id) {
+      if (!payload.course_id || !payload.department_id || !payload.academic_year || !payload.semester || !payload.section_id) {
         setFormError('Please fill all required fields')
         return
       }
@@ -319,6 +329,7 @@ export default function CourseOfferings() {
   const fields: FormField[] = editingId
     ? [
         { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
+        { name: 'department_id', label: 'Department', type: 'select', required: true, options: departmentOptions },
         { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
         {
           name: 'semester',
@@ -339,6 +350,7 @@ export default function CourseOfferings() {
       ]
     : [
         { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
+        { name: 'department_id', label: 'Department', type: 'select', required: true, options: departmentOptions },
         { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
         {
           name: 'semester',
@@ -361,6 +373,7 @@ export default function CourseOfferings() {
 
   const bulkFields: FormField[] = [
     { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
+    { name: 'department_id', label: 'Department', type: 'select', required: true, options: departmentOptions },
     { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
     {
       name: 'semester',

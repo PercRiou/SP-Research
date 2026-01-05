@@ -131,27 +131,7 @@ CREATE TABLE IF NOT EXISTS room_department (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 8. CURRICULUM_VERSIONS
--- ============================================================================
-CREATE TABLE IF NOT EXISTS curriculum_versions (
-  curriculum_version_id INT AUTO_INCREMENT PRIMARY KEY,
-  department_id VARCHAR(10) NOT NULL,
-  version_year INT NOT NULL,
-  applicable_years VARCHAR(50),
-  active_from DATE NOT NULL,
-  active_until DATE,
-  description TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE CASCADE,
-  UNIQUE KEY unique_curriculum (department_id, version_year, active_from),
-  INDEX idx_department (department_id),
-  INDEX idx_version_year (version_year),
-  INDEX idx_active_from (active_from)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- 9. COURSES
+-- 8. COURSES
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS courses (
   course_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -171,7 +151,7 @@ CREATE TABLE IF NOT EXISTS courses (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 10. COURSE_DEPARTMENTS
+-- 9. COURSE_DEPARTMENTS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS course_departments (
   course_department_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -187,7 +167,7 @@ CREATE TABLE IF NOT EXISTS course_departments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 11. COURSE_OFFERINGS
+-- 10. COURSE_OFFERINGS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS course_offerings (
   offering_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -200,7 +180,7 @@ CREATE TABLE IF NOT EXISTS course_offerings (
   locked_lab_timeslot_id INT,
   lecture_pattern VARCHAR(10),
   lab_pattern VARCHAR(10),
-  curriculum_version_id INT NOT NULL,
+  department_id VARCHAR(10) NOT NULL,
   curriculum_note TEXT,
   academic_year INT NOT NULL,
   semester INT NOT NULL,
@@ -215,12 +195,12 @@ CREATE TABLE IF NOT EXISTS course_offerings (
   FOREIGN KEY (locked_lecture_timeslot_id) REFERENCES timeslots(timeslot_id) ON DELETE SET NULL,
   FOREIGN KEY (locked_lab_room_id) REFERENCES rooms(room_id) ON DELETE SET NULL,
   FOREIGN KEY (locked_lab_timeslot_id) REFERENCES timeslots(timeslot_id) ON DELETE SET NULL,
-  FOREIGN KEY (curriculum_version_id) REFERENCES curriculum_versions(curriculum_version_id) ON DELETE RESTRICT,
+  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE RESTRICT,
   UNIQUE KEY unique_offering (course_id, academic_year, semester, section_id),
   INDEX idx_academic_year_semester (academic_year, semester),
   INDEX idx_professor (professor_id),
   INDEX idx_course (course_id),
-  INDEX idx_curriculum (curriculum_version_id)
+  INDEX idx_department (department_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

@@ -83,7 +83,7 @@ def root():
 # ============================================================================
 from app.routers import (
     departments, professors, rooms, timeslots, courses,
-    curriculum, offerings, violations, scheduler, manual_upload, schedules, custodians
+    offerings, violations, scheduler, manual_upload, schedules, custodians
 )
 
 # ============================================================================
@@ -95,7 +95,6 @@ app.include_router(custodians.router, prefix="/api/custodians", tags=["custodian
 app.include_router(rooms.router, prefix="/api/rooms", tags=["rooms"])
 app.include_router(timeslots.router, prefix="/api/timeslots", tags=["timeslots"])
 app.include_router(courses.router, prefix="/api/courses", tags=["courses"])
-app.include_router(curriculum.router, prefix="/api/curriculum", tags=["curriculum"])
 app.include_router(offerings.router, prefix="/api/offerings", tags=["offerings"])
 app.include_router(violations.router, prefix="/api/violations", tags=["violations"])
 app.include_router(scheduler.router, prefix="/api/scheduler", tags=["scheduler"])

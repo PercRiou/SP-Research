@@ -73,8 +73,6 @@ def _purge_non_system_data(db) -> None:
     db.query(models.RoomDepartment).delete(synchronize_session=False)
     db.query(models.Room).delete(synchronize_session=False)
     db.query(models.Custodian).delete(synchronize_session=False)
-
-    db.query(models.CurriculumVersion).delete(synchronize_session=False)
     db.query(models.Professor).delete(synchronize_session=False)
     db.query(models.Department).delete(synchronize_session=False)
 
@@ -608,48 +606,6 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
             loaded = _load_curriculum_rows(path, dept_id=dept_id, tag=tag)
             all_rows.extend(loaded)
 
-        # Curriculum versions (derive version_year from CSV values when possible; otherwise from filename tag)
-        curriculum_ids: dict[tuple[str, str], int] = {}
-        default_version_year: dict[tuple[str, str], int] = {
-            ("ECE", "old"): 2018,
-            ("ECE", "new"): 2024,
-            ("CPE", "old"): 2018,
-            ("CPE", "new"): 2024,
-        }
-
-        used_unique_keys: set[tuple[str, int, date]] = set()
-        for dept_id in ("ECE", "CPE"):
-            for tag in ("old", "new"):
-                yrs = [r.version_year for r in all_rows if r.dept_id == dept_id and r.tag == tag and r.version_year]
-                # If multiple years exist in the file, pick the most common; else fallback.
-                version_year = int(max(set(yrs), key=yrs.count)) if yrs else int(default_version_year[(dept_id, tag)])
-                active_from = date(int(version_year), 8, 1)
-
-                # Guarantee uniqueness across (department_id, version_year, active_from) for old/new.
-                # Some CSVs omit version columns, and both tags could otherwise collide.
-                while (dept_id, int(version_year), active_from) in used_unique_keys:
-                    # Keep within early August and deterministic.
-                    next_day = active_from.day + 1
-                    if next_day > 10:
-                        raise RuntimeError(
-                            f"Unable to create unique curriculum version for {dept_id} {tag} "
-                            f"(version_year={version_year}) due to repeated collisions"
-                        )
-                    active_from = date(active_from.year, active_from.month, next_day)
-
-                cv, _ = _upsert(
-                    db,
-                    models.CurriculumVersion,
-                    lookup={"department_id": dept_id, "version_year": int(version_year), "active_from": active_from},
-                    values={
-                        "applicable_years": "1-4",
-                        "active_until": None,
-                        "description": f"{dept_id} curriculum ({tag}, {version_year}) imported from CSV",
-                    },
-                )
-                used_unique_keys.add((dept_id, int(version_year), active_from))
-                curriculum_ids[(dept_id, tag)] = cv.curriculum_version_id
-
         # Professors from CSV
         prof_by_key: dict[tuple[str, str], models.Professor] = {}
         for r in all_rows:
@@ -729,7 +685,6 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
         for dept_id in ("ECE", "CPE"):
             for year_level in (1, 2, 3, 4):
                 for semester in (1, 2):
-                    cv_id = curriculum_ids[(dept_id, curriculum_tag_for_year_level(dept_id, year_level))]
                     section_id = f"{dept_id}{year_level}A"  # e.g., ECE1A, CPE3A
                     for r in rows_for(dept_id, year_level, semester):
                         course = course_by_code.get(r.course_code)
@@ -750,7 +705,7 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
                             values={
                                 "professor_id": prof.professor_id if prof else None,
                                 "is_professor_locked": False,
-                                "curriculum_version_id": cv_id,
+                                "department_id": dept_id,
                                 "expected_student_count": expected,
                                 "lecture_pattern": None,
                                 "lab_pattern": None,
@@ -763,11 +718,9 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
 
         print(f"Rooms imported/updated from CSV: {len(set(imported_room_names))} (new: {created_rooms})")
         print("Created/updated departments: ECE, CPE")
-        print("Created/updated curriculum versions from the curriculum CSVs")
         print(f"Created/updated courses from CSV: {len(course_by_code)}")
         print(f"Created/updated professors from CSV: {len(prof_by_key)}")
         print(f"Created/updated course_offerings for AY 2025: {offering_count}")
-        print("Curriculum handling demo: ECE Y1-2 -> new, ECE Y3-4 -> old; CPE Y1 -> new, CPE Y2-4 -> old")
 
     finally:
         db.close()

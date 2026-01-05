@@ -205,7 +205,7 @@ def main(argv: list[str]) -> int:
     expected_course_codes: set[str] = set()
     ignored_course_codes: set[str] = set()  # non-numeric year level (e.g., Elective)
     non_offerable_course_codes: set[str] = set()  # numeric year, but semester not 1/2 (e.g., Summer)
-    expected_curriculum_versions: set[tuple[str, str]] = set()  # (dept, version_year)
+    # curriculum_versions was removed; curriculum CSVs are still used for course expectations.
 
     for (dept, tag), path in curriculum_files.items():
         rows = _read_csv(path)
@@ -244,17 +244,10 @@ def main(argv: list[str]) -> int:
                     if semester not in {1, 2}:
                         non_offerable_course_codes.add(code)
 
-            version = _get(row, "Curriculum version", "curriculum version", "version_year", "Version")
-            version = version.strip()
-            if version and version.isdigit():
-                expected_curriculum_versions.add((dept, version))
-
     # Load actual from API
     try:
         rooms_payload = _http_get_json(f"{args.api_base}/rooms")
         courses_payload = _http_get_json(f"{args.api_base}/courses")
-        # Curriculum router is mounted at /api/curriculum
-        curricula_payload = _http_get_json(f"{args.api_base}/curriculum")
     except urllib.error.HTTPError as e:
         print(f"API error: {e.code} {e.reason}")
         try:
@@ -268,17 +261,9 @@ def main(argv: list[str]) -> int:
 
     rooms = _extract_items(rooms_payload)
     courses = _extract_items(courses_payload)
-    curricula = _extract_items(curricula_payload)
 
     actual_room_names = [str(r.get("room_name") or "").strip() for r in rooms]
     actual_course_codes = [str(c.get("course_code") or "").strip() for c in courses]
-
-    actual_curriculum_versions: set[tuple[str, str]] = set()
-    for cv in curricula:
-        dept_id = str(cv.get("department_id") or cv.get("dept_id") or "").strip()
-        version_year = str(cv.get("version_year") or "").strip()
-        if dept_id and version_year:
-            actual_curriculum_versions.add((dept_id, version_year))
 
     # Rooms comparison
     rooms_diff = _diff(expected_room_names, actual_room_names)
@@ -355,26 +340,9 @@ def main(argv: list[str]) -> int:
         if len(courses_diff.extra) > 30:
             print("  - ...")
 
-    # Curriculum versions comparison
-    expected_cv = expected_curriculum_versions
-    missing_cv = sorted(expected_cv - actual_curriculum_versions)
-    extra_cv = sorted(actual_curriculum_versions - expected_cv)
-
-    print("\nCURRICULUM VERSIONS")
-    print(f"- CSV expects: {len(expected_cv)} (dept_id, version_year)")
-    print(f"- API has: {len(actual_curriculum_versions)} (dept_id, version_year)")
-    if missing_cv:
-        print(f"- Missing in DB: {len(missing_cv)}")
-        for dept, year in missing_cv:
-            print(f"  - {dept} {year}")
-    if extra_cv:
-        print(f"- Extra in DB (not in CSV): {len(extra_cv)}")
-        for dept, year in extra_cv:
-            print(f"  - {dept} {year}")
-
-    ok = not (rooms_diff.missing or rooms_diff.extra or mismatched_lab or courses_diff.missing or courses_diff.extra or missing_cv or extra_cv)
+    ok = not (rooms_diff.missing or rooms_diff.extra or mismatched_lab or courses_diff.missing or courses_diff.extra)
     if ok:
-        print("\nOK: API data matches CSV for rooms/courses/curriculum versions.")
+        print("\nOK: API data matches CSV for rooms/courses.")
         return 0
 
     print("\nNOT OK: Differences found (see above).")
