@@ -271,5 +271,5 @@ Switch to **Python 3.10** or **3.11** for this project to ensure maximum compati
 3.  **Reset Database**: If data is corrupted, you can re-seed:
     ```powershell
     cd backend
-    python seed_large_data.py
+    python seed.py final --purge
     ```

@@ -40,6 +40,7 @@ export default function Scheduler() {
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
   const [timeLimitSeconds, setTimeLimitSeconds] = useState(600)
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
+  const [selectedRunIds, setSelectedRunIds] = useState<Set<number>>(new Set())
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
   const [schedulesError, setSchedulesError] = useState<string | null>(null)
@@ -73,6 +74,74 @@ export default function Scheduler() {
   } = useSchedulerStore()
 
   const { addNotification } = useUIStore()
+
+  const toggleRunSelection = (runId: number) => {
+    setSelectedRunIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(runId)) next.delete(runId)
+      else next.add(runId)
+      return next
+    })
+  }
+
+  const toggleSelectAllRuns = () => {
+    setSelectedRunIds((prev) => {
+      const next = new Set(prev)
+      const shouldSelectAll = runs.length > 0 && runs.some((r) => !next.has(r.id))
+      if (shouldSelectAll) {
+        for (const r of runs) next.add(r.id)
+      } else {
+        next.clear()
+      }
+      return next
+    })
+  }
+
+  const bulkDeleteRuns = async () => {
+    const ids = Array.from(selectedRunIds)
+    if (ids.length === 0) {
+      addNotification('error', 'Select runs to delete first.')
+      return
+    }
+
+    const ok = window.confirm(
+      `Delete ${ids.length} selected solver run(s)? This also deletes their generated schedules and violations.`
+    )
+    if (!ok) return
+
+    try {
+      setIsLoading(true)
+      const results = await Promise.allSettled(ids.map((id) => schedulerAPI.deleteRun(id)))
+      const succeeded: number[] = []
+      const failed: number[] = []
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') succeeded.push(ids[i])
+        else failed.push(ids[i])
+      })
+
+      for (const id of succeeded) {
+        removeRun(id)
+      }
+
+      if (selectedRun != null && succeeded.includes(selectedRun)) {
+        setSelectedRun(null)
+        setCurrentRun(null)
+      }
+
+      setSelectedRunIds(new Set())
+
+      if (failed.length > 0) {
+        addNotification('error', `Deleted ${succeeded.length} run(s), failed to delete ${failed.length}.`)
+      } else {
+        addNotification('success', `Deleted ${succeeded.length} solver run(s).`)
+      }
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to bulk delete runs'
+      addNotification('error', message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
 
   // Fetch runs on mount
   useEffect(() => {
@@ -466,10 +535,37 @@ export default function Scheduler() {
           {runs.length === 0 ? (
             <p className="text-gray-500 text-center py-8">No solver runs yet</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <div className="text-sm text-gray-600">
+                  {selectedRunIds.size > 0
+                    ? `${selectedRunIds.size} selected`
+                    : 'Select runs to bulk delete'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void bulkDeleteRuns()}
+                  disabled={isLoading || selectedRunIds.size === 0}
+                  className="btn btn-secondary text-red-600 hover:bg-red-50"
+                  title="Bulk delete selected solver runs"
+                >
+                  Bulk Delete Runs
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-gray-100">
                   <tr>
+                    <th className="px-4 py-2 text-left">
+                      <input
+                        type="checkbox"
+                        checked={runs.length > 0 && runs.every((r) => selectedRunIds.has(r.id))}
+                        onChange={toggleSelectAllRuns}
+                        aria-label="Select all runs"
+                        className="w-4 h-4 border border-gray-300 rounded"
+                      />
+                    </th>
                     <th className="px-4 py-2 text-left">ID</th>
                     <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
@@ -496,6 +592,16 @@ export default function Scheduler() {
                         setCurrentRun(run)
                       }}
                     >
+                      <td className="px-4 py-2">
+                        <input
+                          type="checkbox"
+                          checked={selectedRunIds.has(run.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => toggleRunSelection(run.id)}
+                          aria-label={`Select run ${run.id}`}
+                          className="w-4 h-4 border border-gray-300 rounded"
+                        />
+                      </td>
                       <td className="px-4 py-2 font-mono text-sm">{run.id}</td>
                       <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
                       <td className="px-4 py-2">{run.semester}</td>
@@ -543,7 +649,8 @@ export default function Scheduler() {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
 

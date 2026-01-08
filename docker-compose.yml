@@ -64,7 +64,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["python", "seed_cpe_ece_sample.py", "--purge"]
+    command: ["python", "seed.py", "final", "--in", "seed_data/final_seed_snapshot.json", "--purge"]
     profiles: ["seed"]
     restart: "no"
 

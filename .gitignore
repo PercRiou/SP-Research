@@ -21,5 +21,11 @@ codes/*/output/
 *.err.log
 *.out.log
 
+# Local debug/temp artifacts
+debug_output*.txt
+asp_debug_output*.txt
+temp_lp_output*.txt
+debug_log*.txt
+
 # Environment files
 .env

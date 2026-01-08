@@ -24,11 +24,11 @@
 
 ### Step 1: Seed Database
 
-Use the large dataset seeder:
+Use the canonical final snapshot seed:
 
 ```bash
 cd backend
-python seed_large_data.py
+python seed.py final --purge
 ```
 
 ### Step 2: Test Manual Upload

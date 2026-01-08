@@ -1,29 +1,18 @@
-import sys
-import os
-from sqlalchemy import desc
+"""Compatibility wrapper.
 
-# Ensure app is in path
-sys.path.append(os.getcwd())
+The implementation lives in backend/tools/checks/check_last_run.py.
+This stub keeps existing commands working:
+  python backend/check_last_run.py
+"""
 
-from app.database import SessionLocal
-from app import models
+from __future__ import annotations
 
-def check_last_run():
-    db = SessionLocal()
-    try:
-        run = db.query(models.SolverRun).order_by(desc(models.SolverRun.created_at)).first()
-        if run:
-            print(f"Run ID: {run.solver_run_id}")
-            print(f"Status: {run.status}")
-            print("--- Error Message ---")
-            print(run.error_message)
-            print("---------------------")
-        else:
-            print("No runs found.")
-    except Exception as e:
-        print(f"Error checking run: {e}")
-    finally:
-        db.close()
+from pathlib import Path
+import runpy
+
+
+_TARGET = Path(__file__).resolve().parent / "tools" / "checks" / "check_last_run.py"
+
 
 if __name__ == "__main__":
-    check_last_run()
+    runpy.run_path(str(_TARGET), run_name="__main__")

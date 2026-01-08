@@ -738,6 +738,23 @@ export const schedulerAPI = {
         academic_year,
         semester,
         solver_type,
+        ...(solver_type === 'asp'
+          ? {
+              // Enable run-to-run diversity for ASP by default.
+              // 'time' is parsed by the backend into an integer seed.
+              asp_random_seed: 'time',
+              // Small randomization frequency to keep overhead modest.
+              asp_rand_freq: 0.1,
+            }
+          : {}),
+        ...(solver_type === 'lp'
+          ? {
+              // Enable run-to-run diversity for LP by default.
+              // Uses a tiny objective tie-break term so the primary objective stays dominant.
+              lp_random_seed: 'time',
+              lp_tiebreak_eps: 0.000001,
+            }
+          : {}),
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
       },
     })

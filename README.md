@@ -47,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_windows.ps1 -ApplySchema -Seed
 cd backend
 pip install -r requirements.txt
 mysql -u root -p < ../database/schema.sql
-python seed_large_data.py
+python seed.py final --purge
 python -m uvicorn app.main:app --reload
 ```
 → API available at `http://localhost:8000/docs`
@@ -287,7 +287,7 @@ SP-Research/
 cd backend && pip install -r requirements.txt
 cp .env.example .env
 mysql -u root -p < ../database/schema.sql
-python seed_large_data.py
+python seed.py final --purge
 python -m uvicorn app.main:app --reload
 
 # Terminal 2: Frontend

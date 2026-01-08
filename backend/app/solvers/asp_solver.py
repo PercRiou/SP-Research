@@ -35,6 +35,8 @@ def run_asp_solver_from_db(
     semester: int,
     solver_run: models.SolverRun,
     time_limit_seconds: int = 60,
+    asp_random_seed: int | None = None,
+    asp_rand_freq: float | None = None,
 ) -> models.SolverRun:
     import time as _time
     import shutil as _shutil
@@ -43,8 +45,6 @@ def run_asp_solver_from_db(
     start = _time.time()
     diag_stats: str = ""
 
-    # 3-hour lecture policy:
-    # - split (default): prefer 2×1.5h meetings
     # - block: prefer a single 3.0h timeslot when available
     # - auto: prefer split if possible, else block
     # 3-hour lecture policy for ASP.
@@ -1111,7 +1111,69 @@ def run_asp_solver_from_db(
         # Give clingo the remaining wall-clock budget (rounded down) and keep a small grace
         # in the subprocess timeout for JSON flushing.
         clingo_limit = max(1, int(remaining))
-        base_args = ["--warn=none", "--outf=2", "--opt-mode=opt", "--stats=2", f"--time-limit={clingo_limit}", "-"]
+
+        # Optional randomization (to allow different schedules across runs).
+        # Default: deterministic (no random flags).
+        #
+        # Inputs (in priority order):
+        # 1) Per-run API overrides: asp_random_seed / asp_rand_freq
+        # 2) Env vars:
+        #    - ASP_RANDOM_SEED: integer seed; if set to "time"/"auto", uses current time.
+        #    - ASP_RAND_FREQ: float in [0,1]; 0 disables randomization.
+        #
+        # Notes:
+        # - Randomization can increase or decrease solve time depending on the instance.
+        # - With --opt-mode=opt, clingo still searches for an optimum, but tie-breaking
+        #   among multiple optimal models can vary.
+        rand_args: list[str] = []
+
+        # Seed
+        try:
+            seed_val: int | None = None
+            if asp_random_seed is not None:
+                seed_val = int(asp_random_seed)
+            else:
+                raw_seed = (os.getenv("ASP_RANDOM_SEED", "") or "").strip().lower()
+                if raw_seed in {"", "0", "false", "none"}:
+                    seed_val = None
+                elif raw_seed in {"time", "auto"}:
+                    seed_val = int(_time.time_ns() % 2147483647)
+                else:
+                    seed_val = int(raw_seed)
+
+            if seed_val is not None:
+                rand_args.append(f"--seed={int(seed_val)}")
+        except Exception:
+            # Ignore invalid seeds; keep deterministic.
+            rand_args = []
+
+        # Rand freq
+        try:
+            freq_val: float | None = None
+            if asp_rand_freq is not None:
+                freq_val = float(asp_rand_freq)
+            else:
+                raw_freq = (os.getenv("ASP_RAND_FREQ", "") or "").strip()
+                if raw_freq:
+                    freq_val = float(raw_freq)
+
+            if freq_val is not None and float(freq_val) > 0:
+                # Clamp to [0, 1] for safety.
+                if float(freq_val) > 1:
+                    freq_val = 1.0
+                rand_args.append(f"--rand-freq={float(freq_val)}")
+        except Exception:
+            pass
+
+        base_args = [
+            "--warn=none",
+            "--outf=2",
+            "--opt-mode=opt",
+            "--stats=2",
+            f"--time-limit={clingo_limit}",
+            *rand_args,
+            "-",
+        ]
         cmd = ([clingo_exe] + base_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + base_args)
         completed = _subprocess.run(
             cmd,

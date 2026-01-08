@@ -501,23 +501,6 @@ def _auto_fix_expected_and_split_oversize_offerings(
     return created
 
 
-def _run_lp_solver_from_db(
-    db: Session,
-    *,
-    academic_year: int,
-    semester: int,
-    solver_run: models.SolverRun,
-    time_limit_seconds: int = 1200,
-) -> models.SolverRun:
-    return _run_lp_solver_impl(
-        db,
-        academic_year=academic_year,
-        semester=semester,
-        solver_run=solver_run,
-        time_limit_seconds=time_limit_seconds,
-    )
-
-
 def _run_asp_solver_from_db(
     db: Session,
     *,
@@ -525,6 +508,8 @@ def _run_asp_solver_from_db(
     semester: int,
     solver_run: models.SolverRun,
     time_limit_seconds: int = 60,
+    asp_random_seed: int | None = None,
+    asp_rand_freq: float | None = None,
 ) -> models.SolverRun:
     return _run_asp_solver_impl(
         db,
@@ -532,6 +517,29 @@ def _run_asp_solver_from_db(
         semester=semester,
         solver_run=solver_run,
         time_limit_seconds=time_limit_seconds,
+        asp_random_seed=asp_random_seed,
+        asp_rand_freq=asp_rand_freq,
+    )
+
+
+def _run_lp_solver_from_db(
+    db: Session,
+    *,
+    academic_year: int,
+    semester: int,
+    solver_run: models.SolverRun,
+    time_limit_seconds: int = 1200,
+    lp_random_seed: int | None = None,
+    lp_tiebreak_eps: float | None = None,
+) -> models.SolverRun:
+    return _run_lp_solver_impl(
+        db,
+        academic_year=academic_year,
+        semester=semester,
+        solver_run=solver_run,
+        time_limit_seconds=time_limit_seconds,
+        lp_random_seed=lp_random_seed,
+        lp_tiebreak_eps=lp_tiebreak_eps,
     )
 
 # ============================================================================
@@ -545,6 +553,15 @@ def trigger_solver_run(
     solver_type: str = "lp",
     # Default to 10 minutes; allow callers to increase up to the max.
     time_limit_seconds: int = Query(600, ge=5, le=7200),
+    # ASP-only optional randomization controls.
+    # If omitted, ASP behavior remains deterministic (unless the backend is configured via env vars).
+    asp_random_seed: Optional[str] = Query(None),
+    asp_rand_freq: Optional[float] = Query(None, ge=0.0, le=1.0),
+    # LP-only optional randomization controls.
+    # If omitted, LP remains deterministic.
+    lp_random_seed: Optional[str] = Query(None),
+    # Tiny objective tie-break coefficient (must be > 0 to enable tie-breaking).
+    lp_tiebreak_eps: Optional[float] = Query(None, gt=0.0, le=0.01),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ):
@@ -600,7 +617,70 @@ def trigger_solver_run(
     solver_run.status = "running"
     db.commit()
 
-    def _run_in_background(run_id: int, year: int, sem: int, stype: str) -> None:
+    # Parse ASP randomization params once so the background worker uses stable values.
+    asp_seed_int: int | None = None
+    asp_freq_float: float | None = None
+    if solver_type == "asp":
+        try:
+            raw = (asp_random_seed or "").strip().lower()
+            if raw in {"", "0", "false", "none"}:
+                asp_seed_int = None
+            elif raw in {"time", "auto"}:
+                import time as _time
+
+                # Use high-resolution clock to avoid identical seeds when multiple runs
+                # are triggered within the same second.
+                # Mix in the solver_run_id to make collisions even less likely.
+                asp_seed_int = int((_time.time_ns() ^ int(solver_run.solver_run_id)) % 2147483647)
+            else:
+                asp_seed_int = int(raw)
+        except Exception:
+            asp_seed_int = None
+
+        try:
+            if asp_rand_freq is not None:
+                # FastAPI already validates range via Query, but keep this defensive.
+                asp_freq_float = float(asp_rand_freq)
+        except Exception:
+            asp_freq_float = None
+
+    # Parse LP randomization params once so the background worker uses stable values.
+    lp_seed_int: int | None = None
+    lp_eps_float: float | None = None
+    if solver_type == "lp":
+        try:
+            raw = (lp_random_seed or "").strip().lower()
+            if raw in {"", "0", "false", "none"}:
+                lp_seed_int = None
+            elif raw in {"time", "auto"}:
+                import time as _time
+
+                lp_seed_int = int(_time.time())
+            else:
+                lp_seed_int = int(raw)
+        except Exception:
+            lp_seed_int = None
+
+        try:
+            if lp_tiebreak_eps is not None:
+                lp_eps_float = float(lp_tiebreak_eps)
+        except Exception:
+            lp_eps_float = None
+
+        # If a seed is provided but eps is omitted, enable a safe default.
+        if lp_seed_int is not None and lp_eps_float is None:
+            lp_eps_float = 0.000001
+
+    def _run_in_background(
+        run_id: int,
+        year: int,
+        sem: int,
+        stype: str,
+        asp_seed: int | None,
+        asp_freq: float | None,
+        lp_seed: int | None,
+        lp_eps: float | None,
+    ) -> None:
         bg_db = None
         try:
             bg_db = SessionLocal()
@@ -641,7 +721,11 @@ def trigger_solver_run(
                 proc = subprocess.Popen(
                     cmd,
                     cwd=str(Path(__file__).resolve().parents[2]),
-                    env=os.environ.copy(),
+                    env={
+                        **os.environ.copy(),
+                        **({"LP_RANDOM_SEED": str(int(lp_seed))} if lp_seed is not None else {}),
+                        **({"LP_TIEBREAK_EPS": str(float(lp_eps))} if lp_eps is not None else {}),
+                    },
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
@@ -763,6 +847,8 @@ def trigger_solver_run(
                     semester=sem,
                     solver_run=run,
                     time_limit_seconds=int(time_limit_seconds),
+                    asp_random_seed=asp_seed,
+                    asp_rand_freq=asp_freq,
                 )
         except Exception as e:
             # Best-effort: mark run as failed. If DB session creation failed, we may not
@@ -792,6 +878,10 @@ def trigger_solver_run(
             academic_year,
             semester,
             solver_type,
+            asp_seed_int,
+            asp_freq_float,
+            lp_seed_int,
+            lp_eps_float,
         )
         db.refresh(solver_run)
         return solver_run
@@ -881,6 +971,8 @@ def trigger_solver_run(
                 semester=semester,
                 solver_run=solver_run,
                 time_limit_seconds=int(time_limit_seconds),
+                lp_random_seed=lp_seed_int,
+                lp_tiebreak_eps=lp_eps_float,
             )
         elif solver_type == "asp":
             # Use a DB-driven ASP solver so produced schedules map to real DB IDs.
@@ -890,6 +982,8 @@ def trigger_solver_run(
                 semester=semester,
                 solver_run=solver_run,
                 time_limit_seconds=int(time_limit_seconds),
+                asp_random_seed=asp_seed_int,
+                asp_rand_freq=asp_freq_float,
             )
 
         # Attempt to invoke the existing solver runner scripts

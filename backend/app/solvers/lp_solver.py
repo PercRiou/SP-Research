@@ -37,11 +37,47 @@ def run_lp_solver_from_db(
     solver_run: models.SolverRun,
     time_limit_seconds: int = 1200,
     relax_hard_constraints: bool = False,
+    lp_random_seed: int | None = None,
+    lp_tiebreak_eps: float | None = None,
 ) -> models.SolverRun:
     import sys
     import time as _time
     import os
     import pulp as lp
+
+    # Optional run-to-run diversity: add a tiny seeded tie-break objective term.
+    # Priority:
+    # 1) API overrides: lp_random_seed / lp_tiebreak_eps
+    # 2) Env vars: LP_RANDOM_SEED (supports 'time'/'auto' or int), LP_TIEBREAK_EPS (float)
+    seed_val: int | None = None
+    eps_val: float | None = None
+    try:
+        if lp_random_seed is not None:
+            seed_val = int(lp_random_seed)
+        else:
+            raw_seed = (os.getenv("LP_RANDOM_SEED", "") or "").strip().lower()
+            if raw_seed in {"", "0", "false", "none"}:
+                seed_val = None
+            elif raw_seed in {"time", "auto"}:
+                seed_val = int(_time.time())
+            else:
+                seed_val = int(raw_seed)
+    except Exception:
+        seed_val = None
+
+    try:
+        if lp_tiebreak_eps is not None:
+            eps_val = float(lp_tiebreak_eps)
+        else:
+            raw_eps = (os.getenv("LP_TIEBREAK_EPS", "") or "").strip()
+            eps_val = float(raw_eps) if raw_eps else None
+    except Exception:
+        eps_val = None
+
+    if seed_val is not None and eps_val is None:
+        eps_val = 0.000001
+
+    enable_tiebreak = bool(seed_val is not None and eps_val is not None and float(eps_val) > 0.0)
 
     strict_mw_tth_pairing = (os.getenv("LP_STRICT_MW_TTH_PAIRING", "0") or "").strip().lower() in {"1", "true", "yes"}
 
@@ -1918,6 +1954,31 @@ def run_lp_solver_from_db(
     # Add relaxation penalties (if enabled)
     if relax_terms:
         model += lp.lpSum(relax_terms)
+
+    # Add a tiny seeded tie-break term so ties can resolve differently across runs.
+    # This should not meaningfully change the primary objective because eps is tiny.
+    if enable_tiebreak:
+        import hashlib
+
+        def _u01(tag: str) -> float:
+            h = hashlib.blake2b(tag.encode("utf-8"), digest_size=8).digest()
+            return int.from_bytes(h, "big") / float(2**64)
+
+        tiebreak_terms: list = []
+        base = f"{int(seed_val)}|"
+        for k, v in x.items():
+            tiebreak_terms.append(float(eps_val) * _u01(base + "x|" + repr(k)) * v)
+        for k, v in y.items():
+            tiebreak_terms.append(float(eps_val) * _u01(base + "y|" + repr(k)) * v)
+        for k, v in z.items():
+            tiebreak_terms.append(float(eps_val) * _u01(base + "z|" + repr(k)) * v)
+
+        if tiebreak_terms:
+            model += lp.lpSum(tiebreak_terms)
+            print(
+                f"[LP solver] Tie-break enabled (seed={int(seed_val)}, eps={float(eps_val)}; terms={len(tiebreak_terms)})",
+                file=sys.stderr,
+            )
 
     _mark_stage("build_constraints_objective")
 
