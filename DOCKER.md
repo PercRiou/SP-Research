@@ -64,7 +64,7 @@ Seeding is not automatic.
 
 Option A (recommended): run seed inside the running backend container:
 ```bash
-docker compose exec -T backend python seed_cpe_ece_sample.py --purge
+docker compose exec -T backend python seed.py final --in seed_data/final_seed_snapshot.json --purge
 ```
 
 Option B: run the one-shot seed service (profile-based):
@@ -77,13 +77,7 @@ If your Docker Compose version does not support `--profile`, use the environment
 COMPOSE_PROFILES=seed docker compose run --rm --build seed
 ```
 
-This seeds the **CPE/ECE dataset from CSVs** (from `backend/seed_cpe_ece_sample.py`).
-It purges existing non-system data first, then recreates only **ECE + CPE** departments, rooms, professors, courses, course↔department links, and offerings.
-
-Note: when running in Docker, the seed script uses the bundled CSVs under `backend/seed_data/cpe_ece_department/` (unless you set `CPE_ECE_DATA_DIR`).
-
-The seed script uses the legacy **"old"** and **"new"** curriculum CSV files as *inputs* (to support multiple cohorts), but **`curriculum_versions` is no longer a database table**.
-Offerings are generated using a rollout mapping by year level (so multiple cohorts can coexist in one database).
+This applies the canonical **final seed snapshot** (via `backend/seed.py final`).
 
 ---
 

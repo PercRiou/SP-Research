@@ -96,27 +96,19 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 Access API at: `http://localhost:8000`
 Interactive docs: `http://localhost:8000/docs`
 
-## Seeding: CPE/ECE Sample Data
+## Seeding: Final Snapshot (canonical)
 
-If you want a realistic sample dataset for the **ECE** and **CPE** departments (rooms imported from CSV + year-level offerings), run:
+This repo uses a single canonical seed snapshot: `backend/seed_data/final_seed_snapshot.json`.
 
-- Local (uses your configured DB env vars): `python backend/seed_cpe_ece_sample.py`
-- Docker (backend container): `docker compose exec backend python seed_cpe_ece_sample.py`
+- Apply final seed (recommended reset): `python backend/seed.py final --purge`
+	- If your current directory is `backend/`: `python seed.py final --purge`
+- Capture current DB as the new final seed: `python backend/seed.py capture-final`
+	- If your current directory is `backend/`: `python seed.py capture-final`
 
-By default, the seeder reads CSV inputs from the repo folder `cpe_ece_department/`:
+Docker (backend container):
 
-- Rooms: `ECE-CPE Department - Rooms _ Custodians.csv` (fallback: `room.csv`)
-- Curricula CSVs are still used as seed inputs for courses/offerings, but `curriculum_versions` is no longer a DB table.
-
-In Docker, since the image only copies `backend/`, the same CSVs are also bundled under `backend/seed_data/cpe_ece_department/` and the seeder will automatically fall back to that path.
-
-To use a different folder, set `CPE_ECE_DATA_DIR`.
-
-Windows PowerShell example:
-
-```powershell
-$env:CPE_ECE_DATA_DIR = "C:\\path\\to\\your\\csvs"; python backend/seed_cpe_ece_sample.py
-```
+- Apply: `docker compose exec backend python seed.py final --in seed_data/final_seed_snapshot.json --purge`
+- Capture: `docker compose exec backend python seed.py capture-final --out seed_data/final_seed_snapshot.json`
 
 ## API Endpoints
 

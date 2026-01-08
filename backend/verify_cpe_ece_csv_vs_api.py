@@ -158,7 +158,11 @@ def _diff(expected: Iterable[str], actual: Iterable[str]) -> Diff:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Compare seeded DB data (via API) against the CPE/ECE CSV inputs")
     parser.add_argument("--api-base", default="http://localhost:8000/api", help="API base URL, default: http://localhost:8000/api")
-    parser.add_argument("--csv-dir", default=None, help="CSV directory (defaults to repo cpe_ece_department/ or backend/seed_data fallback)")
+    parser.add_argument(
+        "--csv-dir",
+        default=None,
+        help="CSV directory (defaults to repo cpe_ece_department/; falls back to backend/seed_data/cpe_ece_department/)",
+    )
     args = parser.parse_args(argv)
 
     csv_dir = _pick_csv_dir(args.csv_dir)

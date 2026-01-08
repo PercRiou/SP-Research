@@ -53,13 +53,10 @@ backend/
 ├── tests/
 │   └── test_solver_mapping.py
 ├── seed_data/               # CSV seed files
-├── apply_course_timeslots_policy.py  # Optional DB policy to reduce solver search space
 ├── ensure_violation_rules.py         # Canonical HC*/SC* (and legacy) rule registry
 ├── run_server.ps1           # Windows-friendly backend runner
 ├── run_server.bat           # Windows-friendly backend runner
-├── seed_database.py         # Small example dataset
-├── seed_cpe_ece_sample.py   # Realistic CPE/ECE dataset from CSVs
-├── seed_large_data.py       # Stress-test dataset
+├── seed.py                  # Unified seeding entrypoint
 ├── requirements.txt
 ├── Dockerfile
 ├── .env.example

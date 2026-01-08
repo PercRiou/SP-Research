@@ -1,5 +1,0 @@
---- Debugging ECE Department Data ---
-Department found: ECE - Electrical and Electronics Engineering
-CourseDepartment links for ECE: 60
-Sample linked course: NSCS101 (ID: 1)
-Comparison: CPE links count: 97

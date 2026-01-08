@@ -120,9 +120,7 @@ To learn this manually, follow this exact sequence. Each step produces something
 
 Optional but recommended for realistic terms:
 
-- If your `course_timeslots` table is mostly empty for the term, the solvers treat courses as unconstrained and can become very slow. Use the repo helper to add an *allowed* timeslot policy (does not change solver code):
-   - Dry-run: `python backend/apply_course_timeslots_policy.py --academic-year 2025 --semester 1`
-   - Apply: `python backend/apply_course_timeslots_policy.py --academic-year 2025 --semester 1 --apply`
+- If your `course_timeslots` table is mostly empty for the term, consider populating it via your own SQL/scripts before running the solvers.
 
 ### Step 2 — CRUD API + validator scaffolding (Backend)
 
@@ -193,7 +191,7 @@ backend/
 │       └── shared.py     # Shared solver utilities (no FastAPI imports)
 ├── requirements.txt
 ├── Dockerfile
-└── seed_database.py      # Sample data seeding
+└── backend/seed.py       # Seeding entrypoint (`python backend/seed.py final --purge` from repo root; or `cd backend` then `python seed.py final --purge`)
 ```
 
 ### 1.2 Database Schema (18 Tables)
@@ -561,7 +559,8 @@ Key details to preserve when recreating:
 - DB initialization mounts [database/schema.sql](database/schema.sql) into `/docker-entrypoint-initdb.d/01-schema.sql`.
 - Backend uses `UPLOAD_DIRECTORY=/data/uploads` and mounts a named volume for uploads.
 - Frontend embeds `VITE_API_BASE_URL` into the built JS.
-- There is a `seed` service profile (`--profile seed`) that runs `seed_cpe_ece_sample.py --purge`.
+- There is a `seed` service profile (`--profile seed`) that runs `seed.py final --in seed_data/final_seed_snapshot.json --purge`.
+- The seed profile applies the committed snapshot: `backend/seed_data/final_seed_snapshot.json`.
 
 ---
 
