@@ -116,7 +116,6 @@ class Custodian(Base):
     employee_id = Column(String(20), unique=True, nullable=False)
     first_name = Column(String(50), nullable=False)
     last_name = Column(String(50), nullable=False)
-    email = Column(String(100))
     department_id = Column(String(10), ForeignKey("departments.department_id", ondelete="SET NULL"))
     work_start_time = Column(Time, nullable=False)
     work_end_time = Column(Time, nullable=False)
@@ -128,9 +127,6 @@ class Custodian(Base):
     # Relationships
     rooms = relationship("Room", back_populates="custodian")
     
-    __table_args__ = (
-        Index('idx_email', 'email'),
-    )
 
 
 # ============================================================================
@@ -153,6 +149,7 @@ class Room(Base):
     custodian = relationship("Custodian", back_populates="rooms")
     room_departments = relationship("RoomDepartment", back_populates="room", cascade="all, delete-orphan")
     generated_schedules = relationship("GeneratedSchedule", back_populates="room")
+    course_rooms = relationship("CourseRoom", back_populates="room", cascade="all, delete-orphan")
     
     __table_args__ = (
         Index('idx_is_lab', 'is_lab'),
@@ -196,6 +193,8 @@ class Course(Base):
     year_level = Column(Integer, nullable=False)
     is_lab = Column(Boolean, default=False)
     units = Column(Integer, nullable=False)
+    # Teaching load units (a.k.a. "pay units" in some datasets). If NULL, default to `units`.
+    pay_units = Column(Integer)
     lecture_hours = Column(Integer, nullable=False)
     lab_hours = Column(Integer, default=0)
     description = Column(Text)
@@ -206,6 +205,7 @@ class Course(Base):
     course_departments = relationship("CourseDepartment", back_populates="course", cascade="all, delete-orphan")
     course_offerings = relationship("CourseOffering", back_populates="course", cascade="all, delete-orphan")
     course_timeslots = relationship("CourseTimeslot", back_populates="course", cascade="all, delete-orphan")
+    course_rooms = relationship("CourseRoom", back_populates="course", cascade="all, delete-orphan")
     
     __table_args__ = (
         Index('idx_year_level', 'year_level'),
@@ -234,6 +234,40 @@ class CourseDepartment(Base):
         UniqueConstraint('course_id', 'department_id', name='unique_course_dept'),
         Index('idx_department', 'department_id'),
         Index('idx_is_primary', 'is_primary'),
+    )
+
+
+# ============================================================================
+# 9.5. COURSE_ROOMS (allowed rooms per course for scheduling)
+# ============================================================================
+class CourseRoom(Base):
+    """Maps courses to allowed rooms for scheduling.
+    
+    If a course has NO entries in this table, all compatible rooms are allowed.
+    If a course has entries, ONLY those rooms are considered during scheduling.
+    This helps reduce the search space and gives users control over room assignments.
+    """
+    __tablename__ = "course_rooms"
+    
+    course_room_id = Column(Integer, primary_key=True)
+    course_id = Column(Integer, ForeignKey("courses.course_id", ondelete="CASCADE"), nullable=False)
+    room_id = Column(Integer, ForeignKey("rooms.room_id", ondelete="CASCADE"), nullable=False)
+    meeting_type = Column(Enum('lecture', 'lab', 'any'), default='any', nullable=False)
+    is_preferred = Column(Boolean, default=False)  # Preferred room (soft constraint)
+    priority = Column(Integer, default=0)  # Higher = more preferred
+    notes = Column(Text)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    
+    # Relationships
+    course = relationship("Course", back_populates="course_rooms")
+    room = relationship("Room", back_populates="course_rooms")
+    
+    __table_args__ = (
+        UniqueConstraint('course_id', 'room_id', 'meeting_type', name='unique_course_room_type'),
+        Index('idx_course_room_course', 'course_id'),
+        Index('idx_course_room_room', 'room_id'),
+        Index('idx_course_room_meeting_type', 'meeting_type'),
     )
 
 
@@ -287,7 +321,7 @@ class CourseTimeslot(Base):
     course_timeslot_id = Column(Integer, primary_key=True)
     course_id = Column(Integer, ForeignKey("courses.course_id", ondelete="CASCADE"), nullable=False)
     timeslot_id = Column(Integer, ForeignKey("timeslots.timeslot_id", ondelete="CASCADE"), nullable=False)
-    meeting_type = Column(Enum('lecture', 'lab', 'seminar', 'tutorial'), nullable=False)
+    meeting_type = Column(Enum('lecture', 'lab'), nullable=False)
     is_required = Column(Boolean, default=False)
     created_at = Column(DateTime, default=func.now())
     
@@ -312,6 +346,7 @@ class ViolationRule(Base):
     rule_code = Column(String(30), unique=True, nullable=False)
     rule_name = Column(String(100), nullable=False)
     constraint_type = Column(Enum('hard', 'soft'), nullable=False)
+    enabled = Column(Boolean, default=True, nullable=False)
     penalty_points = Column(Integer, default=0)
     description = Column(Text)
     created_at = Column(DateTime, default=func.now())
@@ -416,12 +451,21 @@ class GeneratedSchedule(Base):
     
     schedule_id = Column(Integer, primary_key=True)
     offering_id = Column(Integer, ForeignKey("course_offerings.offering_id", ondelete="CASCADE"), nullable=False)
+    
+    # Snapshot columns: preserve historical data at schedule generation time
+    # These ensure old schedules don't "change" when course_offerings are edited
+    professor_id_snapshot = Column(Integer, nullable=True)
+    professor_name_snapshot = Column(String(200), nullable=True)
+    course_code_snapshot = Column(String(20), nullable=True)
+    course_name_snapshot = Column(String(200), nullable=True)
+    section_id_snapshot = Column(String(10), nullable=True)
+    
     room_id = Column(Integer, ForeignKey("rooms.room_id", ondelete="RESTRICT"), nullable=False)
     day_of_week = Column(Enum('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'), nullable=False)
     start_time = Column(Time, nullable=False)
     end_time = Column(Time, nullable=False)
     timeslot_id = Column(Integer, ForeignKey("timeslots.timeslot_id", ondelete="SET NULL"))
-    meeting_type = Column(Enum('lecture', 'lab', 'seminar', 'tutorial'), nullable=False)
+    meeting_type = Column(Enum('lecture', 'lab'), nullable=False)
     meeting_pattern = Column(String(10))
     meeting_instance = Column(Integer, default=1, nullable=False)
     schedule_source = Column(Enum('automated', 'manual'), nullable=False)

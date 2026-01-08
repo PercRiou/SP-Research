@@ -8,12 +8,65 @@ from __future__ import annotations
 
 import math
 from datetime import date as dt_date, time as dt_time
-from typing import Iterable
+from typing import Iterable, TypedDict
 
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from app import models
+
+
+class SnapshotData(TypedDict):
+    """Snapshot of offering data at schedule generation time."""
+    professor_id_snapshot: int | None
+    professor_name_snapshot: str | None
+    course_code_snapshot: str | None
+    course_name_snapshot: str | None
+    section_id_snapshot: str | None
+
+
+def get_offering_snapshot(offering: models.CourseOffering | None) -> SnapshotData:
+    """
+    Extract snapshot data from an offering for storing in GeneratedSchedule.
+    
+    This ensures historical schedules preserve the professor/course data
+    as it was at generation time, even if the offering is later edited.
+    """
+    if offering is None:
+        return SnapshotData(
+            professor_id_snapshot=None,
+            professor_name_snapshot=None,
+            course_code_snapshot=None,
+            course_name_snapshot=None,
+            section_id_snapshot=None,
+        )
+    
+    # Get professor name
+    prof_name = None
+    prof_id = offering.professor_id
+    if offering.professor:
+        prof = offering.professor
+        first = (prof.first_name or "").strip()
+        last = (prof.last_name or "").strip()
+        prof_name = f"{last}, {first}".strip(", ") if (first or last) else None
+    
+    # Get course info
+    course_code = None
+    course_name = None
+    if offering.course:
+        course_code = (offering.course.course_code or "").strip() or None
+        course_name = (offering.course.course_name or "").strip() or None
+    
+    # Get section
+    section_id = str(getattr(offering, "section_id", "") or "").strip().upper() or None
+    
+    return SnapshotData(
+        professor_id_snapshot=prof_id,
+        professor_name_snapshot=prof_name,
+        course_code_snapshot=course_code,
+        course_name_snapshot=course_name,
+        section_id_snapshot=section_id,
+    )
 
 
 def _fmt_time(t: dt_time | None) -> str:
@@ -156,18 +209,27 @@ def _build_overlapping_timeslot_pairs(timeslots: list[models.Timeslot]) -> list[
 def _build_adjacent_timeslot_pairs(timeslots: list[models.Timeslot]) -> list[tuple[int, int]]:
     """Return (t1, t2) where t1 ends exactly when t2 starts on the same day."""
 
+    # NOTE: With mixed-duration timeslots, many slots can share the same start_time.
+    # A simple sorted-neighbor scan misses valid adjacencies (e.g., 07:30-09:00 adjacent to 09:00-10:30)
+    # because 07:30-08:30 and 07:30-09:30 may sit between them in sort order.
     pairs: list[tuple[int, int]] = []
-    ts_sorted = sorted(timeslots, key=lambda t: (str(t.day_of_week), t.start_time, t.end_time, t.timeslot_id))
+
     by_day: dict[str, list[models.Timeslot]] = {}
-    for t in ts_sorted:
+    for t in timeslots:
         by_day.setdefault(str(t.day_of_week), []).append(t)
 
     for _day, day_ts in by_day.items():
-        for i in range(len(day_ts) - 1):
-            t1 = day_ts[i]
-            t2 = day_ts[i + 1]
-            if t1.end_time == t2.start_time:
-                pairs.append((t1.timeslot_id, t2.timeslot_id))
+        start_map: dict[dt_time, list[models.Timeslot]] = {}
+        for t in day_ts:
+            start_map.setdefault(t.start_time, []).append(t)
+
+        for t1 in day_ts:
+            next_list = start_map.get(t1.end_time) or []
+            for t2 in next_list:
+                pairs.append((int(t1.timeslot_id), int(t2.timeslot_id)))
+
+    # Deterministic order (helps debug output + stable grounding).
+    pairs = sorted(set(pairs))
     return pairs
 
 
@@ -175,19 +237,107 @@ def _build_consecutive_triplets(timeslots: list[models.Timeslot]) -> list[tuple[
     """Return (t1, t2, t3) where t1->t2 and t2->t3 are adjacent on the same day."""
 
     triplets: list[tuple[int, int, int]] = []
-    ts_sorted = sorted(timeslots, key=lambda t: (str(t.day_of_week), t.start_time, t.end_time, t.timeslot_id))
+
     by_day: dict[str, list[models.Timeslot]] = {}
-    for t in ts_sorted:
+    for t in timeslots:
         by_day.setdefault(str(t.day_of_week), []).append(t)
 
     for _day, day_ts in by_day.items():
-        for i in range(len(day_ts) - 2):
-            t1 = day_ts[i]
-            t2 = day_ts[i + 1]
-            t3 = day_ts[i + 2]
-            if t1.end_time == t2.start_time and t2.end_time == t3.start_time:
-                triplets.append((t1.timeslot_id, t2.timeslot_id, t3.timeslot_id))
+        start_map: dict[dt_time, list[models.Timeslot]] = {}
+        for t in day_ts:
+            start_map.setdefault(t.start_time, []).append(t)
+
+        for t1 in day_ts:
+            for t2 in start_map.get(t1.end_time) or []:
+                for t3 in start_map.get(t2.end_time) or []:
+                    triplets.append((int(t1.timeslot_id), int(t2.timeslot_id), int(t3.timeslot_id)))
+
+    triplets = sorted(set(triplets))
     return triplets
+
+
+def split_lecture_hours_to_slot_durations(lecture_hours: float) -> list[float]:
+    """Split total lecture hours into meeting durations (in hours).
+
+    This is used when the timetable has mixed-length timeslots (e.g., 1h, 1.5h, 2h).
+
+    Explicit patterns requested:
+    - 2 hours -> [1, 1]
+    - 5 hours -> [1.5, 1.5, 2]
+
+    For other values, it falls back to a greedy decomposition using 2h/1.5h/1h.
+    """
+
+    try:
+        h = float(lecture_hours)
+    except Exception:
+        return []
+
+    if h <= 0:
+        return []
+
+    # Normalize tiny floating error.
+    def _near(a: float, b: float, tol: float = 1e-6) -> bool:
+        return abs(a - b) <= tol
+
+    if _near(h, 2.0):
+        return [1.0, 1.0]
+    if _near(h, 5.0):
+        return [1.5, 1.5, 2.0]
+    if _near(h, 3.0):
+        return [1.5, 1.5]
+    if _near(h, 4.0):
+        return [2.0, 2.0]
+
+    # Greedy fallback.
+    remaining = h
+    out: list[float] = []
+    for chunk in (2.0, 1.5, 1.0):
+        while remaining >= chunk - 1e-6:
+            out.append(chunk)
+            remaining -= chunk
+
+    # If something small remains (e.g., 0.5), round up to one more hour.
+    if remaining > 1e-6:
+        out.append(1.0)
+
+    return out
+
+
+def lecture_day_patterns_for_count(n: int) -> dict[str, set[str]]:
+    """Allowed lecture day patterns by number of lecture meetings.
+
+    This supports both:
+    - Classic 2-day pairings (MW / TTh / FriSat)
+    - 3-day patterns for split lectures (e.g., 5 units -> 3 meetings)
+
+    Notes:
+    - Day strings must match `Timeslot.day_of_week` values.
+    - Return {} for counts where we do not enforce a pattern.
+    """
+
+    try:
+        count = int(n)
+    except Exception:
+        return {}
+
+    if count == 2:
+        return {
+            "MW": {"Monday", "Wednesday"},
+            "TTh": {"Tuesday", "Thursday"},
+            "FriSat": {"Friday", "Saturday"},
+        }
+
+    if count == 3:
+        # Include MTW explicitly (requested) and a couple of common alternatives.
+        return {
+            "MTW": {"Monday", "Tuesday", "Wednesday"},
+            "MWF": {"Monday", "Wednesday", "Friday"},
+            "WFS": {"Wednesday", "Friday", "Saturday"},
+            "TThSat": {"Tuesday", "Thursday", "Saturday"},
+        }
+
+    return {}
 
 
 def _term_start_date(academic_year: int, semester: int) -> dt_date:

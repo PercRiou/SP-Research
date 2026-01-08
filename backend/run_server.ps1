@@ -38,7 +38,7 @@ Write-Host "If python isn't found, set env var PYTHON or pass -PythonPath (examp
 
 # Check if port is already in use (Windows)
 try {
-  $listener = Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1
+  $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
 } catch {
   $listener = $null
 }

@@ -98,7 +98,9 @@ def _upsert(db, model_cls, *, lookup: dict, values: dict):
 
 def _ensure_timeslots(db) -> None:
     # Target grid: 07:30 AM – 09:00 PM, Monday–Saturday.
-    # Keep timeslots simple & consistent for the solver: contiguous 90-minute blocks.
+    # Keep timeslots simple & consistent for the solver.
+    # We seed mixed-duration timeslots (1h, 1.5h, 2h, 3h) so the solvers can enforce
+    # duration-aware lecture decomposition.
     slot_starts = [
         time(7, 30),
         time(9, 0),
@@ -110,17 +112,25 @@ def _ensure_timeslots(db) -> None:
         time(18, 0),
         time(19, 30),
     ]
+    latest_end = time(21, 0)
     days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
     timeslots_data: list[tuple[str, time, time, float]] = []
 
+    def _add_minutes(start: time, minutes: int) -> time | None:
+        total = int(start.hour) * 60 + int(start.minute) + int(minutes)
+        if total >= 24 * 60:
+            return None
+        return time(total // 60, total % 60)
+
     for day in days:
         for start in slot_starts:
-            end_hour = start.hour
-            end_minute = start.minute + 90
-            end_hour += end_minute // 60
-            end_minute = end_minute % 60
-            end = time(end_hour, end_minute)
-            timeslots_data.append((day, start, end, 1.5))
+            for minutes, dur_h in ((60, 1.0), (90, 1.5), (120, 2.0), (180, 3.0)):
+                end = _add_minutes(start, minutes)
+                if end is None:
+                    continue
+                if end > latest_end:
+                    continue
+                timeslots_data.append((day, start, end, float(dur_h)))
 
     for day, start, end, duration in timeslots_data:
         existing = (
@@ -286,6 +296,7 @@ class CurriculumRow:
     units: int
     lecture_units: int
     lab_units: int
+    pay_units: Optional[int]
     professor_name: str
 
 
@@ -348,15 +359,18 @@ def _load_curriculum_rows(csv_path: Path, *, dept_id: str, tag: str) -> list[Cur
                 raw.get("lecture_units")
                 or raw.get("Credit Units Lec")
                 or raw.get("Credit Unit Lec")
-                or raw.get("Pay units lec")
-                or raw.get("Pay Units Lec")
             )
             lab_u = _parse_int(
                 raw.get("lab_units")
                 or raw.get("Credit Units Lab")
                 or raw.get("Credit Unit Lab")
-                or raw.get("pay units lab")
-                or raw.get("Pay Units Lab")
+            )
+
+            pay_u = _parse_int(
+                raw.get("pay_units")
+                or raw.get("Pay Units")
+                or raw.get("Pay units")
+                or raw.get("Pay Unit")
             )
 
             if lec_u is None and lab_u is None:
@@ -388,6 +402,7 @@ def _load_curriculum_rows(csv_path: Path, *, dept_id: str, tag: str) -> list[Cur
                     units=int(units),
                     lecture_units=int(lec_u),
                     lab_units=int(lab_u),
+                    pay_units=int(pay_u) if pay_u is not None else None,
                     professor_name=prof,
                 )
             )
@@ -473,7 +488,6 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
             values={
                 "first_name": "ECE",
                 "last_name": "Custodian",
-                "email": "ece.custodian@example.edu",
                 "department_id": dept_ece.department_id,
                 "work_start_time": time(7, 0),
                 "work_end_time": time(17, 0),
@@ -487,7 +501,6 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
             values={
                 "first_name": "CPE",
                 "last_name": "Custodian",
-                "email": "cpe.custodian@example.edu",
                 "department_id": dept_cpe.department_id,
                 "work_start_time": time(8, 0),
                 "work_end_time": time(18, 0),
@@ -643,6 +656,16 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
         # Courses + course_department links from CSV
         course_by_code: dict[str, models.Course] = {}
         for r in all_rows:
+            lecture_hours = int(r.lecture_units)
+            lab_hours = int(r.lab_units)
+            is_lab_course = bool(r.is_lab or (r.lab_units and r.lab_units > 0))
+
+            # Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab.
+            if int(r.units) == 4:
+                lecture_hours = 3
+                lab_hours = 3
+                is_lab_course = True
+
             course, _ = _upsert(
                 db,
                 models.Course,
@@ -650,10 +673,11 @@ def seed_cpe_ece_sample(*, purge: bool = False) -> None:
                 values={
                     "course_name": r.course_name,
                     "year_level": int(r.year_level),
-                    "is_lab": bool(r.is_lab or (r.lab_units and r.lab_units > 0)),
+                    "is_lab": bool(is_lab_course),
                     "units": int(r.units),
-                    "lecture_hours": int(r.lecture_units),
-                    "lab_hours": int(r.lab_units),
+                    "pay_units": int(r.pay_units) if r.pay_units is not None else int(r.units),
+                    "lecture_hours": int(lecture_hours),
+                    "lab_hours": int(lab_hours),
                     "description": "Imported from curriculum CSV",
                 },
             )

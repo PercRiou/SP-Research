@@ -18,7 +18,7 @@ export default function Timeslots() {
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
 
-  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
   useEffect(() => {
     loadTimeslots()
@@ -28,8 +28,21 @@ export default function Timeslots() {
     try {
       setIsLoading(true)
       setError('')
-      const response = await timeslotAPI.list(0, 100)
-      const rows = response.items || response || []
+      // The backend endpoint is paginated (skip/limit). With mixed-duration timeslots,
+      // the total count can easily exceed 100, so fetch all pages.
+      const pageSize = 250
+      let skip = 0
+      let rows: Timeslot[] = []
+
+      for (let i = 0; i < 200; i++) {
+        const page = await timeslotAPI.list(skip, pageSize)
+        const pageRows = (page as any)?.items || page || []
+        rows = rows.concat(pageRows)
+
+        if (!Array.isArray(pageRows) || pageRows.length < pageSize) break
+        skip += pageSize
+      }
+
       // Timeslots that are "deleted" are soft-deleted by setting is_blocked=true.
       // Hide them from the main table to match user expectations.
       setTimeslots(rows.filter((t: Timeslot) => !t.is_blocked))

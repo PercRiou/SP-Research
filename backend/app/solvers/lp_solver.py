@@ -8,6 +8,7 @@ record and writes results back to the DB. It imports shared helper utilities fro
 from __future__ import annotations
 
 from datetime import time as dt_time
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,9 @@ from .shared import (
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
+    get_offering_snapshot,
+    lecture_day_patterns_for_count,
+    split_lecture_hours_to_slot_durations,
 )
 
 
@@ -32,11 +36,107 @@ def run_lp_solver_from_db(
     semester: int,
     solver_run: models.SolverRun,
     time_limit_seconds: int = 1200,
+    relax_hard_constraints: bool = False,
 ) -> models.SolverRun:
+    import sys
     import time as _time
+    import os
     import pulp as lp
 
+    strict_mw_tth_pairing = (os.getenv("LP_STRICT_MW_TTH_PAIRING", "0") or "").strip().lower() in {"1", "true", "yes"}
+
+    # 3-hour lecture policy:
+    # - split (default): prefer 2×1.5h meetings (classic meeting pattern)
+    # - block: prefer a single 3.0h meeting when the grid supports it
+    # - auto: prefer split if possible, else block
+    lp_3h_policy = (os.getenv("LP_3H_POLICY", "split") or "split").strip().lower()
+    if lp_3h_policy not in {"split", "block", "auto"}:
+        lp_3h_policy = "split"
+
     start = _time.time()
+    # We keep a strict deadline for model building + solve (user-specified), but allow
+    # additional wall-clock cushion for post-solve DB persistence/validation.
+    deadline_solve = start + float(time_limit_seconds)
+
+    # Match the router's worker hard-timeout cushion defaults so the solver can
+    # actually use that reserved time for persisting schedules.
+    try:
+        raw = (os.getenv("LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS", "") or "").strip()
+        post_solve_cushion = float(raw) if raw else None
+    except Exception:
+        post_solve_cushion = None
+    if post_solve_cushion is None:
+        # Keep in sync with scheduler.py: max(30, min(120, limit*0.20))
+        post_solve_cushion = max(30.0, min(120.0, float(time_limit_seconds) * 0.20))
+
+    deadline_post = deadline_solve + float(post_solve_cushion)
+    last_heartbeat = 0.0
+
+    # Optional relaxation mode: keep constraints, but allow violations via slack vars
+    # with a very large penalty so the solver only violates them if necessary.
+    # This is useful when the strict model is infeasible but you still want a usable schedule.
+    auto_relax_on_infeasible = os.getenv("LP_AUTO_RELAX_ON_INFEASIBLE", "1").strip().lower() not in {"0", "false", "no"}
+    relax_hard_constraints = bool(relax_hard_constraints or (os.getenv("LP_RELAX_HARD_CONSTRAINTS", "0").strip().lower() in {"1", "true", "yes"}))
+    RELAX_PENALTY = int(os.getenv("LP_RELAX_PENALTY", "100000") or 100000)
+    relax_terms: list = []
+
+    # Additional objective terms for soft preferences not modeled as per-assignment penalties.
+    lecture_pattern_terms: list = []
+
+    # Stage tracing (to stderr so lp_worker can capture it)
+    _stage_times: dict[str, float] = {}
+    _prev_stage_end = start
+
+    def _mark_stage(stage: str) -> None:
+        nonlocal _prev_stage_end
+        now = _time.time()
+        _stage_times[stage] = now - _prev_stage_end
+        _prev_stage_end = now
+        print(f"[LP stage] {stage}: {_stage_times[stage]:.2f}s (elapsed {now - start:.2f}s)", file=sys.stderr)
+
+    _post_solve_stages = {"post_solve", "persist_schedules", "validate_schedules"}
+
+    def _tick(stage: str, *, heartbeat_every_seconds: float = 30.0) -> bool:
+        """Return True if caller should stop (cancelled or timed out)."""
+        nonlocal last_heartbeat
+
+        # Allow user cancellation.
+        try:
+            db.refresh(solver_run)
+        except Exception:
+            pass
+        if str(getattr(solver_run, "status", "")) != "running":
+            return True
+
+        now = _time.time()
+        deadline = deadline_post if str(stage) in _post_solve_stages else deadline_solve
+        if now > deadline:
+            solver_run.status = "failed"
+            solver_run.error_message = f"Time limit exceeded during LP stage: {stage}."
+            try:
+                db.commit()
+                db.refresh(solver_run)
+            except Exception:
+                pass
+            return True
+
+        # Heartbeat to show the run is alive (also helps cancellation propagate).
+        if (now - last_heartbeat) >= float(heartbeat_every_seconds):
+            last_heartbeat = now
+            try:
+                solver_run.updated_at = datetime.utcnow()
+                db.commit()
+            except Exception:
+                # Heartbeat failures shouldn't kill the run.
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+        return False
+
+    if _tick("init"):
+        return solver_run
+    _mark_stage("init")
 
     offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
     # Defensive: split oversize offerings into multiple sections before building room candidates.
@@ -50,6 +150,10 @@ def run_lp_solver_from_db(
         db.commit()
         db.refresh(solver_run)
         return solver_run
+
+    if _tick("loaded_offerings"):
+        return solver_run
+    _mark_stage("loaded_offerings")
 
     # HC14 (schema-backed): offerings may be unlocked from a fixed professor.
     # The current LP model assumes professor is fixed per offering, so we do a minimal
@@ -106,6 +210,10 @@ def run_lp_solver_from_db(
 
         db.commit()
 
+    if _tick("assigned_missing_professors"):
+        return solver_run
+    _mark_stage("assigned_missing_professors")
+
     rooms = db.query(models.Room).all()
     timeslots = db.query(models.Timeslot).filter(models.Timeslot.is_blocked == False).all()  # noqa: E712
     if not rooms or not timeslots:
@@ -114,6 +222,10 @@ def run_lp_solver_from_db(
         db.commit()
         db.refresh(solver_run)
         return solver_run
+
+    if _tick("loaded_rooms_timeslots"):
+        return solver_run
+    _mark_stage("loaded_rooms_timeslots")
 
     overlap_pairs = _build_overlapping_timeslot_pairs(timeslots)
 
@@ -143,6 +255,21 @@ def run_lp_solver_from_db(
     for row in course_timeslots:
         course_ts_map.setdefault((row.course_id, str(row.meeting_type)), []).append(row)
 
+    # Preload course-room assignments (for restricting which rooms a course can use)
+    course_room_rows = db.query(models.CourseRoom).filter(models.CourseRoom.course_id.in_(course_ids)).all()
+    course_room_map: dict[tuple[int, str], set[int]] = {}  # (course_id, meeting_type) -> set of allowed room_ids
+    course_room_preferred: dict[tuple[int, str], set[int]] = {}  # preferred rooms
+    for cr in course_room_rows:
+        key = (cr.course_id, str(cr.meeting_type))
+        course_room_map.setdefault(key, set()).add(cr.room_id)
+        if cr.is_preferred:
+            course_room_preferred.setdefault(key, set()).add(cr.room_id)
+        # Also add to 'any' type rooms
+        key_any = (cr.course_id, "any")
+        course_room_map.setdefault(key_any, set()).add(cr.room_id)
+        if cr.is_preferred:
+            course_room_preferred.setdefault(key_any, set()).add(cr.room_id)
+
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
     forbidden_set = {(pt.professor_id, pt.timeslot_id) for pt in prof_ts if pt.constraint_type == "forbidden"}
     fixed_map: dict[int, set[int]] = {}
@@ -156,8 +283,216 @@ def run_lp_solver_from_db(
     # Note: room primary-owner preference is intentionally not modeled here because the thesis soft constraints
     # list only SC1–SC3.
 
+    # NOTE: the workspace can contain mixed-duration timeslots (e.g., 1.0h, 1.5h, 2.0h, 3.0h).
+    # For modeling consecutive blocks, we need a stable "base" slot duration that is actually
+    # chainable (i.e., there exist adjacent timeslots of that duration).
+    durations: list[float] = []
+    for _ts in timeslots:
+        try:
+            d = getattr(_ts, "duration_hours", None)
+            if d is None:
+                continue
+            d = float(d)
+            if d > 0:
+                durations.append(d)
+        except Exception:
+            continue
+
+    available_durations: list[float] = sorted({round(float(d), 6) for d in durations if float(d) > 0})
+
+    def _near(a: float, b: float, tol: float = 1e-6) -> bool:
+        return abs(float(a) - float(b)) <= tol
+
+    base_slot_hours = 1.5
+    if durations:
+        # Prefer the smallest duration that has at least one adjacent pair of the same duration.
+        chainable: set[float] = set()
+        for a_id, b_id in _build_adjacent_timeslot_pairs(timeslots):
+            ts_a = timeslot_by_id.get(int(a_id))
+            ts_b = timeslot_by_id.get(int(b_id))
+            if not ts_a or not ts_b:
+                continue
+            try:
+                da = float(getattr(ts_a, "duration_hours", 0) or 0)
+                dur_b = float(getattr(ts_b, "duration_hours", 0) or 0)
+            except Exception:
+                continue
+            if da > 0 and dur_b > 0 and _near(da, dur_b):
+                chainable.add(round(float(da), 6))
+
+        if chainable:
+            base_slot_hours = float(min(chainable))
+        else:
+            # Fallback: no chainable pairs found; use smallest duration present.
+            base_slot_hours = float(min(durations))
+
+    # Whether we can model consecutive base-slot blocks (z variables).
+    # This requires at least one adjacent same-duration pair at base_slot_hours.
+    can_use_consecutive_double = False
+    try:
+        can_use_consecutive_double = bool(any(_near(float(d), float(base_slot_hours)) for d in chainable))
+    except Exception:
+        can_use_consecutive_double = False
+
+    def _supports_duration(required: float) -> bool:
+        try:
+            r = float(required)
+        except Exception:
+            return False
+        if r <= 0:
+            return False
+        if any(_near(float(d), r) for d in available_durations):
+            return True
+        # Support 2x base-slot as a consecutive double-slot block.
+        if can_use_consecutive_double and _near(r, 2.0 * float(base_slot_hours)):
+            return True
+        return False
+
+    def _meeting_needs_double(required_hours: float) -> bool:
+        """Return True if a meeting must be modeled as a consecutive double-slot block.
+
+        We only use consecutive blocks when there is no single timeslot of the required duration.
+        """
+
+        try:
+            r = float(required_hours)
+        except Exception:
+            return False
+        if r <= 0:
+            return False
+        if any(_near(float(d), r) for d in available_durations):
+            return False
+        return bool(can_use_consecutive_double and _near(r, 2.0 * float(base_slot_hours)))
+
+    def _split_lecture_hours_for_grid(total_hours: float) -> list[float]:
+        """Split lecture hours into meeting durations that match the current timeslot grid.
+
+        The shared splitter assumes a 1.5h-friendly grid (e.g., 3h -> 1.5+1.5). Some datasets
+        use 1.0h grids; in those cases we must split 3h into 3×1h to avoid generating zero
+        feasible lecture candidates.
+        """
+
+        try:
+            h = float(total_hours)
+        except Exception:
+            return []
+        if h <= 0:
+            return []
+
+        def _near(a: float, b: float, tol: float = 1e-6) -> bool:
+            return abs(float(a) - float(b)) <= tol
+
+        # Special-case 3-hour lectures:
+        # - Default behavior: split into 2×1.5h meetings (preferred in many curricula)
+        # - Optional: allow a single 3.0h block when requested via LP_3H_POLICY
+        if _near(h, 3.0):
+            can_split = bool(_supports_duration(1.5) and _supports_duration(1.5))
+            can_block = bool(_supports_duration(3.0))
+            if lp_3h_policy == "block":
+                if can_block:
+                    return [3.0]
+                # fallback
+                if can_split:
+                    return [1.5, 1.5]
+            elif lp_3h_policy == "auto":
+                if can_split:
+                    return [1.5, 1.5]
+                if can_block:
+                    return [3.0]
+            else:  # split
+                if can_split:
+                    return [1.5, 1.5]
+                if can_block:
+                    return [3.0]
+
+        # Prefer the legacy patterns (including explicit 5h -> 1.5+1.5+2) when the
+        # resulting durations are actually schedulable on this grid.
+        parts = split_lecture_hours_to_slot_durations(h)
+        if parts and all(_supports_duration(p) for p in parts):
+            return parts
+
+        # If the grid supports 1-hour slots, decompose into integer hours.
+        if any(_near(d, 1.0) for d in available_durations) and _near(h, round(h)):
+            return [1.0] * int(round(h))
+
+        # If the grid has an exact slot for the full meeting (or we can represent it
+        # via consecutive base-slot blocks), keep it as one.
+        if _supports_duration(h):
+            return [h]
+
+        # Fallback: pack into base-slot chunks (ceil).
+        try:
+            bs = float(base_slot_hours) if float(base_slot_hours) > 0 else 1.5
+        except Exception:
+            bs = 1.5
+        n = int((h / bs) + 0.999999)
+        return [bs] * max(1, n)
+
+    def _base_mtype(mtype: str) -> str:
+        mt = str(mtype or "")
+        if mt.startswith("lecture_"):
+            return "lecture"
+        return mt
+
+    def _lecture_instance(mtype: str) -> int:
+        mt = str(mtype or "")
+        if mt == "lecture":
+            return 1
+        if mt.startswith("lecture_"):
+            try:
+                return max(1, int(mt.split("_", 1)[1]))
+            except Exception:
+                return 1
+        return 1
+
+    def _effective_lecture_hours(course: models.Course) -> float:
+        """Hours for lecture scheduling.
+
+        Data note: some datasets encode lecture contact hours in `units`.
+        If a course is lecture-only (lab_hours==0) and units exceed lecture_hours,
+        prefer units so 5-unit courses consume 5 lecture-hours.
+        """
+        try:
+            units = int(getattr(course, "units", 0) or 0)
+        except Exception:
+            units = 0
+        try:
+            lecture_hours = int(getattr(course, "lecture_hours", 0) or 0)
+        except Exception:
+            lecture_hours = 0
+        try:
+            lab_hours = int(getattr(course, "lab_hours", 0) or 0)
+        except Exception:
+            lab_hours = 0
+
+        # If this is a lab-only course (no lecture_hours but has lab_hours), do NOT
+        # invent lecture meetings from `units`.
+        if lecture_hours <= 0:
+            if lab_hours > 0:
+                return 0.0
+            return float(units or 0)
+        if lab_hours <= 0 and units and units > lecture_hours:
+            return float(units)
+        return float(lecture_hours)
+
+    def _dur_matches(ts: models.Timeslot, required_hours: float) -> bool:
+        """Return True if a timeslot matches the required duration.
+
+        Backward-compatible behavior: if `duration_hours` is missing/null in the DB,
+        assume the legacy base slot duration.
+        """
+        try:
+            ts_dur = getattr(ts, "duration_hours", None)
+            if ts_dur is None:
+                return abs(float(base_slot_hours) - float(required_hours)) <= 0.01
+            return abs(float(ts_dur) - float(required_hours)) <= 0.01
+        except Exception:
+            return False
+
     # Build candidate assignments per meeting component
-    # meeting_key = (offering_id, meeting_type)
+    # meeting_key = (offering_id, meeting_type_label)
+    # - meeting_type_label is "lecture_#" for multiple lecture slots, "lecture" for single-slot,
+    #   and "lab" for lab.
     meeting_keys: list[tuple[int, str]] = []
     meeting_required_hours: dict[tuple[int, str], float] = {}
     meeting_professor: dict[tuple[int, str], int] = {}
@@ -173,13 +508,26 @@ def run_lp_solver_from_db(
         prof_id = off.professor_id
         section_id = str(getattr(off, "section_id", "") or "").strip().upper()
 
-        # Model lecture + lab as separate meetings when hours > 0
-        if int(getattr(course, "lecture_hours", 0) or 0) > 0:
-            mk = (off.offering_id, "lecture")
-            meeting_keys.append(mk)
-            meeting_required_hours[mk] = float(course.lecture_hours)
-            meeting_professor[mk] = prof_id
-            meeting_section[mk] = section_id
+        # Lecture meeting decomposition (duration-aware).
+        # Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab,
+        # which we represent as two 3-hour blocks (each block is a consecutive double-slot).
+        try:
+            units = int(getattr(course, "units", 0) or 0)
+        except Exception:
+            units = 0
+
+        if units == 4 and int(getattr(course, "lecture_hours", 0) or 0) == 3 and int(getattr(course, "lab_hours", 0) or 0) == 3:
+            lecture_parts = [float(getattr(course, "lecture_hours", 3) or 3)]
+        else:
+            lecture_hours = _effective_lecture_hours(course)
+            lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
+        if lecture_parts:
+            for i, dur_h in enumerate(lecture_parts, start=1):
+                mk = (off.offering_id, f"lecture_{i}" if len(lecture_parts) > 1 else "lecture")
+                meeting_keys.append(mk)
+                meeting_required_hours[mk] = float(dur_h)
+                meeting_professor[mk] = prof_id
+                meeting_section[mk] = section_id
 
         if int(getattr(course, "lab_hours", 0) or 0) > 0:
             mk = (off.offering_id, "lab")
@@ -188,13 +536,21 @@ def run_lp_solver_from_db(
             meeting_professor[mk] = prof_id
             meeting_section[mk] = section_id
 
-        # If no explicit hours, fall back to a single lecture meeting (keeps legacy seed data working)
-        if int(getattr(course, "lecture_hours", 0) or 0) == 0 and int(getattr(course, "lab_hours", 0) or 0) == 0:
-            mk = (off.offering_id, "lecture")
-            meeting_keys.append(mk)
-            meeting_required_hours[mk] = float(getattr(course, "units", 1) or 1)
-            meeting_professor[mk] = prof_id
-            meeting_section[mk] = section_id
+        # If no hours are encoded anywhere, fall back to units as lecture-hours.
+        if not lecture_parts and int(getattr(course, "lab_hours", 0) or 0) == 0:
+            fallback_hours = float(getattr(course, "units", 1) or 1)
+            fallback_parts = split_lecture_hours_to_slot_durations(float(fallback_hours)) or [1.5]
+            for i, dur_h in enumerate(fallback_parts, start=1):
+                mk = (off.offering_id, f"lecture_{i}" if len(fallback_parts) > 1 else "lecture")
+                meeting_keys.append(mk)
+                meeting_required_hours[mk] = float(dur_h)
+                meeting_professor[mk] = prof_id
+                meeting_section[mk] = section_id
+
+        if _tick("build_meeting_keys"):
+            return solver_run
+
+    _mark_stage("build_meeting_keys")
 
     if not meeting_keys:
         solver_run.status = "failed"
@@ -205,12 +561,17 @@ def run_lp_solver_from_db(
 
     adjacent_pairs = _build_adjacent_timeslot_pairs(timeslots)
     triplets = _build_consecutive_triplets(timeslots)
+    adjacent_nexts_pre: dict[int, list[int]] = {}
+    for a, b in adjacent_pairs:
+        adjacent_nexts_pre.setdefault(int(a), []).append(int(b))
 
     # candidates[(offering_id, meeting_type)] -> list[(room_id, timeslot_id)]
     candidates: dict[tuple[int, str], list[tuple[int, int]]] = {}
     # soft penalties per assignment
     penalty_nonpreferred: dict[tuple[int, str, int, int], int] = {}
     penalty_custodian: dict[tuple[int, str, int, int], int] = {}
+    # room-level soft penalties (e.g., course preferred rooms)
+    penalty_room_nonpreferred: dict[tuple[int, str, int], int] = {}
 
     offering_by_id: dict[int, models.CourseOffering] = {o.offering_id: o for o in offerings}
 
@@ -264,20 +625,81 @@ def run_lp_solver_from_db(
         required_occupied_slots_min = int(lecture_meetings + 2 * lab_meetings)
         room_timeslot_capacity = int(len(rooms) * len(timeslots))
 
-        def _day_chains(day_ts: list[models.Timeslot]) -> list[int]:
+        def _compute_day_chain_stats(day_ts: list[models.Timeslot]) -> tuple[int, int, int]:
+            """Compute chain statistics for a day using actual adjacency pairs.
+            
+            Returns: (hc7_max, hc9_lab_max, lab_2slot_blocks)
+            - hc7_max: max slots usable with no-3-consecutive constraint
+            - hc9_lab_max: max slots usable with no-2-consecutive-lab constraint
+            - lab_2slot_blocks: number of 2-slot blocks available for labs
+            """
             if not day_ts:
-                return []
-            ordered = sorted(day_ts, key=lambda t: (t.start_time, t.end_time, int(t.timeslot_id)))
-            chains: list[int] = []
-            current = 1
-            for i in range(len(ordered) - 1):
-                if ordered[i].end_time == ordered[i + 1].start_time:
-                    current += 1
-                else:
-                    chains.append(current)
-                    current = 1
-            chains.append(current)
-            return chains
+                return (0, 0, 0)
+            
+            day_ids = {int(ts.timeslot_id) for ts in day_ts}
+            
+            # Build adjacency graph for this day from actual adjacent pairs
+            adj_graph: dict[int, list[int]] = {tid: [] for tid in day_ids}
+            for a_id, b_id in adjacent_pairs:
+                if a_id in day_ids and b_id in day_ids:
+                    adj_graph[a_id].append(b_id)
+            
+            # Count 2-slot blocks (pairs where t1 -> t2)
+            lab_2slot_blocks = sum(len(adj_graph[tid]) for tid in day_ids)
+            
+            # For HC7/HC9, we need to find connected chains
+            # A chain is a path in the adjacency graph
+            # Use the number of timeslots and adjacent pairs to estimate capacity
+            
+            # Simple heuristic: each timeslot can be used, but with constraints
+            # For no-3-consecutive: we can use at most ceil(2n/3) slots in a chain of n
+            # For no-2-consecutive-lab: we can use at most ceil(n/2) slots
+            
+            # Count the longest chain by finding paths
+            visited = set()
+            chains = []
+            
+            # Build reverse graph too for finding chain starts
+            has_incoming = set()
+            for tid, neighbors in adj_graph.items():
+                for n in neighbors:
+                    has_incoming.add(n)
+            
+            # Chain starts are nodes with no incoming edges
+            chain_starts = [tid for tid in day_ids if tid not in has_incoming]
+            if not chain_starts:
+                # Might have cycles or all disconnected, use all nodes
+                chain_starts = list(day_ids)
+            
+            for start in chain_starts:
+                if start in visited:
+                    continue
+                # Follow the chain
+                chain_len = 0
+                current = start
+                while current is not None and current not in visited:
+                    visited.add(current)
+                    chain_len += 1
+                    # Find next in chain (first unvisited neighbor)
+                    next_node = None
+                    for n in adj_graph.get(current, []):
+                        if n not in visited:
+                            next_node = n
+                            break
+                    current = next_node
+                if chain_len > 0:
+                    chains.append(chain_len)
+            
+            # Add any unvisited nodes as single-slot chains
+            for tid in day_ids:
+                if tid not in visited:
+                    chains.append(1)
+            
+            # Compute capacities from chains
+            hc7_max = sum(int(n - (n // 3)) for n in chains)  # no 3 consecutive
+            hc9_lab_max = sum(int((n + 1) // 2) for n in chains)  # no 2 consecutive
+            
+            return (hc7_max, hc9_lab_max, lab_2slot_blocks)
 
         def _max_no_three_consecutive(n: int) -> int:
             if n <= 0:
@@ -298,17 +720,12 @@ def run_lp_solver_from_db(
         lab_double_block_slots_per_week = 0
         chains_debug: list[str] = []
         for day, day_ts in sorted(by_day.items(), key=lambda kv: kv[0]):
-            chains = _day_chains(day_ts)
-            if not chains:
-                continue
-            hc7_day = sum(_max_no_three_consecutive(n) for n in chains)
-            hc9_day = sum(_max_no_two_consecutive(n) for n in chains)
-            lab_blocks_day = sum(int(n // 2) for n in chains)
+            hc7_day, hc9_day, lab_blocks_day = _compute_day_chain_stats(day_ts)
             hc7_capacity_week += hc7_day
             hc9_lab_capacity_week += hc9_day
             lab_double_block_slots_per_week += lab_blocks_day
             chains_debug.append(
-                f"- {day}: timeslots={len(day_ts)}, chains={chains}, HC7max={hc7_day}, HC9labmax={hc9_day}, Lab2SlotBlocksMax={lab_blocks_day}"
+                f"- {day}: timeslots={len(day_ts)}, HC7max={hc7_day}, HC9labmax={hc9_day}, Lab2SlotBlocksMax={lab_blocks_day}"
             )
 
         prof_meeting_counts: dict[int, int] = {}
@@ -478,14 +895,16 @@ def run_lp_solver_from_db(
         return "\n".join(lines)
 
     for mk in meeting_keys:
-        off_id, meeting_type = mk
+        if _tick("build_candidates"):
+            return solver_run
+        off_id, meeting_type_label = mk
+        meeting_type = _base_mtype(meeting_type_label)
         off = offering_by_id.get(off_id)
         if not off or not off.course:
             continue
 
         prof_id = meeting_professor[mk]
-        required_hours = meeting_required_hours.get(mk, 0.0)
-        _ = required_hours
+        required_hours = float(meeting_required_hours.get(mk, 0.0) or 0.0)
         expected_students = int(getattr(off, "expected_student_count", 0) or 0)
 
         locked_room_id = None
@@ -500,16 +919,51 @@ def run_lp_solver_from_db(
         meeting_locked_room[mk] = int(locked_room_id) if locked_room_id else None
         meeting_locked_timeslot[mk] = int(locked_timeslot_id) if locked_timeslot_id else None
 
+        # CourseTimeslot semantics:
+        # - is_required=1 -> hard restriction (must be within these timeslots)
+        # - is_required=0 -> soft preference only (allowed everywhere, but penalize outside preferred set)
         ts_rows = course_ts_map.get((off.course_id, meeting_type), [])
         required_ids: set[int] = set()
-        allowed_ids: set[int] = set()
+        preferred_ids: set[int] = set()
         if not ts_rows:
             allowed_ts_ids = {t.timeslot_id for t in timeslots}
-            allowed_ids = set(allowed_ts_ids)
         else:
             required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
-            allowed_ids = {int(r.timeslot_id) for r in ts_rows}
-            allowed_ts_ids = required_ids if required_ids else allowed_ids
+            preferred_ids = {int(r.timeslot_id) for r in ts_rows}
+            allowed_ts_ids = required_ids if required_ids else {t.timeslot_id for t in timeslots}
+
+        # Block meetings that cannot be placed in a single timeslot are scheduled via consecutive
+        # base-slot pairs (z vars) when supported by the grid.
+        # Some datasets encode CourseTimeslot restrictions as *start times only* for these blocks.
+        # If required_ids contain no base-slot timeslots, treat them as preferences to avoid
+        # generating zero candidates.
+        needs_double = _meeting_needs_double(required_hours)
+        if needs_double and required_ids:
+            any_required_base_slot = False
+            for ts_id in required_ids:
+                ts_obj = timeslot_by_id.get(int(ts_id))
+                if ts_obj and _dur_matches(ts_obj, float(base_slot_hours)):
+                    any_required_base_slot = True
+                    break
+            if not any_required_base_slot:
+                preferred_ids = set(preferred_ids).union(required_ids)
+                required_ids = set()
+                allowed_ts_ids = {t.timeslot_id for t in timeslots}
+
+        # Defensive: some datasets mark timeslots as "required" for a course even though those
+        # timeslot durations do not match the meeting duration. In that case, treat those as
+        # preferences instead of hard restrictions to avoid generating zero candidates.
+        if meeting_type == "lecture" and required_hours > 0 and (not needs_double) and required_ids:
+            required_duration_matches = False
+            for ts_id in required_ids:
+                ts_obj = timeslot_by_id.get(int(ts_id))
+                if ts_obj and _dur_matches(ts_obj, required_hours):
+                    required_duration_matches = True
+                    break
+            if not required_duration_matches:
+                preferred_ids = set(preferred_ids).union(required_ids)
+                required_ids = set()
+                allowed_ts_ids = {t.timeslot_id for t in timeslots}
 
         fixed_allowed = fixed_map.get(prof_id)
         if fixed_allowed:
@@ -521,15 +975,64 @@ def run_lp_solver_from_db(
         if locked_timeslot_id:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_timeslot_id)})
 
+        # Check for course-room restrictions
+        # If course has assigned rooms for this meeting type, only those are allowed
+        course_allowed_rooms: set[int] | None = None
+        course_preferred_rooms: set[int] = set()
+        
+        # Check specific meeting type first, then 'any'
+        cr_key = (off.course_id, meeting_type)
+        cr_key_any = (off.course_id, "any")
+        
+        if cr_key in course_room_map:
+            course_allowed_rooms = course_room_map[cr_key]
+            course_preferred_rooms = course_room_preferred.get(cr_key, set())
+        elif cr_key_any in course_room_map:
+            course_allowed_rooms = course_room_map[cr_key_any]
+            course_preferred_rooms = course_room_preferred.get(cr_key_any, set())
+
         room_candidates: list[models.Room] = []
         for room in rooms:
             if locked_room_id and room.room_id != int(locked_room_id):
                 continue
-            if meeting_type == "lab" and not room.is_lab:
+            if _base_mtype(meeting_type) == "lab" and not room.is_lab:
                 continue
             if expected_students and room.capacity < expected_students:
                 continue
+            # Apply course-room restrictions if any are defined
+            if course_allowed_rooms is not None and room.room_id not in course_allowed_rooms:
+                continue
             room_candidates.append(room)
+
+        # Soft preference: if the course has preferred rooms, penalize assigning other rooms.
+        if course_preferred_rooms:
+            for room in room_candidates:
+                if int(room.room_id) not in course_preferred_rooms:
+                    penalty_room_nonpreferred[(off_id, meeting_type_label, int(room.room_id))] = 5
+
+        # Performance guard: optionally limit room candidates per meeting.
+        # NOTE: Capping rooms can make the model infeasible even when a feasible schedule exists.
+        # Default is unlimited (0). Set LP_MAX_ROOMS_PER_MEETING to a positive int to enable.
+        try:
+            max_rooms_per_meeting = int(os.getenv("LP_MAX_ROOMS_PER_MEETING", "0") or "0")
+        except Exception:
+            max_rooms_per_meeting = 0
+
+        if (
+            max_rooms_per_meeting > 0
+            and (not locked_room_id)
+            and len(room_candidates) > max_rooms_per_meeting
+        ):
+            try:
+                if expected_students > 0:
+                    room_candidates = sorted(
+                        room_candidates,
+                        key=lambda r: (int(r.capacity or 0) - int(expected_students), int(r.capacity or 0), int(r.room_id)),
+                    )[:max_rooms_per_meeting]
+                else:
+                    room_candidates = sorted(room_candidates, key=lambda r: (int(r.capacity or 0), int(r.room_id)))[:max_rooms_per_meeting]
+            except Exception:
+                room_candidates = room_candidates[:max_rooms_per_meeting]
 
         if not room_candidates:
             max_lecture_cap = max((int(r.capacity or 0) for r in rooms if not bool(r.is_lab)), default=0)
@@ -557,39 +1060,102 @@ def run_lp_solver_from_db(
                     continue
                 if (prof_id, ts.timeslot_id) in forbidden_set:
                     continue
-                pairs.append((room.room_id, ts.timeslot_id))
+                # Duration-aware lectures:
+                # - Typical lectures use single timeslots matching required_hours.
+                # - For block meetings (required_hours >= 2*base_slot_hours), we schedule a consecutive
+                #   double-slot via z variables, so candidate timeslots must match base_slot_hours and
+                #   have an adjacent follow-up slot.
+                if meeting_type in ("lecture", "lab") and required_hours > 0:
+                    if needs_double:
+                        if not _dur_matches(ts, float(base_slot_hours)):
+                            continue
+                        ts1_id = int(ts.timeslot_id)
+                        next_ids = adjacent_nexts_pre.get(ts1_id) or []
+                        # Filter to successors that keep a true base-slot chain.
+                        next_ids = [
+                            int(nid)
+                            for nid in next_ids
+                            if (not prof_id or (prof_id, int(nid)) not in forbidden_set)
+                            and (timeslot_by_id.get(int(nid)) is not None)
+                            and _dur_matches(timeslot_by_id[int(nid)], float(base_slot_hours))
+                        ]
+                        if not next_ids:
+                            continue
+                    else:
+                        if not _dur_matches(ts, required_hours):
+                            continue
+
+                if meeting_type in ("lecture", "lab") and required_hours > 0 and needs_double:
+                    # Add both timeslots so z-variable generation can see the full block.
+                    # NOTE: Multiple valid successors can exist when timeslots share the same start.
+                    pairs.append((room.room_id, ts1_id))
+                    for ts2_id in next_ids:
+                        pairs.append((room.room_id, int(ts2_id)))
+                else:
+                    pairs.append((room.room_id, ts.timeslot_id))
+
+                # Soft preference: if the course has preferred timeslots (non-required), penalize using others.
+                if preferred_ids and not required_ids and int(ts.timeslot_id) not in preferred_ids:
+                    penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = max(
+                        int(penalty_nonpreferred.get((off_id, meeting_type_label, room.room_id, ts.timeslot_id), 0)),
+                        5,
+                    )
 
                 preferred = preferred_map.get(prof_id)
                 if preferred and ts.timeslot_id not in preferred:
-                    penalty_nonpreferred[(off_id, meeting_type, room.room_id, ts.timeslot_id)] = 10
+                    penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
 
                 if room.custodian_id and room.custodian:
                     if ts.start_time < room.custodian.work_start_time or ts.end_time > room.custodian.work_end_time:
-                        penalty_custodian[(off_id, meeting_type, room.room_id, ts.timeslot_id)] = 10
+                        penalty_custodian[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
 
-        if not pairs and required_ids and allowed_ids:
+        if not pairs and required_ids and preferred_ids:
             pairs = []
             for room in room_candidates:
                 for ts in timeslots:
-                    if ts.timeslot_id not in allowed_ids:
+                    if ts.timeslot_id not in preferred_ids:
                         continue
                     if (prof_id, ts.timeslot_id) in forbidden_set:
                         continue
-                    pairs.append((room.room_id, ts.timeslot_id))
+                    if meeting_type in ("lecture", "lab") and required_hours > 0:
+                        if needs_double:
+                            if not _dur_matches(ts, float(base_slot_hours)):
+                                continue
+                            ts1_id = int(ts.timeslot_id)
+                            next_ids = adjacent_nexts_pre.get(ts1_id) or []
+                            next_ids = [
+                                int(nid)
+                                for nid in next_ids
+                                if (not prof_id or (prof_id, int(nid)) not in forbidden_set)
+                                and (timeslot_by_id.get(int(nid)) is not None)
+                                and _dur_matches(timeslot_by_id[int(nid)], float(base_slot_hours))
+                            ]
+                            if not next_ids:
+                                continue
+                        else:
+                            if not _dur_matches(ts, required_hours):
+                                continue
+
+                    if meeting_type in ("lecture", "lab") and required_hours > 0 and needs_double:
+                        pairs.append((room.room_id, ts1_id))
+                        for ts2_id in next_ids:
+                            pairs.append((room.room_id, int(ts2_id)))
+                    else:
+                        pairs.append((room.room_id, ts.timeslot_id))
 
                     preferred = preferred_map.get(prof_id)
                     if preferred and ts.timeslot_id not in preferred:
-                        penalty_nonpreferred[(off_id, meeting_type, room.room_id, ts.timeslot_id)] = 10
+                        penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
 
                     if room.custodian_id and room.custodian:
                         if ts.start_time < room.custodian.work_start_time or ts.end_time > room.custodian.work_end_time:
-                            penalty_custodian[(off_id, meeting_type, room.room_id, ts.timeslot_id)] = 10
+                            penalty_custodian[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
 
         if not pairs:
             solver_run.status = "failed"
             solver_run.error_message = (
                 f"No feasible (room, timeslot) options for {_fmt_meeting_name(off, meeting_type)} after applying hard constraints.\n"
-                f"Details: rooms={len(room_candidates)}, timeslots_total={total_timeslots}, timeslots_allowed_by_course={allowed_count}, "
+                f"Details: required_hours={required_hours}, base_slot_hours={base_slot_hours}, rooms={len(room_candidates)}, timeslots_total={total_timeslots}, timeslots_allowed_by_course={allowed_count}, "
                 f"prof_fixed_timeslots={fixed_count}, forbidden_timeslots_within_allowed={forbidden_within_allowed}{locked_ts_part}."
             )
             db.commit()
@@ -597,6 +1163,8 @@ def run_lp_solver_from_db(
             return solver_run
 
         candidates[mk] = pairs
+
+    _mark_stage("build_candidates")
 
     model = lp.LpProblem("Scheduling_DB_LP", sense=lp.LpMinimize)
     x: dict[tuple[int, str, int, int], lp.LpVariable] = {}
@@ -613,12 +1181,23 @@ def run_lp_solver_from_db(
     x_by_room_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     y_by_room_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     z_by_room_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    # For room/same-timeslot constraints we need BOTH slots of a 2-slot meeting
     x_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     y_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     z_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     x_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
     y_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
     z_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
+
+    # For triplet (no-3-consecutive) constraints we need only the PRIMARY (first) slot
+    # of multi-slot meetings to count meetings, not slot-uses.
+    # x vars are single-slot so they go in both.
+    x_by_prof_ts_primary: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    y_by_prof_ts_primary: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    z_by_prof_ts_primary: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    x_by_section_ts_primary: dict[tuple[str, int], list[lp.LpVariable]] = {}
+    y_by_section_ts_primary: dict[tuple[str, int], list[lp.LpVariable]] = {}
+    z_by_section_ts_primary: dict[tuple[str, int], list[lp.LpVariable]] = {}
 
     x_lab_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
     y_lab_by_prof_ts: dict[tuple[int, int], list[lp.LpVariable]] = {}
@@ -627,57 +1206,50 @@ def run_lp_solver_from_db(
     y_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
     z_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
 
-    base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
-
     meeting_needs_consecutive_double: dict[tuple[int, str], bool] = {}
     for mk in meeting_keys:
-        if mk[1] != "lab":
-            meeting_needs_consecutive_double[mk] = False
-            continue
+        req_h = float(meeting_required_hours.get(mk, 0.0) or 0.0)
+        meeting_needs_consecutive_double[mk] = _meeting_needs_double(req_h)
 
-        off = offering_by_id.get(int(mk[0]))
-        lab_hours = 0.0
-        try:
-            if off and off.course and getattr(off.course, "lab_hours", None) is not None:
-                lab_hours = float(off.course.lab_hours or 0)
-        except Exception:
-            lab_hours = 0.0
-
-        meeting_needs_consecutive_double[mk] = bool(lab_hours >= (2.0 * float(base_slot_hours) - 1e-6))
-
-    adjacent_next: dict[int, int] = {int(a): int(b) for a, b in adjacent_pairs}
+    adjacent_nexts: dict[int, list[int]] = {}
+    for a, b in adjacent_pairs:
+        adjacent_nexts.setdefault(int(a), []).append(int(b))
 
     def _dedupe_vars(vars_list: list[lp.LpVariable]) -> list[lp.LpVariable]:
         return list(dict.fromkeys(vars_list))
 
-    pair_candidates: dict[tuple[int, str], list[tuple[int, int, int, str]]] = {}
-    for mk, pairs in candidates.items():
-        if mk[1] != "lecture":
-            continue
-        pair_set = set(pairs)
-        for room_id, ts1_id in pairs:
-            ts1 = timeslot_by_id.get(int(ts1_id))
-            if not ts1:
-                continue
-            start_day = str(ts1.day_of_week)
-            other_day = pair_start_to_other_day.get(start_day)
-            if not other_day:
-                continue
-            ts2_id = timeslot_key_to_id.get((other_day, ts1.start_time, ts1.end_time))
-            if not ts2_id:
-                continue
-            if (int(room_id), int(ts2_id)) not in pair_set:
-                continue
-            pattern = pair_pattern_by_start_day[start_day]
-            pair_candidates.setdefault(mk, []).append((int(room_id), int(ts1_id), int(ts2_id), pattern))
+    def _tick_every(stage: str, i: int, *, every: int = 2500) -> bool:
+        """Call _tick periodically inside large loops.
 
+        The LP model build can be expensive; without periodic checks, the run can exceed
+        the time limit before reaching the next coarse-grained stage boundary.
+        """
+
+        try:
+            if every <= 0:
+                return False
+            if i % int(every) != 0:
+                return False
+        except Exception:
+            return False
+        return _tick(stage)
+
+    # NOTE: lecture pairing (MW/TTh) is intentionally disabled when using multiple lecture slots.
+    # This keeps each lecture slot as exactly one timeslot, so a 5-hour lecture becomes 5 slots.
+    pair_candidates: dict[tuple[int, str], list[tuple[int, int, int, str]]] = {}
+
+    _x_var_counter = 0
     for (off_id, mtype), pairs in candidates.items():
         mk = (off_id, mtype)
+        base_type = _base_mtype(mtype)
         prof_id = int(meeting_professor.get(mk) or 0)
         section_id = str(meeting_section.get(mk) or "")
         if meeting_needs_consecutive_double.get(mk, False):
             continue
         for room_id, timeslot_id in pairs:
+            _x_var_counter += 1
+            if _tick_every("build_x_vars", _x_var_counter, every=5000):
+                return solver_run
             key = (off_id, mtype, room_id, timeslot_id)
             var = lp.LpVariable(f"x_{off_id}_{mtype}_{room_id}_{timeslot_id}", cat=lp.LpBinary)
             x[key] = var
@@ -685,19 +1257,26 @@ def run_lp_solver_from_db(
             x_by_room_ts.setdefault((int(room_id), int(timeslot_id)), []).append(var)
             if prof_id:
                 x_by_prof_ts.setdefault((prof_id, int(timeslot_id)), []).append(var)
+                # x is single-slot, so it goes into primary lookup too
+                x_by_prof_ts_primary.setdefault((prof_id, int(timeslot_id)), []).append(var)
             if section_id:
                 x_by_section_ts.setdefault((section_id, int(timeslot_id)), []).append(var)
-            if mtype == "lab":
+                x_by_section_ts_primary.setdefault((section_id, int(timeslot_id)), []).append(var)
+            if base_type == "lab":
                 if prof_id:
                     x_lab_by_prof_ts.setdefault((prof_id, int(timeslot_id)), []).append(var)
                 if section_id:
                     x_lab_by_section_ts.setdefault((section_id, int(timeslot_id)), []).append(var)
 
+    _y_var_counter = 0
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk
         prof_id = int(meeting_professor.get(mk) or 0)
         section_id = str(meeting_section.get(mk) or "")
         for room_id, ts1_id, ts2_id, pattern in pcands:
+            _y_var_counter += 1
+            if _tick_every("build_y_vars", _y_var_counter, every=5000):
+                return solver_run
             key = (off_id, mtype, int(room_id), int(ts1_id), int(ts2_id))
             var = lp.LpVariable(f"y_{off_id}_{mtype}_{room_id}_{ts1_id}_{ts2_id}", cat=lp.LpBinary)
             y[key] = var
@@ -706,12 +1285,17 @@ def run_lp_solver_from_db(
             y_by_room_ts.setdefault((int(room_id), int(ts1_id)), []).append(var)
             y_by_room_ts.setdefault((int(room_id), int(ts2_id)), []).append(var)
             if prof_id:
+                # Both slots for overlap constraints
                 y_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
                 y_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
+                # Only PRIMARY (first) slot for triplet constraints (count meetings, not slot-uses)
+                y_by_prof_ts_primary.setdefault((prof_id, int(ts1_id)), []).append(var)
             if section_id:
                 y_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
                 y_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
+                y_by_section_ts_primary.setdefault((section_id, int(ts1_id)), []).append(var)
 
+    _z_var_counter = 0
     for mk in meeting_keys:
         if not meeting_needs_consecutive_double.get(mk, False):
             continue
@@ -725,42 +1309,325 @@ def run_lp_solver_from_db(
         allowed_set = {(int(rid), int(tid)) for rid, tid in allowed_pairs}
 
         for room_id, ts1_id in list(allowed_set):
-            ts2_id = adjacent_next.get(int(ts1_id))
-            if not ts2_id:
+            ts1 = timeslot_by_id.get(int(ts1_id))
+            if ts1 is None or not _dur_matches(ts1, float(base_slot_hours)):
                 continue
-            if (int(room_id), int(ts2_id)) not in allowed_set:
-                continue
-            if prof_id and ((prof_id, int(ts2_id)) in forbidden_set):
-                continue
-            key = (int(off_id), str(mtype), int(room_id), int(ts1_id), int(ts2_id))
-            var = lp.LpVariable(f"z_{off_id}_{mtype}_{room_id}_{ts1_id}_{ts2_id}", cat=lp.LpBinary)
-            z[key] = var
-            meeting_z_vars.setdefault(mk, []).append(var)
-            z_by_room_ts.setdefault((int(room_id), int(ts1_id)), []).append(var)
-            z_by_room_ts.setdefault((int(room_id), int(ts2_id)), []).append(var)
-            if prof_id:
-                z_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
-                z_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
-            if section_id:
-                z_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
-                z_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
-            if mtype == "lab":
+
+            for ts2_id in adjacent_nexts.get(int(ts1_id)) or []:
+                _z_var_counter += 1
+                if _tick_every("build_z_vars", _z_var_counter, every=5000):
+                    return solver_run
+                ts2 = timeslot_by_id.get(int(ts2_id))
+                if ts2 is None or not _dur_matches(ts2, float(base_slot_hours)):
+                    continue
+                if (int(room_id), int(ts2_id)) not in allowed_set:
+                    continue
+                if prof_id and ((prof_id, int(ts2_id)) in forbidden_set):
+                    continue
+                key = (int(off_id), str(mtype), int(room_id), int(ts1_id), int(ts2_id))
+                var = lp.LpVariable(f"z_{off_id}_{mtype}_{room_id}_{ts1_id}_{ts2_id}", cat=lp.LpBinary)
+                z[key] = var
+                meeting_z_vars.setdefault(mk, []).append(var)
+                z_by_room_ts.setdefault((int(room_id), int(ts1_id)), []).append(var)
+                z_by_room_ts.setdefault((int(room_id), int(ts2_id)), []).append(var)
                 if prof_id:
-                    z_lab_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
-                    z_lab_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
+                    # Both slots for overlap constraints
+                    z_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
+                    z_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
+                    # Only PRIMARY (first) slot for triplet constraints (count meetings, not slot-uses)
+                    z_by_prof_ts_primary.setdefault((prof_id, int(ts1_id)), []).append(var)
                 if section_id:
-                    z_lab_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
-                    z_lab_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
+                    z_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
+                    z_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
+                    z_by_section_ts_primary.setdefault((section_id, int(ts1_id)), []).append(var)
+                if _base_mtype(mtype) == "lab":
+                    if prof_id:
+                        z_lab_by_prof_ts.setdefault((prof_id, int(ts1_id)), []).append(var)
+                        z_lab_by_prof_ts.setdefault((prof_id, int(ts2_id)), []).append(var)
+                    if section_id:
+                        z_lab_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
+                        z_lab_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
 
     for mk in meeting_keys:
         vars_for_meeting = (meeting_x_vars.get(mk, []) or []) + (meeting_y_vars.get(mk, []) or []) + (meeting_z_vars.get(mk, []) or [])
         if not vars_for_meeting:
+            off_id, meeting_type_label = mk
+            off = offering_by_id.get(int(off_id))
+            base_type = _base_mtype(meeting_type_label)
+            req_h = float(meeting_required_hours.get(mk, 0.0) or 0.0)
+            needs_double = bool(meeting_needs_consecutive_double.get(mk, False))
+            cand_count = len(candidates.get(mk, []) or [])
+            z_count = len(meeting_z_vars.get(mk, []) or [])
             solver_run.status = "failed"
-            solver_run.error_message = f"No feasible assignment variables were generated for meeting {mk}."
+            solver_run.error_message = (
+                f"No feasible assignment variables were generated for meeting {mk}.\n"
+                f"Details: meeting={_fmt_meeting_name(off, base_type) if off else mk}, required_hours={req_h}, needs_consecutive_double={needs_double}, "
+                f"candidate_pairs={cand_count}, z_vars={z_count}."
+            )
             db.commit()
             db.refresh(solver_run)
             return solver_run
         model += lp.lpSum(vars_for_meeting) == 1
+
+    # ------------------------------------------------------------------
+    # 4-unit course policy: 6 contact-hours/week as 2x 3-hour blocks
+    # Enforce day-pairing between the 3h lecture block and 3h lab block.
+    #
+    # Interpretation:
+    # - For units==4 with lecture_hours==3 and lab_hours==3, we schedule:
+    #   - one 3-hour lecture block (consecutive double-slot)
+    #   - one 3-hour lab block (consecutive double-slot)
+    # - The two blocks must be on paired days (MW / TTh / FriSat) and share the same start time.
+    pair_other_day = {
+        "Monday": "Wednesday",
+        "Wednesday": "Monday",
+        "Tuesday": "Thursday",
+        "Thursday": "Tuesday",
+        "Friday": "Saturday",
+        "Saturday": "Friday",
+    }
+    if strict_mw_tth_pairing:
+        # Strict mode: disallow Fri/Sat pairing for paired-day policies.
+        pair_other_day = {
+            "Monday": "Wednesday",
+            "Wednesday": "Monday",
+            "Tuesday": "Thursday",
+            "Thursday": "Tuesday",
+        }
+    ts_info: dict[int, tuple[str, dt_time]] = {}
+    for ts in timeslots:
+        try:
+            ts_info[int(ts.timeslot_id)] = (str(ts.day_of_week), ts.start_time)
+        except Exception:
+            continue
+
+    _policy_counter = 0
+    for off in offerings:
+        _policy_counter += 1
+        if _tick_every("policy_constraints", _policy_counter, every=200):
+            return solver_run
+        course = off.course
+        if not course:
+            continue
+        try:
+            units = int(getattr(course, "units", 0) or 0)
+        except Exception:
+            units = 0
+        if units != 4:
+            continue
+        if int(getattr(course, "lecture_hours", 0) or 0) != 3 or int(getattr(course, "lab_hours", 0) or 0) != 3:
+            continue
+        mk_lect = (int(off.offering_id), "lecture")
+        mk_lab = (int(off.offering_id), "lab")
+
+        lect_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lecture"]
+        lab_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lab"]
+        if not lect_items or not lab_items:
+            continue
+
+        # lecture -> compatible lab
+        for (off_id, _mtype, _rid, lect_ts1, _lect_ts2), v_lect in lect_items:
+            info = ts_info.get(int(lect_ts1))
+            if not info:
+                model += v_lect == 0
+                continue
+            day, slot_start = info
+            other = pair_other_day.get(day)
+            if not other:
+                model += v_lect == 0
+                continue
+            compat = [
+                v_lab
+                for (oid2, _m2, _rid2, lab_ts1, _lab_ts2), v_lab in lab_items
+                if ts_info.get(int(lab_ts1)) == (other, slot_start)
+            ]
+            if relax_hard_constraints:
+                s = lp.LpVariable(f"slack_4unit_lect_to_lab_{int(off.offering_id)}_{int(lect_ts1)}", lowBound=0)
+                relax_terms.append(int(RELAX_PENALTY) * s)
+                model += lp.lpSum(compat) + s >= v_lect
+            else:
+                model += lp.lpSum(compat) >= v_lect
+
+        # lab -> compatible lecture
+        for (off_id, _mtype, _rid, lab_ts1, _lab_ts2), v_lab in lab_items:
+            info = ts_info.get(int(lab_ts1))
+            if not info:
+                model += v_lab == 0
+                continue
+            day, slot_start = info
+            other = pair_other_day.get(day)
+            if not other:
+                model += v_lab == 0
+                continue
+            compat = [
+                v_lect
+                for (oid2, _m2, _rid2, lect_ts1, _lect_ts2), v_lect in lect_items
+                if ts_info.get(int(lect_ts1)) == (other, slot_start)
+            ]
+            if relax_hard_constraints:
+                s = lp.LpVariable(f"slack_4unit_lab_to_lect_{int(off.offering_id)}_{int(lab_ts1)}", lowBound=0)
+                relax_terms.append(int(RELAX_PENALTY) * s)
+                model += lp.lpSum(compat) + s >= v_lab
+            else:
+                model += lp.lpSum(compat) >= v_lab
+
+    # ------------------------------------------------------------------
+    # Lecture day-pattern constraints (split lectures)
+    #
+    # Goal:
+    # - Preserve classic 2-day pairings for 2-meeting lectures (MW/TTh/FriSat) AND keep
+    #   same time block + same room across the two lecture meetings.
+    # - Enable 3-day patterns for 3-meeting lectures, including M/T/W for 5-unit splits.
+    #
+    # This replaces the old y-pair model for multi-meeting lectures.
+    # ------------------------------------------------------------------
+    lecture_mks_by_off: dict[int, list[tuple[int, str]]] = {}
+    for mk in meeting_keys:
+        if _base_mtype(mk[1]) != "lecture":
+            continue
+        lecture_mks_by_off.setdefault(int(mk[0]), []).append(mk)
+
+    # Precompute per-(offering, mk) assignment variables grouped by day/room/timeblock.
+    # Only uses x-variables (lectures are always single-slot here).
+    for off_id, lect_mks in lecture_mks_by_off.items():
+        lect_mks = sorted(lect_mks, key=lambda x: str(x[1]))
+        n = len(lect_mks)
+        patterns = lecture_day_patterns_for_count(n)
+        if strict_mw_tth_pairing and int(n) == 2 and patterns:
+            patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh"}}
+        if not patterns:
+            continue
+        # Pattern selection variables (exactly one)
+        pat_vars: dict[str, lp.LpVariable] = {}
+        for pname in patterns.keys():
+            sym = str(pname).replace("-", "_")
+            pat_vars[pname] = lp.LpVariable(f"lectpat_{off_id}_{sym}", cat=lp.LpBinary)
+        model += lp.lpSum(list(pat_vars.values())) == 1
+
+        # Soft priority: prefer patterns that avoid Saturday (and, optionally, avoid Fri/Sat for 2-day pairings).
+        # This nudges the solver toward classic/weekday patterns when multiple are feasible.
+        try:
+            PAT_PENALTY_INCLUDE_SATURDAY = int(os.getenv("LP_LECTURE_PATTERN_PENALTY_INCLUDE_SATURDAY", "2") or 2)
+        except Exception:
+            PAT_PENALTY_INCLUDE_SATURDAY = 2
+        try:
+            PAT_PENALTY_FRI_SAT = int(os.getenv("LP_LECTURE_PATTERN_PENALTY_FRI_SAT", "2") or 2)
+        except Exception:
+            PAT_PENALTY_FRI_SAT = 2
+
+        if PAT_PENALTY_INCLUDE_SATURDAY > 0 or PAT_PENALTY_FRI_SAT > 0:
+            for pname, days in patterns.items():
+                p = 0
+                if PAT_PENALTY_INCLUDE_SATURDAY > 0 and "Saturday" in set(days or set()):
+                    p += int(PAT_PENALTY_INCLUDE_SATURDAY)
+                if PAT_PENALTY_FRI_SAT > 0 and str(pname) == "FriSat":
+                    p += int(PAT_PENALTY_FRI_SAT)
+                if p > 0:
+                    lecture_pattern_terms.append(int(p) * pat_vars[pname])
+
+        # Enforce: each lecture meeting's chosen day must be within selected pattern.
+        # sum_bad <= 1 - pat_var, where sum_bad is the sum of x vars that are outside the pattern.
+        for mk in lect_mks:
+            off_id_mk, mtype_label = mk
+            for pname, days in patterns.items():
+                bad_vars: list[lp.LpVariable] = []
+                for (o, mt, room_id, ts_id), var in x.items():
+                    if int(o) != int(off_id_mk) or str(mt) != str(mtype_label):
+                        continue
+                    ts = timeslot_by_id.get(int(ts_id))
+                    if not ts:
+                        continue
+                    if str(ts.day_of_week) not in days:
+                        bad_vars.append(var)
+                if bad_vars:
+                    if relax_hard_constraints:
+                        s = lp.LpVariable(f"slack_lectpat_bad_{off_id}_{str(mtype_label)}_{pname}", lowBound=0)
+                        relax_terms.append(int(RELAX_PENALTY) * s)
+                        model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname] + s
+                    else:
+                        model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname]
+
+        # Enforce distinct days across the lecture meetings (so MW means one on M and one on W).
+        days_union: set[str] = set()
+        for ds in patterns.values():
+            days_union.update(ds)
+        for day in sorted(days_union):
+            vars_on_day: list[lp.LpVariable] = []
+            for mk in lect_mks:
+                off_id_mk, mtype_label = mk
+                for (o, mt, room_id, ts_id), var in x.items():
+                    if int(o) != int(off_id_mk) or str(mt) != str(mtype_label):
+                        continue
+                    ts = timeslot_by_id.get(int(ts_id))
+                    if not ts:
+                        continue
+                    if str(ts.day_of_week) == day:
+                        vars_on_day.append(var)
+            if vars_on_day:
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_lect_distinct_day_{off_id}_{day}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_on_day) <= 1 + s
+                else:
+                    model += lp.lpSum(vars_on_day) <= 1
+
+        # For 2-meeting lectures, additionally force same room and same time block (classic pairing).
+        if n == 2:
+            mk1, mk2 = lect_mks[0], lect_mks[1]
+
+            # Same room: for each room_id, usage must match across the two lecture meetings.
+            room_ids = {int(r.room_id) for r in rooms}
+            for rid in sorted(room_ids):
+                v1 = [var for (o, mt, room_id, _ts), var in x.items() if int(o) == off_id and str(mt) == str(mk1[1]) and int(room_id) == rid]
+                v2 = [var for (o, mt, room_id, _ts), var in x.items() if int(o) == off_id and str(mt) == str(mk2[1]) and int(room_id) == rid]
+                if v1 or v2:
+                    if relax_hard_constraints:
+                        sp = lp.LpVariable(f"slack_lect_same_room_pos_{off_id}_{rid}", lowBound=0)
+                        sn = lp.LpVariable(f"slack_lect_same_room_neg_{off_id}_{rid}", lowBound=0)
+                        relax_terms.append(int(RELAX_PENALTY) * sp)
+                        relax_terms.append(int(RELAX_PENALTY) * sn)
+                        model += lp.lpSum(v1) - lp.lpSum(v2) <= sp
+                        model += lp.lpSum(v2) - lp.lpSum(v1) <= sn
+                    else:
+                        model += lp.lpSum(v1) == lp.lpSum(v2)
+
+            # Same time block: match (start_time,end_time) across the two meetings.
+            # Use all time blocks present in either meeting's candidate set.
+            blocks: set[tuple[str, str]] = set()
+            for (o, mt, _rid, ts_id), _var in x.items():
+                if int(o) != off_id:
+                    continue
+                if str(mt) not in (str(mk1[1]), str(mk2[1])):
+                    continue
+                ts = timeslot_by_id.get(int(ts_id))
+                if not ts:
+                    continue
+                blocks.add((str(ts.start_time), str(ts.end_time)))
+
+            for (st, et) in sorted(blocks):
+                v1 = []
+                v2 = []
+                for (o, mt, _rid, ts_id), var in x.items():
+                    if int(o) != off_id:
+                        continue
+                    if str(mt) == str(mk1[1]):
+                        ts = timeslot_by_id.get(int(ts_id))
+                        if ts and str(ts.start_time) == st and str(ts.end_time) == et:
+                            v1.append(var)
+                    elif str(mt) == str(mk2[1]):
+                        ts = timeslot_by_id.get(int(ts_id))
+                        if ts and str(ts.start_time) == st and str(ts.end_time) == et:
+                            v2.append(var)
+                if v1 or v2:
+                    if relax_hard_constraints:
+                        sp = lp.LpVariable(f"slack_lect_same_block_pos_{off_id}_{st}_{et}", lowBound=0)
+                        sn = lp.LpVariable(f"slack_lect_same_block_neg_{off_id}_{st}_{et}", lowBound=0)
+                        relax_terms.append(int(RELAX_PENALTY) * sp)
+                        relax_terms.append(int(RELAX_PENALTY) * sn)
+                        model += lp.lpSum(v1) - lp.lpSum(v2) <= sp
+                        model += lp.lpSum(v2) - lp.lpSum(v1) <= sn
+                    else:
+                        model += lp.lpSum(v1) == lp.lpSum(v2)
 
     for room in rooms:
         rid = int(room.room_id)
@@ -810,6 +1677,9 @@ def run_lp_solver_from_db(
             if vars_for_section_overlap:
                 model += lp.lpSum(vars_for_section_overlap) <= 1
 
+    # HC7/HC8: No 3 consecutive classes for professors
+    # Count slot-uses (not meetings) to match ASP behavior:
+    # A 2-slot lab spanning T1-T2 contributes to both T1 and T2 counts
     for prof_id in prof_ids:
         for t1_id, t2_id, t3_id in triplets:
             vars_for_prof_triplet = (x_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
@@ -822,8 +1692,14 @@ def run_lp_solver_from_db(
             vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
             if vars_for_prof_triplet:
-                model += lp.lpSum(vars_for_prof_triplet) <= 2
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc7_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_prof_triplet) <= 2 + s
+                else:
+                    model += lp.lpSum(vars_for_prof_triplet) <= 2
 
+    # HC7/HC8: No 3 consecutive classes for sections
     for section_id in sections:
         for t1_id, t2_id, t3_id in triplets:
             sid = str(section_id)
@@ -837,8 +1713,14 @@ def run_lp_solver_from_db(
             vars_for_section_triplet += (z_by_section_ts.get((sid, int(t2_id)), []) or [])
             vars_for_section_triplet += (z_by_section_ts.get((sid, int(t3_id)), []) or [])
             if vars_for_section_triplet:
-                model += lp.lpSum(vars_for_section_triplet) <= 2
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc7_sect_{sid}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_section_triplet) <= 2 + s
+                else:
+                    model += lp.lpSum(vars_for_section_triplet) <= 2
 
+    # HC9: No 2 consecutive labs for professors
     for prof_id in prof_ids:
         for t1_id, t2_id in adjacent_pairs:
             vars_for_lab_pair = (x_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
@@ -849,8 +1731,14 @@ def run_lp_solver_from_db(
             vars_for_lab_pair += (z_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
-                model += lp.lpSum(vars_for_lab_pair) <= 1
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc9_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_lab_pair) <= 1 + s
+                else:
+                    model += lp.lpSum(vars_for_lab_pair) <= 1
 
+    # HC9: No 2 consecutive labs for sections
     for section_id in sections:
         for t1_id, t2_id in adjacent_pairs:
             sid = str(section_id)
@@ -862,18 +1750,155 @@ def run_lp_solver_from_db(
             vars_for_lab_pair += (z_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
-                model += lp.lpSum(vars_for_lab_pair) <= 1
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc9_sect_{sid}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_lab_pair) <= 1 + s
+                else:
+                    model += lp.lpSum(vars_for_lab_pair) <= 1
+
+    # ------------------------------------------------------------------
+    # Soft preference: discourage very late classes for first-year students.
+    # This is a pure objective bias (does not affect feasibility).
+    #
+    # Defaults:
+    # - LP_FIRST_YEAR_LATE_CUTOFF=18:00
+    # - LP_FIRST_YEAR_LATE_PENALTY=50
+    #
+    # Set LP_FIRST_YEAR_LATE_PENALTY=0 to disable.
+    # ------------------------------------------------------------------
+    try:
+        raw_cutoff = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
+        hh, mm = raw_cutoff.split(":", 1)
+        first_year_late_cutoff = dt_time(int(hh), int(mm))
+    except Exception:
+        first_year_late_cutoff = dt_time(18, 0)
+
+    try:
+        FIRST_YEAR_LATE_PENALTY = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
+    except Exception:
+        FIRST_YEAR_LATE_PENALTY = 50
+
+    FIRST_YEAR_LATE_HARD = (os.getenv("LP_FIRST_YEAR_LATE_HARD", "0") or "").strip().lower() in {"1", "true", "yes"}
+
+    # If SC4 exists in Violation Rules, let it control enable/disable and hard/soft behavior.
+    # This keeps the UI as the source of truth while remaining backward-compatible with env vars.
+    try:
+        sc4_rule = (
+            db.query(models.ViolationRule)
+            .filter(models.ViolationRule.rule_code == "SC4")
+            .first()
+        )
+    except Exception:
+        sc4_rule = None
+
+    if sc4_rule is not None:
+        try:
+            if hasattr(sc4_rule, "enabled") and bool(getattr(sc4_rule, "enabled")) is False:
+                FIRST_YEAR_LATE_PENALTY = 0
+                FIRST_YEAR_LATE_HARD = False
+            else:
+                try:
+                    sc4_type = str(getattr(sc4_rule, "constraint_type", "") or "").strip().lower()
+                except Exception:
+                    sc4_type = ""
+
+                if sc4_type == "hard":
+                    FIRST_YEAR_LATE_HARD = True
+                elif sc4_type == "soft":
+                    FIRST_YEAR_LATE_HARD = False
+
+                try:
+                    sc4_pen = int(getattr(sc4_rule, "penalty_points", None) or 0)
+                except Exception:
+                    sc4_pen = 0
+                if sc4_pen > 0:
+                    FIRST_YEAR_LATE_PENALTY = sc4_pen
+        except Exception:
+            pass
+
+    first_year_off_ids: set[int] = set()
+    if FIRST_YEAR_LATE_PENALTY > 0 or FIRST_YEAR_LATE_HARD:
+        for oid, off in offering_by_id.items():
+            course = getattr(off, "course", None)
+            try:
+                yl = int(getattr(course, "year_level", 0) or 0) if course is not None else 0
+            except Exception:
+                yl = 0
+            if yl == 1:
+                first_year_off_ids.add(int(oid))
+
+    late_ts_ids: set[int] = set()
+    if FIRST_YEAR_LATE_PENALTY > 0 or FIRST_YEAR_LATE_HARD:
+        for tid, ts in timeslot_by_id.items():
+            try:
+                if ts.start_time >= first_year_late_cutoff:
+                    late_ts_ids.add(int(tid))
+            except Exception:
+                continue
+
+    # Optional hard constraint: forbid first-year meetings in late timeslots.
+    # Note: If the instance is infeasible without late slots, this can make the model infeasible.
+    # Use LP_RELAX_HARD_CONSTRAINTS=1 to allow minimal late violations via slack.
+    if FIRST_YEAR_LATE_HARD and first_year_off_ids and late_ts_ids:
+        late_vars_by_mk: dict[tuple[int, str], list[lp.LpVariable]] = {}
+
+        for (off_id, mtype, _room_id, ts_id), var in x.items():
+            if int(off_id) in first_year_off_ids and int(ts_id) in late_ts_ids:
+                late_vars_by_mk.setdefault((int(off_id), str(mtype)), []).append(var)
+
+        for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
+            if int(off_id) not in first_year_off_ids:
+                continue
+            if int(ts1_id) in late_ts_ids or int(ts2_id) in late_ts_ids:
+                late_vars_by_mk.setdefault((int(off_id), str(mtype)), []).append(var)
+
+        for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
+            if int(off_id) not in first_year_off_ids:
+                continue
+            if int(ts1_id) in late_ts_ids or int(ts2_id) in late_ts_ids:
+                late_vars_by_mk.setdefault((int(off_id), str(mtype)), []).append(var)
+
+        for (off_id, mtype), vars_late in late_vars_by_mk.items():
+            if not vars_late:
+                continue
+            if relax_hard_constraints:
+                s = lp.LpVariable(f"slack_fy_late_{int(off_id)}_{str(mtype)}", lowBound=0)
+                relax_terms.append(int(RELAX_PENALTY) * s)
+                model += lp.lpSum(vars_late) <= s
+            else:
+                model += lp.lpSum(vars_late) == 0
 
     soft_terms: list = []
     for key, var in x.items():
+        off_id, mtype, room_id, ts_id = key
         soft_terms.append(int(penalty_nonpreferred.get(key, 0)) * var)
         soft_terms.append(int(penalty_custodian.get(key, 0)) * var)
+        soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
+        if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids and int(ts_id) in late_ts_ids:
+            soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
         k1 = (off_id, mtype, room_id, ts1_id)
         k2 = (off_id, mtype, room_id, ts2_id)
         soft_terms.append(int(penalty_nonpreferred.get(k1, 0) + penalty_nonpreferred.get(k2, 0)) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
+        soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
+        if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids:
+            late_cnt = int(int(ts1_id) in late_ts_ids) + int(int(ts2_id) in late_ts_ids)
+            if late_cnt:
+                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * late_cnt * var)
+
+    for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
+        k1 = (off_id, mtype, room_id, ts1_id)
+        k2 = (off_id, mtype, room_id, ts2_id)
+        soft_terms.append(int(penalty_nonpreferred.get(k1, 0) + penalty_nonpreferred.get(k2, 0)) * var)
+        soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
+        soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
+        if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids:
+            late_cnt = int(int(ts1_id) in late_ts_ids) + int(int(ts2_id) in late_ts_ids)
+            if late_cnt:
+                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * late_cnt * var)
 
     PAIRING_STANDALONE_PENALTY = 2
     for mk, pcands in pair_candidates.items():
@@ -885,11 +1910,110 @@ def run_lp_solver_from_db(
         for var in meeting_x_vars.get(mk, []) or []:
             soft_terms.append(int(PAIRING_STANDALONE_PENALTY) * var)
 
+    if lecture_pattern_terms:
+        soft_terms.extend(lecture_pattern_terms)
+
     model += lp.lpSum(soft_terms) if soft_terms else 0
 
+    # Add relaxation penalties (if enabled)
+    if relax_terms:
+        model += lp.lpSum(relax_terms)
+
+    _mark_stage("build_constraints_objective")
+
+    # Log model size for diagnostics
+    num_vars = len(model.variables())
+    num_constraints = len(model.constraints)
+    print(f"[LP model] variables={num_vars}, constraints={num_constraints}", file=sys.stderr)
+    print(f"[LP model] x={len(x)}, y={len(y)}, z={len(z)}, meetings={len(meeting_keys)}", file=sys.stderr)
+
     try:
-        solver = lp.PULP_CBC_CMD(msg=False, timeLimit=float(time_limit_seconds))
-        status = model.solve(solver)
+        if _tick("pre_solve"):
+            return solver_run
+        _mark_stage("pre_solve")
+        now = _time.time()
+        # Solve budget uses the strict deadline; the post-solve cushion is reserved for
+        # persistence/validation only.
+        remaining_total = max(1.0, float(deadline_solve - now))
+
+        # Reserve some wall-clock for post-solve work (DB writes + validation).
+        # Otherwise, even if HiGHS stops close to timeLimit, the API hard timeout can
+        # still kill the worker while persisting results.
+        try:
+            post_solve_grace = int(os.getenv("LP_POST_SOLVE_GRACE_SECONDS", "60") or 60)
+        except Exception:
+            post_solve_grace = 60
+        post_solve_grace = max(0, int(post_solve_grace))
+
+        solve_budget = max(1.0, float(remaining_total) - float(post_solve_grace))
+        print(
+            f"[LP solver] Budget: remaining_total={remaining_total:.1f}s, solve_budget={solve_budget:.1f}s, post_solve_grace={post_solve_grace}s",
+            file=sys.stderr,
+        )
+
+        def _solve_with_timeout(problem: lp.LpProblem, *, seconds: float) -> int:
+            """Solve with HiGHS solver with timeout.
+
+            HiGHS is significantly faster than CBC for large MIP problems.
+            Uses the highspy Python binding (not the CMD line binary).
+            """
+            # Use HiGHS via highspy Python binding (not HiGHS_CMD which needs external binary)
+            # PuLP 3.x exposes HiGHS(mip/msg/gapAbs/gapRel/threads/timeLimit, **solverParams).
+            def _env_bool(name: str, default: bool) -> bool:
+                raw = os.getenv(name)
+                if raw is None:
+                    return bool(default)
+                return raw.strip().lower() not in {"0", "false", "no"}
+
+            def _env_int(name: str, default: int | None) -> int | None:
+                raw = os.getenv(name)
+                if raw is None or not str(raw).strip():
+                    return default
+                try:
+                    return int(str(raw).strip())
+                except Exception:
+                    return default
+
+            def _env_float(name: str, default: float | None) -> float | None:
+                raw = os.getenv(name)
+                if raw is None or not str(raw).strip():
+                    return default
+                try:
+                    return float(str(raw).strip())
+                except Exception:
+                    return default
+
+            msg = _env_bool("LP_HIGHS_MSG", False)
+
+            # Threads: default to all logical cores (bounded at >=1). Allow override.
+            threads = _env_int("LP_HIGHS_THREADS", None)
+            if threads is None:
+                try:
+                    threads = int(os.cpu_count() or 1)
+                except Exception:
+                    threads = 1
+            threads = max(1, int(threads))
+
+            # Gap: allow early stop once we have a good solution.
+            # Set to 0/empty to disable (run until optimal or time limit).
+            gap_rel = _env_float("LP_HIGHS_GAP_REL", None)
+            if gap_rel is not None and float(gap_rel) <= 0:
+                gap_rel = None
+
+            highs_solver = lp.HiGHS(
+                msg=bool(msg),
+                timeLimit=float(seconds),
+                threads=int(threads),
+                gapRel=gap_rel,
+            )
+            print(
+                f"[LP solver] Using HiGHS via highspy (timeLimit={seconds:.1f}s, threads={threads}, gapRel={gap_rel})",
+                file=sys.stderr,
+            )
+            return problem.solve(highs_solver)
+
+        status = _solve_with_timeout(model, seconds=float(solve_budget))
+        _mark_stage("solve")
     except Exception as e:
         solver_run.status = "failed"
         solver_run.error_message = f"LP solve failed to run: {e}"
@@ -897,12 +2021,69 @@ def run_lp_solver_from_db(
         db.refresh(solver_run)
         return solver_run
 
-    if lp.LpStatus[status] not in ("Optimal", "Feasible"):
+    status_name = lp.LpStatus.get(status, str(status))
+
+    def _has_feasible_incumbent() -> bool:
+        """Heuristic: detect whether the solver produced a complete meeting assignment.
+
+        HiGHS can stop on time limit and PuLP may report "Not Solved" even when a
+        feasible incumbent exists. In that case, variable values still contain a
+        usable schedule. We accept it if every meeting has exactly one selection.
+        """
+
+        def _is_one(v: float | None) -> bool:
+            try:
+                return v is not None and float(v) > 0.5
+            except Exception:
+                return False
+
+        for mk in meeting_keys:
+            chosen = 0
+            for var in (meeting_x_vars.get(mk, []) or []):
+                if _is_one(lp.value(var)):
+                    chosen += 1
+            for var in (meeting_y_vars.get(mk, []) or []):
+                if _is_one(lp.value(var)):
+                    chosen += 1
+            for var in (meeting_z_vars.get(mk, []) or []):
+                if _is_one(lp.value(var)):
+                    chosen += 1
+            if chosen != 1:
+                return False
+        return True
+
+    ok = status_name in ("Optimal", "Feasible")
+    if (not ok) and _has_feasible_incumbent():
+        print(
+            f"[LP solver] Non-final status={status_name}, but a complete feasible incumbent was found; continuing.",
+            file=sys.stderr,
+        )
+        ok = True
+
+    if not ok:
+        # Optional auto-fallback: retry with relaxation to produce a usable schedule.
+        if (not relax_hard_constraints) and auto_relax_on_infeasible:
+            remaining2 = max(1, int(deadline_solve - _time.time()))
+            print(
+                f"[LP solver] Strict model infeasible (status={status_name}); retrying with relaxation (timeLimit={remaining2}s).",
+                file=sys.stderr,
+            )
+            return run_lp_solver_from_db(
+                db,
+                academic_year=academic_year,
+                semester=semester,
+                solver_run=solver_run,
+                time_limit_seconds=int(remaining2),
+                relax_hard_constraints=True,
+            )
+
         solver_run.status = "failed"
         solver_run.error_message = (
-            f"No feasible schedule found (status={lp.LpStatus[status]}).\n"
-            "All meetings had at least one option, so infeasibility is caused by global conflicts "
-            "(e.g., room/professor overlap constraints and consecutive-class constraints).\n"
+            f"No feasible schedule found (status={status_name}).\n"
+            "All meetings had at least one option, so infeasibility is caused by global conflicts.\n"
+            "Common hard-constraint causes include: HC2 (prof overlap), HC3 (room overlap), HC18 (section overlap), "
+            "HC7/HC8 (no 3 consecutive), HC9 (no consecutive labs), HC15 (locked room/timeslot), HC16 (course timeslot), "
+            "HC4 (capacity), HC5 (lab room).\n"
             + _constrained_meetings_summary(limit=10)
             + "\n\n"
             + _diagnose_infeasibility(limit=10)
@@ -912,30 +2093,70 @@ def run_lp_solver_from_db(
         return solver_run
 
     try:
+        if _tick("post_solve"):
+            return solver_run
+
         offering_by_id = {o.offering_id: o for o in offerings}
         created = []
+
+        # NOTE: Avoid calling _tick() inside these loops once we start staging new
+        # GeneratedSchedule objects, because _tick() commits and would flush partial schedules.
+        def _should_abort_no_commit(stage: str) -> bool:
+            try:
+                db.refresh(solver_run)
+            except Exception:
+                pass
+            if str(getattr(solver_run, "status", "")) != "running":
+                return True
+            # During post-solve we allow a wall-clock cushion for DB writes.
+            if _time.time() > deadline_post:
+                return True
+            return False
+
+        def _abort_with_timeout(stage: str) -> models.SolverRun:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            solver_run.status = "failed"
+            solver_run.error_message = f"Time limit exceeded during LP stage: {stage}."
+            db.commit()
+            db.refresh(solver_run)
+            return solver_run
+
+        if _should_abort_no_commit("persist_schedules"):
+            return _abort_with_timeout("persist_schedules")
+
+        _persist_counter = 0
         for (off_id, mtype, room_id, timeslot_id), var in x.items():
+            _persist_counter += 1
+            if (_persist_counter % 5000) == 0 and _should_abort_no_commit("persist_schedules"):
+                return _abort_with_timeout("persist_schedules")
             if var.value() == 1:
                 ts = next((t for t in timeslots if t.timeslot_id == timeslot_id), None)
                 if not ts:
                     continue
                 off_obj = offering_by_id.get(off_id)
+                snapshot = get_offering_snapshot(off_obj)
+                base_type = _base_mtype(str(mtype))
+                inst = _lecture_instance(str(mtype)) if base_type == "lecture" else 1
                 schedule = models.GeneratedSchedule(
                     offering_id=off_id,
+                    **snapshot,
                     room_id=room_id,
                     day_of_week=ts.day_of_week,
                     start_time=ts.start_time,
                     end_time=ts.end_time,
                     timeslot_id=ts.timeslot_id,
-                    meeting_type=mtype,
+                    meeting_type=base_type,
                     meeting_pattern=(
                         getattr(off_obj, "lecture_pattern", None)
-                        if (off_obj is not None and mtype == "lecture")
+                        if (off_obj is not None and base_type == "lecture")
                         else getattr(off_obj, "lab_pattern", None)
-                        if (off_obj is not None and mtype == "lab")
+                        if (off_obj is not None and base_type == "lab")
                         else None
                     ),
-                    meeting_instance=1,
+                    meeting_instance=int(inst),
                     schedule_source="automated",
                     solver_run_id=solver_run.solver_run_id,
                 )
@@ -950,9 +2171,11 @@ def run_lp_solver_from_db(
                     continue
                 pattern = y_pattern.get((off_id, mtype, room_id, ts1_id, ts2_id))
                 off_obj = offering_by_id.get(off_id)
+                snapshot = get_offering_snapshot(off_obj)
 
                 schedule1 = models.GeneratedSchedule(
                     offering_id=off_id,
+                    **snapshot,
                     room_id=room_id,
                     day_of_week=ts1.day_of_week,
                     start_time=ts1.start_time,
@@ -966,6 +2189,7 @@ def run_lp_solver_from_db(
                 )
                 schedule2 = models.GeneratedSchedule(
                     offering_id=off_id,
+                    **snapshot,
                     room_id=room_id,
                     day_of_week=ts2.day_of_week,
                     start_time=ts2.start_time,
@@ -991,8 +2215,11 @@ def run_lp_solver_from_db(
                 ts2 = timeslot_by_id.get(int(ts2_id))
                 if not ts1 or not ts2:
                     continue
+                off_obj = offering_by_id.get(off_id)
+                snapshot = get_offering_snapshot(off_obj)
                 schedule = models.GeneratedSchedule(
                     offering_id=off_id,
+                    **snapshot,
                     room_id=room_id,
                     day_of_week=ts1.day_of_week,
                     start_time=ts1.start_time,
@@ -1000,9 +2227,9 @@ def run_lp_solver_from_db(
                     timeslot_id=ts1.timeslot_id,
                     meeting_type=mtype,
                     meeting_pattern=(
-                        getattr(offering_by_id.get(off_id), "lab_pattern", None)
+                        getattr(off_obj, "lab_pattern", None)
                         if mtype == "lab"
-                        else getattr(offering_by_id.get(off_id), "lecture_pattern", None)
+                        else getattr(off_obj, "lecture_pattern", None)
                     ),
                     meeting_instance=1,
                     schedule_source="automated",
@@ -1012,12 +2239,20 @@ def run_lp_solver_from_db(
                 created.append(schedule)
 
         db.commit()
+        _mark_stage("persist_schedules")
+
+        if _should_abort_no_commit("validate_schedules"):
+            return _abort_with_timeout("validate_schedules")
 
         validator = ScheduleValidator(db)
         total_violations = 0
         total_penalty = 0
 
+        _val_counter = 0
         for sched in created:
+            _val_counter += 1
+            if (_val_counter % 200) == 0 and _should_abort_no_commit("validate_schedules"):
+                return _abort_with_timeout("validate_schedules")
             val = validator.validate_schedule_entry(
                 sched.offering_id,
                 sched.room_id,
@@ -1037,6 +2272,11 @@ def run_lp_solver_from_db(
                 rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
                 if not rule:
                     continue
+                try:
+                    if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                        continue
+                except Exception:
+                    pass
                 db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
                 total_violations += 1
                 total_penalty += int(rule.penalty_points or 0)
@@ -1049,6 +2289,11 @@ def run_lp_solver_from_db(
                 rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
                 if not rule:
                     continue
+                try:
+                    if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                        continue
+                except Exception:
+                    pass
                 db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
                 total_violations += 1
                 total_penalty += int(rule.penalty_points or 0)
@@ -1061,11 +2306,17 @@ def run_lp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
             total_penalty += int(rule.penalty_points or 0)
 
         db.commit()
+        _mark_stage("validate_schedules")
 
         hard_count = (
             db.query(models.ScheduleViolation)
@@ -1074,6 +2325,7 @@ def run_lp_solver_from_db(
             .filter(
                 models.GeneratedSchedule.solver_run_id == solver_run.solver_run_id,
                 models.ViolationRule.constraint_type == "hard",
+                models.ViolationRule.enabled == True,
             )
             .count()
         )
@@ -1083,9 +2335,11 @@ def run_lp_solver_from_db(
         solver_run.total_violations = total_violations
         solver_run.total_penalty_points = total_penalty
 
-        if hard_count > 0:
+        if hard_count > 0 and not relax_hard_constraints:
+            # Finalize the run status FIRST, then try to discard schedules. This prevents the
+            # run from remaining stuck in 'running' if deletion/commit fails or the process
+            # crashes after validation.
             hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)
-            db.query(models.GeneratedSchedule).filter(models.GeneratedSchedule.solver_run_id == solver_run.solver_run_id).delete(synchronize_session=False)
             solver_run.status = "failed"
             solver_run.error_message = (
                 f"Invalid schedule: {hard_count} hard constraint violation(s) detected. Schedules were discarded."
@@ -1093,7 +2347,26 @@ def run_lp_solver_from_db(
             )
             db.commit()
             db.refresh(solver_run)
+            try:
+                db.query(models.GeneratedSchedule).filter(
+                    models.GeneratedSchedule.solver_run_id == solver_run.solver_run_id
+                ).delete(synchronize_session=False)
+                db.commit()
+            except Exception:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
             return solver_run
+
+        if hard_count > 0 and relax_hard_constraints:
+            # Keep the schedule, but surface the issue clearly. This mode is meant to be
+            # "always produce something" while still implementing all constraints.
+            hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)
+            solver_run.error_message = (
+                f"Relaxation mode: schedule contains {hard_count} hard constraint violation(s)."
+                + ("\n" + hard_summary if hard_summary else "")
+            )
 
         solver_run.status = "completed"
         db.commit()

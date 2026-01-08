@@ -212,6 +212,7 @@ export default function Courses() {
       year_level: 1,
       is_lab: false,
       units: 3,
+      pay_units: 3,
       lecture_hours: 3,
       lab_hours: 0,
     })
@@ -221,13 +222,15 @@ export default function Courses() {
 
   const handleEdit = (course: CourseRow) => {
     setEditingId(course.id)
+    const units = (course as any).units ?? 3
     setFormValues({
       course_code: course.course_code,
       course_name: course.course_name,
       department_id: (courseDeptMap[course.id] ?? [])[0] ?? '',
       year_level: course.year_level,
       is_lab: course.is_lab,
-      units: (course as any).units ?? 3,
+      units,
+      pay_units: (course as any).pay_units ?? units,
       lecture_hours: course.lecture_hours,
       lab_hours: course.lab_hours,
     })
@@ -286,6 +289,7 @@ export default function Courses() {
             course_name: r.course_name,
             year_level: Number(r.year_level),
             units: Number(r.units),
+            pay_units: r.pay_units != null ? Number(r.pay_units) : undefined,
             lecture_hours: Number(r.lecture_hours),
             lab_hours: Number(r.lab_hours),
             is_lab: Boolean(r.is_lab),
@@ -325,6 +329,7 @@ export default function Courses() {
         ...Object.fromEntries(Object.entries(values).filter(([k]) => k !== 'department_id')),
         year_level: parseInt(values.year_level),
         units: parseInt(values.units),
+        pay_units: values.pay_units != null && String(values.pay_units).trim() !== '' ? parseInt(values.pay_units) : undefined,
         lecture_hours: parseInt(values.lecture_hours),
         lab_hours: parseInt(values.lab_hours),
       }
@@ -364,6 +369,7 @@ export default function Courses() {
     { header: 'Code', key: 'course_code', width: '120px' },
     { header: 'Name', key: 'course_name' },
     { header: 'Units', key: 'units' as any, width: '80px', render: (value) => (value ?? '—') as any },
+    { header: 'Pay Units', key: 'pay_units' as any, width: '90px', render: (_, row) => ((row as any)?.pay_units ?? (row as any)?.units ?? '—') as any },
     { header: 'Lec Hrs', key: 'lecture_hours', width: '90px' },
     { header: 'Lab Hrs', key: 'lab_hours', width: '90px' },
     { header: 'Lab', key: 'is_lab', width: '70px', render: (value) => (value ? 'Yes' : 'No') },
@@ -375,6 +381,7 @@ export default function Courses() {
     { name: 'department_id', label: 'Department', type: 'select', options: departmentOptions },
     { name: 'year_level', label: 'Year Level', type: 'number', required: true },
     { name: 'units', label: 'Units', type: 'number', required: true },
+    { name: 'pay_units', label: 'Pay Units', type: 'number', required: false },
     { name: 'lecture_hours', label: 'Lecture Hours', type: 'number', required: true },
     { name: 'lab_hours', label: 'Lab Hours', type: 'number', required: true },
     { name: 'is_lab', label: 'Is Lab Course', type: 'checkbox' },

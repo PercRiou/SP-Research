@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw, ChevronDown, ChevronRight, Trash2, Building2, GraduationCap, FileText } from 'lucide-react'
+import { RefreshCw, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
@@ -28,6 +28,7 @@ type ScheduleRow = {
 	course_name: string
 	expected_students: number | null
 	units: number | null
+	pay_units: number | null
 	section: string
 	professor: string
 	room: string
@@ -46,6 +47,12 @@ type RawSchedule = {
 	schedule_id: number
 	offering_id: number
 	room_id: number
+	// Snapshot fields (historical display)
+	professor_id_snapshot?: number | null
+	professor_name_snapshot?: string | null
+	course_code_snapshot?: string | null
+	course_name_snapshot?: string | null
+	section_id_snapshot?: string | null
 	day_of_week: string
 	start_time: string
 	end_time: string
@@ -61,7 +68,8 @@ export default function Schedules() {
 	const [error, setError] = useState('')
 	const [lookupsLoaded, setLookupsLoaded] = useState(false)
 	const [lookupsError, setLookupsError] = useState<string>('')
-	const [scheduleFilter, setScheduleFilter] = useState<string>('latest')
+	// Selected run to display. Defaulted once solver runs are loaded.
+	const [selectedRunId, setSelectedRunId] = useState<string>('')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 	const [deleteScope, setDeleteScope] = useState<string>('run:latest')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
@@ -83,6 +91,7 @@ export default function Schedules() {
 		if (!data) return []
 		if (Array.isArray(data)) return data
 		if (Array.isArray(data.items)) return data.items
+		if (Array.isArray(data.value)) return data.value
 		return []
 	}
 
@@ -146,11 +155,32 @@ export default function Schedules() {
 		}
 	}
 
+	const runIdsWithSchedules = useMemo(() => {
+		const ids = new Set<number>()
+		for (const s of rawSchedules || []) {
+			const id = Number((s as any)?.solver_run_id)
+			if (Number.isFinite(id) && id > 0) ids.add(id)
+		}
+		return ids
+	}, [rawSchedules])
+
 	const runOptions = useMemo(() => {
 		const runs = Object.values(solverRunsById || {}) as any[]
-		runs.sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0))
-		return runs
-	}, [solverRunsById])
+		// Allow viewing runs that have schedules saved, even if their status isn't "completed".
+		// This prevents the Schedules page from looking "broken" when a run is marked failed
+		// but still persisted schedules (e.g., crash-after-persist or timeout paths).
+		const eligible = (runs || []).filter((r: any) => {
+			const id = Number(r?.id)
+			if (!Number.isFinite(id) || id <= 0) return false
+			return String(r?.status) === 'completed' || runIdsWithSchedules.has(id)
+		})
+		eligible.sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0))
+		return eligible
+	}, [solverRunsById, runIdsWithSchedules])
+
+	const latestRunnableRun = useMemo(() => {
+		return (runOptions || [])[0] || null
+	}, [runOptions])
 
 	const exportFilteredRawSchedules = useMemo(() => {
 		if (exportScope === 'all') return rawSchedules
@@ -161,7 +191,7 @@ export default function Schedules() {
 			return (rawSchedules || []).filter((s) => s.schedule_source === 'automated' || !!s.solver_run_id)
 		}
 		if (exportScope === 'run:latest') {
-			const latest = runOptions[0]
+			const latest = latestRunnableRun || runOptions[0]
 			if (!latest?.id) return rawSchedules
 			return (rawSchedules || []).filter((s) => s.solver_run_id === latest.id)
 		}
@@ -171,81 +201,56 @@ export default function Schedules() {
 			return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
 		}
 		return rawSchedules
-	}, [exportScope, rawSchedules, runOptions])
+	}, [exportScope, rawSchedules, runOptions, latestRunnableRun])
+
+	// Keep the memoized list “used” (TypeScript noUnusedLocals) even when export actions
+	// are conditionally wired below in the file.
+	void exportFilteredRawSchedules
 
 	const exportableProfessors = useMemo(() => {
-		const ids = new Set<number>()
-		for (const s of exportFilteredRawSchedules || []) {
-			const offering = offeringsById[(s as any).offering_id]
-			const pid = offering?.professor_id
-			if (pid != null) ids.add(Number(pid))
+		// Show all instructors (not just those present in the current schedule scope).
+		// Dedupe by employee_id (same instructor can exist as multiple Professor rows across departments).
+		const byKey = new Map<string, { id: number; label: string }>()
+		for (const pAny of Object.values(professorsById || {}) as any[]) {
+			if (!pAny) continue
+			// professorAPI maps backend professor_id -> id
+			const id = Number(pAny.id)
+			if (!Number.isFinite(id)) continue
+			const employeeId = pAny?.employee_id ? String(pAny.employee_id) : ''
+			const key = employeeId ? `emp:${employeeId}` : `id:${id}`
+			const baseLabel = pAny?.professor_name || `PROF#${id}`
+			const label = employeeId ? `${baseLabel} (${employeeId})` : baseLabel
+			const existing = byKey.get(key)
+			if (!existing || id < existing.id) {
+				byKey.set(key, { id, label })
+			}
 		}
 
-		const list = Array.from(ids)
-			.map((id) => {
-				const p = professorsById[id]
-				return {
-					id,
-					label: p?.professor_name || `PROF#${id}`,
-				}
-			})
-			.sort((a, b) => a.label.localeCompare(b.label))
-
-		return list
-	}, [exportFilteredRawSchedules, offeringsById, professorsById])
-
-	useEffect(() => {
-		// Keep instructor selection valid for the selected export scope.
-		if (!exportProfessorId) return
-		const current = Number(exportProfessorId)
-		if (!Number.isFinite(current)) {
-			setExportProfessorId('')
-			return
-		}
-		if (!exportableProfessors.some((p) => p.id === current)) {
-			setExportProfessorId('')
-		}
-	}, [exportProfessorId, exportableProfessors])
+		return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label))
+	}, [professorsById])
 
 	useEffect(() => {
-		// If we have runs, default to latest to reduce noise.
-		if (scheduleFilter === 'latest' && runOptions.length === 0) {
-			setScheduleFilter('all')
-		}
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [runOptions.length])
+		// Default to the latest run that is viewable in this page.
+		if (selectedRunId) return
+		if (!latestRunnableRun?.id) return
+		setSelectedRunId(String(latestRunnableRun.id))
+		setDeleteScope(`run:${latestRunnableRun.id}`)
+		setExportScope(`run:${latestRunnableRun.id}`)
+	}, [latestRunnableRun?.id, selectedRunId])
 
 	useEffect(() => {
 		// Keep the delete dropdown aligned with what the user is viewing.
-		// This fixes cases where "Bulk Delete" targets a different run than the current filter.
-		if (scheduleFilter === 'latest') {
-			setDeleteScope('run:latest')
-			return
-		}
-		if (scheduleFilter === 'all') {
-			setDeleteScope('all_generated')
-			return
-		}
-		const runId = Number(scheduleFilter)
-		if (Number.isFinite(runId)) {
+		const runId = Number(selectedRunId)
+		if (Number.isFinite(runId) && runId > 0) {
 			setDeleteScope(`run:${runId}`)
 		}
-	}, [scheduleFilter])
+	}, [selectedRunId])
 
 	const filteredRawSchedules = useMemo(() => {
-		if (scheduleFilter === 'all') return rawSchedules
-		if (scheduleFilter === 'manual') {
-			return (rawSchedules || []).filter((s) => s.schedule_source === 'manual' || !s.solver_run_id)
-		}
-		if (scheduleFilter === 'latest') {
-			const latest = runOptions[0]
-			if (!latest?.id) return rawSchedules
-			return (rawSchedules || []).filter((s) => s.solver_run_id === latest.id)
-		}
-		const runId = Number(scheduleFilter)
-		if (!Number.isFinite(runId)) return rawSchedules
+		const runId = Number(selectedRunId)
+		if (!Number.isFinite(runId) || runId <= 0) return []
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
-	}, [rawSchedules, runOptions, scheduleFilter])
+	}, [rawSchedules, selectedRunId])
 
 	const schedules: ScheduleRow[] = useMemo(() => {
 		const expanded = (filteredRawSchedules || []).map((s: any) => {
@@ -262,11 +267,13 @@ export default function Schedules() {
 				: 'Unknown Department'
 
 			const yearLevel = course?.year_level ?? null
-			const courseCode = course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`
-			const courseName = course?.course_name ?? ''
+			// Prefer snapshot fields so historical runs don't change when offerings/courses are edited.
+			const courseCode = s.course_code_snapshot || course?.course_code || `COURSE#${offering?.course_id ?? '?'}`
+			const courseName = s.course_name_snapshot || course?.course_name || ''
 			const units = (course as any)?.units ?? null
-			const section = offering?.section_id ?? ''
-			const profName = professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`
+			const payUnits = (course as any)?.pay_units ?? units
+			const section = s.section_id_snapshot || offering?.section_id || ''
+			const profName = s.professor_name_snapshot || professor?.professor_name || `PROF#${offering?.professor_id ?? s.professor_id_snapshot ?? '?'}`
 			const roomCode = room?.room_code ?? `ROOM#${s.room_id}`
 			const custodianName = custodian
 				? `${custodian.first_name ?? ''} ${custodian.last_name ?? ''}`.trim() || `CUST#${room?.custodian_id}`
@@ -289,6 +296,7 @@ export default function Schedules() {
 				course_name: courseName,
 				expected_students: expectedStudents != null ? Number(expectedStudents) : null,
 				units,
+				pay_units: payUnits != null ? Number(payUnits) : null,
 				section,
 				professor: profName,
 				room: roomCode,
@@ -337,17 +345,11 @@ export default function Schedules() {
 
 	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
 		const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-		const slots: Array<{ start: string; end: string; label: string }> = [
-			{ start: '07:30', end: '09:00', label: '07:30 - 09:00' },
-			{ start: '09:00', end: '10:30', label: '09:00 - 10:30' },
-			{ start: '10:30', end: '12:00', label: '10:30 - 12:00' },
-			{ start: '12:00', end: '13:30', label: '12:00 - 13:30' },
-			{ start: '13:30', end: '15:00', label: '13:30 - 15:00' },
-			{ start: '15:00', end: '16:30', label: '15:00 - 16:30' },
-			{ start: '16:30', end: '18:00', label: '16:30 - 18:00' },
-			{ start: '18:00', end: '19:30', label: '18:00 - 19:30' },
-			{ start: '19:30', end: '21:00', label: '19:30 - 21:00' },
-		]
+
+		// 30-minute calendar grid with overlap rendering.
+		const GRID_MINUTES = 30
+		const ROW_HEIGHT_PX = 28
+		const PX_PER_MINUTE = ROW_HEIGHT_PX / GRID_MINUTES
 
 		const normalizeTime = (value: string) => {
 			const s = String(value || '')
@@ -355,76 +357,266 @@ export default function Schedules() {
 			return s.length >= 5 ? s.slice(0, 5) : s
 		}
 
-		const eventsFor = (day: string, slotStart: string) => {
-			return (items || []).filter((it) => {
-				const itDays = it.days_list && it.days_list.length > 0 ? it.days_list : [it.day_of_week]
-				const matchesDay = (itDays || []).some((d) => String(d).toLowerCase() === day.toLowerCase())
-				return matchesDay && normalizeTime(it.start_time) === slotStart
-			})
+		const toMinutes = (hhmm: string) => {
+			const [h, m] = String(hhmm || '').split(':')
+			const hh = Number(h || 0)
+			const mm = Number(m || 0)
+			return hh * 60 + mm
 		}
+
+		const formatHHMM = (mins: number) => {
+			const h = Math.floor(Math.max(0, mins) / 60)
+			const m = Math.floor(Math.max(0, mins) % 60)
+			return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+		}
+
+		const floorToGrid = (mins: number) => Math.floor(mins / GRID_MINUTES) * GRID_MINUTES
+		const ceilToGrid = (mins: number) => Math.ceil(mins / GRID_MINUTES) * GRID_MINUTES
+
+		type DayEvent = {
+			id: string
+			day: string
+			startMin: number
+			endMin: number
+			item: ScheduleRow
+			col: number
+			cols: number
+		}
+
+		const allDayEvents = useMemo(() => {
+			const list: DayEvent[] = []
+			for (const it of items || []) {
+				const st = normalizeTime(it.start_time)
+				const et = normalizeTime(it.end_time)
+				if (!st || !et) continue
+				const startMin = toMinutes(st)
+				const endMin = toMinutes(et)
+				if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) continue
+				const itDays = it.days_list && it.days_list.length > 0 ? it.days_list : [it.day_of_week]
+				for (const d of itDays || []) {
+					const day = String(d)
+					if (!day) continue
+					list.push({
+						id: `${it.offering_id}||${day}||${st}||${et}||${it.room}||${it.meeting_type}`,
+						day,
+						startMin,
+						endMin,
+						item: it,
+						col: 0,
+						cols: 1,
+					})
+				}
+			}
+			return list
+		}, [items])
+
+		const timeBounds = useMemo(() => {
+			let minStart = Infinity
+			let maxEnd = -Infinity
+			for (const ev of allDayEvents) {
+				minStart = Math.min(minStart, ev.startMin)
+				maxEnd = Math.max(maxEnd, ev.endMin)
+			}
+
+			// Fallback range if nothing is scheduled.
+			if (!Number.isFinite(minStart) || !Number.isFinite(maxEnd)) {
+				minStart = toMinutes('07:00')
+				maxEnd = toMinutes('21:00')
+			}
+
+			// Round to the 30-min grid.
+			const start = floorToGrid(minStart)
+			const end = ceilToGrid(maxEnd)
+			// Keep a minimum visible window.
+			return {
+				startMin: start,
+				endMin: Math.max(end, start + 6 * 60),
+			}
+		}, [allDayEvents])
+
+		const timeSlots = useMemo(() => {
+			const list: number[] = []
+			for (let t = timeBounds.startMin; t <= timeBounds.endMin; t += GRID_MINUTES) {
+				list.push(t)
+			}
+			return list
+		}, [timeBounds])
+
+		const overlaps = (a: DayEvent, b: DayEvent) => a.startMin < b.endMin && b.startMin < a.endMin
+
+		const layoutByDay = useMemo(() => {
+			const dayMap = new Map<string, DayEvent[]>()
+			for (const d of days) dayMap.set(d, [])
+			for (const ev of allDayEvents) {
+				const canonicalDay = days.find((d) => d.toLowerCase() === ev.day.toLowerCase())
+				if (!canonicalDay) continue
+				dayMap.get(canonicalDay)!.push({ ...ev })
+			}
+
+			const assignLayout = (events: DayEvent[]) => {
+				if (events.length === 0) return []
+				// Build overlap-connected components.
+				const n = events.length
+				const adj: number[][] = Array.from({ length: n }, () => [])
+				for (let i = 0; i < n; i++) {
+					for (let j = i + 1; j < n; j++) {
+						if (overlaps(events[i], events[j])) {
+							adj[i].push(j)
+							adj[j].push(i)
+						}
+					}
+				}
+
+				const seen = new Array(n).fill(false)
+				for (let i = 0; i < n; i++) {
+					if (seen[i]) continue
+					// Collect component
+					const stack = [i]
+					seen[i] = true
+					const idxs: number[] = []
+					while (stack.length) {
+						const cur = stack.pop()!
+						idxs.push(cur)
+						for (const nb of adj[cur]) {
+							if (seen[nb]) continue
+							seen[nb] = true
+							stack.push(nb)
+						}
+					}
+
+					const component = idxs.map((k) => events[k])
+					component.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin)
+					const colEnd: number[] = []
+					let colsUsed = 0
+					for (const ev of component) {
+						let col = 0
+						for (; col < colEnd.length; col++) {
+							if (colEnd[col] <= ev.startMin) break
+						}
+						if (col === colEnd.length) colEnd.push(ev.endMin)
+						else colEnd[col] = ev.endMin
+						ev.col = col
+						colsUsed = Math.max(colsUsed, col + 1)
+					}
+					for (const ev of component) ev.cols = colsUsed
+				}
+
+				return events
+			}
+
+			const out: Record<string, DayEvent[]> = {}
+			for (const d of days) {
+				const evs = dayMap.get(d) || []
+				evs.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin)
+				out[d] = assignLayout(evs)
+			}
+			return out
+		}, [allDayEvents, days])
+
+		const totalHeight = Math.max(0, (timeBounds.endMin - timeBounds.startMin) * PX_PER_MINUTE)
 
 		return (
 			<div className="p-3">
-				<div className="overflow-x-auto">
-					<div className="min-w-[900px] border border-gray-200 rounded-lg">
-						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
-							<div className="p-2 text-sm font-semibold text-gray-700">Time</div>
+				<div className="overflow-auto max-h-[70vh]">
+					<div className="min-w-[980px] border border-gray-200 rounded-lg bg-white">
+						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
+							<div className="p-2 text-sm font-semibold text-gray-800 sticky left-0 z-20 bg-gray-50 border-r border-gray-200">Time</div>
 							{days.map((d) => (
-								<div key={d} className="p-2 text-sm font-semibold text-gray-700 border-l border-gray-200">
+								<div key={d} className="p-2 text-sm font-semibold text-gray-800 border-l border-gray-200">
 									{d}
 								</div>
 							))}
 						</div>
 
-						{slots.map((slot) => (
-							<div key={slot.start} className="grid grid-cols-7 border-b border-gray-200 last:border-b-0">
-								<div className="p-2 text-xs text-gray-600 bg-gray-50">{slot.label}</div>
-								{days.map((day) => {
-									const dayEvents = eventsFor(day, slot.start)
+						<div className="grid grid-cols-7">
+							{/* Time column */}
+							<div className="bg-gray-50 sticky left-0 z-10 border-r border-gray-200">
+								{timeSlots.map((t, idx) => {
+									const isHour = t % 60 === 0
 									return (
-										<div key={day} className="p-2 border-l border-gray-200">
-											{dayEvents.length === 0 ? (
-												<div className="text-xs text-gray-300">—</div>
-											) : (
-												<div className="space-y-1">
-													{dayEvents.map((ev) => (
-														<div
-															key={`${ev.offering_id}||${day}||${slot.start}||${ev.room}||${ev.meeting_type}`}
-															className="rounded border border-gray-200 bg-white px-2 py-1"
-														>
-															<div className="flex items-start justify-between gap-2">
-																		<div className="text-xs font-semibold text-gray-800 truncate" title={ev.course_code}>
-																			{ev.course_code}
-																		</div>
-																<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.start_time)} - ${normalizeTime(ev.end_time)}`}>
-																	{normalizeTime(ev.start_time)}-{normalizeTime(ev.end_time)}
-																</div>
-															</div>
-																	{ev.section ? (
-																		<div className="text-[11px] text-gray-700" title={`Section ${ev.section}`}>Section {ev.section}</div>
-																	) : null}
-															{ev.course_name ? (
-																<div className="text-[11px] text-gray-700 truncate" title={ev.course_name}>
-																	{ev.course_name}
-																</div>
-															) : null}
-															<div className="text-[11px] text-gray-600 truncate" title={ev.professor}>
-																{ev.professor}
-															</div>
-															<div className="text-[11px] text-gray-600">
-																<span className="font-medium" title={ev.room}>{ev.room}</span>
-																<span className="text-gray-400"> • </span>
-																<span className="capitalize" title={ev.meeting_type}>{ev.meeting_type}</span>
-															</div>
-														</div>
-													))}
-												</div>
-											)}
+										<div
+											key={`t-${t}`}
+											className={`px-2 text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
+											style={{ height: ROW_HEIGHT_PX }}
+										>
+											{formatHHMM(t)}
 										</div>
 									)
 								})}
 							</div>
-						))}
+
+							{/* Day columns */}
+							{days.map((day) => {
+								const dayEvents = layoutByDay[day] || []
+								return (
+									<div key={day} className="relative border-l border-gray-200" style={{ height: totalHeight }}>
+										{/* Background grid lines */}
+										<div className="absolute inset-0 pointer-events-none">
+											{timeSlots.map((t, idx) => {
+												const isHour = t % 60 === 0
+												return (
+													<div
+														key={`g-${day}-${t}`}
+														className={`border-b ${isHour ? 'border-gray-300' : 'border-gray-200'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
+														style={{ height: ROW_HEIGHT_PX }}
+													/>
+												)
+											})}
+										</div>
+
+										{dayEvents.length === 0 ? (
+											<div className="absolute inset-0 flex items-center justify-center text-xs text-gray-300">—</div>
+										) : (
+											dayEvents.map((ev) => {
+												const top = (ev.startMin - timeBounds.startMin) * PX_PER_MINUTE
+												const height = Math.max(18, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
+												const cols = Math.max(1, ev.cols || 1)
+												const col = Math.max(0, ev.col || 0)
+												const widthPct = 100 / cols
+												const leftPct = col * widthPct
+												const gapPx = 4
+												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
+												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
+												return (
+													<div
+														key={ev.id}
+														className={`absolute rounded-md border border-gray-200 bg-white px-2 py-1 overflow-hidden border-l-4 ${accentClass} hover:border-gray-300`}
+														style={{
+															top,
+															height,
+															left: `calc(${leftPct}% + ${col * gapPx}px)`,
+															width: `calc(${widthPct}% - ${gapPx}px)`,
+													}}
+													>
+														<div className="flex items-start justify-between gap-2">
+															<div className="text-xs font-semibold text-gray-800 truncate" title={ev.item.course_code}>
+																{ev.item.course_code}
+															</div>
+															<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.item.start_time)} - ${normalizeTime(ev.item.end_time)}`}>
+																{normalizeTime(ev.item.start_time)}-{normalizeTime(ev.item.end_time)}
+															</div>
+														</div>
+														{ev.item.section ? (
+															<div className="text-[11px] text-gray-700 truncate" title={`Section ${ev.item.section}`}>
+																Section {ev.item.section}
+															</div>
+														) : null}
+														<div className="text-[11px] text-gray-700 truncate" title={ev.item.room}>
+															<span className="font-medium">{ev.item.room}</span>
+															<span className="text-gray-400"> • </span>
+															<span className="capitalize">{ev.item.meeting_type}</span>
+														</div>
+														<div className="text-[11px] text-gray-600 truncate" title={ev.item.professor}>
+															{ev.item.professor}
+														</div>
+													</div>
+												)
+											})
+										)}
+									</div>
+								)
+							})}
+						</div>
 					</div>
 				</div>
 			</div>
@@ -434,6 +626,7 @@ export default function Schedules() {
 	const columns: Column<ScheduleRow>[] = [
 		{ header: 'Course', key: 'course_code', width: '120px' },
 		{ header: 'Course Name', key: 'course_name' },
+		{ header: 'Pay Units', key: 'pay_units', width: '90px', render: (v) => (v != null ? String(v) : '-') },
 		{ header: 'Section', key: 'section', width: '80px', render: (v) => (v ? String(v) : '-') },
 		{ header: 'Expected', key: 'expected_students', width: '90px', render: (v) => (v != null ? String(v) : '-') },
 		{ header: 'Professor', key: 'professor', width: '160px' },
@@ -446,16 +639,10 @@ export default function Schedules() {
 
 	const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
 
-	type VersionGroup = {
-		key: string
-		version_label: string
-		solver_run_id: number | null
-		items: ScheduleRow[]
-	}
 	type YearGroup = {
 		key: string
 		year_level: number | null
-		versions: VersionGroup[]
+		items: ScheduleRow[]
 	}
 	type DepartmentGroup = {
 		key: string
@@ -464,8 +651,8 @@ export default function Schedules() {
 	}
 
 	const grouped = useMemo(() => {
-		// Department → Year Level → Schedule Version (manual / run)
-		const deptMap = new Map<string, Map<string, Map<string, VersionGroup>>>()
+		// Department → Year Level (selected run only)
+		const deptMap = new Map<string, Map<string, ScheduleRow[]>>()
 
 		const normalizeSection = (value: any) => String(value || '').trim()
 
@@ -473,22 +660,11 @@ export default function Schedules() {
 			const dept = s.department || 'Unknown Department'
 			const year = s.year_level ?? null
 			const yearKey = year == null ? 'NA' : String(year)
-			const versionLabel = s.schedule_source === 'manual' || !s.solver_run_id ? 'Manual' : `Run #${s.solver_run_id}`
-			const versionKey = versionLabel
 
 			if (!deptMap.has(dept)) deptMap.set(dept, new Map())
 			const yearMap = deptMap.get(dept)!
-			if (!yearMap.has(yearKey)) yearMap.set(yearKey, new Map())
-			const versionMap = yearMap.get(yearKey)!
-			if (!versionMap.has(versionKey)) {
-				versionMap.set(versionKey, {
-					key: `ver::${dept}||${yearKey}||${versionKey}`,
-					version_label: versionLabel,
-					solver_run_id: s.solver_run_id ?? null,
-					items: [],
-				})
-			}
-			versionMap.get(versionKey)!.items.push({
+			if (!yearMap.has(yearKey)) yearMap.set(yearKey, [])
+			yearMap.get(yearKey)!.push({
 				...s,
 				section: normalizeSection(s.section),
 			})
@@ -497,20 +673,11 @@ export default function Schedules() {
 		const departments: DepartmentGroup[] = []
 		for (const [dept, yearMap] of deptMap.entries()) {
 			const years: YearGroup[] = []
-			for (const [yearKey, versionMap] of yearMap.entries()) {
-				const versions = Array.from(versionMap.values())
-				versions.sort((a, b) => {
-					// Solver runs first (higher id first), manual last
-					const aRun = a.solver_run_id ?? -1
-					const bRun = b.solver_run_id ?? -1
-					if (aRun !== bRun) return bRun - aRun
-					return a.version_label.localeCompare(b.version_label)
-				})
-
+			for (const [yearKey, items] of yearMap.entries()) {
 				years.push({
 					key: `year::${dept}||${yearKey}`,
 					year_level: yearKey === 'NA' ? null : Number(yearKey),
-					versions,
+					items,
 				})
 			}
 			years.sort((a, b) => (a.year_level ?? 999) - (b.year_level ?? 999))
@@ -520,29 +687,39 @@ export default function Schedules() {
 		return departments
 	}, [schedules])
 
-	const toggleGroup = (key: string, defaultExpanded = true) => {
+	const setAllGroupsExpanded = (expanded: boolean) => {
+		const next: Record<string, boolean> = {}
+		for (const dept of grouped) {
+			next[dept.key] = expanded
+			for (const yr of dept.years) {
+				next[yr.key] = expanded
+			}
+		}
+		setExpandedGroups(next)
+	}
+
+	useEffect(() => {
+		// Default to a manageable view: expand only the first dept/year/version.
+		// Users can expand more via headers or Expand All.
+		if (Object.keys(expandedGroups).length > 0) return
+		if (!grouped || grouped.length === 0) return
+
+		const firstDept = grouped[0]
+		const firstYear = firstDept?.years?.[0]
+		if (!firstDept) return
+
+		setExpandedGroups({
+			[firstDept.key]: true,
+			...(firstYear ? { [firstYear.key]: true } : {}),
+		})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [grouped])
+
+	const toggleGroup = (key: string, defaultExpanded = false) => {
 		setExpandedGroups((prev) => {
 			const current = prev[key] ?? defaultExpanded
 			return { ...prev, [key]: !current }
 		})
-	}
-
-	const deleteVersion = async (runId: number) => {
-		if (!window.confirm(`Delete solver run #${runId} and all its generated schedules?`)) return
-		try {
-			setIsLoading(true)
-			await schedulerAPI.deleteRun(runId)
-			// If the user was filtering by this run, fall back.
-			if (String(runId) === String(scheduleFilter)) {
-				setScheduleFilter('latest')
-			}
-			await loadAll()
-		} catch (err: any) {
-			const message = err?.response?.data?.detail || 'Failed to delete solver run'
-			setError(message)
-		} finally {
-			setIsLoading(false)
-		}
 	}
 
 	const bulkDeleteGenerated = async () => {
@@ -555,7 +732,7 @@ export default function Schedules() {
 			if (deleteScope === 'all_generated') {
 				// no filters
 			} else if (deleteScope === 'run:latest') {
-				const latest = runOptions[0]
+				const latest = latestRunnableRun || runOptions[0]
 				if (!latest?.id) {
 					setError('No solver runs available to target latest run.')
 					return
@@ -604,7 +781,7 @@ export default function Schedules() {
 				params.schedule_source = 'automated'
 				label = 'generated'
 			} else if (exportScope === 'run:latest') {
-				const latest = runOptions[0]
+				const latest = latestRunnableRun || runOptions[0]
 				if (!latest?.id) {
 					setError('No solver runs available to export.')
 					setIsLoading(false)
@@ -663,7 +840,7 @@ export default function Schedules() {
 				params.schedule_source = 'automated'
 				label = 'generated'
 			} else if (exportScope === 'run:latest') {
-				const latest = runOptions[0]
+				const latest = latestRunnableRun || runOptions[0]
 				if (!latest?.id) {
 					setError('No solver runs available to export.')
 					setIsLoading(false)
@@ -731,17 +908,14 @@ export default function Schedules() {
 							</button>
 						</div>
 
-						{/* Filter dropdown */}
+						{/* Run picker */}
 						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700 whitespace-nowrap">Filter:</label>
+							<label className="text-sm text-gray-700 whitespace-nowrap">Run:</label>
 							<select
-								value={scheduleFilter}
-								onChange={(e) => setScheduleFilter(e.target.value)}
+								value={selectedRunId}
+								onChange={(e) => setSelectedRunId(e.target.value)}
 								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
-								<option value="latest">Latest Run</option>
-								<option value="all">All Schedules</option>
-								<option value="manual">Manual Only</option>
 								{runOptions.map((r: any) => (
 									<option key={r.id} value={String(r.id)}>
 										Run #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
@@ -760,6 +934,28 @@ export default function Schedules() {
 							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
 							Refresh
 						</button>
+
+						{/* Expand/collapse helpers */}
+						<div className="inline-flex items-center gap-2">
+							<button
+								type="button"
+								onClick={() => setAllGroupsExpanded(true)}
+								disabled={isLoading || grouped.length === 0}
+								className="btn btn-secondary"
+								title="Expand all groups"
+							>
+								Expand All
+							</button>
+							<button
+								type="button"
+								onClick={() => setAllGroupsExpanded(false)}
+								disabled={isLoading || grouped.length === 0}
+								className="btn btn-secondary"
+								title="Collapse all groups"
+							>
+								Collapse All
+							</button>
+						</div>
 					</div>
 
 					{/* Export & Delete row */}
@@ -863,27 +1059,21 @@ export default function Schedules() {
 					<div className="text-6xl mb-4">📭</div>
 					<h3 className="text-xl font-semibold text-gray-700 mb-2">No Schedules Found</h3>
 					<p className="text-gray-500">
-						{scheduleFilter === 'latest' && runOptions.length === 0
-							? 'No solver runs have been executed yet. Go to the Scheduler page to generate schedules.'
-							: scheduleFilter === 'manual'
-							? 'No manual schedules have been uploaded yet.'
-							: 'No schedules match the current filter.'}
+						{runOptions.length === 0
+							? 'No solver runs with schedules are available yet. Run the solver first on the Scheduler page.'
+							: 'No schedules found for the selected run.'}
 					</p>
 				</div>
 			) : (
 				grouped.map((dept) => {
-					const deptExpanded = expandedGroups[dept.key] ?? true
-					const totalItems = dept.years.reduce(
-						(sum, yr) =>
-							sum + yr.versions.reduce((sv, v) => sv + v.items.length, 0),
-						0,
-					)
+					const deptExpanded = expandedGroups[dept.key] ?? false
+					const totalItems = dept.years.reduce((sum, yr) => sum + yr.items.length, 0)
 					return (
 						<div key={dept.key} className="card border-l-4 border-l-blue-500">
 							{/* Department Header */}
 							<button
 								type="button"
-								onClick={() => toggleGroup(dept.key, true)}
+								onClick={() => toggleGroup(dept.key, false)}
 								className="w-full text-left"
 							>
 								<div className="flex items-center justify-between gap-3">
@@ -903,14 +1093,14 @@ export default function Schedules() {
 							{deptExpanded && (
 								<div className="mt-4 ml-6 space-y-4">
 									{dept.years.map((yr) => {
-										const yrExpanded = expandedGroups[yr.key] ?? true
-										const yrItems = yr.versions.reduce((sv, v) => sv + v.items.length, 0)
+										const yrExpanded = expandedGroups[yr.key] ?? false
+										const yrItems = yr.items.length
 										return (
 											<div key={yr.key} className="border-l-2 border-l-purple-300 pl-4">
 												{/* Year Level Header */}
 												<button
 													type="button"
-													onClick={() => toggleGroup(yr.key, true)}
+													onClick={() => toggleGroup(yr.key, false)}
 													className="w-full text-left mb-3"
 												>
 													<div className="flex items-center gap-2">
@@ -924,55 +1114,17 @@ export default function Schedules() {
 												</button>
 
 												{yrExpanded && (
-													<div className="space-y-3">
-															{yr.versions.map((ver) => {
-																const verExpanded = expandedGroups[ver.key] ?? true
-																const isManual = ver.solver_run_id == null
-																return (
-																	<div key={ver.key} className={`rounded-lg border ${isManual ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
-																		{/* Version Header */}
-																		<div className="p-3 flex items-center justify-between">
-																			<button
-																				type="button"
-																				onClick={() => toggleGroup(ver.key, true)}
-																				className="flex items-center gap-2 text-left"
-																			>
-																				{verExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-																				<FileText size={16} className={isManual ? 'text-green-600' : 'text-gray-600'} />
-																				<span className="font-medium">{ver.version_label}</span>
-																				<span className="text-sm text-gray-500">({ver.items.length} items)</span>
-																			</button>
-																			<div className="flex items-center gap-2">
-																				{!isManual && (
-																					<button
-																						type="button"
-																						className="btn btn-sm text-red-600 hover:bg-red-100 flex items-center gap-1 px-2 py-1 rounded"
-																						onClick={() => void deleteVersion(ver.solver_run_id as number)}
-																					>
-																						<Trash2 size={14} />
-																						Delete
-																					</button>
-																				)}
-																			</div>
-																		</div>
-
-																	{verExpanded && (
-																			<div className="border-t border-gray-200">
-																				{viewMode === 'table' ? (
-																					<DataTable
-																						title={undefined}
-																						data={ver.items}
-																						columns={columns}
-																						isLoading={isLoading || !lookupsLoaded}
-																					/>
-																				) : (
-																					<CalendarView items={ver.items} />
-																				)}
-																			</div>
-																		)}
-																	</div>
-																)
-															})}
+													<div className="rounded-lg border border-gray-200 bg-gray-50">
+														{viewMode === 'table' ? (
+															<DataTable
+																title={undefined}
+																data={yr.items}
+																columns={columns}
+																isLoading={isLoading || !lookupsLoaded}
+															/>
+														) : (
+															<CalendarView items={yr.items} />
+														)}
 													</div>
 												)}
 											</div>

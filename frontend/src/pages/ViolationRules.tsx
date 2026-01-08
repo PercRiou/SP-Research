@@ -10,6 +10,8 @@ export default function ViolationRules() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
+  const [sc4Ensured, setSc4Ensured] = useState(false)
+
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
@@ -36,6 +38,28 @@ export default function ViolationRules() {
       setError('')
       const resp = await violationAPI.list(0, 500)
       const allRules = normalizeList(resp) as ViolationRule[]
+
+      // Ensure the latest LP soft constraint exists as SC4 so it shows in this page.
+      // This is safe/idempotent: we only try to create once per page load.
+      if (!sc4Ensured) {
+        const hasSc4 = allRules.some((r) => String(r.rule_code || '').trim().toUpperCase() === 'SC4')
+        if (!hasSc4) {
+          try {
+            const created = await violationAPI.create({
+              rule_code: 'SC4',
+              rule_name: 'Avoid 1st-year classes at/after 18:00',
+              constraint_type: 'soft',
+              enabled: true,
+              penalty_points: 50,
+              description: 'LP preference: penalize first-year schedules starting at/after 18:00. Tune via LP_FIRST_YEAR_LATE_CUTOFF / LP_FIRST_YEAR_LATE_PENALTY.',
+            } as any)
+            allRules.push(created as any)
+          } catch (e) {
+            // If it already exists (race) or creation fails, continue with loaded rules.
+          }
+        }
+        setSc4Ensured(true)
+      }
       // The backend seeds both thesis-aligned rules (HC*/SC*) and legacy rules (HR*/SR*).
       // To avoid showing near-duplicate definitions in the UI, only display HC/SC by default.
       setRules(allRules.filter((r) => /^(HC|SC)\d+$/i.test(String(r.rule_code || '').trim())))
@@ -53,6 +77,7 @@ export default function ViolationRules() {
       rule_code: '',
       rule_name: '',
       constraint_type: 'soft',
+      enabled: true,
       penalty_points: 1,
       description: '',
     })
@@ -66,11 +91,31 @@ export default function ViolationRules() {
       rule_code: r.rule_code,
       rule_name: r.rule_name,
       constraint_type: r.constraint_type,
+      enabled: r.enabled ?? true,
       penalty_points: r.penalty_points,
       description: r.description || '',
     })
     setFormError('')
     setShowModal(true)
+  }
+
+  const handleToggleEnabled = async (r: ViolationRule) => {
+    const nextEnabled = !(r.enabled ?? true)
+    // Optimistic UI update; revert on failure.
+    setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, enabled: nextEnabled } : x)))
+
+    try {
+      setIsLoading(true)
+      setError('')
+      const updated = await violationAPI.update(r.id, { enabled: nextEnabled })
+      setRules((prev) => prev.map((x) => (x.id === r.id ? updated : x)))
+    } catch (err: any) {
+      setRules((prev) => prev.map((x) => (x.id === r.id ? r : x)))
+      const message = err.response?.data?.detail || 'Failed to update rule'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleDelete = async (id: number) => {
@@ -96,6 +141,7 @@ export default function ViolationRules() {
         rule_code: values.rule_code,
         rule_name: values.rule_name,
         constraint_type: values.constraint_type,
+        enabled: Boolean(values.enabled),
         penalty_points: Number(values.penalty_points),
         description: values.description || '',
       }
@@ -149,6 +195,7 @@ export default function ViolationRules() {
             rule_code: r.rule_code,
             rule_name: r.rule_name,
             constraint_type: r.constraint_type,
+            enabled: Boolean(r.enabled),
             penalty_points: Number(r.penalty_points),
             description: r.description || '',
           })
@@ -168,6 +215,21 @@ export default function ViolationRules() {
   const columns: Column<ViolationRule>[] = [
     { header: 'Code', key: 'rule_code', width: '90px' },
     { header: 'Name', key: 'rule_name' },
+    {
+      header: 'Enabled',
+      key: 'enabled',
+      width: '90px',
+      render: (_v, row) => (
+        <input
+          type="checkbox"
+          checked={Boolean(row.enabled)}
+          onChange={() => void handleToggleEnabled(row)}
+          disabled={isLoading}
+          aria-label={`Toggle ${row.rule_code} enabled`}
+          className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+        />
+      ),
+    },
     {
       header: 'Type',
       key: 'constraint_type',
@@ -191,6 +253,7 @@ export default function ViolationRules() {
         { value: 'soft', label: 'Soft' },
       ],
     },
+    { name: 'enabled', label: 'Enabled', type: 'checkbox' },
     { name: 'penalty_points', label: 'Penalty Points', type: 'number', required: true },
     { name: 'description', label: 'Description', type: 'textarea' },
   ]

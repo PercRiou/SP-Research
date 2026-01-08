@@ -14,6 +14,7 @@ import os
 from app.database import get_db
 from app import models, schemas
 from app.validators import ScheduleValidator, ViolationScorer
+from app.solvers.shared import get_offering_snapshot
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ async def upload_manual_schedule(
     - day_of_week (Monday, Tuesday, etc.)
     - start_time (HH:MM)
     - end_time (HH:MM)
-    - meeting_type (lecture, lab, seminar, tutorial)
+    - meeting_type (lecture, lab)
     """
     
     # Validate file type
@@ -89,6 +90,11 @@ async def upload_manual_schedule(
         
         for idx, row in df.iterrows():
             try:
+                mtype = str(row.get('meeting_type', '')).strip().lower()
+                if mtype not in {'lecture', 'lab'}:
+                    error_details.append(f"Row {idx}: Invalid meeting_type '{row.get('meeting_type')}'. Must be 'lecture' or 'lab'.")
+                    continue
+
                 # Resolve references
                 course = db.query(models.Course).filter(
                     models.Course.course_code == row['course_code']
@@ -147,18 +153,26 @@ async def upload_manual_schedule(
                     start_time,
                     end_time,
                     timeslot.timeslot_id if timeslot else None,
-                    row['meeting_type']
+                    mtype
+                    ,upload_id=upload.upload_id
                 )
+
+                snapshot = get_offering_snapshot(offering)
                 
                 # Create schedule entry
                 schedule = models.GeneratedSchedule(
                     offering_id=offering.offering_id,
+                    professor_id_snapshot=snapshot.professor_id_snapshot,
+                    professor_name_snapshot=snapshot.professor_name_snapshot,
+                    course_code_snapshot=snapshot.course_code_snapshot,
+                    course_name_snapshot=snapshot.course_name_snapshot,
+                    section_id_snapshot=snapshot.section_id_snapshot,
                     room_id=room.room_id,
                     day_of_week=row['day_of_week'],
                     start_time=start_time,
                     end_time=end_time,
                     timeslot_id=timeslot.timeslot_id if timeslot else None,
-                    meeting_type=row['meeting_type'],
+                    meeting_type=mtype,
                     schedule_source='manual',
                     upload_id=upload.upload_id
                 )
@@ -242,6 +256,46 @@ async def upload_manual_schedule(
                 error_details.append(f"Row {idx}: {str(e)}")
                 continue
         
+        # Run-level validations (whole uploaded schedule), comparable to solver run validation.
+        run_level = validator.validate_upload_constraints(upload.upload_id)
+        if run_level:
+            for rec in run_level:
+                try:
+                    sid = int(rec.get('schedule_id'))
+                except Exception:
+                    continue
+                rule_code = str(rec.get('rule_code') or '').strip() or None
+                message = str(rec.get('message') or '').strip()
+
+                rule = None
+                if rule_code:
+                    rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
+                if not rule:
+                    # Conservative default: treat missing codes as hard.
+                    rule = db.query(models.ViolationRule).filter(models.ViolationRule.constraint_type == 'hard').first()
+
+                if not rule:
+                    continue
+
+                sv = models.ScheduleViolation(
+                    schedule_id=sid,
+                    rule_id=rule.rule_id,
+                    violation_details=message,
+                )
+                db.add(sv)
+                total_violations += 1
+                total_penalty += int(rule.penalty_points or 0)
+
+                # Keep per-row count in sync (this column is used as a generic "violation count" in UI).
+                try:
+                    sched_row = db.query(models.GeneratedSchedule).filter(models.GeneratedSchedule.schedule_id == sid).first()
+                    if sched_row is not None:
+                        sched_row.soft_violation_count = int(getattr(sched_row, 'soft_violation_count', 0) or 0) + 1
+                except Exception:
+                    pass
+
+            db.commit()
+
         # Update upload record
         upload.total_entries = len(df)
         upload.total_violations = total_violations

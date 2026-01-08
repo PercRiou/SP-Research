@@ -8,6 +8,30 @@ from typing import List, Optional
 from app.database import get_db
 from app import models, schemas
 
+
+def _normalize_course_fields(data: dict) -> dict:
+    """Apply domain policies for course fields.
+
+    - If `pay_units` is omitted/null, default to `units`.
+    - Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab.
+    """
+
+    units = data.get("units")
+    try:
+        units_int = int(units) if units is not None else None
+    except Exception:
+        units_int = None
+
+    if data.get("pay_units", None) is None and units_int is not None:
+        data["pay_units"] = units_int
+
+    if units_int == 4:
+        data["lecture_hours"] = 3
+        data["lab_hours"] = 3
+        data["is_lab"] = True
+
+    return data
+
 router = APIRouter()
 
 # ============================================================================
@@ -61,7 +85,8 @@ def create_course(course: schemas.CourseCreate, db: Session = Depends(get_db)):
             detail=f"Course with code {course.course_code} already exists"
         )
     
-    db_course = models.Course(**course.dict())
+    payload = _normalize_course_fields(course.dict())
+    db_course = models.Course(**payload)
     db.add(db_course)
     db.commit()
     db.refresh(db_course)
@@ -80,6 +105,15 @@ def update_course(course_id: int, course: schemas.CourseUpdate, db: Session = De
         )
     
     update_data = course.dict(exclude_unset=True)
+
+    # If units is being updated and pay_units isn't explicitly set, keep them aligned.
+    if "units" in update_data and "pay_units" not in update_data:
+        try:
+            update_data["pay_units"] = int(update_data["units"]) if update_data["units"] is not None else None
+        except Exception:
+            update_data["pay_units"] = None
+
+    update_data = _normalize_course_fields(update_data)
     for field, value in update_data.items():
         setattr(db_course, field, value)
     

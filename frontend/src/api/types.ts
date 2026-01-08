@@ -13,6 +13,7 @@ export interface Department {
 
 export interface Professor {
   id: number
+  employee_id?: string
   professor_name: string
   department_id: string
   min_teaching_units: number
@@ -34,7 +35,6 @@ export interface Custodian {
   employee_id: string
   first_name: string
   last_name: string
-  email?: string
   department_id?: string | null
   work_start_time: string
   work_end_time: string
@@ -64,7 +64,7 @@ export interface RoomDepartment {
 
 export interface Timeslot {
   id: number
-  day_of_week: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday'
+  day_of_week: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday'
   start_time: string
   end_time: string
   duration_hours: number
@@ -79,6 +79,7 @@ export interface Course {
   course_name: string
   year_level: number
   units?: number
+  pay_units?: number
   is_lab: boolean
   lecture_hours: number
   lab_hours: number
@@ -124,6 +125,7 @@ export interface ViolationRule {
   rule_name: string
   constraint_type: 'hard' | 'soft'
   description: string
+  enabled: boolean
   penalty_points: number
   created_at: string
   updated_at: string

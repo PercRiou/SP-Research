@@ -22,7 +22,7 @@ type EnrichedRunScheduleRow = RunScheduleRow & {
   year_level: number | null
   course_code: string
   course_name: string
-  units: number | null
+  pay_units: number | null
   section: string
   professor: string
   room: string
@@ -38,7 +38,7 @@ export default function Scheduler() {
   const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
   const [semester, setSemester] = useState(1)
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
-  const [timeLimitSeconds, setTimeLimitSeconds] = useState(1200)
+  const [timeLimitSeconds, setTimeLimitSeconds] = useState(600)
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
@@ -618,7 +618,7 @@ export default function Scheduler() {
                     year_level: course?.year_level ?? null,
                     course_code: course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`,
                     course_name: course?.course_name ?? '',
-                    units: (course as any)?.units ?? null,
+                    pay_units: (course as any)?.pay_units ?? (course as any)?.units ?? null,
                     section: offering?.section_id ?? '',
                     professor: professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`,
                     room: room?.room_code ?? `ROOM#${s.room_id}`,
@@ -677,7 +677,7 @@ export default function Scheduler() {
                             <tr>
                               <th className="px-4 py-2 text-left">Course</th>
                               <th className="px-4 py-2 text-left">Course Name</th>
-                              <th className="px-4 py-2 text-left">Units</th>
+                              <th className="px-4 py-2 text-left">Pay Units</th>
                               <th className="px-4 py-2 text-left">Section</th>
                               <th className="px-4 py-2 text-left">Professor</th>
                               <th className="px-4 py-2 text-left">Room</th>
@@ -694,7 +694,7 @@ export default function Scheduler() {
                               <tr key={r.schedule_id} className="border-t">
                                 <td className="px-4 py-2 font-mono text-sm">{r.course_code}</td>
                                 <td className="px-4 py-2">{r.course_name || '-'}</td>
-                                <td className="px-4 py-2">{r.units ?? '-'}</td>
+                                <td className="px-4 py-2">{r.pay_units ?? '-'}</td>
                                 <td className="px-4 py-2">{r.section || '-'}</td>
                                 <td className="px-4 py-2">{r.professor}</td>
                                 <td className="px-4 py-2">{r.room}</td>

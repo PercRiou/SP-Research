@@ -47,8 +47,12 @@ REQUIRED_RULES = [
             "description": "Back-to-back classes are allowed; this rule is kept for compatibility and is not penalized by default."
         },
     {"rule_code": "SC1", "rule_name": "Professor Preferred Timeslots", "constraint_type": "soft", "penalty_points": 10, "description": "The preferred timeslots of professors should be respected."},
-    {"rule_code": "SC2", "rule_name": "Units Cap", "constraint_type": "soft", "penalty_points": 15, "description": "Professors should not exceed their maximum teaching units per semester (default 27)."},
+    {"rule_code": "SC2", "rule_name": "Teaching Load Cap", "constraint_type": "soft", "penalty_points": 15, "description": "Professors should not exceed their maximum teaching load per semester (computed from course.pay_units; fallback to course.units; default cap 27)."},
     {"rule_code": "SC3", "rule_name": "Custodian Availability", "constraint_type": "soft", "penalty_points": 10, "description": "Custodian availability should be respected but may allow exceptions."},
+
+    # Course-room assignments (future course room page)
+    {"rule_code": "CR1", "rule_name": "Course Allowed Rooms", "constraint_type": "hard", "penalty_points": 35, "description": "If a course has allowed rooms configured (course_rooms), it must be scheduled only in those rooms (per meeting type)."},
+    {"rule_code": "CR2", "rule_name": "Course Preferred Rooms", "constraint_type": "soft", "penalty_points": 5, "description": "If a course has preferred rooms configured (course_rooms.is_preferred), the schedule should use those rooms when possible."},
 
     # Backward-compatible legacy codes (kept so old data doesn't break)
     {"rule_code": "HR001", "rule_name": "Room Capacity Exceeded", "constraint_type": "hard", "penalty_points": 50, "description": "Course exceeds room capacity"},

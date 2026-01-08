@@ -84,6 +84,7 @@ export default function Professors() {
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
+      employee_id: '',
       professor_name: '',
       department_id: '',
       min_teaching_units: 1,
@@ -96,6 +97,7 @@ export default function Professors() {
   const handleEdit = (prof: Professor) => {
     setEditingId(prof.id)
     setFormValues({
+      employee_id: prof.employee_id || '',
       professor_name: prof.professor_name,
       department_id: prof.department_id,
       min_teaching_units: prof.min_teaching_units,
@@ -146,6 +148,12 @@ export default function Professors() {
 
   const columns: Column<Professor>[] = [
     {
+      header: 'Employee ID',
+      key: 'employee_id',
+      width: '140px',
+      render: (v) => (v ? String(v) : '-'),
+    },
+    {
       header: 'Name',
       key: 'professor_name',
     },
@@ -158,16 +166,24 @@ export default function Professors() {
       },
     },
     {
-      header: 'Min Teaching Units',
+      header: 'Min Teaching Pay Units',
       key: 'min_teaching_units',
     },
     {
-      header: 'Max Teaching Units',
+      header: 'Max Teaching Pay Units',
       key: 'max_teaching_units',
     },
   ]
 
   const fields: FormField[] = [
+    {
+      name: 'employee_id',
+      label: 'Employee ID',
+      type: 'text',
+      placeholder: 'e.g., 2025-000123',
+      required: true,
+      disabled: editingId != null,
+    },
     {
       name: 'professor_name',
       label: 'Professor Name',
@@ -187,13 +203,13 @@ export default function Professors() {
     },
     {
       name: 'min_teaching_units',
-      label: 'Min Teaching Units',
+      label: 'Min Teaching Pay Units',
       type: 'number',
       required: true,
     },
     {
       name: 'max_teaching_units',
-      label: 'Max Teaching Units',
+      label: 'Max Teaching Pay Units',
       type: 'number',
       required: true,
     },

@@ -1,7 +1,7 @@
 """
 Pydantic models for request/response validation
 """
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field
 from datetime import datetime, date, time
 from typing import List, Optional
 from enum import Enum
@@ -26,8 +26,11 @@ class ConstraintType(str, Enum):
 class MeetingType(str, Enum):
     LECTURE = "lecture"
     LAB = "lab"
-    SEMINAR = "seminar"
-    TUTORIAL = "tutorial"
+
+class MeetingTypeWithAny(str, Enum):
+    LECTURE = "lecture"
+    LAB = "lab"
+    ANY = "any"
 
 class ViolationType(str, Enum):
     HARD = "hard"
@@ -182,7 +185,6 @@ class CustodianBase(BaseModel):
     employee_id: str
     first_name: str
     last_name: str
-    email: Optional[EmailStr] = None
     department_id: Optional[str] = None
     work_start_time: time
     work_end_time: time
@@ -195,7 +197,6 @@ class CustodianCreate(CustodianBase):
 class CustodianUpdate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
-    email: Optional[EmailStr] = None
     department_id: Optional[str] = None
     work_start_time: Optional[time] = None
     work_end_time: Optional[time] = None
@@ -266,6 +267,7 @@ class CourseBase(BaseModel):
     year_level: int
     is_lab: bool = False
     units: int
+    pay_units: Optional[int] = None
     lecture_hours: int
     lab_hours: int = 0
     description: Optional[str] = None
@@ -278,6 +280,7 @@ class CourseUpdate(BaseModel):
     year_level: Optional[int] = None
     is_lab: Optional[bool] = None
     units: Optional[int] = None
+    pay_units: Optional[int] = None
     lecture_hours: Optional[int] = None
     lab_hours: Optional[int] = None
     description: Optional[str] = None
@@ -388,6 +391,7 @@ class ViolationRuleBase(BaseModel):
     rule_code: str
     rule_name: str
     constraint_type: ViolationType
+    enabled: bool = True
     penalty_points: int = 0
     description: Optional[str] = None
 
@@ -397,6 +401,7 @@ class ViolationRuleCreate(ViolationRuleBase):
 class ViolationRuleUpdate(BaseModel):
     rule_name: Optional[str] = None
     constraint_type: Optional[ViolationType] = None
+    enabled: Optional[bool] = None
     penalty_points: Optional[int] = None
     description: Optional[str] = None
 
@@ -473,6 +478,12 @@ class GeneratedScheduleBase(BaseModel):
 
 class GeneratedScheduleResponse(GeneratedScheduleBase):
     schedule_id: int
+    # Snapshot fields (historical display)
+    professor_id_snapshot: Optional[int] = None
+    professor_name_snapshot: Optional[str] = None
+    course_code_snapshot: Optional[str] = None
+    course_name_snapshot: Optional[str] = None
+    section_id_snapshot: Optional[str] = None
     soft_violation_count: int
     solver_run_id: Optional[int] = None
     upload_id: Optional[int] = None
@@ -513,3 +524,48 @@ class ScheduleReport(BaseModel):
 class SolverRunDetail(SolverRunResponse):
     schedule_count: int
     violation_count: int
+
+
+# ============================================================================
+# COURSE_ROOMS (allowed rooms per course for scheduling)
+# ============================================================================
+class CourseRoomBase(BaseModel):
+    course_id: int
+    room_id: int
+    meeting_type: MeetingTypeWithAny = MeetingTypeWithAny.ANY
+    is_preferred: bool = False
+    priority: int = 0
+    notes: Optional[str] = None
+
+class CourseRoomCreate(CourseRoomBase):
+    pass
+
+class CourseRoomUpdate(BaseModel):
+    meeting_type: Optional[MeetingTypeWithAny] = None
+    is_preferred: Optional[bool] = None
+    priority: Optional[int] = None
+    notes: Optional[str] = None
+
+class CourseRoomResponse(CourseRoomBase):
+    course_room_id: int
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class CourseRoomWithDetails(CourseRoomResponse):
+    """CourseRoom with embedded course and room details for display."""
+    course_code: Optional[str] = None
+    course_name: Optional[str] = None
+    room_code: Optional[str] = None
+    room_name: Optional[str] = None
+    room_is_lab: Optional[bool] = None
+    room_capacity: Optional[int] = None
+
+class CourseRoomBulkAssign(BaseModel):
+    """Bulk assign multiple rooms to a course (replaces existing for that meeting_type)."""
+    course_id: int
+    meeting_type: MeetingTypeWithAny = MeetingTypeWithAny.ANY
+    room_ids: List[int]
+    is_preferred: bool = False

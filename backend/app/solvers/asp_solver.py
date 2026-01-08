@@ -22,6 +22,9 @@ from .shared import (
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
+    get_offering_snapshot,
+    lecture_day_patterns_for_count,
+    split_lecture_hours_to_slot_durations,
 )
 
 
@@ -35,8 +38,92 @@ def run_asp_solver_from_db(
 ) -> models.SolverRun:
     import time as _time
     import shutil as _shutil
+    import os
 
     start = _time.time()
+    diag_stats: str = ""
+
+    # 3-hour lecture policy:
+    # - split (default): prefer 2×1.5h meetings
+    # - block: prefer a single 3.0h timeslot when available
+    # - auto: prefer split if possible, else block
+    # 3-hour lecture policy for ASP.
+    # Supported:
+    # - prefer_block (default): use a single 3h block if the grid supports it, else split to 2×1.5h
+    # - split: prefer split to 2×1.5h, else block
+    # - block: prefer a single 3h block, else split
+    # - auto: legacy (same as split)
+    #
+    # Backward compatible: if ASP_3H_POLICY is unset, fall back to LP_3H_POLICY.
+    asp_3h_policy = (os.getenv("ASP_3H_POLICY", "") or "").strip().lower()
+    if not asp_3h_policy:
+        asp_3h_policy = (os.getenv("LP_3H_POLICY", "prefer_block") or "prefer_block").strip().lower()
+    if asp_3h_policy not in {"split", "block", "auto", "prefer_block"}:
+        asp_3h_policy = "prefer_block"
+
+    # ------------------------------------------------------------------
+    # SC4: discourage/forbid late classes for first-year students.
+    # Mirror LP behavior: cutoff defaults to 18:00 and can be overridden via
+    # LP_FIRST_YEAR_LATE_CUTOFF (HH:MM). Enable/disable + hard/soft + weight
+    # are controlled by the ViolationRule row with rule_code="SC4".
+    # ------------------------------------------------------------------
+    sc4_enabled = False
+    sc4_is_hard = False
+    sc4_penalty = 0
+    sc4_cutoff_minutes = 18 * 60
+
+    try:
+        raw_cutoff = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
+        hh, mm = raw_cutoff.split(":", 1)
+        t = dt_time(int(hh), int(mm))
+        sc4_cutoff_minutes = int(t.hour) * 60 + int(t.minute)
+    except Exception:
+        sc4_cutoff_minutes = 18 * 60
+
+    try:
+        sc4_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
+    except Exception:
+        sc4_rule = None
+
+    if sc4_rule is not None:
+        try:
+            if hasattr(sc4_rule, "enabled") and bool(getattr(sc4_rule, "enabled")) is False:
+                sc4_enabled = False
+            else:
+                sc4_enabled = True
+                try:
+                    sc4_type = str(getattr(sc4_rule, "constraint_type", "") or "").strip().lower()
+                except Exception:
+                    sc4_type = ""
+                sc4_is_hard = sc4_type == "hard"
+                try:
+                    sc4_penalty = int(getattr(sc4_rule, "penalty_points", None) or 0)
+                except Exception:
+                    sc4_penalty = 0
+        except Exception:
+            sc4_enabled = False
+            sc4_is_hard = False
+            sc4_penalty = 0
+
+    apply_sc4 = bool(sc4_enabled and (sc4_is_hard or sc4_penalty > 0))
+
+    # Wall-clock cap for the entire run (including preprocessing before invoking clingo).
+    # This prevents "time limit exceeded" cases where clingo respects --time-limit but
+    # the Python-side model construction takes longer than expected.
+    deadline = start + float(max(1, int(time_limit_seconds)))
+
+    def _seconds_left() -> float:
+        return deadline - _time.time()
+
+    def _fail_timeout(phase: str) -> models.SolverRun:
+        solver_run.status = "failed"
+        solver_run.error_message = (
+            f"ASP solver exceeded time limit of {int(time_limit_seconds)} seconds ({phase}).\n"
+            f"Input stats: {diag_stats}"
+        )
+        db.commit()
+        db.refresh(solver_run)
+        return solver_run
 
     def _abort_if_cancelled() -> bool:
         try:
@@ -53,8 +140,67 @@ def run_asp_solver_from_db(
     # (In some environments the clingo binary exists without the `clingo` Python module.)
     clingo_exe = _shutil.which("clingo")
 
+    def _near(a: float, b: float, tol: float = 1e-6) -> bool:
+        return abs(float(a) - float(b)) <= tol
+
+    def _base_mtype(mtype: str) -> str:
+        mt = str(mtype or "")
+        if mt.startswith("lecture_"):
+            return "lecture"
+        return mt
+
+    def _lecture_instance(mtype: str) -> int:
+        mt = str(mtype or "")
+        if mt == "lecture":
+            return 1
+        if mt.startswith("lecture_"):
+            try:
+                return max(1, int(mt.split("_", 1)[1]))
+            except Exception:
+                return 1
+        return 1
+
+    def _effective_lecture_hours(course: models.Course) -> float:
+        try:
+            units = int(getattr(course, "units", 0) or 0)
+        except Exception:
+            units = 0
+        try:
+            lecture_hours = int(getattr(course, "lecture_hours", 0) or 0)
+        except Exception:
+            lecture_hours = 0
+        try:
+            lab_hours = int(getattr(course, "lab_hours", 0) or 0)
+        except Exception:
+            lab_hours = 0
+
+        # If this is a lab-only course (no lecture_hours but has lab_hours), do NOT
+        # invent lecture meetings from `units`.
+        if lecture_hours <= 0:
+            if lab_hours > 0:
+                return 0.0
+            return float(units or 0)
+        if lab_hours <= 0 and units and units > lecture_hours:
+            return float(units)
+        return float(lecture_hours)
+
+    def _slots_needed(required_hours: float, slot_hours: float) -> int:
+        try:
+            if float(required_hours) <= 0:
+                return 0
+            if float(slot_hours) <= 0:
+                return 1
+            q = float(required_hours) / float(slot_hours)
+            i = int(q)
+            return i if abs(q - float(i)) < 1e-9 else (i + 1)
+        except Exception:
+            return 1
+
     if _abort_if_cancelled():
         return solver_run
+
+    if _seconds_left() <= 0:
+        return _fail_timeout("before start")
 
     offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
     created_sections = _auto_fix_expected_and_split_oversize_offerings(db, offerings=offerings)
@@ -70,6 +216,9 @@ def run_asp_solver_from_db(
     if _abort_if_cancelled():
         return solver_run
 
+    if _seconds_left() <= 0:
+        return _fail_timeout("during preprocessing (offerings)")
+
     rooms = db.query(models.Room).all()
     timeslots = db.query(models.Timeslot).filter(models.Timeslot.is_blocked == False).all()  # noqa: E712
     if not rooms or not timeslots:
@@ -82,9 +231,47 @@ def run_asp_solver_from_db(
     if _abort_if_cancelled():
         return solver_run
 
+    if _seconds_left() <= 0:
+        return _fail_timeout("during preprocessing (rooms/timeslots)")
+
     overlap_pairs = _build_overlapping_timeslot_pairs(timeslots)
     adjacent_pairs = _build_adjacent_timeslot_pairs(timeslots)
     triplets = _build_consecutive_triplets(timeslots)
+
+    def _compute_base_slot_hours() -> float:
+        durations: list[float] = []
+        ts_by_id: dict[int, models.Timeslot] = {int(ts.timeslot_id): ts for ts in timeslots}
+        for ts in timeslots:
+            try:
+                d = getattr(ts, "duration_hours", None)
+                if d is None:
+                    continue
+                d = float(d)
+                if d > 0:
+                    durations.append(d)
+            except Exception:
+                continue
+        if not durations:
+            return 1.5
+
+        # Prefer the smallest duration that is chainable (has an adjacent pair of the same duration).
+        chainable: set[float] = set()
+        for a_id, b_id in adjacent_pairs:
+            ts_a = ts_by_id.get(int(a_id))
+            ts_b = ts_by_id.get(int(b_id))
+            if not ts_a or not ts_b:
+                continue
+            try:
+                da = float(getattr(ts_a, "duration_hours", 0) or 0)
+                db = float(getattr(ts_b, "duration_hours", 0) or 0)
+            except Exception:
+                continue
+            if da > 0 and db > 0 and _near(da, db):
+                chainable.add(round(float(da), 6))
+
+        if chainable:
+            return float(min(chainable))
+        return float(min(durations))
 
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None}
@@ -93,6 +280,17 @@ def run_asp_solver_from_db(
     course_ts_map: dict[tuple[int, str], list[models.CourseTimeslot]] = {}
     for row in course_timeslots:
         course_ts_map.setdefault((row.course_id, str(row.meeting_type)), []).append(row)
+
+    # Course-room assignments (allowed + preferred). If a course has any rows for a given
+    # meeting type (or 'any'), we restrict rooms to those rows and treat is_preferred as soft.
+    course_rooms = db.query(models.CourseRoom).filter(models.CourseRoom.course_id.in_(course_ids)).all()
+    course_room_map: dict[tuple[int, str], set[int]] = {}
+    course_room_preferred: dict[tuple[int, str], set[int]] = {}
+    for cr in course_rooms:
+        key = (int(cr.course_id), str(cr.meeting_type))
+        course_room_map.setdefault(key, set()).add(int(cr.room_id))
+        if bool(getattr(cr, "is_preferred", False)):
+            course_room_preferred.setdefault(key, set()).add(int(cr.room_id))
 
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
     forbidden_set = {(pt.professor_id, pt.timeslot_id) for pt in prof_ts if pt.constraint_type == "forbidden"}
@@ -109,33 +307,144 @@ def run_asp_solver_from_db(
 
     facts: list[str] = []
     meeting_keys: list[tuple[int, str]] = []
+    lecture_type_labels: set[str] = {"lecture"}
 
-    base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
+    meeting_required_hours: dict[tuple[int, str], float] = {}
 
-    for off in offerings:
+    base_slot_hours = _compute_base_slot_hours()
+
+    # Compute available durations from DB (for grid-aware splitting).
+    available_durations: set[float] = set()
+    for ts in timeslots:
+        try:
+            d = float(getattr(ts, "duration_hours", 0) or 0)
+            if d > 0:
+                available_durations.add(round(d, 6))
+        except Exception:
+            continue
+
+    def _supports_duration(required: float) -> bool:
+        try:
+            r = float(required)
+        except Exception:
+            return False
+        if r <= 0:
+            return False
+        return any(_near(float(d), r) for d in available_durations)
+
+    def _split_3h_lecture_for_grid() -> list[float]:
+        """Return recommended split for a 3-hour lecture given the current grid and policy."""
+        can_split = bool(_supports_duration(1.5) and _supports_duration(1.5))
+        can_block = bool(_supports_duration(3.0))
+
+        if asp_3h_policy == "prefer_block":
+            if can_block:
+                return [3.0]
+            if can_split:
+                return [1.5, 1.5]
+        elif asp_3h_policy == "block":
+            if can_block:
+                return [3.0]
+            if can_split:
+                return [1.5, 1.5]
+        elif asp_3h_policy == "auto":
+            # Legacy behavior: prefer split
+            if can_split:
+                return [1.5, 1.5]
+            if can_block:
+                return [3.0]
+        else:  # split
+            if can_split:
+                return [1.5, 1.5]
+            if can_block:
+                return [3.0]
+        # Fallback: use legacy splitter.
+        return split_lecture_hours_to_slot_durations(3.0)
+
+    for idx_off, off in enumerate(offerings):
+        if (idx_off % 50) == 0 and _seconds_left() <= 0:
+            return _fail_timeout("during preprocessing (facts)")
         if not off.course:
             continue
 
         prof_key = int(off.professor_id) if off.professor_id is not None else (1_000_000 + int(off.offering_id))
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
+        # Align with LP solver behavior: if section_id is missing/blank, do NOT
+        # enforce section-based overlap/consecutive constraints.
         section_id = str(getattr(off, "section_id", "") or "").strip().upper()
-        if section_id not in section_to_key:
-            section_to_key[section_id] = next_section_key
-            next_section_key += 1
-        section_key = section_to_key[section_id]
+        if not section_id:
+            section_key = 0
+        else:
+            if section_id not in section_to_key:
+                section_to_key[section_id] = next_section_key
+                next_section_key += 1
+            section_key = section_to_key[section_id]
 
-        lecture_hours = int(getattr(off.course, "lecture_hours", 0) or 0)
+        try:
+            units = int(getattr(off.course, "units", 0) or 0)
+        except Exception:
+            units = 0
         lab_hours = int(getattr(off.course, "lab_hours", 0) or 0)
 
-        if lecture_hours > 0:
-            meeting_keys.append((off.offering_id, "lecture"))
-            facts.append(f"meeting({off.offering_id},lecture,{prof_key},{students},{section_key},0).")
+        if apply_sc4:
+            try:
+                yl = int(getattr(off.course, "year_level", 0) or 0)
+            except Exception:
+                yl = 0
+            if yl == 1:
+                facts.append(f"first_year({int(off.offering_id)}).")
 
-            if getattr(off, "locked_lecture_room_id", None):
-                facts.append(f"locked_room({off.offering_id},lecture,{int(off.locked_lecture_room_id)}).")
-            if getattr(off, "locked_lecture_timeslot_id", None):
-                facts.append(f"locked_ts({off.offering_id},lecture,{int(off.locked_lecture_timeslot_id)}).")
+        # Mark 5-unit offerings (lecture-only) so we can enforce the requested
+        # 1.5 + 1.5 + 2 day-pairing behavior in ASP.
+        # We align to the splitter's explicit 5h pattern.
+        is_five_unit = False
+        try:
+            if units == 5 and int(getattr(off.course, "lab_hours", 0) or 0) == 0:
+                is_five_unit = True
+        except Exception:
+            is_five_unit = False
+        if is_five_unit:
+            facts.append(f"five_unit({int(off.offering_id)}).")
+
+        # Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab.
+        # Represent the lecture as a single 3-hour block (consecutive double-slot).
+        if units == 4 and int(getattr(off.course, "lecture_hours", 0) or 0) == 3 and int(getattr(off.course, "lab_hours", 0) or 0) == 3:
+            lecture_parts = [2.0 * float(base_slot_hours)]
+            facts.append(f"four_unit({int(off.offering_id)}).")
+        else:
+            lecture_hours = _effective_lecture_hours(off.course)
+            if _near(float(lecture_hours), 3.0):
+                lecture_parts = _split_3h_lecture_for_grid()
+            else:
+                lecture_parts = split_lecture_hours_to_slot_durations(float(lecture_hours))
+        if lecture_parts:
+            for i, dur_h in enumerate(lecture_parts, start=1):
+                mtype = f"lecture_{i}" if len(lecture_parts) > 1 else "lecture"
+                lecture_type_labels.add(mtype)
+                meeting_keys.append((off.offering_id, mtype))
+                meeting_required_hours[(int(off.offering_id), str(mtype))] = float(dur_h)
+                facts.append(f"meeting({off.offering_id},{mtype},{prof_key},{students},{section_key},0).")
+
+                # Provide required duration in minutes for the ASP rules (Clingo integers only).
+                try:
+                    req_min = int(round(float(dur_h) * 60.0))
+                except Exception:
+                    req_min = int(round(float(base_slot_hours) * 60.0))
+                facts.append(f"lect_req({int(off.offering_id)},{mtype},{int(req_min)}).")
+
+                # Mark lecture block meetings (>= 2 base slots) so the ASP program can select
+                # a consecutive double-slot assignment (like labs).
+                try:
+                    if float(dur_h) >= (2.0 * float(base_slot_hours) - 1e-6):
+                        facts.append(f"lect_slots({int(off.offering_id)},{mtype},2).")
+                except Exception:
+                    pass
+
+                if getattr(off, "locked_lecture_room_id", None):
+                    facts.append(f"locked_room({off.offering_id},{mtype},{int(off.locked_lecture_room_id)}).")
+                if getattr(off, "locked_lecture_timeslot_id", None):
+                    facts.append(f"locked_ts({off.offering_id},{mtype},{int(off.locked_lecture_timeslot_id)}).")
 
         if lab_hours > 0:
             meeting_keys.append((off.offering_id, "lab"))
@@ -153,23 +462,54 @@ def run_asp_solver_from_db(
             if getattr(off, "locked_lab_timeslot_id", None):
                 facts.append(f"locked_ts({off.offering_id},lab,{int(off.locked_lab_timeslot_id)}).")
 
-        if lecture_hours == 0 and lab_hours == 0:
-            meeting_keys.append((off.offering_id, "lecture"))
-            facts.append(f"meeting({off.offering_id},lecture,{prof_key},{students},{section_key},0).")
+        if not lecture_parts and lab_hours == 0:
+            # Fallback: treat units as lecture-hours.
+            fallback_hours = float(getattr(off.course, "units", 1) or 1)
+            fallback_parts = split_lecture_hours_to_slot_durations(float(fallback_hours)) or [float(base_slot_hours)]
+            for i, dur_h in enumerate(fallback_parts, start=1):
+                mtype = f"lecture_{i}" if len(fallback_parts) > 1 else "lecture"
+                lecture_type_labels.add(mtype)
+                meeting_keys.append((off.offering_id, mtype))
+                meeting_required_hours[(int(off.offering_id), str(mtype))] = float(dur_h)
+                facts.append(f"meeting({off.offering_id},{mtype},{prof_key},{students},{section_key},0).")
 
-            if getattr(off, "locked_lecture_room_id", None):
-                facts.append(f"locked_room({off.offering_id},lecture,{int(off.locked_lecture_room_id)}).")
-            if getattr(off, "locked_lecture_timeslot_id", None):
-                facts.append(f"locked_ts({off.offering_id},lecture,{int(off.locked_lecture_timeslot_id)}).")
+                if getattr(off, "locked_lecture_room_id", None):
+                    facts.append(f"locked_room({off.offering_id},{mtype},{int(off.locked_lecture_room_id)}).")
+                if getattr(off, "locked_lecture_timeslot_id", None):
+                    facts.append(f"locked_ts({off.offering_id},{mtype},{int(off.locked_lecture_timeslot_id)}).")
 
-        for mtype in ("lecture", "lab"):
-            ts_rows = course_ts_map.get((off.course_id, mtype), [])
+        # Apply CourseTimeslot restrictions to ALL lecture instances.
+        lecture_labels_for_off = [m for (oid, m) in meeting_keys if int(oid) == int(off.offering_id) and _base_mtype(m) == "lecture"]
+        for mtype in ("lab", *lecture_labels_for_off):
+            base_m = _base_mtype(mtype)
+            ts_rows = course_ts_map.get((off.course_id, base_m), [])
             if not ts_rows:
                 continue
             required_ids = {r.timeslot_id for r in ts_rows if r.is_required}
             allowed_ids = required_ids if required_ids else {r.timeslot_id for r in ts_rows}
             for ts_id in allowed_ids:
                 facts.append(f"allowed_ts({off.offering_id},{mtype},{ts_id}).")
+
+        # Apply CourseRoom restrictions to ALL lecture instances.
+        for mtype in ("lab", *lecture_labels_for_off):
+            base_m = _base_mtype(mtype)
+            cr_key = (int(off.course_id), str(base_m))
+            cr_key_any = (int(off.course_id), "any")
+            allowed_rooms = None
+            preferred_rooms: set[int] = set()
+            if cr_key in course_room_map:
+                allowed_rooms = course_room_map[cr_key]
+                preferred_rooms = course_room_preferred.get(cr_key, set())
+            elif cr_key_any in course_room_map:
+                allowed_rooms = course_room_map[cr_key_any]
+                preferred_rooms = course_room_preferred.get(cr_key_any, set())
+
+            if allowed_rooms:
+                for rid in sorted(allowed_rooms):
+                    facts.append(f"allowed_room({int(off.offering_id)},{mtype},{int(rid)}).")
+            if preferred_rooms:
+                for rid in sorted(preferred_rooms):
+                    facts.append(f"room_pref({int(off.offering_id)},{mtype},{int(rid)}).")
 
     for room in rooms:
         has_cust = 1 if room.custodian_id else 0
@@ -186,6 +526,18 @@ def run_asp_solver_from_db(
         dur = int(round(float(ts.duration_hours) * 60))
         day = str(ts.day_of_week)
         facts.append(f'ts({ts.timeslot_id},"{day}",{st},{et},{dur}).')
+
+        if apply_sc4 and st >= int(sc4_cutoff_minutes):
+            facts.append(f"late_ts({int(ts.timeslot_id)}).")
+
+    # For Python-side candidate filtering (duration-aware), keep a quick lookup.
+    ts_duration_by_id: dict[int, float] = {}
+    for ts in timeslots:
+        try:
+            dur_h = getattr(ts, "duration_hours", None)
+            ts_duration_by_id[int(ts.timeslot_id)] = float(dur_h) if dur_h is not None else float(base_slot_hours)
+        except Exception:
+            ts_duration_by_id[int(ts.timeslot_id)] = float(base_slot_hours)
 
     for t1_id, t2_id in overlap_pairs:
         facts.append(f"overlap({t1_id},{t2_id}).")
@@ -208,6 +560,16 @@ def run_asp_solver_from_db(
         for ts_id in prefs:
             facts.append(f"pref({prof_id},{ts_id}).")
 
+    # Many timeslots share the same start_time (mixed durations), so a given t1 can have
+    # multiple valid adjacent successors. Keep all of them and filter by duration as needed.
+    adjacent_nexts: dict[int, list[int]] = {}
+    for a, b in adjacent_pairs:
+        adjacent_nexts.setdefault(int(a), []).append(int(b))
+    for a in list(adjacent_nexts.keys()):
+        adjacent_nexts[a] = sorted(set(adjacent_nexts[a]))
+    lect2_starts_by_off: dict[int, set[int]] = {}
+    lab2_starts_by_off: dict[int, set[int]] = {}
+
     if _abort_if_cancelled():
         return solver_run
 
@@ -215,7 +577,9 @@ def run_asp_solver_from_db(
     offering_by_id_pre: dict[int, models.CourseOffering] = {o.offering_id: o for o in offerings}
     zero_option_meetings: list[str] = []
 
-    for off_id, mtype in meeting_keys:
+    for idx_m, (off_id, mtype) in enumerate(meeting_keys):
+        if (idx_m % 50) == 0 and _seconds_left() <= 0:
+            return _fail_timeout("during preprocessing (candidate generation)")
         off = offering_by_id_pre.get(off_id)
         if not off or not off.course:
             continue
@@ -223,13 +587,31 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
-        ts_rows = course_ts_map.get((off.course_id, mtype), [])
+        # CourseTimeslot semantics:
+        # - is_required=1 -> hard restriction
+        # - is_required=0 -> soft preference only (do not restrict feasibility)
+        base_m = _base_mtype(mtype)
+        ts_rows = course_ts_map.get((off.course_id, base_m), [])
         if not ts_rows:
             allowed_ts_ids = set(all_ts_ids)
         else:
             required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
-            allowed_ids = {int(r.timeslot_id) for r in ts_rows}
-            allowed_ts_ids = required_ids if required_ids else allowed_ids
+            allowed_ts_ids = set(required_ids) if required_ids else set(all_ts_ids)
+
+            # Defensive: if required lecture timeslots exist but none match the lecture duration,
+            # treat them as preferences instead of hard restrictions.
+            if required_ids and base_m == "lecture":
+                req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), float(base_slot_hours)))
+                any_match = False
+                for _ts_id in required_ids:
+                    try:
+                        if abs(float(ts_duration_by_id.get(int(_ts_id), float(base_slot_hours))) - float(req_h)) <= 0.01:
+                            any_match = True
+                            break
+                    except Exception:
+                        continue
+                if not any_match:
+                    allowed_ts_ids = set(all_ts_ids)
 
         fixed_allowed = fixed_map.get(prof_id) if prof_id is not None else None
         if fixed_allowed:
@@ -249,6 +631,16 @@ def run_asp_solver_from_db(
         elif mtype == "lab":
             locked_room = getattr(off, "locked_lab_room_id", None)
 
+        # Course-room restrictions (meeting-type specific with 'any' fallback)
+        base_m = _base_mtype(mtype)
+        cr_key = (int(off.course_id), str(base_m))
+        cr_key_any = (int(off.course_id), "any")
+        allowed_rooms = None
+        if cr_key in course_room_map:
+            allowed_rooms = course_room_map[cr_key]
+        elif cr_key_any in course_room_map:
+            allowed_rooms = course_room_map[cr_key_any]
+
         candidate_rooms = []
         for r in rooms:
             if locked_room and r.room_id != int(locked_room):
@@ -257,12 +649,44 @@ def run_asp_solver_from_db(
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
+            if allowed_rooms is not None and int(r.room_id) not in allowed_rooms:
+                continue
             candidate_rooms.append(r)
 
         feasible_ts_ids = []
         for ts_id in allowed_ts_ids:
             if prof_id is not None and (prof_id, int(ts_id)) in forbidden_set:
                 continue
+            if base_m == "lecture":
+                req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), float(base_slot_hours)))
+                try:
+                    ts_dur = float(ts_duration_by_id.get(int(ts_id), float(base_slot_hours)))
+                    needs_double_lecture = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
+                    if needs_double_lecture:
+                        # Double-slot lecture blocks are represented as two adjacent base slots.
+                        if abs(ts_dur - float(base_slot_hours)) > 0.01:
+                            continue
+                        # Require at least one adjacent successor that is also a base-slot.
+                        ok_next = False
+                        for t2 in adjacent_nexts.get(int(ts_id), []):
+                            if int(t2) not in allowed_ts_ids:
+                                continue
+                            if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
+                                continue
+                            try:
+                                t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
+                            except Exception:
+                                t2_dur = float(base_slot_hours)
+                            if abs(t2_dur - float(base_slot_hours)) <= 0.01:
+                                ok_next = True
+                                break
+                        if not ok_next:
+                            continue
+                    else:
+                        if abs(ts_dur - float(req_h)) > 0.01:
+                            continue
+                except Exception:
+                    continue
             feasible_ts_ids.append(int(ts_id))
 
         if not candidate_rooms or not feasible_ts_ids:
@@ -310,13 +734,29 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
-        ts_rows = course_ts_map.get((off.course_id, mtype), [])
+        base_m = _base_mtype(mtype)
+        ts_rows = course_ts_map.get((off.course_id, base_m), [])
         if not ts_rows:
             allowed_ts_ids = set(all_ts_ids)
         else:
             required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
-            allowed_ids = {int(r.timeslot_id) for r in ts_rows}
-            allowed_ts_ids = required_ids if required_ids else allowed_ids
+            # CourseTimeslot semantics:
+            # - is_required=1 -> hard restriction
+            # - is_required=0 -> soft preference only (do not restrict feasibility)
+            allowed_ts_ids = set(required_ids) if required_ids else set(all_ts_ids)
+
+            if required_ids and base_m == "lecture":
+                req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), float(base_slot_hours)))
+                any_match = False
+                for _ts_id in required_ids:
+                    try:
+                        if abs(float(ts_duration_by_id.get(int(_ts_id), float(base_slot_hours))) - float(req_h)) <= 0.01:
+                            any_match = True
+                            break
+                    except Exception:
+                        continue
+                if not any_match:
+                    allowed_ts_ids = set(all_ts_ids)
 
         fixed_allowed = fixed_map.get(prof_id) if prof_id is not None else None
         if fixed_allowed:
@@ -331,16 +771,44 @@ def run_asp_solver_from_db(
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
 
         feasible_ts_ids: list[int] = []
+        needs_double_lecture = False
         for ts_id in allowed_ts_ids:
             if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
                 continue
+            if base_m == "lecture":
+                req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), float(base_slot_hours)))
+                needs_double_lecture = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
+                try:
+                    ts_dur = float(ts_duration_by_id.get(int(ts_id), float(base_slot_hours)))
+                    if needs_double_lecture:
+                        # Double-slot lecture blocks (e.g., 3h) are represented as two adjacent base slots.
+                        if abs(ts_dur - float(base_slot_hours)) > 0.01:
+                            continue
+                        # Require at least one adjacent successor that is also a base-slot.
+                        has_base_successor = False
+                        for t2 in adjacent_nexts.get(int(ts_id), []):
+                            try:
+                                t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
+                            except Exception:
+                                t2_dur = float(base_slot_hours)
+                            if abs(t2_dur - float(base_slot_hours)) <= 0.01:
+                                has_base_successor = True
+                                break
+                        if not has_base_successor:
+                            continue
+                    else:
+                        if abs(ts_dur - float(req_h)) > 0.01:
+                            continue
+                except Exception:
+                    continue
             feasible_ts_ids.append(int(ts_id))
         feasible_ts_set = set(feasible_ts_ids)
         for ts_id in feasible_ts_ids:
             facts.append(f"cand_time({off_id},{mtype},{int(ts_id)}).")
 
         # Precompute lecture pairing candidates (directional) to avoid grounding cand_time x cand_time.
-        if mtype == "lecture":
+        # Keep classic MW/TTh/FriSat pairing ONLY for the legacy single-slot lecture meeting.
+        if mtype == "lecture" and not needs_double_lecture:
             for ts_id in feasible_ts_ids:
                 ts = next((t for t in timeslots if int(t.timeslot_id) == int(ts_id)), None)
                 if not ts:
@@ -355,7 +823,25 @@ def run_asp_solver_from_db(
                 if int(partner_id) not in feasible_ts_set:
                     continue
                 patt = pair_pattern_by_start_day[start_day]
-                facts.append(f'cand_lect_pair({off_id},{int(ts_id)},{int(partner_id)},"{patt}").')
+                # cand_lect_pair/5 matches the ASP rules below.
+                facts.append(f'cand_lect_pair({off_id},{mtype},{int(ts_id)},{int(partner_id)},"{patt}").')
+
+        # Precompute consecutive-double lecture candidates for lecture blocks (e.g., 3h = 2x base-slot).
+        if mtype == "lecture" and needs_double_lecture:
+            for t1 in feasible_ts_ids:
+                for t2 in adjacent_nexts.get(int(t1), []):
+                    if int(t2) not in feasible_ts_set:
+                        continue
+                    if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
+                        continue
+                    try:
+                        t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
+                    except Exception:
+                        t2_dur = float(base_slot_hours)
+                    if abs(t2_dur - float(base_slot_hours)) > 0.01:
+                        continue
+                    facts.append(f"cand_lect2_time({off_id},{mtype},{int(t1)},{int(t2)}).")
+                    lect2_starts_by_off.setdefault(int(off_id), set()).add(int(t1))
 
         locked_room = None
         if mtype == "lecture":
@@ -363,12 +849,23 @@ def run_asp_solver_from_db(
         elif mtype == "lab":
             locked_room = getattr(off, "locked_lab_room_id", None)
 
+        base_m = _base_mtype(mtype)
+        cr_key = (int(off.course_id), str(base_m))
+        cr_key_any = (int(off.course_id), "any")
+        allowed_rooms = None
+        if cr_key in course_room_map:
+            allowed_rooms = course_room_map[cr_key]
+        elif cr_key_any in course_room_map:
+            allowed_rooms = course_room_map[cr_key_any]
+
         for r in rooms:
             if locked_room and int(r.room_id) != int(locked_room):
                 continue
             if mtype == "lab" and not bool(r.is_lab):
                 continue
             if students and int(r.capacity or 0) < students:
+                continue
+            if allowed_rooms is not None and int(r.room_id) not in allowed_rooms:
                 continue
             facts.append(f"cand_room({off_id},{mtype},{int(r.room_id)}).")
 
@@ -380,14 +877,60 @@ def run_asp_solver_from_db(
                 lab_hours = 0.0
             needs_two = bool(lab_hours >= (2.0 * float(base_slot_hours) - 1e-6))
             if needs_two:
-                adjacent_next: dict[int, int] = {int(a): int(b) for a, b in adjacent_pairs}
                 for t1 in feasible_ts_ids:
-                    t2 = adjacent_next.get(int(t1))
-                    if not t2:
-                        continue
-                    if int(t2) not in feasible_ts_set:
-                        continue
-                    facts.append(f"cand_lab2_time({off_id},{int(t1)},{int(t2)}).")
+                    for t2 in adjacent_nexts.get(int(t1), []):
+                        if int(t2) not in feasible_ts_set:
+                            continue
+                        try:
+                            t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
+                        except Exception:
+                            t2_dur = float(base_slot_hours)
+                        if abs(t2_dur - float(base_slot_hours)) > 0.01:
+                            continue
+                        facts.append(f"cand_lab2_time({off_id},{int(t1)},{int(t2)}).")
+                        lab2_starts_by_off.setdefault(int(off_id), set()).add(int(t1))
+
+    # For 4-unit offerings, precompute allowed lecture<->lab paired-day combinations for 3-hour blocks.
+    ts_by_id: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
+    for off in offerings:
+        if not off or not off.course:
+            continue
+        try:
+            units = int(getattr(off.course, "units", 0) or 0)
+        except Exception:
+            units = 0
+        if units != 4:
+            continue
+        if int(getattr(off.course, "lecture_hours", 0) or 0) != 3 or int(getattr(off.course, "lab_hours", 0) or 0) != 3:
+            continue
+
+        off_id = int(off.offering_id)
+        lect_starts = lect2_starts_by_off.get(off_id) or set()
+        lab_starts = lab2_starts_by_off.get(off_id) or set()
+        if not lect_starts or not lab_starts:
+            continue
+
+        for tl in lect_starts:
+            tsl = ts_by_id.get(int(tl))
+            if not tsl:
+                continue
+            start_day = str(tsl.day_of_week)
+            other_day = pair_start_to_other_day.get(start_day)
+            if not other_day:
+                continue
+            patt = pair_pattern_by_start_day.get(start_day)
+            if not patt:
+                continue
+
+            for tb in lab_starts:
+                tsb = ts_by_id.get(int(tb))
+                if not tsb:
+                    continue
+                if str(tsb.day_of_week) != str(other_day):
+                    continue
+                if tsb.start_time != tsl.start_time:
+                    continue
+                facts.append(f'cand_4u_pair({off_id},{int(tl)},{int(tb)},"{patt}").')
 
     # Basic program size stats for diagnostics (especially timeouts).
     cand_time_count = sum(1 for f in facts if f.startswith("cand_time("))
@@ -400,23 +943,104 @@ def run_asp_solver_from_db(
         f"cand_lab2_time={cand_lab2_count}, overlap_pairs={len(overlap_pairs)}, triplets={len(triplets)}"
     )
 
+    # Lecture day-pattern constraints (applies to offerings with multiple lecture meetings).
+    # - For 2 lecture meetings: enforce MW/TTh/FriSat and keep same (start,end) + room to match classic pairing.
+    # - For 3 lecture meetings: allow MTW (and a couple common alternatives), but do not require same time block.
+    lecture_count_by_off: dict[int, int] = {}
+    for oid, mt in meeting_keys:
+        if _base_mtype(mt) != "lecture":
+            continue
+        lecture_count_by_off[int(oid)] = lecture_count_by_off.get(int(oid), 0) + 1
+
+    pattern_facts: list[str] = []
+    for n in (2, 3):
+        patterns = lecture_day_patterns_for_count(n)
+        for pname, days in patterns.items():
+            p_sym = str(pname).lower()
+            pattern_facts.append(f"pattern({p_sym},{int(n)}).")
+            for d in sorted(days):
+                pattern_facts.append(f'pat_day({p_sym},"{d}").')
+
+    lect_count_facts: list[str] = []
+    for oid, cnt in sorted(lecture_count_by_off.items()):
+        if cnt in (2, 3):
+            lect_count_facts.append(f"lect_count({int(oid)},{int(cnt)}).")
+
     program = "\n".join(
         facts
+        + [f"lecture_type({mt})." for mt in sorted(lecture_type_labels)]
+        + pattern_facts
+        + lect_count_facts
         + [
-            "pair_possible(O) :- cand_lect_pair(O,_,_,_).",
+            # ------------------------------------------------------------
+            # 5-unit policy: 1.5 + 1.5 + 2 with day pairing
+            # - two 90-minute lecture meetings on paired days (MW or TTh)
+            # - one 120-minute lecture meeting on the remaining day (F or Sat)
+            # ------------------------------------------------------------
+            "is90(O,M) :- five_unit(O), lecture_type(M), meeting(O,M,_,_,_,_), lect_req(O,M,90).",
+            "is120(O,M) :- five_unit(O), lecture_type(M), meeting(O,M,_,_,_,_), lect_req(O,M,120).",
+            ":- five_unit(O), 2 != #count { M : is90(O,M) }.",
+            ":- five_unit(O), 1 != #count { M : is120(O,M) }.",
+
+            # For five_unit, only allow patterns that include a paired-day component.
+            ":- five_unit(O), use_pat(O,P), P != mwf, P != tthsat, P != wfs.",
+
+            # Paired 90-min meetings must be on the paired days.
+            ":- five_unit(O), use_pat(O,mwf), is90(O,M), lect_day(O,M,D), D != \"Monday\", D != \"Wednesday\".",
+            ":- five_unit(O), use_pat(O,tthsat), is90(O,M), lect_day(O,M,D), D != \"Tuesday\", D != \"Thursday\".",
+            ":- five_unit(O), use_pat(O,wfs), is90(O,M), lect_day(O,M,D), D != \"Wednesday\", D != \"Friday\".",
+
+            # The 120-min meeting must be on the remaining day.
+            ":- five_unit(O), use_pat(O,mwf), is120(O,M), lect_day(O,M,D), D != \"Friday\".",
+            ":- five_unit(O), use_pat(O,tthsat), is120(O,M), lect_day(O,M,D), D != \"Saturday\".",
+            ":- five_unit(O), use_pat(O,wfs), is120(O,M), lect_day(O,M,D), D != \"Saturday\".",
+
+            # The paired 90-min meetings share the same room and exact time block.
+            ":- five_unit(O), is90(O,M1), is90(O,M2), M1 < M2, assign(O,M1,_,R1), assign(O,M2,_,R2), R1 != R2.",
+            ":- five_unit(O), is90(O,M1), is90(O,M2), M1 < M2, assign(O,M1,T1,_), assign(O,M2,T2,_), ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
+            ":- five_unit(O), is90(O,M1), is90(O,M2), M1 < M2, assign(O,M1,T1,_), assign(O,M2,T2,_), ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2.",
+
+            "pair_possible(O,M) :- cand_lect_pair(O,M,_,_,_).",
             "1 { choose_room(O,M,R) : cand_room(O,M,R) } 1 :- meeting(O,M,_,_,_,_).",
-            "1 { choose_lect_single(O,T) : cand_time(O,lecture,T); choose_lect_pair(O,T1,T2,P) : cand_lect_pair(O,T1,T2,P) } 1 :- meeting(O,lecture,_,_,_,_).",
+            "has_allowed_room(O,M) :- allowed_room(O,M,_).",
+            ":- choose_room(O,M,R), has_allowed_room(O,M), not allowed_room(O,M,R).",
+            "has_room_pref(O,M) :- room_pref(O,M,_).",
+            "has_lect2_time(O,M) :- cand_lect2_time(O,M,_,_).",
+            "1 { choose_lect2_time(O,M,T1,T2) : cand_lect2_time(O,M,T1,T2) } 1 :- meeting(O,M,_,_,_,_), lecture_type(M), lect_slots(O,M,2), has_lect2_time(O,M).",
+            "1 { choose_lect_single(O,M,T) : cand_time(O,M,T); choose_lect_pair(O,M,T1,T2,P) : cand_lect_pair(O,M,T1,T2,P) } 1 :- meeting(O,M,_,_,_,_), lecture_type(M), not lect_slots(O,M,2).",
             "lab_slots(O,1) :- meeting(O,lab,_,_,_,_), not lab_slots(O,_).",
             "has_lab2_time(O) :- cand_lab2_time(O,_,_).",
             "1 { choose_lab2_time(O,T1,T2) : cand_lab2_time(O,T1,T2) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,2), has_lab2_time(O).",
             "1 { choose_lab_single(O,T) : cand_time(O,lab,T) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,2), not has_lab2_time(O).",
             "1 { choose_lab_single(O,T) : cand_time(O,lab,T) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,1).",
-            "assign(O,lecture,T,R) :- choose_room(O,lecture,R), choose_lect_single(O,T).",
-            "assign(O,lecture,T1,R) :- choose_room(O,lecture,R), choose_lect_pair(O,T1,T2,_).",
-            "assign(O,lecture,T2,R) :- choose_room(O,lecture,R), choose_lect_pair(O,T1,T2,_).",
+            "assign(O,M,T,R) :- lecture_type(M), choose_room(O,M,R), choose_lect_single(O,M,T).",
+            "assign(O,M,T1,R) :- lecture_type(M), choose_room(O,M,R), choose_lect_pair(O,M,T1,T2,_).",
+            "assign(O,M,T2,R) :- lecture_type(M), choose_room(O,M,R), choose_lect_pair(O,M,T1,T2,_).",
+            "assign(O,M,T1,R) :- lecture_type(M), choose_room(O,M,R), choose_lect2_time(O,M,T1,T2).",
+            "assign(O,M,T2,R) :- lecture_type(M), choose_room(O,M,R), choose_lect2_time(O,M,T1,T2).",
             "assign(O,lab,T,R) :- choose_room(O,lab,R), choose_lab_single(O,T).",
             "assign(O,lab,T1,R) :- choose_room(O,lab,R), choose_lab2_time(O,T1,T2).",
             "assign(O,lab,T2,R) :- choose_room(O,lab,R), choose_lab2_time(O,T1,T2).",
+
+            # ------------------------------------------------------------
+            # 4-unit policy: 3h lecture block + 3h lab block (paired days + same start time)
+            # ------------------------------------------------------------
+            ":- four_unit(O), meeting(O,lab,_,_,_,_), lab_slots(O,2), not choose_lab2_time(O,_,_).",
+            ":- four_unit(O), choose_lect2_time(O,_,TL,_), choose_lab2_time(O,TB,_), not cand_4u_pair(O,TL,TB,_).",
+
+            # ------------------------------------------------------------
+            # Lecture day patterns for split lectures
+            # ------------------------------------------------------------
+            "1 { use_pat(O,P) : pattern(P,N) } 1 :- lect_count(O,N).",
+            "lect_day(O,M,D) :- lecture_type(M), assign(O,M,T,_), ts(T,D,_,_,_).",
+            # Only allow lecture days that are in the chosen pattern.
+            ":- use_pat(O,P), lect_day(O,M,D), not pat_day(P,D).",
+            # Split lecture meetings must be on distinct days.
+            ":- use_pat(O,_), lect_day(O,M1,D), lect_day(O,M2,D), M1 != M2.",
+            # For 2-meeting split lectures, keep the classic behavior: same room and same time block.
+            ":- lect_count(O,2), assign(O,M1,_,R1), assign(O,M2,_,R2), lecture_type(M1), lecture_type(M2), M1 != M2, R1 != R2.",
+            ":- lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
+            ":- lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2.",
 
             # Conflicts: room/professor/section overlap constraints
             ":- assign(O1,M1,T,R), assign(O2,M2,T,R), O1 < O2.",
@@ -427,14 +1051,14 @@ def run_asp_solver_from_db(
             ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
             ":- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
             ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
-            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.",
-            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
-            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
-            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
+            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.",
+            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), S > 0, assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
+            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
+            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), S > 0, assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
 
             # HC7/HC8: no three consecutive classes (aggregate form to reduce grounding blow-up)
             "prof(P) :- meeting(_,_,P,_,_,_).",
-            "sect(S) :- meeting(_,_,_,_,S,_).",
+            "sect(S) :- meeting(_,_,_,_,S,_), S > 0.",
             ":- triple(T1,T2,T3), prof(P), 3 { assign(O,M,T1,_) : meeting(O,M,P,_,_,_); assign(O,M,T2,_) : meeting(O,M,P,_,_,_); assign(O,M,T3,_) : meeting(O,M,P,_,_,_) }.",
             ":- triple(T1,T2,T3), sect(S), 3 { assign(O,M,T1,_) : meeting(O,M,_,_,S,_); assign(O,M,T2,_) : meeting(O,M,_,_,S,_); assign(O,M,T3,_) : meeting(O,M,_,_,S,_) }.",
 
@@ -444,10 +1068,22 @@ def run_asp_solver_from_db(
 
             # Soft constraints
             ":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]",
+            ":~ choose_room(O,M,R), has_room_pref(O,M), not room_pref(O,M,R). [5@1,O,M,R]",
             "cust_bad(R,T) :- room(R,_,_,1,CS,CE), ts(T,_,ST,ET,_), ST < CS.",
             "cust_bad(R,T) :- room(R,_,_,1,CS,CE), ts(T,_,ST,ET,_), ET > CE.",
             ":~ assign(_,_,T,R), cust_bad(R,T). [10@1,R,T]",
-            ":~ choose_lect_single(O,_), pair_possible(O). [2@1,O]",
+            ":~ choose_lect_single(O,M,_), pair_possible(O,M). [2@1,O,M]",
+
+            # SC4: first-year late cutoff (>= cutoff time)
+            # Hard: forbid late timeslots for first-year offerings.
+            # Soft: penalize late timeslots for first-year offerings.
+            *(
+                [":- first_year(O), assign(O,_,T,_), late_ts(T)."]
+                if apply_sc4 and sc4_is_hard
+                else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@1,O,T]"]
+                      if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
+                      else [])
+            ),
             "#show assign/4.",
         ]
     )
@@ -460,20 +1096,30 @@ def run_asp_solver_from_db(
     if _abort_if_cancelled():
         return solver_run
 
+    if _seconds_left() <= 0:
+        return _fail_timeout("before invoking clingo")
+
     model_atoms: list[tuple[int, str, int, int]] = []
     clingo_stats_summary: str = ""
     clingo_result: str = ""
 
     try:
-        base_args = ["--warn=none", "--outf=2", "--opt-mode=opt", "--stats=2", f"--time-limit={int(time_limit_seconds)}", "-"]
+        remaining = _seconds_left()
+        if remaining <= 0:
+            return _fail_timeout("before invoking clingo")
+
+        # Give clingo the remaining wall-clock budget (rounded down) and keep a small grace
+        # in the subprocess timeout for JSON flushing.
+        clingo_limit = max(1, int(remaining))
+        base_args = ["--warn=none", "--outf=2", "--opt-mode=opt", "--stats=2", f"--time-limit={clingo_limit}", "-"]
         cmd = ([clingo_exe] + base_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + base_args)
         completed = _subprocess.run(
             cmd,
             input=program,
             text=True,
             capture_output=True,
-            # Give clingo a small grace period to emit JSON after hitting its own time limit.
-            timeout=float(time_limit_seconds) + 30.0,
+            # Small grace period to emit JSON after hitting its own time limit.
+            timeout=float(clingo_limit) + 5.0,
         )
     except _subprocess.TimeoutExpired:
         solver_run.status = "failed"
@@ -498,10 +1144,27 @@ def run_asp_solver_from_db(
     if len(stderr_preview) > 800:
         stderr_preview = stderr_preview[:800] + "..."
 
+    data_to_parse = None
+    nonzero_note = ""
+
     if completed.returncode not in (0, None):
-        # Best-effort: clingo sometimes emits JSON even with a non-zero code.
+        # Best-effort: clingo sometimes emits JSON even with a non-zero code (notably when
+        # interrupted by its own time-limit). If at least one model is present, we can still
+        # parse and validate it.
         try:
             data_nonzero = _json.loads(completed.stdout or "{}")
+
+            def _has_witness(d: object) -> bool:
+                if not isinstance(d, dict):
+                    return False
+                calls = d.get("Call")
+                if not isinstance(calls, list) or not calls:
+                    return False
+                first = calls[0]
+                if not isinstance(first, dict):
+                    return False
+                witnesses = first.get("Witnesses")
+                return isinstance(witnesses, list) and len(witnesses) > 0
 
             def _fmt_num(v: object) -> str:
                 try:
@@ -514,12 +1177,17 @@ def run_asp_solver_from_db(
             def _find_problem_stats(stats: object) -> dict:
                 if not isinstance(stats, dict):
                     return {}
+
                 direct = stats.get("Problem")
                 if isinstance(direct, dict):
                     return direct
+
                 for v in stats.values():
-                    if isinstance(v, dict) and any(k in v for k in ("Atoms", "Rules", "Bodies", "Variables", "Constraints")):
+                    if isinstance(v, dict) and any(
+                        k in v for k in ("Atoms", "Rules", "Bodies", "Variables", "Constraints")
+                    ):
                         return v
+
                 return {}
 
             if isinstance(data_nonzero, dict):
@@ -527,8 +1195,6 @@ def run_asp_solver_from_db(
                 time_obj = data_nonzero.get("Time") if isinstance(data_nonzero.get("Time"), dict) else {}
                 total = time_obj.get("Total")
                 solve = time_obj.get("Solve")
-                cpu = time_obj.get("CPU")
-                models_num = None
                 models_obj = data_nonzero.get("Models")
                 if isinstance(models_obj, dict):
                     models_num = models_obj.get("Number")
@@ -562,19 +1228,25 @@ def run_asp_solver_from_db(
 
                 if parts:
                     clingo_stats_summary = "clingo stats: " + "; ".join(parts)
+
+            if _has_witness(data_nonzero):
+                data_to_parse = data_nonzero
+                if stderr_preview and "INTERRUPTED" in stderr_preview.upper():
+                    nonzero_note = "clingo was interrupted (likely time-limit); using best model found"
         except Exception:
             pass
 
-        solver_run.status = "failed"
-        solver_run.error_message = (
-            f"ASP solver (clingo) exited with code {int(completed.returncode)}."
-            + (f"\nclingo stderr: {stderr_preview}" if stderr_preview else "")
-            + (f"\nclingo stdout: {stdout_preview}" if (stdout_preview and not stderr_preview) else "")
-            + (f"\n{clingo_stats_summary}" if clingo_stats_summary else "")
-        )
-        db.commit()
-        db.refresh(solver_run)
-        return solver_run
+        if data_to_parse is None:
+            solver_run.status = "failed"
+            solver_run.error_message = (
+                f"ASP solver (clingo) exited with code {int(completed.returncode)}."
+                + (f"\nclingo stderr: {stderr_preview}" if stderr_preview else "")
+                + (f"\nclingo stdout: {stdout_preview}" if (stdout_preview and not stderr_preview) else "")
+                + (f"\n{clingo_stats_summary}" if clingo_stats_summary else "")
+            )
+            db.commit()
+            db.refresh(solver_run)
+            return solver_run
 
     if not stdout_preview:
         solver_run.status = "failed"
@@ -588,7 +1260,7 @@ def run_asp_solver_from_db(
         return solver_run
 
     try:
-        data = _json.loads(completed.stdout or "{}")
+        data = data_to_parse if data_to_parse is not None else _json.loads(completed.stdout or "{}")
 
         def _fmt_num(v: object) -> str:
             try:
@@ -657,12 +1329,16 @@ def run_asp_solver_from_db(
 
         if witnesses and isinstance(witnesses[-1], dict):
             atoms = witnesses[-1].get("Value") or []
-            pat = _re.compile(r"^assign\((\d+),(lecture|lab),(\d+),(\d+)\)$")
+            # Parse all `assign/4` atoms, including split lecture meetings like `lecture_1`.
+            pat = _re.compile(r"^assign\((\d+),([A-Za-z0-9_]+),(\d+),(\d+)\)$")
             for a in atoms:
                 m = pat.match(str(a))
                 if not m:
                     continue
-                model_atoms.append((int(m.group(1)), str(m.group(2)), int(m.group(3)), int(m.group(4))))
+                mtype = str(m.group(2))
+                if _base_mtype(mtype) not in ("lecture", "lab"):
+                    continue
+                model_atoms.append((int(m.group(1)), mtype, int(m.group(3)), int(m.group(4))))
     except Exception as e:
         stderr_preview = (completed.stderr or "").strip()
         if len(stderr_preview) > 500:
@@ -693,6 +1369,20 @@ def run_asp_solver_from_db(
                 required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
                 allowed_ids = {int(r.timeslot_id) for r in ts_rows}
                 allowed_ts_ids = required_ids if required_ids else allowed_ids
+
+                base_m = _base_mtype(mtype)
+                if required_ids and base_m == "lecture":
+                    req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), float(base_slot_hours)))
+                    any_match = False
+                    for _ts_id in required_ids:
+                        try:
+                            if abs(float(ts_duration_by_id.get(int(_ts_id), float(base_slot_hours))) - float(req_h)) <= 0.01:
+                                any_match = True
+                                break
+                        except Exception:
+                            continue
+                    if not any_match:
+                        allowed_ts_ids = {t.timeslot_id for t in timeslots}
 
             fixed_allowed = fixed_map.get(prof_id) if prof_id is not None else None
             if fixed_allowed:
@@ -908,6 +1598,7 @@ def run_asp_solver_from_db(
 
     timeslot_by_id = {ts.timeslot_id: ts for ts in timeslots}
     room_by_id = {r.room_id: r for r in rooms}
+    offering_by_id = {o.offering_id: o for o in offerings}
 
     created: list[models.GeneratedSchedule] = []
 
@@ -926,7 +1617,7 @@ def run_asp_solver_from_db(
         frozenset(["Friday", "Saturday"]): "FriSat",
     }
 
-    base_slot_hours = float(getattr(timeslots[0], "duration_hours", 0) or 1.5) if timeslots else 1.5
+    base_slot_hours = _compute_base_slot_hours()
     lab_slots_by_offering_id: dict[int, int] = {}
     for off in offerings:
         try:
@@ -937,8 +1628,19 @@ def run_asp_solver_from_db(
             continue
         lab_slots_by_offering_id[int(off.offering_id)] = 2 if lh >= (2.0 * float(base_slot_hours) - 1e-6) else 1
 
+    lect2_by_offering_mtype: dict[tuple[int, str], bool] = {}
+    for (oid, mt), dur_h in meeting_required_hours.items():
+        try:
+            if _base_mtype(str(mt)) != "lecture":
+                continue
+            if float(dur_h) >= (2.0 * float(base_slot_hours) - 1e-6):
+                lect2_by_offering_mtype[(int(oid), str(mt))] = True
+        except Exception:
+            continue
+
     grouped: dict[tuple[int, str, int, dt_time, dt_time], list[tuple[int, models.Timeslot]]] = {}
     grouped_lab2: dict[tuple[int, int, str], list[tuple[int, models.Timeslot]]] = {}
+    grouped_lect2: dict[tuple[int, str, int, str], list[tuple[int, models.Timeslot]]] = {}
     for off_id, mtype, ts_id, room_id in model_atoms:
         ts = timeslot_by_id.get(ts_id)
         room = room_by_id.get(room_id)
@@ -947,6 +1649,9 @@ def run_asp_solver_from_db(
         if str(mtype) == "lab" and int(lab_slots_by_offering_id.get(int(off_id), 1)) == 2:
             key2 = (int(off_id), int(room_id), str(ts.day_of_week))
             grouped_lab2.setdefault(key2, []).append((int(ts_id), ts))
+        elif _base_mtype(str(mtype)) == "lecture" and lect2_by_offering_mtype.get((int(off_id), str(mtype)), False):
+            key3 = (int(off_id), str(mtype), int(room_id), str(ts.day_of_week))
+            grouped_lect2.setdefault(key3, []).append((int(ts_id), ts))
         else:
             key = (int(off_id), str(mtype), int(room_id), ts.start_time, ts.end_time)
             grouped.setdefault(key, []).append((int(ts_id), ts))
@@ -955,20 +1660,27 @@ def run_asp_solver_from_db(
         entries_sorted = sorted(entries, key=lambda it: day_order.get(str(it[1].day_of_week), 999))
         days = [str(ts.day_of_week) for _, ts in entries_sorted]
         pattern = None
-        if str(mtype) == "lecture" and len(entries_sorted) == 2:
+        mtype_str = str(mtype)
+        base_type = _base_mtype(mtype_str)
+        inst = _lecture_instance(mtype_str) if base_type == "lecture" else 1
+        if base_type == "lecture" and mtype_str == "lecture" and len(entries_sorted) == 2:
             pattern = pair_pattern_by_days.get(frozenset(days))
+
+        off_obj = offering_by_id.get(off_id)
+        snapshot = get_offering_snapshot(off_obj)
 
         for idx, (ts_id, ts) in enumerate(entries_sorted, start=1):
             sched = models.GeneratedSchedule(
                 offering_id=off_id,
+                **snapshot,
                 room_id=room_id,
                 day_of_week=ts.day_of_week,
                 start_time=st,
                 end_time=et,
                 timeslot_id=ts_id,
-                meeting_type=mtype,
+                meeting_type=base_type,
                 meeting_pattern=pattern,
-                meeting_instance=(idx if (pattern and len(entries_sorted) > 1) else 1),
+                meeting_instance=(idx if (pattern and mtype_str == "lecture" and len(entries_sorted) > 1) else int(inst)),
                 schedule_source="automated",
                 solver_run_id=solver_run.solver_run_id,
             )
@@ -977,10 +1689,14 @@ def run_asp_solver_from_db(
 
     for (off_id, room_id, day), entries in grouped_lab2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
+        off_obj = offering_by_id.get(off_id)
+        snapshot = get_offering_snapshot(off_obj)
+        
         if len(entries_sorted) < 2:
             for ts_id, ts in entries_sorted:
                 sched = models.GeneratedSchedule(
                     offering_id=off_id,
+                    **snapshot,
                     room_id=room_id,
                     day_of_week=ts.day_of_week,
                     start_time=ts.start_time,
@@ -1000,12 +1716,58 @@ def run_asp_solver_from_db(
         ts2_id, ts2 = entries_sorted[-1]
         sched = models.GeneratedSchedule(
             offering_id=off_id,
+            **snapshot,
             room_id=room_id,
             day_of_week=ts1.day_of_week,
             start_time=ts1.start_time,
             end_time=ts2.end_time,
             timeslot_id=int(ts1_id),
             meeting_type="lab",
+            meeting_pattern=None,
+            meeting_instance=1,
+            schedule_source="automated",
+            solver_run_id=solver_run.solver_run_id,
+        )
+        db.add(sched)
+        created.append(sched)
+
+    for (off_id, mtype, room_id, day), entries in grouped_lect2.items():
+        entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
+        off_obj = offering_by_id.get(off_id)
+        snapshot = get_offering_snapshot(off_obj)
+
+        if len(entries_sorted) < 2:
+            # Should not happen for a real double-slot lecture, but keep a safe fallback.
+            for ts_id, ts in entries_sorted:
+                sched = models.GeneratedSchedule(
+                    offering_id=off_id,
+                    **snapshot,
+                    room_id=room_id,
+                    day_of_week=ts.day_of_week,
+                    start_time=ts.start_time,
+                    end_time=ts.end_time,
+                    timeslot_id=ts_id,
+                    meeting_type="lecture",
+                    meeting_pattern=None,
+                    meeting_instance=1,
+                    schedule_source="automated",
+                    solver_run_id=solver_run.solver_run_id,
+                )
+                db.add(sched)
+                created.append(sched)
+            continue
+
+        ts1_id, ts1 = entries_sorted[0]
+        ts2_id, ts2 = entries_sorted[-1]
+        sched = models.GeneratedSchedule(
+            offering_id=off_id,
+            **snapshot,
+            room_id=room_id,
+            day_of_week=ts1.day_of_week,
+            start_time=ts1.start_time,
+            end_time=ts2.end_time,
+            timeslot_id=int(ts1_id),
+            meeting_type="lecture",
             meeting_pattern=None,
             meeting_instance=1,
             schedule_source="automated",

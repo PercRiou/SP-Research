@@ -543,7 +543,8 @@ def trigger_solver_run(
     academic_year: int, 
     semester: int, 
     solver_type: str = "lp",
-    time_limit_seconds: int = Query(1200, ge=5, le=7200),
+    # Default to 10 minutes; allow callers to increase up to the max.
+    time_limit_seconds: int = Query(600, ge=5, le=7200),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ):
@@ -600,8 +601,9 @@ def trigger_solver_run(
     db.commit()
 
     def _run_in_background(run_id: int, year: int, sem: int, stype: str) -> None:
-        bg_db = SessionLocal()
+        bg_db = None
         try:
+            bg_db = SessionLocal()
             run = bg_db.query(models.SolverRun).filter(models.SolverRun.solver_run_id == run_id).first()
             if not run:
                 return
@@ -612,13 +614,148 @@ def trigger_solver_run(
 
             # Reuse existing DB-driven solvers.
             if stype == "lp":
-                _run_lp_solver_from_db(
-                    bg_db,
-                    academic_year=year,
-                    semester=sem,
-                    solver_run=run,
-                    time_limit_seconds=int(time_limit_seconds),
+                from app.solvers.shared import _summarize_hard_violations_for_run
+
+                def _hard_summary() -> str:
+                    try:
+                        return _summarize_hard_violations_for_run(bg_db, int(run_id))
+                    except Exception:
+                        return ""
+
+                # IMPORTANT: run LP in a separate process so we can enforce a hard wall-clock timeout.
+                # LP model construction can be heavy and (in some environments) CBC/PuLP subprocesses
+                # can outlive the intended timeLimit. A subprocess gives us a reliable kill switch.
+                import subprocess
+
+                limit_s = int(time_limit_seconds)
+                cmd = [
+                    sys.executable,
+                    "-m",
+                    "app.solvers.lp_worker",
+                    str(run_id),
+                    str(year),
+                    str(sem),
+                    str(limit_s),
+                ]
+
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(Path(__file__).resolve().parents[2]),
+                    env=os.environ.copy(),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
                 )
+                try:
+                    # Cushion for Python startup/DB connection/model export and (critically)
+                    # post-solve DB persistence/validation. HiGHS timeLimit is best-effort;
+                    # we still enforce a hard wall-clock kill to prevent stuck runs.
+                    #
+                    # Default cushion is intentionally generous so a solver that stops close
+                    # to timeLimit still has time to write schedules + violations.
+                    try:
+                        raw = (os.getenv("LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS", "") or "").strip()
+                        cushion = float(raw) if raw else None
+                    except Exception:
+                        cushion = None
+                    if cushion is None:
+                        cushion = max(30.0, min(120.0, float(limit_s) * 0.20))
+
+                    out, err = proc.communicate(timeout=float(limit_s) + float(cushion))
+                except subprocess.TimeoutExpired:
+                    try:
+                        proc.kill()
+                    finally:
+                        try:
+                            out, err = proc.communicate(timeout=5.0)
+                        except Exception:
+                            out, err = "", ""
+
+                    # Mark as failed if it's still running.
+                    try:
+                        bg_db.refresh(run)
+                        if run.status == "running":
+                            run.status = "failed"
+                            # Include stage timings and model size from stderr if available
+                            stage_info = ""
+                            if err:
+                                info_lines = [
+                                    l
+                                    for l in (err or "").split("\n")
+                                    if l.strip().startswith("[LP stage]")
+                                    or l.strip().startswith("[LP model]")
+                                    or l.strip().startswith("[LP solver]")
+                                ]
+                                if info_lines:
+                                    stage_info = "\n" + "\n".join(info_lines[-12:])
+                            run.error_message = (
+                                f"LP solver hard timeout exceeded ({limit_s}s). "
+                                f"(worker killed after ~{int(limit_s + float(cushion))}s wall-clock)"
+                                f".{stage_info}"
+                                + ("\n" + _hard_summary() if _hard_summary() else "")
+                            )
+                            bg_db.commit()
+                    except Exception:
+                        pass
+                    return
+
+                if proc.returncode != 0:
+                    # Worker failed/crashed. Mark run as failed unless worker already did.
+                    try:
+                        # IMPORTANT: end any long-lived transaction snapshot (MySQL default
+                        # isolation is REPEATABLE READ). Without a rollback here, this
+                        # session may not see the worker's committed status update.
+                        try:
+                            bg_db.rollback()
+                        except Exception:
+                            pass
+                        bg_db.refresh(run)
+                        if run.status == "running":
+                            run.status = "failed"
+                            msg = (err or out or "").strip()
+                            summary = _hard_summary()
+                            run.error_message = (
+                                (msg[:4000] if msg else "LP solver worker failed")
+                                + ("\n" + summary if summary else "")
+                            )
+                            bg_db.commit()
+                    except Exception:
+                        pass
+                    return
+
+                # Worker exited successfully. Ensure it finalized the run status.
+                # (If the API server restarts mid-run, BackgroundTasks are not durable and
+                # the run can otherwise remain stuck in 'running'.)
+                try:
+                    # See note above: avoid stale transaction snapshot.
+                    try:
+                        bg_db.rollback()
+                    except Exception:
+                        pass
+                    bg_db.refresh(run)
+                    if run.status == "running":
+                        stage_info = ""
+                        if err:
+                            info_lines = [
+                                l
+                                for l in (err or "").split("\n")
+                                if l.strip().startswith("[LP stage]")
+                                or l.strip().startswith("[LP model]")
+                                or l.strip().startswith("[LP solver]")
+                            ]
+                            if info_lines:
+                                stage_info = "\n" + "\n".join(info_lines[-12:])
+
+                        run.status = "failed"
+                        run.error_message = (
+                            "LP worker exited without finalizing the run status (still 'running'). "
+                            "This typically indicates the backend process was restarted or the worker crashed after returning."
+                            + stage_info
+                            + ("\n" + _hard_summary() if _hard_summary() else "")
+                        )
+                        bg_db.commit()
+                except Exception:
+                    pass
             else:
                 _run_asp_solver_from_db(
                     bg_db,
@@ -628,17 +765,22 @@ def trigger_solver_run(
                     time_limit_seconds=int(time_limit_seconds),
                 )
         except Exception as e:
+            # Best-effort: mark run as failed. If DB session creation failed, we may not
+            # be able to update the record, but we should not silently swallow.
             try:
+                if bg_db is None:
+                    bg_db = SessionLocal()
                 run = bg_db.query(models.SolverRun).filter(models.SolverRun.solver_run_id == run_id).first()
                 if run and run.status == "running":
                     run.status = "failed"
-                    run.error_message = f"Solver execution crashed: {e}"
+                    run.error_message = f"Solver execution crashed: {type(e).__name__}: {e}" if str(e) else f"Solver execution crashed: {type(e).__name__}"
                     bg_db.commit()
             except Exception:
                 pass
         finally:
             try:
-                bg_db.close()
+                if bg_db is not None:
+                    bg_db.close()
             except Exception:
                 pass
 
@@ -896,6 +1038,11 @@ def trigger_solver_run(
                                             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
                                         if not rule:
                                             rule = db.query(models.ViolationRule).filter(models.ViolationRule.constraint_type == 'hard').first()
+                                        try:
+                                            if rule is not None and hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                                                continue
+                                        except Exception:
+                                            pass
                                         if rule:
                                             sv = models.ScheduleViolation(schedule_id=schedule.schedule_id, rule_id=rule.rule_id, violation_details=message)
                                             db.add(sv)
@@ -910,6 +1057,11 @@ def trigger_solver_run(
                                             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
                                         if not rule:
                                             rule = db.query(models.ViolationRule).filter(models.ViolationRule.constraint_type == 'soft').first()
+                                        try:
+                                            if rule is not None and hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                                                continue
+                                        except Exception:
+                                            pass
                                         if rule:
                                             sv = models.ScheduleViolation(schedule_id=schedule.schedule_id, rule_id=rule.rule_id, violation_details=message)
                                             db.add(sv)
@@ -1023,6 +1175,11 @@ def trigger_solver_run(
                                                 rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
                                             if not rule:
                                                 rule = db.query(models.ViolationRule).filter(models.ViolationRule.constraint_type == 'hard').first()
+                                            try:
+                                                if rule is not None and hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                                                    continue
+                                            except Exception:
+                                                pass
                                             if rule:
                                                 sv = models.ScheduleViolation(schedule_id=schedule.schedule_id, rule_id=rule.rule_id, violation_details=message)
                                                 db.add(sv)
@@ -1036,6 +1193,11 @@ def trigger_solver_run(
                                                 rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
                                             if not rule:
                                                 rule = db.query(models.ViolationRule).filter(models.ViolationRule.constraint_type == 'soft').first()
+                                            try:
+                                                if rule is not None and hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                                                    continue
+                                            except Exception:
+                                                pass
                                             if rule:
                                                 sv = models.ScheduleViolation(schedule_id=schedule.schedule_id, rule_id=rule.rule_id, violation_details=message)
                                                 db.add(sv)
@@ -1317,6 +1479,11 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     summary: dict = {}
 
     for v, rule, schedule in violations:
+        try:
+            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                continue
+        except Exception:
+            pass
         offering = schedule.offering
         course_code = offering.course.course_code if offering and offering.course else "Unknown"
 
@@ -1345,6 +1512,109 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 "count": 0,
             }
         summary[key]["count"] += 1
+
+    # ------------------------------------------------------------------
+    # Synthetic SC4: discourage/forbid first-year late classes
+    # This preference/constraint may be implemented inside the solver objective
+    # (LP) or inside the ASP program (soft or hard), and therefore may not be
+    # stored as ViolationRule/ScheduleViolation rows. We expose it here so the
+    # violations modal can display it alongside other constraints.
+    # ------------------------------------------------------------------
+    try:
+        solver_type = str(getattr(run, "solver_type", "") or "").strip().lower()
+    except Exception:
+        solver_type = ""
+
+    if solver_type in {"lp", "asp"}:
+        try:
+            raw_cutoff = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
+            hh, mm = raw_cutoff.split(":", 1)
+            cutoff = dt_time(int(hh), int(mm))
+        except Exception:
+            cutoff = dt_time(18, 0)
+
+        # Prefer using the configured ViolationRule for display (SC4), falling back to env defaults (LP).
+        sc4_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
+
+        try:
+            if sc4_rule is not None and hasattr(sc4_rule, "enabled") and bool(getattr(sc4_rule, "enabled")) is False:
+                sc4_rule = None
+        except Exception:
+            pass
+
+        try:
+            penalty_points = int(getattr(sc4_rule, "penalty_points", None) or 0)
+        except Exception:
+            penalty_points = 0
+        if penalty_points <= 0 and solver_type == "lp":
+            try:
+                penalty_points = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
+            except Exception:
+                penalty_points = 50
+
+        # For ASP, SC4 is driven by the ViolationRule. If it is soft but has no penalty,
+        # use a sensible default so the UI can still show it.
+        try:
+            sc4_type_for_gate = str(getattr(sc4_rule, "constraint_type", "soft") or "soft").strip().lower() if sc4_rule is not None else "soft"
+        except Exception:
+            sc4_type_for_gate = "soft"
+        if solver_type == "asp" and sc4_type_for_gate == "soft" and int(penalty_points) <= 0:
+            penalty_points = 50
+
+        if (sc4_type_for_gate == "hard") or (int(penalty_points) > 0):
+            synthetic_code = "SC4"
+            try:
+                synthetic_name = str(getattr(sc4_rule, "rule_name", "") or "").strip() or f"Avoid 1st-year classes at/after {cutoff.strftime('%H:%M')}"
+            except Exception:
+                synthetic_name = f"Avoid 1st-year classes at/after {cutoff.strftime('%H:%M')}"
+
+            try:
+                synthetic_type = str(getattr(sc4_rule, "constraint_type", "soft") or "soft") if sc4_rule is not None else "soft"
+            except Exception:
+                synthetic_type = "soft"
+            fy_late_count = 0
+
+            for s in schedules:
+                off = getattr(s, "offering", None)
+                course = getattr(off, "course", None) if off is not None else None
+                try:
+                    yl = int(getattr(course, "year_level", 0) or 0) if course is not None else 0
+                except Exception:
+                    yl = 0
+
+                st = getattr(s, "start_time", None)
+                if yl != 1 or st is None:
+                    continue
+                try:
+                    if st < cutoff:
+                        continue
+                except Exception:
+                    continue
+
+                fy_late_count += 1
+                course_code = getattr(course, "course_code", None) or "Unknown"
+                violation_list.append({
+                    "violation_id": None,
+                    "schedule_id": s.schedule_id,
+                    "rule_code": synthetic_code,
+                    "rule_name": synthetic_name,
+                    "constraint_type": synthetic_type,
+                    "penalty_points": int(penalty_points),
+                    "violation_details": f"First-year scheduled at/after {cutoff.strftime('%H:%M')}.",
+                    "course_code": course_code,
+                    "day_of_week": s.day_of_week,
+                    "start_time": str(s.start_time) if s.start_time else None,
+                    "end_time": str(s.end_time) if s.end_time else None,
+                })
+
+            if fy_late_count > 0:
+                summary[synthetic_code] = {
+                    "rule_code": synthetic_code,
+                    "rule_name": synthetic_name,
+                    "constraint_type": synthetic_type,
+                    "penalty_points": int(penalty_points),
+                    "count": int(fy_late_count),
+                }
 
     return {
         "solver_run_id": solver_run_id,
