@@ -64,7 +64,7 @@ export interface RoomDepartment {
 
 export interface Timeslot {
   id: number
-  day_of_week: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday'
+  day_of_week: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday'
   start_time: string
   end_time: string
   duration_hours: number
