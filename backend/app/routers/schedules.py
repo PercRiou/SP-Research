@@ -4,7 +4,7 @@ Schedule Viewing and Query API endpoints
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import and_
+from sqlalchemy import and_, or_
 from typing import List, Optional
 
 from io import BytesIO
@@ -188,15 +188,30 @@ def export_schedules_excel(
         course = getattr(off, "course", None) if off else None
         room = getattr(s, "room", None)
 
+        course_code = (getattr(s, "course_code_snapshot", None) or "")
+        course_name = (getattr(s, "course_name_snapshot", None) or "")
+        section_id = (getattr(s, "section_id_snapshot", None) or "")
+        professor_name = (getattr(s, "professor_name_snapshot", None) or "")
+
+        # Fallback to live offering/course if snapshot is missing
+        if not course_code and course is not None:
+            course_code = (getattr(course, "course_code", "") or "")
+        if not course_name and course is not None:
+            course_name = (getattr(course, "course_name", "") or "")
+        if not section_id and off is not None:
+            section_id = (getattr(off, "section_id", "") or "")
+        if not professor_name and off is not None:
+            professor_name = _fmt_professor(off)
+
         ws.append(
             [
                 int(s.schedule_id),
                 int(s.solver_run_id) if s.solver_run_id is not None else "",
                 str(s.schedule_source),
-                (getattr(course, "course_code", "") or "") if course else "",
-                (getattr(course, "course_name", "") or "") if course else "",
-                (getattr(off, "section_id", "") or "") if off else "",
-                _fmt_professor(off) if off else "",
+                course_code,
+                course_name,
+                section_id,
+                professor_name,
                 (getattr(room, "room_code", "") or "") if room else "",
                 str(s.day_of_week),
                 _fmt_time(s.start_time),
@@ -258,10 +273,32 @@ def export_instructor_schedule_excel(
             detail=f"Professor with id {professor_id} not found",
         )
 
-    query = (
-        db.query(models.GeneratedSchedule)
-        .join(models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id)
-        .filter(models.CourseOffering.professor_id == professor_id)
+    # Some instructors may be duplicated across departments (e.g., ECE and CPE) as separate
+    # Professor rows. Treat same employee_id as the same instructor for export.
+    prof_ids = [professor_id]
+    emp_id = (getattr(professor, "employee_id", None) or "").strip()
+    if emp_id:
+        prof_ids = [
+            int(pid)
+            for (pid,) in db.query(models.Professor.professor_id)
+            .filter(models.Professor.employee_id == emp_id)
+            .all()
+        ] or [professor_id]
+
+    # Snapshot-aware selection:
+    # - Prefer professor_id_snapshot (historical truth)
+    # - Fallback to current offering professor_id only when snapshot is missing
+    query = db.query(models.GeneratedSchedule).outerjoin(
+        models.CourseOffering,
+        models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id,
+    ).filter(
+        or_(
+            models.GeneratedSchedule.professor_id_snapshot.in_(prof_ids),
+            and_(
+                models.GeneratedSchedule.professor_id_snapshot.is_(None),
+                models.CourseOffering.professor_id.in_(prof_ids),
+            ),
+        )
     )
 
     if schedule_source:
@@ -270,10 +307,12 @@ def export_instructor_schedule_excel(
     if solver_run_id is not None:
         query = query.filter(models.GeneratedSchedule.solver_run_id == solver_run_id)
 
-    if academic_year is not None:
-        query = query.filter(models.CourseOffering.academic_year == academic_year)
-    if semester is not None:
-        query = query.filter(models.CourseOffering.semester == semester)
+    if academic_year is not None or semester is not None:
+        # Term filtering still comes from the offering record.
+        if academic_year is not None:
+            query = query.filter(models.CourseOffering.academic_year == academic_year)
+        if semester is not None:
+            query = query.filter(models.CourseOffering.semester == semester)
 
     schedules = query.all()
 
@@ -352,24 +391,39 @@ def export_instructor_schedule_excel(
     )
 
     teacher_name = _fmt_professor(professor)
-    for s in schedules_sorted:
+    for idx, s in enumerate(schedules_sorted):
         off = getattr(s, "offering", None)
         course = getattr(off, "course", None) if off else None
         room = getattr(s, "room", None)
 
+        section_id = (getattr(s, "section_id_snapshot", None) or "")
+        course_name = (getattr(s, "course_name_snapshot", None) or "")
+        course_code = (getattr(s, "course_code_snapshot", None) or "")
+        row_teacher = (getattr(s, "professor_name_snapshot", None) or "")
+
+        # Fallbacks
+        if not section_id and off is not None:
+            section_id = (getattr(off, "section_id", "") or "")
+        if not course_name and course is not None:
+            course_name = (getattr(course, "course_name", "") or "")
+        if not course_code and course is not None:
+            course_code = (getattr(course, "course_code", "") or "")
+        if not row_teacher:
+            row_teacher = teacher_name
+
         ws.append(
             [
-                (getattr(off, "section_id", "") or "") if off else "",
-                (getattr(course, "course_name", "") or "") if course else "",
-                int(getattr(course, "units", 0) or 0) if course else "",
+                section_id,
+                course_name,
+                int(getattr(course, "pay_units", None) or getattr(course, "units", 0) or 0) if course else "",
                 int(getattr(course, "lecture_hours", 0) or 0) if course else "",
                 int(getattr(course, "lab_hours", 0) or 0) if course else "",
                 str(s.day_of_week),
                 _fmt_time(s.start_time),
                 _fmt_time(s.end_time),
                 (getattr(room, "room_code", "") or "") if room else "",
-                teacher_name,
-                (getattr(course, "course_code", "") or "") if course else "",
+                row_teacher if idx == 0 else "",
+                course_code,
                 str(s.meeting_type),
                 _maxslot_hours(s),
             ]
@@ -450,9 +504,21 @@ def get_professor_schedule(
     db: Session = Depends(get_db)
 ):
     """Get schedule for a professor"""
-    query = db.query(models.GeneratedSchedule).join(
-        models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id
-    ).filter(models.CourseOffering.professor_id == professor_id)
+    # Snapshot-aware selection:
+    # - Prefer professor_id_snapshot (historical truth)
+    # - Fallback to current offering professor_id only when snapshot is missing
+    query = db.query(models.GeneratedSchedule).outerjoin(
+        models.CourseOffering,
+        models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id,
+    ).filter(
+        or_(
+            models.GeneratedSchedule.professor_id_snapshot == professor_id,
+            and_(
+                models.GeneratedSchedule.professor_id_snapshot.is_(None),
+                models.CourseOffering.professor_id == professor_id,
+            ),
+        )
+    )
     
     if academic_year is not None:
         query = query.filter(models.CourseOffering.academic_year == academic_year)

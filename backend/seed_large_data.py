@@ -161,7 +161,36 @@ def seed_large_data():
             ("Friday", time(13, 15), time(14, 45), 1.5),
             ("Friday", time(15, 0), time(16, 30), 1.5),
             ("Friday", time(16, 45), time(18, 15), 1.5),
+
+            ("Saturday", time(8, 0), time(9, 30), 1.5),
+            ("Saturday", time(9, 45), time(11, 15), 1.5),
+            ("Saturday", time(11, 30), time(13, 0), 1.5),
+            ("Saturday", time(13, 15), time(14, 45), 1.5),
+            ("Saturday", time(15, 0), time(16, 30), 1.5),
+            ("Saturday", time(16, 45), time(18, 15), 1.5),
         ]
+
+        # Also seed mixed-duration slots aligned to the same start times.
+        # This enables duration-aware lecture decomposition (1h / 1.5h / 2h).
+        def _add_minutes(start: time, minutes: int) -> time | None:
+            total = int(start.hour) * 60 + int(start.minute) + int(minutes)
+            if total >= 24 * 60:
+                return None
+            return time(total // 60, total % 60)
+
+        extra: list[tuple[str, time, time, float]] = []
+        seen_start: set[tuple[str, time]] = set()
+        for day, start, _end, _dur in timeslots_data:
+            if (day, start) in seen_start:
+                continue
+            seen_start.add((day, start))
+            for minutes, dur_h in ((60, 1.0), (120, 2.0)):
+                end = _add_minutes(start, minutes)
+                if end is None:
+                    continue
+                extra.append((day, start, end, float(dur_h)))
+
+        timeslots_data = timeslots_data + extra
         for day, start, end, duration in timeslots_data:
             existing_ts = (
                 db.query(models.Timeslot)
@@ -199,7 +228,6 @@ def seed_large_data():
                         employee_id=emp_id,
                         first_name="Custodian",
                         last_name=str(i),
-                        email=f"custodian{i}@example.edu",
                         department_id=dept.department_id,
                         work_start_time=time(start_hour, 0),
                         work_end_time=time(end_hour, 0),
@@ -315,6 +343,7 @@ def seed_large_data():
                     year_level=random.randint(1, 4),
                     is_lab=is_lab,
                     units=3,
+                    pay_units=3,
                     lecture_hours=2 if is_lab else 3,
                     lab_hours=3 if is_lab else 0
                 )

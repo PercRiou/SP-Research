@@ -83,7 +83,8 @@ def root():
 # ============================================================================
 from app.routers import (
     departments, professors, rooms, timeslots, courses,
-    offerings, violations, scheduler, manual_upload, schedules, custodians
+    offerings, violations, scheduler, manual_upload, schedules, custodians,
+    course_rooms
 )
 
 # ============================================================================
@@ -95,6 +96,7 @@ app.include_router(custodians.router, prefix="/api/custodians", tags=["custodian
 app.include_router(rooms.router, prefix="/api/rooms", tags=["rooms"])
 app.include_router(timeslots.router, prefix="/api/timeslots", tags=["timeslots"])
 app.include_router(courses.router, prefix="/api/courses", tags=["courses"])
+app.include_router(course_rooms.router, prefix="/api/course-rooms", tags=["course_rooms"])
 app.include_router(offerings.router, prefix="/api/offerings", tags=["offerings"])
 app.include_router(violations.router, prefix="/api/violations", tags=["violations"])
 app.include_router(scheduler.router, prefix="/api/scheduler", tags=["scheduler"])
@@ -111,6 +113,25 @@ def _ensure_schema_on_startup() -> None:
     """
     db = SessionLocal()
     try:
+        # Add violation_rules.enabled if missing (introduced in 2026-01 updates).
+        # This prevents 500s when using an existing MySQL volume without running migrations.
+        enabled_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'violation_rules'
+                  AND COLUMN_NAME = 'enabled'
+                """
+            )
+        ).scalar_one()
+
+        if int(enabled_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE violation_rules ADD COLUMN enabled TINYINT(1) NOT NULL DEFAULT 1"))
+            db.commit()
+            logger.info("Applied schema patch: added violation_rules.enabled")
+
         # Add course_offerings.curriculum_note if missing (introduced in 2025-12 updates).
         cnt = db.execute(
             text(
@@ -128,11 +149,225 @@ def _ensure_schema_on_startup() -> None:
             db.execute(text("ALTER TABLE course_offerings ADD COLUMN curriculum_note TEXT NULL"))
             db.commit()
             logger.info("Applied schema patch: added course_offerings.curriculum_note")
+
+        # Enforce professors.employee_id uniqueness across existing volumes.
+        # This prevents the same instructor from being stored as multiple rows.
+        col_nullable = db.execute(
+            text(
+                """
+                SELECT IS_NULLABLE
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'professors'
+                  AND COLUMN_NAME = 'employee_id'
+                """
+            )
+        ).scalar_one_or_none()
+
+        if col_nullable is None:
+            logger.warning("Schema patch: professors.employee_id column not found; cannot enforce uniqueness")
+            return
+
+        # Normalize check: consider NULL/empty/whitespace-only values invalid.
+        invalid_cnt = db.execute(
+            text("SELECT COUNT(*) FROM professors WHERE employee_id IS NULL OR TRIM(employee_id) = ''")
+        ).scalar_one()
+
+        if str(col_nullable).upper() == "YES":
+            if int(invalid_cnt or 0) > 0:
+                logger.warning(
+                    "Schema patch: cannot set professors.employee_id NOT NULL; %s row(s) have NULL/blank employee_id",
+                    int(invalid_cnt or 0),
+                )
+            else:
+                db.execute(text("ALTER TABLE professors MODIFY employee_id VARCHAR(20) NOT NULL"))
+                db.commit()
+                logger.info("Applied schema patch: set professors.employee_id NOT NULL")
+
+        unique_idx_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'professors'
+                  AND COLUMN_NAME = 'employee_id'
+                  AND NON_UNIQUE = 0
+                """
+            )
+        ).scalar_one()
+
+        if int(unique_idx_cnt or 0) == 0:
+            # Check duplicates (using trimmed values to avoid space-variants).
+            dup_cnt = db.execute(
+                text(
+                    """
+                    SELECT COUNT(*) FROM (
+                      SELECT TRIM(employee_id) AS emp
+                      FROM professors
+                      WHERE employee_id IS NOT NULL AND TRIM(employee_id) <> ''
+                      GROUP BY TRIM(employee_id)
+                      HAVING COUNT(*) > 1
+                    ) t
+                    """
+                )
+            ).scalar_one()
+
+            if int(dup_cnt or 0) > 0:
+                logger.warning(
+                    "Schema patch: cannot add UNIQUE index on professors.employee_id; %s duplicate employee_id value(s) exist",
+                    int(dup_cnt or 0),
+                )
+            elif int(invalid_cnt or 0) > 0:
+                logger.warning(
+                    "Schema patch: cannot add UNIQUE index on professors.employee_id; %s row(s) have NULL/blank employee_id",
+                    int(invalid_cnt or 0),
+                )
+            else:
+                db.execute(text("ALTER TABLE professors ADD UNIQUE INDEX uq_professors_employee_id (employee_id)"))
+                db.commit()
+                logger.info("Applied schema patch: added UNIQUE index uq_professors_employee_id on professors.employee_id")
+
+        # Add generated_schedules snapshot columns if missing (introduced 2025-01 updates).
+        # These preserve historical professor/course data when course_offerings are edited.
+        snapshot_col_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'generated_schedules'
+                  AND COLUMN_NAME = 'professor_id_snapshot'
+                """
+            )
+        ).scalar_one()
+
+        if int(snapshot_col_cnt or 0) == 0:
+            db.execute(text("""
+                ALTER TABLE generated_schedules
+                    ADD COLUMN professor_id_snapshot INT NULL AFTER offering_id,
+                    ADD COLUMN professor_name_snapshot VARCHAR(200) NULL AFTER professor_id_snapshot,
+                    ADD COLUMN course_code_snapshot VARCHAR(20) NULL AFTER professor_name_snapshot,
+                    ADD COLUMN course_name_snapshot VARCHAR(200) NULL AFTER course_code_snapshot,
+                    ADD COLUMN section_id_snapshot VARCHAR(10) NULL AFTER course_name_snapshot,
+                    ADD INDEX idx_professor_snapshot (professor_id_snapshot)
+            """))
+            db.commit()
+            logger.info("Applied schema patch: added generated_schedules snapshot columns")
+            
+            # Backfill existing records with current data
+            db.execute(text("""
+                UPDATE generated_schedules gs
+                JOIN course_offerings co ON gs.offering_id = co.offering_id
+                JOIN courses c ON co.course_id = c.course_id
+                LEFT JOIN professors p ON co.professor_id = p.professor_id
+                SET 
+                    gs.professor_id_snapshot = co.professor_id,
+                    gs.professor_name_snapshot = CASE 
+                        WHEN p.professor_id IS NOT NULL 
+                        THEN CONCAT(p.last_name, ', ', p.first_name) 
+                        ELSE NULL 
+                    END,
+                    gs.course_code_snapshot = c.course_code,
+                    gs.course_name_snapshot = c.course_name,
+                    gs.section_id_snapshot = co.section_id
+                WHERE gs.professor_id_snapshot IS NULL
+            """))
+            db.commit()
+            logger.info("Applied schema patch: backfilled existing generated_schedules with snapshot data")
+
+        # Create course_rooms table if missing (introduced 2026-01 updates).
+        # Allows users to assign specific rooms to courses for scheduling.
+        course_rooms_exists = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'course_rooms'
+                """
+            )
+        ).scalar_one()
+
+        if int(course_rooms_exists or 0) == 0:
+            db.execute(text("""
+                CREATE TABLE course_rooms (
+                    course_room_id INT AUTO_INCREMENT PRIMARY KEY,
+                    course_id INT NOT NULL,
+                    room_id INT NOT NULL,
+                    meeting_type ENUM('lecture', 'lab', 'any') NOT NULL DEFAULT 'any',
+                    is_preferred BOOLEAN DEFAULT FALSE,
+                    priority INT DEFAULT 0,
+                    notes TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    CONSTRAINT fk_course_room_course FOREIGN KEY (course_id) 
+                        REFERENCES courses(course_id) ON DELETE CASCADE,
+                    CONSTRAINT fk_course_room_room FOREIGN KEY (room_id) 
+                        REFERENCES rooms(room_id) ON DELETE CASCADE,
+                    CONSTRAINT unique_course_room_type UNIQUE (course_id, room_id, meeting_type),
+                    INDEX idx_course_room_course (course_id),
+                    INDEX idx_course_room_room (room_id),
+                    INDEX idx_course_room_meeting_type (meeting_type)
+                )
+            """))
+            db.commit()
+            logger.info("Applied schema patch: created course_rooms table")
+
     except Exception as exc:
         db.rollback()
         logger.warning("Schema patch skipped/failed: %s", exc)
     finally:
         db.close()
+
+
+@app.on_event("startup")
+def _fail_leftover_running_solver_runs_on_startup() -> None:
+    """BackgroundTasks are not durable across restarts.
+
+    If the backend process/container restarts while a solver run is marked as 'running',
+    that run will not continue executing and would otherwise block new runs.
+    """
+
+    import os
+    from datetime import datetime
+
+    enabled = os.getenv("SOLVER_FAIL_RUNNING_ON_STARTUP", "1").strip().lower() not in {"0", "false", "no"}
+    if not enabled:
+        return
+
+    db = SessionLocal()
+    try:
+        running = (
+            db.query(models.SolverRun)
+            .filter(models.SolverRun.status == "running")
+            .order_by(models.SolverRun.solver_run_id.desc())
+            .all()
+        )
+        if not running:
+            return
+
+        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+        for run in running:
+            run.status = "failed"
+            prefix = f"Backend restarted at {now}. "
+            msg = "Previous solver run was left in 'running' and has been marked as failed." \
+                  " Re-run the solver."
+            run.error_message = (prefix + msg)
+
+        db.commit()
+        logger.warning("Marked %s leftover 'running' solver run(s) as failed on startup", len(running))
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        logger.warning("Failed to reconcile leftover running solver runs on startup: %s", exc)
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
 
 
 @app.on_event("startup")

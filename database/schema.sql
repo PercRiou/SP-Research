@@ -83,7 +83,6 @@ CREATE TABLE IF NOT EXISTS custodians (
   employee_id VARCHAR(20) NOT NULL UNIQUE,
   first_name VARCHAR(50) NOT NULL,
   last_name VARCHAR(50) NOT NULL,
-  email VARCHAR(100),
   department_id VARCHAR(10),
   work_start_time TIME NOT NULL,
   work_end_time TIME NOT NULL,
@@ -92,7 +91,7 @@ CREATE TABLE IF NOT EXISTS custodians (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE SET NULL,
-  INDEX idx_email (email)
+  INDEX idx_department (department_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
@@ -140,6 +139,7 @@ CREATE TABLE IF NOT EXISTS courses (
   year_level INT NOT NULL,
   is_lab TINYINT(1) NOT NULL DEFAULT 0,
   units INT NOT NULL,
+  pay_units INT,
   lecture_hours INT NOT NULL,
   lab_hours INT NOT NULL DEFAULT 0,
   description TEXT,
@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS course_timeslots (
   course_timeslot_id INT AUTO_INCREMENT PRIMARY KEY,
   course_id INT NOT NULL,
   timeslot_id INT NOT NULL,
-  meeting_type ENUM('lecture', 'lab', 'seminar', 'tutorial') NOT NULL,
+  meeting_type ENUM('lecture', 'lab') NOT NULL,
   is_required TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE CASCADE,
@@ -228,6 +228,7 @@ CREATE TABLE IF NOT EXISTS violation_rules (
   rule_code VARCHAR(30) NOT NULL UNIQUE,
   rule_name VARCHAR(100) NOT NULL,
   constraint_type ENUM('hard', 'soft') NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
   penalty_points INT DEFAULT 0,
   description TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -284,12 +285,21 @@ CREATE TABLE IF NOT EXISTS manual_schedule_uploads (
 CREATE TABLE IF NOT EXISTS generated_schedules (
   schedule_id INT AUTO_INCREMENT PRIMARY KEY,
   offering_id INT NOT NULL,
+  
+  -- Snapshot columns: preserve historical data at schedule generation time
+  -- These ensure old schedules don't "change" when course_offerings are edited
+  professor_id_snapshot INT,
+  professor_name_snapshot VARCHAR(200),
+  course_code_snapshot VARCHAR(20),
+  course_name_snapshot VARCHAR(200),
+  section_id_snapshot VARCHAR(10),
+  
   room_id INT NOT NULL,
   day_of_week ENUM('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') NOT NULL,
   start_time TIME NOT NULL,
   end_time TIME NOT NULL,
   timeslot_id INT,
-  meeting_type ENUM('lecture', 'lab', 'seminar', 'tutorial') NOT NULL,
+  meeting_type ENUM('lecture', 'lab') NOT NULL,
   meeting_pattern VARCHAR(10),
   meeting_instance INT NOT NULL DEFAULT 1,
   schedule_source ENUM('automated', 'manual') NOT NULL,
@@ -308,7 +318,8 @@ CREATE TABLE IF NOT EXISTS generated_schedules (
   INDEX idx_day_time (day_of_week, start_time),
   INDEX idx_source (schedule_source),
   INDEX idx_solver_run (solver_run_id),
-  INDEX idx_upload (upload_id)
+  INDEX idx_upload (upload_id),
+  INDEX idx_professor_snapshot (professor_id_snapshot)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

@@ -6,6 +6,7 @@ export interface FormField {
   type: 'text' | 'email' | 'number' | 'select' | 'checkbox' | 'textarea'
   placeholder?: string
   required?: boolean
+  disabled?: boolean
   options?: { value: string | number; label: string }[]
   defaultValue?: any
 }
@@ -119,6 +120,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder}
           required={field.required}
+          disabled={field.disabled}
           className={`${baseClasses} min-h-24 resize-none`}
         />
       ) : field.type === 'select' ? (
@@ -127,6 +129,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           required={field.required}
+          disabled={field.disabled}
           className={baseClasses}
         >
           <option value="">Select {field.label}</option>
@@ -142,6 +145,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           name={field.name}
           checked={value}
           onChange={(e) => onChange(e.target.checked)}
+          disabled={field.disabled}
           className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
         />
       ) : (
@@ -152,6 +156,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder}
           required={field.required}
+          disabled={field.disabled}
           className={baseClasses}
         />
       )}

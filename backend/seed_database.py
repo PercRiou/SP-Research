@@ -87,7 +87,32 @@ def seed_database():
             ("Friday", time(10, 45), time(12, 15), 1.5),
             ("Friday", time(13, 0), time(14, 30), 1.5),
             ("Friday", time(14, 45), time(16, 15), 1.5),
+            ("Saturday", time(9, 0), time(10, 30), 1.5),
+            ("Saturday", time(10, 45), time(12, 15), 1.5),
+            ("Saturday", time(13, 0), time(14, 30), 1.5),
+            ("Saturday", time(14, 45), time(16, 15), 1.5),
         ]
+
+        # Also seed 1h / 2h / 3h variants aligned to the same start times.
+        def _add_minutes(start: time, minutes: int) -> time | None:
+            total = int(start.hour) * 60 + int(start.minute) + int(minutes)
+            if total >= 24 * 60:
+                return None
+            return time(total // 60, total % 60)
+
+        extra: list[tuple[str, time, time, float]] = []
+        seen_start: set[tuple[str, time]] = set()
+        for day, start, _end, _dur in timeslots_data:
+            if (day, start) in seen_start:
+                continue
+            seen_start.add((day, start))
+            for minutes, dur_h in ((60, 1.0), (120, 2.0), (180, 3.0)):
+                end = _add_minutes(start, minutes)
+                if end is None:
+                    continue
+                extra.append((day, start, end, float(dur_h)))
+
+        timeslots_data = timeslots_data + extra
         
         for day, start, end, duration in timeslots_data:
             _upsert(
@@ -109,7 +134,6 @@ def seed_database():
             values={
                 "first_name": "John",
                 "last_name": "Smith",
-                "email": "john.smith@university.edu",
                 "department_id": dept_cs.department_id,
                 "work_start_time": time(7, 0),
                 "work_end_time": time(15, 0),
@@ -123,7 +147,6 @@ def seed_database():
             values={
                 "first_name": "Maria",
                 "last_name": "Garcia",
-                "email": "maria.garcia@university.edu",
                 "department_id": dept_cs.department_id,
                 "work_start_time": time(8, 0),
                 "work_end_time": time(16, 0),
@@ -277,7 +300,8 @@ def seed_database():
                 "year_level": 1,
                 "is_lab": False,
                 "units": 3,
-                "lecture_hours": 45,
+                "pay_units": 3,
+                "lecture_hours": 3,
                 "lab_hours": 0,
                 "description": "Fundamentals of programming and computer science",
             },
@@ -291,8 +315,9 @@ def seed_database():
                 "year_level": 1,
                 "is_lab": True,
                 "units": 2,
+                "pay_units": 2,
                 "lecture_hours": 0,
-                "lab_hours": 30,
+                "lab_hours": 3,
                 "description": "Programming hands-on lab",
             },
         )
@@ -303,10 +328,11 @@ def seed_database():
             values={
                 "course_name": "Calculus I",
                 "year_level": 1,
-                "is_lab": False,
+                "is_lab": True,
                 "units": 4,
-                "lecture_hours": 60,
-                "lab_hours": 0,
+                "pay_units": 4,
+                "lecture_hours": 3,
+                "lab_hours": 3,
                 "description": "Differential calculus",
             },
         )

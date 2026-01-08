@@ -73,6 +73,7 @@ export default function Layout() {
             <NavItem to="/custodians" icon={Shield} label="Custodians" />
             <NavItem to="/professor-timeslots" icon={Users} label="Prof. Timeslots" />
             <NavItem to="/course-timeslots" icon={BookOpen} label="Course Timeslots" />
+            <NavItem to="/course-rooms" icon={Building2} label="Course Rooms" />
             <NavItem to="/violation-rules" icon={AlertTriangle} label="Violation Rules" />
 
             <NavHeader label="Scheduling" />

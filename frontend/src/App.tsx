@@ -15,6 +15,7 @@ import Custodians from './pages/Custodians'
 import ViolationRules from './pages/ViolationRules'
 import ProfessorTimeslots from './pages/ProfessorTimeslots'
 import CourseTimeslots from './pages/CourseTimeslots'
+import CourseRooms from './pages/CourseRooms'
 
 function App() {
   return (
@@ -42,6 +43,7 @@ function App() {
           <Route path="violation-rules" element={<ViolationRules />} />
           <Route path="professor-timeslots" element={<ProfessorTimeslots />} />
           <Route path="course-timeslots" element={<CourseTimeslots />} />
+          <Route path="course-rooms" element={<CourseRooms />} />
           
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />

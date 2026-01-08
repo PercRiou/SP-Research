@@ -88,6 +88,7 @@ export const professorAPI = {
     // backend returns List[ProfessorResponse]; map to frontend-friendly shape
     const mapped = (data || []).map((p: any) => ({
       id: p.professor_id,
+      employee_id: p.employee_id,
       professor_name: `${p.first_name || ''}${p.last_name ? ' ' + p.last_name : ''}`.trim(),
       department_id: p.department_id,
       min_teaching_units: p.min_teaching_units,
@@ -101,6 +102,7 @@ export const professorAPI = {
     const { data } = await axiosInstance.get(`/professors/${id}`)
     return {
       id: data.professor_id,
+      employee_id: data.employee_id,
       professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
       department_id: data.department_id,
       min_teaching_units: data.min_teaching_units,
@@ -115,7 +117,7 @@ export const professorAPI = {
     const [first_name, ...rest] = (payload.professor_name || '').split(' ')
     const last_name = rest.join(' ') || ''
     const backendPayload: any = {
-      employee_id: p.employee_id || `PROF${Date.now() % 100000}`,
+      employee_id: p.employee_id,
       first_name: first_name || p.first_name || 'Unknown',
       last_name: last_name || p.last_name || '',
       department_id: payload.department_id,
@@ -125,6 +127,7 @@ export const professorAPI = {
     const { data } = await axiosInstance.post('/professors', backendPayload)
     return {
       id: data.professor_id,
+      employee_id: data.employee_id,
       professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
       department_id: data.department_id,
       min_teaching_units: data.min_teaching_units,
@@ -147,6 +150,7 @@ export const professorAPI = {
     const { data } = await axiosInstance.put(`/professors/${id}`, backendPayload)
     return {
       id: data.professor_id,
+      employee_id: data.employee_id,
       professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
       department_id: data.department_id,
       min_teaching_units: data.min_teaching_units,
@@ -379,6 +383,7 @@ export const courseAPI = {
       created_at: c.created_at,
       updated_at: c.updated_at,
       ...(c.units !== undefined ? { units: c.units } : {}),
+      ...(c.pay_units !== undefined ? { pay_units: c.pay_units } : {}),
       ...(c.description ? { description: c.description } : {}),
     }))
     return mapped
@@ -397,6 +402,7 @@ export const courseAPI = {
       created_at: data.created_at,
       updated_at: data.updated_at,
       ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.pay_units !== undefined ? { pay_units: data.pay_units } : {}),
       ...(data.description ? { description: data.description } : {}),
     }
   },
@@ -407,6 +413,7 @@ export const courseAPI = {
       year_level: payload.year_level,
       is_lab: payload.is_lab,
       units: (payload as any).units ?? 3,
+      pay_units: (payload as any).pay_units,
       lecture_hours: payload.lecture_hours,
       lab_hours: payload.lab_hours ?? 0,
       description: (payload as any).description,
@@ -424,6 +431,7 @@ export const courseAPI = {
       created_at: data.created_at,
       updated_at: data.updated_at,
       ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.pay_units !== undefined ? { pay_units: data.pay_units } : {}),
       ...(data.description ? { description: data.description } : {}),
     }
   },
@@ -433,6 +441,7 @@ export const courseAPI = {
       year_level: payload.year_level,
       is_lab: payload.is_lab,
       units: (payload as any).units,
+      pay_units: (payload as any).pay_units,
       lecture_hours: payload.lecture_hours,
       lab_hours: payload.lab_hours,
       description: (payload as any).description,
@@ -450,6 +459,7 @@ export const courseAPI = {
       created_at: data.created_at,
       updated_at: data.updated_at,
       ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.pay_units !== undefined ? { pay_units: data.pay_units } : {}),
       ...(data.description ? { description: data.description } : {}),
     }
   },
@@ -520,7 +530,6 @@ export const custodianAPI = {
       employee_id: c.employee_id,
       first_name: c.first_name,
       last_name: c.last_name,
-      email: c.email,
       department_id: c.department_id,
       work_start_time: c.work_start_time,
       work_end_time: c.work_end_time,
@@ -537,7 +546,6 @@ export const custodianAPI = {
       employee_id: data.employee_id,
       first_name: data.first_name,
       last_name: data.last_name,
-      email: data.email,
       department_id: data.department_id,
       work_start_time: data.work_start_time,
       work_end_time: data.work_end_time,
@@ -552,7 +560,6 @@ export const custodianAPI = {
       employee_id: payload.employee_id,
       first_name: payload.first_name,
       last_name: payload.last_name,
-      email: payload.email,
       department_id: payload.department_id || null,
       work_start_time: payload.work_start_time,
       work_end_time: payload.work_end_time,
@@ -565,7 +572,6 @@ export const custodianAPI = {
       employee_id: data.employee_id,
       first_name: data.first_name,
       last_name: data.last_name,
-      email: data.email,
       department_id: data.department_id,
       work_start_time: data.work_start_time,
       work_end_time: data.work_end_time,
@@ -579,7 +585,6 @@ export const custodianAPI = {
     const backendPayload: any = {
       first_name: payload.first_name,
       last_name: payload.last_name,
-      email: payload.email,
       department_id: payload.department_id || null,
       work_start_time: payload.work_start_time,
       work_end_time: payload.work_end_time,
@@ -592,7 +597,6 @@ export const custodianAPI = {
       employee_id: data.employee_id,
       first_name: data.first_name,
       last_name: data.last_name,
-      email: data.email,
       department_id: data.department_id,
       work_start_time: data.work_start_time,
       work_end_time: data.work_end_time,
@@ -650,6 +654,7 @@ export const violationAPI = {
       rule_name: r.rule_name,
       constraint_type: r.constraint_type,
       description: r.description || '',
+      enabled: r.enabled ?? true,
       penalty_points: r.penalty_points,
       created_at: r.created_at,
       updated_at: r.updated_at,
@@ -663,6 +668,7 @@ export const violationAPI = {
       rule_name: data.rule_name,
       constraint_type: data.constraint_type,
       description: data.description || '',
+      enabled: data.enabled ?? true,
       penalty_points: data.penalty_points,
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -673,6 +679,7 @@ export const violationAPI = {
       rule_code: payload.rule_code,
       rule_name: payload.rule_name,
       constraint_type: payload.constraint_type,
+      enabled: payload.enabled,
       penalty_points: payload.penalty_points,
       description: payload.description,
     }
@@ -683,6 +690,7 @@ export const violationAPI = {
       rule_name: data.rule_name,
       constraint_type: data.constraint_type,
       description: data.description || '',
+      enabled: data.enabled ?? true,
       penalty_points: data.penalty_points,
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -692,6 +700,7 @@ export const violationAPI = {
     const backendPayload: any = {
       rule_name: payload.rule_name,
       constraint_type: payload.constraint_type,
+      enabled: payload.enabled,
       penalty_points: payload.penalty_points,
       description: payload.description,
     }
@@ -702,6 +711,7 @@ export const violationAPI = {
       rule_name: data.rule_name,
       constraint_type: data.constraint_type,
       description: data.description || '',
+      enabled: data.enabled ?? true,
       penalty_points: data.penalty_points,
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -912,5 +922,94 @@ export const uploadAPI = {
   getUploadViolations: async (upload_id: number) => {
     const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/violations`)
     return data
+  },
+}
+
+// ============================================================================
+// Course Rooms (room assignments for scheduling)
+// ============================================================================
+export interface CourseRoomAssignment {
+  course_room_id: number
+  course_id: number
+  room_id: number
+  meeting_type: 'lecture' | 'lab' | 'any'
+  is_preferred: boolean
+  priority: number
+  notes?: string
+  created_at: string
+  updated_at: string
+  course_code?: string
+  course_name?: string
+  room_code?: string
+  room_name?: string
+  room_is_lab?: boolean
+  room_capacity?: number
+}
+
+export interface CourseWithRoomCount {
+  course_id: number
+  course_code: string
+  course_name: string
+  is_lab: boolean
+  lecture_hours: number
+  lab_hours: number
+  assigned_room_count: number
+  uses_all_rooms: boolean
+}
+
+export const courseRoomAPI = {
+  list: async (params?: { course_id?: number; room_id?: number; meeting_type?: string }) => {
+    const { data } = await axiosInstance.get<CourseRoomAssignment[]>('/course-rooms', { params })
+    return data
+  },
+  
+  getCoursesWithRoomAssignments: async () => {
+    const { data } = await axiosInstance.get<CourseWithRoomCount[]>('/course-rooms/courses-with-rooms')
+    return data
+  },
+  
+  get: async (id: number) => {
+    const { data } = await axiosInstance.get<CourseRoomAssignment>(`/course-rooms/${id}`)
+    return data
+  },
+  
+  create: async (payload: {
+    course_id: number
+    room_id: number
+    meeting_type?: 'lecture' | 'lab' | 'any'
+    is_preferred?: boolean
+    priority?: number
+    notes?: string
+  }) => {
+    const { data } = await axiosInstance.post<CourseRoomAssignment>('/course-rooms', payload)
+    return data
+  },
+  
+  update: async (id: number, payload: {
+    meeting_type?: 'lecture' | 'lab' | 'any'
+    is_preferred?: boolean
+    priority?: number
+    notes?: string
+  }) => {
+    const { data } = await axiosInstance.put<CourseRoomAssignment>(`/course-rooms/${id}`, payload)
+    return data
+  },
+  
+  delete: async (id: number) => {
+    await axiosInstance.delete(`/course-rooms/${id}`)
+  },
+  
+  bulkAssign: async (payload: {
+    course_id: number
+    meeting_type: 'lecture' | 'lab' | 'any'
+    room_ids: number[]
+    is_preferred?: boolean
+  }) => {
+    const { data } = await axiosInstance.post<CourseRoomAssignment[]>('/course-rooms/bulk-assign', payload)
+    return data
+  },
+  
+  clearCourseRooms: async (course_id: number, meeting_type?: string) => {
+    await axiosInstance.delete(`/course-rooms/course/${course_id}`, { params: { meeting_type } })
   },
 }

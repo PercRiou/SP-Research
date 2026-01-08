@@ -7,6 +7,7 @@ from typing import List, Optional
 
 from app.database import get_db
 from app import models, schemas
+from app.utils.identity import normalize_employee_id
 
 router = APIRouter()
 
@@ -48,15 +49,20 @@ def get_professor(professor_id: int, db: Session = Depends(get_db)):
 @router.post("", response_model=schemas.ProfessorResponse, status_code=status.HTTP_201_CREATED)
 def create_professor(professor: schemas.ProfessorCreate, db: Session = Depends(get_db)):
     """Create a new professor"""
+    employee_id = normalize_employee_id(professor.employee_id)
+    if not employee_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="employee_id is required",
+        )
+
     # Check for duplicate employee_id
-    existing = db.query(models.Professor).filter(
-        models.Professor.employee_id == professor.employee_id
-    ).first()
+    existing = db.query(models.Professor).filter(models.Professor.employee_id == employee_id).first()
     
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Professor with employee_id {professor.employee_id} already exists"
+            detail=f"Professor with employee_id {employee_id} already exists"
         )
     
     # Verify department exists
@@ -77,7 +83,9 @@ def create_professor(professor: schemas.ProfessorCreate, db: Session = Depends(g
             detail="min_teaching_units cannot exceed max_teaching_units"
         )
     
-    db_professor = models.Professor(**professor.dict())
+    data = professor.dict()
+    data["employee_id"] = employee_id
+    db_professor = models.Professor(**data)
     db.add(db_professor)
     db.commit()
     db.refresh(db_professor)
@@ -99,6 +107,22 @@ def update_professor(professor_id: int, professor: schemas.ProfessorUpdate,
         )
     
     update_data = professor.dict(exclude_unset=True)
+
+    # Do not allow changing employee_id via update; this is the canonical identity.
+    if "employee_id" in update_data:
+        requested = normalize_employee_id(update_data.get("employee_id"))
+        current = normalize_employee_id(db_professor.employee_id)
+        if not requested:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="employee_id is required",
+            )
+        if requested != current:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="employee_id cannot be changed; merge/fix duplicates instead",
+            )
+        update_data.pop("employee_id", None)
     
     # Validate teaching units if both are being updated
     if "min_teaching_units" in update_data and "max_teaching_units" in update_data:
