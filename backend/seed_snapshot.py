@@ -371,6 +371,37 @@ def _purge_seeded_tables(db) -> None:
     db.flush()
 
 
+def _ensure_seed_schema(db) -> None:
+    """Best-effort schema patching for older MySQL volumes.
+
+    Docker Compose only applies `database/schema.sql` the first time the DB volume is created.
+    When users pull new code with an existing volume, missing columns can break both seeding
+    and normal API queries.
+    """
+
+    # Import locally to avoid import-time DB work.
+    from sqlalchemy import text
+
+    # Ensure courses.pay_units exists (introduced in older snapshots/migrations).
+    pay_units_cnt = db.execute(
+        text(
+            """
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'courses'
+              AND COLUMN_NAME = 'pay_units'
+            """
+        )
+    ).scalar_one()
+
+    if int(pay_units_cnt or 0) == 0:
+        db.execute(text("ALTER TABLE courses ADD COLUMN pay_units INT NULL"))
+        # Backfill pay_units when missing.
+        db.execute(text("UPDATE courses SET pay_units = units WHERE pay_units IS NULL"))
+        db.commit()
+
+
 def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
     from app.database import SessionLocal
     from app import models
@@ -379,6 +410,8 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
 
     db = SessionLocal()
     try:
+        _ensure_seed_schema(db)
+
         if purge:
             _purge_seeded_tables(db)
             db.commit()
