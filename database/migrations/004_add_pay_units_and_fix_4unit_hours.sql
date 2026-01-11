@@ -2,7 +2,7 @@
 -- Adds courses.pay_units and normalizes 4-unit courses to 3h lecture + 3h lab.
 
 ALTER TABLE courses
-  ADD COLUMN pay_units INT NULL;
+  ADD COLUMN IF NOT EXISTS pay_units INT NULL;
 
 -- Backfill pay_units when missing.
 UPDATE courses

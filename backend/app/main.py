@@ -150,6 +150,25 @@ def _ensure_schema_on_startup() -> None:
             db.commit()
             logger.info("Applied schema patch: added course_offerings.curriculum_note")
 
+        # Add courses.pay_units if missing.
+        pay_units_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'courses'
+                  AND COLUMN_NAME = 'pay_units'
+                """
+            )
+        ).scalar_one()
+
+        if int(pay_units_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE courses ADD COLUMN pay_units INT NULL"))
+            db.execute(text("UPDATE courses SET pay_units = units WHERE pay_units IS NULL"))
+            db.commit()
+            logger.info("Applied schema patch: added courses.pay_units")
+
         # Enforce professors.employee_id uniqueness across existing volumes.
         # This prevents the same instructor from being stored as multiple rows.
         col_nullable = db.execute(
