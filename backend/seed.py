@@ -48,6 +48,29 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_final.add_argument("--purge", action="store_true", help="Wipe tables before seeding")
 
+    p_final.add_argument(
+        "--ensure-offerings",
+        action="store_true",
+        help="After seeding, create missing course_offerings so every course has an offering for the target term",
+    )
+    p_final.add_argument(
+        "--academic-year",
+        type=int,
+        default=None,
+        help="Target academic year for --ensure-offerings. If omitted, inferred from existing offerings.",
+    )
+    p_final.add_argument(
+        "--semester",
+        type=int,
+        default=None,
+        help="Target semester for --ensure-offerings. If omitted, inferred from existing offerings.",
+    )
+    p_final.add_argument(
+        "--section-id",
+        default="A",
+        help="Section ID to use when creating offerings via --ensure-offerings (default: A)",
+    )
+
     return parser
 
 
@@ -65,6 +88,16 @@ def main(argv: list[str] | None = None) -> int:
         from seed_snapshot import apply_seed_snapshot
 
         apply_seed_snapshot(in_path=Path(args.inp), purge=bool(args.purge))
+
+        if bool(getattr(args, "ensure_offerings", False)):
+            from app.utils.ensure_course_offerings import ensure_course_offerings
+
+            ensure_course_offerings(
+                academic_year=getattr(args, "academic_year", None),
+                semester=getattr(args, "semester", None),
+                section_id=str(getattr(args, "section_id", "A")),
+                dry_run=False,
+            )
         return 0
 
     parser.error(f"Unknown dataset: {args.dataset}")

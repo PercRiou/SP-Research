@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Plus, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
-import { courseAPI, departmentAPI } from '../api/endpoints'
+import { courseAPI, departmentAPI, offeringAPI } from '../api/endpoints'
 import { Course, Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
@@ -40,6 +40,7 @@ export default function Courses() {
   const [courses, setCourses] = useState<CourseRow[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string[]>>({})
+  const [rawOfferings, setRawOfferings] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -75,15 +76,18 @@ export default function Courses() {
       setError('')
 
       // Load departments and courses
-      const [deptData, courseData] = await Promise.all([
+      const [deptData, courseData, offeringData] = await Promise.all([
         departmentAPI.list(0, 500),
         courseAPI.list(0, 5000),
+        offeringAPI.list(0, 20000),
       ])
 
       const deptList = normalizeList(deptData) as Department[]
       const courseList = normalizeList(courseData) as Course[]
+      const offeringList = normalizeList(offeringData)
 
       setDepartments(deptList)
+      setRawOfferings(offeringList)
 
       // For each department, get its courses to build the mapping
       const deptCourseMap: Record<number, string[]> = {}
@@ -109,6 +113,17 @@ export default function Courses() {
           }
         })
       )
+
+      // Fallback: if a course appears in course_offerings for a department, ensure the course
+      // shows under that department in the Courses page even if course_departments mapping is missing.
+      for (const o of offeringList) {
+        const courseId = Number(o?.course_id)
+        const deptId = String(o?.department_id || '')
+        if (!Number.isFinite(courseId) || !deptId) continue
+        if (!deptCourseMap[courseId]) deptCourseMap[courseId] = []
+        if (!deptCourseMap[courseId].includes(deptId)) deptCourseMap[courseId].push(deptId)
+      }
+
       setCourseDeptMap(deptCourseMap)
       setCourses(courseList)
     } catch (err: any) {
@@ -118,6 +133,57 @@ export default function Courses() {
       setIsLoading(false)
     }
   }
+
+  const offeringsAcademicYear = useMemo(() => {
+    const list = normalizeList(rawOfferings)
+    let maxYear: number | null = null
+    for (const o of list) {
+      const y = Number(o?.academic_year)
+      if (!Number.isFinite(y)) continue
+      if (maxYear == null || y > maxYear) maxYear = y
+    }
+    return maxYear
+  }, [rawOfferings])
+
+  const courseSemestersById = useMemo(() => {
+    const list = normalizeList(rawOfferings)
+    const ay = offeringsAcademicYear
+    const map = new Map<number, { sem1: boolean; sem2: boolean; preferred: 1 | 2 }>()
+    const earliest = new Map<number, { offeringId: number; semester: 1 | 2 }>()
+    if (ay == null) return map
+
+    for (const o of list) {
+      if (Number(o?.academic_year) !== ay) continue
+      const courseId = Number(o?.course_id)
+      if (!Number.isFinite(courseId)) continue
+      const sem = Number(o?.semester)
+      if (sem !== 1 && sem !== 2) continue
+
+      const oid = Number(o?.offering_id)
+      if (Number.isFinite(oid)) {
+        const current = earliest.get(courseId)
+        if (!current || oid < current.offeringId) earliest.set(courseId, { offeringId: oid, semester: sem as 1 | 2 })
+      }
+
+      if (!map.has(courseId)) map.set(courseId, { sem1: false, sem2: false, preferred: 1 })
+      const entry = map.get(courseId)!
+      if (sem === 1) entry.sem1 = true
+      if (sem === 2) entry.sem2 = true
+    }
+
+    // Pick a deterministic preferred semester so a course doesn't appear in both lists.
+    for (const [courseId, entry] of map.entries()) {
+      if (entry.sem1 && entry.sem2) {
+        entry.preferred = earliest.get(courseId)?.semester ?? 1
+      } else if (entry.sem2 && !entry.sem1) {
+        entry.preferred = 2
+      } else {
+        entry.preferred = 1
+      }
+      map.set(courseId, entry)
+    }
+    return map
+  }, [rawOfferings, offeringsAcademicYear])
 
   const departmentsById = useMemo(() => {
     return Object.fromEntries((departments || []).map((d) => [d.id, d])) as Record<string, Department>
@@ -209,6 +275,7 @@ export default function Courses() {
       course_code: '',
       course_name: '',
       department_id: '',
+      semester: 1,
       year_level: 1,
       is_lab: false,
       units: 3,
@@ -223,10 +290,18 @@ export default function Courses() {
   const handleEdit = (course: CourseRow) => {
     setEditingId(course.id)
     const units = (course as any).units ?? 3
+    const semesterPref = (() => {
+      const entry = courseSemestersById.get(Number(course.id))
+      if (!entry) return 1
+      if (entry.sem1 && !entry.sem2) return 1
+      if (entry.sem2 && !entry.sem1) return 2
+      return entry.preferred ?? 1
+    })()
     setFormValues({
       course_code: course.course_code,
       course_name: course.course_name,
       department_id: (courseDeptMap[course.id] ?? [])[0] ?? '',
+      semester: semesterPref,
       year_level: course.year_level,
       is_lab: course.is_lab,
       units,
@@ -236,6 +311,15 @@ export default function Courses() {
     })
     setFormError('')
     setShowModal(true)
+  }
+
+  const pickAvailableSectionId = (existing: string[]): string => {
+    const used = new Set(existing.map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))
+    for (let i = 0; i < 26; i++) {
+      const ch = String.fromCharCode('A'.charCodeAt(0) + i)
+      if (!used.has(ch)) return ch
+    }
+    return 'A'
   }
 
   const handleDelete = async (id: number) => {
@@ -326,7 +410,7 @@ export default function Courses() {
 
       const nextDeptId = String(values.department_id || '')
       const payload = {
-        ...Object.fromEntries(Object.entries(values).filter(([k]) => k !== 'department_id')),
+        ...Object.fromEntries(Object.entries(values).filter(([k]) => k !== 'department_id' && k !== 'semester')),
         year_level: parseInt(values.year_level),
         units: parseInt(values.units),
         pay_units: values.pay_units != null && String(values.pay_units).trim() !== '' ? parseInt(values.pay_units) : undefined,
@@ -346,12 +430,73 @@ export default function Courses() {
             await courseAPI.assignToDepartment(editingId, nextDeptId, true)
           }
         }
+
+        // If user changed semester, ensure the course has an offering in that semester
+        // for the inferred latest academic year so it appears in the correct semester section.
+        const academicYear = offeringsAcademicYear ?? new Date().getFullYear()
+        const semester = Number(values.semester)
+        if (nextDeptId && Number.isFinite(academicYear) && (semester === 1 || semester === 2)) {
+          const list = normalizeList(rawOfferings)
+          const courseOfferings = list.filter(
+            (o) =>
+              Number(o?.course_id) === Number(editingId) &&
+              Number(o?.academic_year) === Number(academicYear) &&
+              String(o?.department_id ?? '') === String(nextDeptId)
+          )
+
+          const hasTargetSem = courseOfferings.some((o) => Number(o?.semester) === semester)
+          if (!hasTargetSem) {
+            const candidate = courseOfferings[0]
+            if (candidate?.offering_id) {
+              const existingTarget = courseOfferings
+                .filter((o) => Number(o?.semester) === semester)
+                .map((o) => String(o?.section_id ?? ''))
+              const nextSectionId = pickAvailableSectionId(existingTarget)
+              await offeringAPI.update(Number(candidate.offering_id), {
+                semester,
+                section_id: nextSectionId,
+              } as any)
+            } else {
+              await offeringAPI.create({
+                course_id: Number(editingId),
+                department_id: String(nextDeptId),
+                academic_year: Number(academicYear),
+                semester,
+                section_id: 'A',
+                professor_id: null,
+                is_professor_locked: false,
+                expected_student_count: null,
+                curriculum_note: null,
+                notes: null,
+              } as any)
+            }
+          }
+        }
       } else {
         const created = await courseAPI.create(payload)
         setCourses([...courses, created])
 
         if (nextDeptId) {
           await courseAPI.assignToDepartment(created.id, nextDeptId, true)
+        }
+
+        // If user selected a semester, immediately create an offering for that term
+        // so the course appears under the correct semester section.
+        const academicYear = offeringsAcademicYear ?? new Date().getFullYear()
+        const semester = Number(values.semester)
+        if (nextDeptId && Number.isFinite(academicYear) && (semester === 1 || semester === 2)) {
+          await offeringAPI.create({
+            course_id: Number(created.id),
+            department_id: String(nextDeptId),
+            academic_year: academicYear,
+            semester,
+            section_id: 'A',
+            professor_id: null,
+            is_professor_locked: false,
+            expected_student_count: null,
+            curriculum_note: null,
+            notes: null,
+          } as any)
         }
       }
       setShowModal(false)
@@ -375,7 +520,7 @@ export default function Courses() {
     { header: 'Lab', key: 'is_lab', width: '70px', render: (value) => (value ? 'Yes' : 'No') },
   ]
 
-  const fields: FormField[] = [
+  const baseFields: FormField[] = [
     { name: 'course_code', label: 'Course Code', type: 'text', placeholder: 'e.g., CS101', required: true },
     { name: 'course_name', label: 'Course Name', type: 'text', placeholder: 'e.g., Introduction to Programming', required: true },
     { name: 'department_id', label: 'Department', type: 'select', options: departmentOptions },
@@ -386,6 +531,32 @@ export default function Courses() {
     { name: 'lab_hours', label: 'Lab Hours', type: 'number', required: true },
     { name: 'is_lab', label: 'Is Lab Course', type: 'checkbox' },
   ]
+
+  const fields: FormField[] = editingId
+    ? baseFields.concat([
+        {
+          name: 'semester',
+          label: 'Semester',
+          type: 'select',
+          required: true,
+          options: [
+            { value: 1, label: '1' },
+            { value: 2, label: '2' },
+          ],
+        },
+      ])
+    : baseFields.concat([
+        {
+          name: 'semester',
+          label: 'Semester',
+          type: 'select',
+          required: true,
+          options: [
+            { value: 1, label: '1' },
+            { value: 2, label: '2' },
+          ],
+        },
+      ])
 
   const bulkRows = useMemo(() => {
     const selected = courses.filter((c) => bulkIds.includes(c.id))
@@ -409,6 +580,10 @@ export default function Courses() {
           Add New
         </button>
       </div>
+
+      {offeringsAcademicYear != null && (
+        <div className="text-sm text-gray-500">Separated by semester (based on offerings for AY {offeringsAcademicYear}).</div>
+      )}
 
       <div className="space-y-6">
         {grouped.length === 0 ? (
@@ -459,17 +634,41 @@ export default function Courses() {
                           </div>
 
                           {yearExpanded && (
-                            <div className="border-t border-gray-200">
-                              <DataTable
-                                title={undefined}
-                                data={yearGroup.courses}
-                                columns={columns}
-                                onEdit={handleEdit}
-                                onDelete={(id) => handleDelete(Number(id))}
-                                onBulkEdit={openBulkEdit}
-                                onBulkDelete={handleBulkDelete}
-                                isLoading={isLoading}
-                              />
+                            <div className="border-t border-gray-200 p-3 space-y-4">
+                              {([1, 2] as const).map((sem) => {
+                                const semLabel = sem === 1 ? '1st Semester' : '2nd Semester'
+                                const semCourses = offeringsAcademicYear == null
+                                  ? yearGroup.courses
+                                  : yearGroup.courses.filter((c) => {
+                                      const entry = courseSemestersById.get(Number(c.id))
+                                      if (!entry) return sem === 1
+                                      const has1 = Boolean(entry.sem1)
+                                      const has2 = Boolean(entry.sem2)
+                                      if (has1 && has2) return entry.preferred === sem
+                                      return sem === 1 ? has1 : has2
+                                    })
+
+                                return (
+                                  <div key={`${yearKey}||sem${sem}`} className="rounded-lg border border-gray-200 bg-white">
+                                    <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                                      <div className="text-sm font-semibold text-gray-700">{semLabel}</div>
+                                      <div className="text-xs text-gray-500">{semCourses.length} course(s)</div>
+                                    </div>
+                                    <div className="p-2">
+                                      <DataTable
+                                        title={undefined}
+                                        data={semCourses}
+                                        columns={columns}
+                                        onEdit={handleEdit}
+                                        onDelete={(id) => handleDelete(Number(id))}
+                                        onBulkEdit={openBulkEdit}
+                                        onBulkDelete={handleBulkDelete}
+                                        isLoading={isLoading}
+                                      />
+                                    </div>
+                                  </div>
+                                )
+                              })}
                             </div>
                           )}
                         </div>

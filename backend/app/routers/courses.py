@@ -195,7 +195,9 @@ def assign_course_to_department(course_id: int, assignment: schemas.CourseDepart
             detail=f"Course {course_id} is already assigned to department {assignment.department_id}"
         )
     
-    db_assignment = models.CourseDepartment(course_id=course_id, **assignment.dict())
+    # `course_id` is provided by the path. The request schema also includes `course_id`
+    # for historical reasons / client convenience; ignore it to avoid passing it twice.
+    db_assignment = models.CourseDepartment(course_id=course_id, **assignment.dict(exclude={"course_id"}))
     db.add(db_assignment)
     db.commit()
     db.refresh(db_assignment)

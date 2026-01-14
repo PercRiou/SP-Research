@@ -460,7 +460,7 @@ export default function CourseOfferings() {
                               {yearExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                               <GraduationCap size={16} className="text-green-600" />
                               <span className="font-medium">{yearGroup.year_label}</span>
-                              <span className="text-sm text-gray-500">({yearGroup.offerings.length} subjects)</span>
+                              <span className="text-sm text-gray-500">({new Set((yearGroup.offerings || []).map((o: OfferingRow) => Number(o.course_id))).size} subjects)</span>
                             </button>
                           </div>
 

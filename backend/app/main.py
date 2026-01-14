@@ -341,6 +341,68 @@ def _ensure_schema_on_startup() -> None:
 
 
 @app.on_event("startup")
+def _auto_seed_on_startup() -> None:
+    """Seed the database on first startup (empty DB).
+
+    This makes a fresh clone + `docker compose up` work on other devices without
+    requiring a manual `seed` service/profile.
+
+    Controlled via env vars:
+    - AUTO_SEED_ON_STARTUP: default "0" (disabled)
+    - AUTO_SEED_SNAPSHOT_PATH: default "<backend>/seed_data/final_seed_snapshot.json"
+    """
+
+    enabled = (os.getenv("AUTO_SEED_ON_STARTUP", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    if not enabled:
+        return
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    default_snapshot = backend_dir / "seed_data" / "final_seed_snapshot.json"
+    snapshot_path = Path(os.getenv("AUTO_SEED_SNAPSHOT_PATH", str(default_snapshot))).resolve()
+
+    if not snapshot_path.exists():
+        logger.warning("AUTO_SEED_ON_STARTUP is enabled but snapshot not found: %s", snapshot_path)
+        return
+
+    db = SessionLocal()
+    try:
+        # Only seed if the DB is empty (use a cheap existence check).
+        has_any_department = db.query(models.Department.department_id).limit(1).first() is not None
+        if has_any_department:
+            return
+
+        # Prevent concurrent seed attempts (e.g., multiple workers/containers).
+        try:
+            got_lock = db.execute(text("SELECT GET_LOCK('sp_research_auto_seed', 60)")).scalar_one_or_none()
+        except Exception:
+            got_lock = 1
+
+        if int(got_lock or 0) != 1:
+            logger.warning("AUTO_SEED_ON_STARTUP: could not acquire seed lock; skipping")
+            return
+
+        # Re-check after acquiring lock.
+        has_any_department = db.query(models.Department.department_id).limit(1).first() is not None
+        if has_any_department:
+            return
+
+        logger.info("AUTO_SEED_ON_STARTUP: seeding DB from %s", snapshot_path)
+        from seed_snapshot import apply_seed_snapshot
+
+        apply_seed_snapshot(in_path=snapshot_path, purge=False)
+        logger.info("AUTO_SEED_ON_STARTUP: seed completed")
+    except Exception:
+        logger.exception("AUTO_SEED_ON_STARTUP: failed")
+    finally:
+        try:
+            db.execute(text("SELECT RELEASE_LOCK('sp_research_auto_seed')"))
+            db.commit()
+        except Exception:
+            pass
+        db.close()
+
+
+@app.on_event("startup")
 def _fail_leftover_running_solver_runs_on_startup() -> None:
     """BackgroundTasks are not durable across restarts.
 

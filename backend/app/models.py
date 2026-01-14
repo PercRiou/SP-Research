@@ -278,7 +278,7 @@ class CourseOffering(Base):
     __tablename__ = "course_offerings"
     
     offering_id = Column(Integer, primary_key=True)
-    course_id = Column(Integer, ForeignKey("courses.course_id", ondelete="RESTRICT"), nullable=False)
+    course_id = Column(Integer, ForeignKey("courses.course_id", ondelete="CASCADE"), nullable=False)
     professor_id = Column(Integer, ForeignKey("professors.professor_id", ondelete="RESTRICT"))
     is_professor_locked = Column(Boolean, default=True, nullable=False)
     locked_lecture_room_id = Column(Integer, ForeignKey("rooms.room_id", ondelete="SET NULL"))
