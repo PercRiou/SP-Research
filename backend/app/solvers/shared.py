@@ -16,6 +16,21 @@ from sqlalchemy.orm import Session
 from app import models
 
 
+def is_selected(v: float | None, *, threshold: float = 0.5) -> bool:
+    """Return True when a solver 'binary' value should be treated as selected.
+
+    MILP solvers often return values like 0.999999 or 1.0000001 for binary vars due to
+    numerical tolerances. Persisting schedules must not depend on exact equality to 1.
+    """
+
+    try:
+        if v is None:
+            return False
+        return float(v) > float(threshold)
+    except Exception:
+        return False
+
+
 class SnapshotData(TypedDict):
     """Snapshot of offering data at schedule generation time."""
     professor_id_snapshot: int | None

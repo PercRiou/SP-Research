@@ -22,6 +22,21 @@ A comprehensive academic course scheduling system with MySQL database, FastAPI b
 
 ## ⚡ Quick Start (5 minutes)
 
+### Docker (recommended for fresh devices)
+
+From the repo root:
+
+```bash
+docker compose up -d --build
+```
+
+On first run (empty DB volume), the backend will automatically seed master data from `backend/seed_data/final_seed_snapshot.json`.
+
+To disable or override:
+
+- Disable auto-seed: set `AUTO_SEED_ON_STARTUP=0`
+- Override snapshot path: set `AUTO_SEED_SNAPSHOT_PATH=seed_data/final_seed_snapshot.json`
+
 ### Windows: One-script setup (recommended for new users)
 
 From the repo root, run:

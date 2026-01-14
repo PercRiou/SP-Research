@@ -642,11 +642,13 @@ export default function Schedules() {
 	type YearGroup = {
 		key: string
 		year_level: number | null
+		offering_count: number
 		items: ScheduleRow[]
 	}
 	type DepartmentGroup = {
 		key: string
 		department: string
+		offering_count: number
 		years: YearGroup[]
 	}
 
@@ -674,14 +676,29 @@ export default function Schedules() {
 		for (const [dept, yearMap] of deptMap.entries()) {
 			const years: YearGroup[] = []
 			for (const [yearKey, items] of yearMap.entries()) {
+				const uniqueOfferings = new Set<number>()
+				for (const it of items) {
+					const oid = Number((it as any)?.offering_id)
+					if (Number.isFinite(oid) && oid > 0) uniqueOfferings.add(oid)
+				}
 				years.push({
 					key: `year::${dept}||${yearKey}`,
 					year_level: yearKey === 'NA' ? null : Number(yearKey),
+					offering_count: uniqueOfferings.size,
 					items,
 				})
 			}
 			years.sort((a, b) => (a.year_level ?? 999) - (b.year_level ?? 999))
-			departments.push({ key: `dept::${dept}`, department: dept, years })
+
+			const deptOfferings = new Set<number>()
+			for (const yr of years) {
+				for (const it of yr.items) {
+					const oid = Number((it as any)?.offering_id)
+					if (Number.isFinite(oid) && oid > 0) deptOfferings.add(oid)
+				}
+			}
+
+			departments.push({ key: `dept::${dept}`, department: dept, offering_count: deptOfferings.size, years })
 		}
 		departments.sort((a, b) => a.department.localeCompare(b.department))
 		return departments
@@ -1083,7 +1100,7 @@ export default function Schedules() {
 										<div>
 											<div className="text-lg font-bold text-gray-800">{dept.department}</div>
 											<div className="text-sm text-gray-500">
-												{dept.years.length} year level(s) • {totalItems} schedule(s)
+												{dept.years.length} year level(s) • {dept.offering_count} offering(s) • {totalItems} schedule(s)
 											</div>
 										</div>
 									</div>
@@ -1109,7 +1126,7 @@ export default function Schedules() {
 														<span className="font-semibold text-gray-700">
 															Year {yr.year_level ?? 'N/A'}
 														</span>
-														<span className="text-sm text-gray-500">({yrItems} schedules)</span>
+														<span className="text-sm text-gray-500">({yr.offering_count} offerings • {yrItems} schedules)</span>
 													</div>
 												</button>
 

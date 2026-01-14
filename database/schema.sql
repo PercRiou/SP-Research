@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS course_offerings (
   notes TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE RESTRICT,
+  FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE CASCADE,
   FOREIGN KEY (professor_id) REFERENCES professors(professor_id) ON DELETE RESTRICT,
   FOREIGN KEY (locked_lecture_room_id) REFERENCES rooms(room_id) ON DELETE SET NULL,
   FOREIGN KEY (locked_lecture_timeslot_id) REFERENCES timeslots(timeslot_id) ON DELETE SET NULL,

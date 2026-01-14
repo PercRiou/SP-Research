@@ -23,6 +23,7 @@ from .shared import (
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
+    is_selected,
     get_offering_snapshot,
     lecture_day_patterns_for_count,
     split_lecture_hours_to_slot_durations,
@@ -2092,22 +2093,16 @@ def run_lp_solver_from_db(
         usable schedule. We accept it if every meeting has exactly one selection.
         """
 
-        def _is_one(v: float | None) -> bool:
-            try:
-                return v is not None and float(v) > 0.5
-            except Exception:
-                return False
-
         for mk in meeting_keys:
             chosen = 0
             for var in (meeting_x_vars.get(mk, []) or []):
-                if _is_one(lp.value(var)):
+                if is_selected(lp.value(var)):
                     chosen += 1
             for var in (meeting_y_vars.get(mk, []) or []):
-                if _is_one(lp.value(var)):
+                if is_selected(lp.value(var)):
                     chosen += 1
             for var in (meeting_z_vars.get(mk, []) or []):
-                if _is_one(lp.value(var)):
+                if is_selected(lp.value(var)):
                     chosen += 1
             if chosen != 1:
                 return False
@@ -2193,7 +2188,7 @@ def run_lp_solver_from_db(
             _persist_counter += 1
             if (_persist_counter % 5000) == 0 and _should_abort_no_commit("persist_schedules"):
                 return _abort_with_timeout("persist_schedules")
-            if var.value() == 1:
+            if is_selected(lp.value(var)):
                 ts = next((t for t in timeslots if t.timeslot_id == timeslot_id), None)
                 if not ts:
                     continue
@@ -2225,7 +2220,7 @@ def run_lp_solver_from_db(
                 created.append(schedule)
 
         for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
-            if var.value() == 1:
+            if is_selected(lp.value(var)):
                 ts1 = timeslot_by_id.get(int(ts1_id))
                 ts2 = timeslot_by_id.get(int(ts2_id))
                 if not ts1 or not ts2:
@@ -2233,6 +2228,8 @@ def run_lp_solver_from_db(
                 pattern = y_pattern.get((off_id, mtype, room_id, ts1_id, ts2_id))
                 off_obj = offering_by_id.get(off_id)
                 snapshot = get_offering_snapshot(off_obj)
+
+                base_type = _base_mtype(str(mtype))
 
                 schedule1 = models.GeneratedSchedule(
                     offering_id=off_id,
@@ -2242,7 +2239,7 @@ def run_lp_solver_from_db(
                     start_time=ts1.start_time,
                     end_time=ts1.end_time,
                     timeslot_id=ts1.timeslot_id,
-                    meeting_type=mtype,
+                    meeting_type=base_type,
                     meeting_pattern=pattern,
                     meeting_instance=1,
                     schedule_source="automated",
@@ -2256,7 +2253,7 @@ def run_lp_solver_from_db(
                     start_time=ts2.start_time,
                     end_time=ts2.end_time,
                     timeslot_id=ts2.timeslot_id,
-                    meeting_type=mtype,
+                    meeting_type=base_type,
                     meeting_pattern=pattern,
                     meeting_instance=2,
                     schedule_source="automated",
@@ -2271,13 +2268,14 @@ def run_lp_solver_from_db(
                 created.append(schedule2)
 
         for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
-            if var.value() == 1:
+            if is_selected(lp.value(var)):
                 ts1 = timeslot_by_id.get(int(ts1_id))
                 ts2 = timeslot_by_id.get(int(ts2_id))
                 if not ts1 or not ts2:
                     continue
                 off_obj = offering_by_id.get(off_id)
                 snapshot = get_offering_snapshot(off_obj)
+                base_type = _base_mtype(str(mtype))
                 schedule = models.GeneratedSchedule(
                     offering_id=off_id,
                     **snapshot,
@@ -2286,10 +2284,10 @@ def run_lp_solver_from_db(
                     start_time=ts1.start_time,
                     end_time=ts2.end_time,
                     timeslot_id=ts1.timeslot_id,
-                    meeting_type=mtype,
+                    meeting_type=base_type,
                     meeting_pattern=(
                         getattr(off_obj, "lab_pattern", None)
-                        if mtype == "lab"
+                        if base_type == "lab"
                         else getattr(off_obj, "lecture_pattern", None)
                     ),
                     meeting_instance=1,
@@ -2298,6 +2296,35 @@ def run_lp_solver_from_db(
                 )
                 db.add(schedule)
                 created.append(schedule)
+
+        # Defensive completeness check: ensure every offering in this run has at least
+        # one persisted GeneratedSchedule row. If not, abort without committing partial data.
+        expected_offering_ids = {int(o.offering_id) for o in offerings}
+        created_offering_ids = {int(s.offering_id) for s in created}
+        missing_offering_ids = sorted(expected_offering_ids - created_offering_ids)
+        if missing_offering_ids:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            sample = missing_offering_ids[:25]
+            labels = []
+            for off_id in sample:
+                off_obj = offering_by_id.get(int(off_id))
+                if off_obj and off_obj.course:
+                    labels.append(f"offering_id={off_id} ({off_obj.course.course_code})")
+                else:
+                    labels.append(f"offering_id={off_id}")
+            solver_run.status = "failed"
+            solver_run.error_message = (
+                "LP produced a solution, but not all offerings were persisted into schedules.\n"
+                "This typically happens when solver variable values are near-1.0/0.0 due to numeric tolerance.\n"
+                f"Missing {len(missing_offering_ids)} offering(s): " + ", ".join(labels)
+                + ("" if len(missing_offering_ids) <= len(sample) else " ...")
+            )
+            db.commit()
+            db.refresh(solver_run)
+            return solver_run
 
         db.commit()
         _mark_stage("persist_schedules")

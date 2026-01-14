@@ -1,4 +1,12 @@
+import os
 import sys
+
+# Allow running this file from the repo root by ensuring `backend/` is on sys.path.
+_HERE = os.path.dirname(__file__)
+_BACKEND_ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
+if _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
+
 from app.database import SessionLocal
 from app import models
 
