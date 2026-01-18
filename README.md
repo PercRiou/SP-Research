@@ -32,6 +32,21 @@ docker compose up -d --build
 
 On first run (empty DB volume), the backend will automatically seed master data from `backend/seed_data/final_seed_snapshot.json`.
 
+### Making your current DB become the seed (so other devices match)
+
+If you changed data in your local DB (via UI, scripts, etc.) and you want those exact changes to be what *everyone* gets after pulling:
+
+- Capture your current DB into the canonical snapshot:
+   - PowerShell: `scripts/seed_snapshot.ps1 -Action capture`
+   - CMD: `scripts\seed_snapshot.bat capture`
+- Commit the updated snapshot file: `backend/seed_data/final_seed_snapshot.json`
+
+On a fresh device/clone, `docker compose up -d --build` will auto-seed from that snapshot.
+
+If someone already has a DB volume and wants to reset to the snapshot, run:
+- PowerShell: `scripts/seed_snapshot.ps1 -Action apply -Purge`
+- CMD: `scripts\seed_snapshot.bat apply --purge`
+
 To disable or override:
 
 - Disable auto-seed: set `AUTO_SEED_ON_STARTUP=0`

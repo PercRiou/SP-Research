@@ -268,12 +268,15 @@ class CourseBase(BaseModel):
     is_lab: bool = False
     units: int
     pay_units: Optional[int] = None
-    lecture_hours: int
-    lab_hours: int = 0
+    lecture_hours: int = Field(..., ge=0)
+    lab_hours: int = Field(0, ge=0)
     description: Optional[str] = None
 
 class CourseCreate(CourseBase):
-    pass
+    # Optional: if provided, backend will assign this new course to the department
+    # and enforce course_code uniqueness within that department.
+    department_id: Optional[str] = None
+    is_primary: bool = True
 
 class CourseUpdate(BaseModel):
     course_name: Optional[str] = None
@@ -281,8 +284,8 @@ class CourseUpdate(BaseModel):
     is_lab: Optional[bool] = None
     units: Optional[int] = None
     pay_units: Optional[int] = None
-    lecture_hours: Optional[int] = None
-    lab_hours: Optional[int] = None
+    lecture_hours: Optional[int] = Field(None, ge=0)
+    lab_hours: Optional[int] = Field(None, ge=0)
     description: Optional[str] = None
 
 class CourseResponse(CourseBase):
@@ -365,12 +368,15 @@ class CourseOfferingResponse(CourseOfferingBase):
 # COURSE_TIMESLOTS
 # ============================================================================
 class CourseTimeslotBase(BaseModel):
-    course_id: int
     timeslot_id: int
     meeting_type: MeetingType
     is_required: bool = False
 
 class CourseTimeslotCreate(CourseTimeslotBase):
+    """Payload for creating a course timeslot requirement.
+
+    Note: course_id is provided via the URL path (/courses/{course_id}/timeslots).
+    """
     pass
 
 class CourseTimeslotUpdate(BaseModel):
@@ -378,6 +384,7 @@ class CourseTimeslotUpdate(BaseModel):
     is_required: Optional[bool] = None
 
 class CourseTimeslotResponse(CourseTimeslotBase):
+    course_id: int
     course_timeslot_id: int
     created_at: datetime
     

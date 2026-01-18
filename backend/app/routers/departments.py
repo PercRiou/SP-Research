@@ -49,7 +49,9 @@ def create_department(department: schemas.DepartmentCreate, db: Session = Depend
             detail=f"Department with code {department.department_code} already exists"
         )
     
-    db_department = models.Department(**department.dict())
+    # department_id is the primary key and has no DB-side default in our schema.
+    # Use the (unique) department_code as the identifier.
+    db_department = models.Department(department_id=department.department_code, **department.dict())
     db.add(db_department)
     db.commit()
     db.refresh(db_department)

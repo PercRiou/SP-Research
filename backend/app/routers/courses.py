@@ -74,23 +74,56 @@ def get_course(course_id: int, db: Session = Depends(get_db)):
 @router.post("", response_model=schemas.CourseResponse, status_code=status.HTTP_201_CREATED)
 def create_course(course: schemas.CourseCreate, db: Session = Depends(get_db)):
     """Create a new course"""
-    # Check for duplicate code
-    existing = db.query(models.Course).filter(
-        models.Course.course_code == course.course_code
-    ).first()
-    
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Course with code {course.course_code} already exists"
+    # NOTE: course_code is not globally unique; it is unique per department.
+    # If a department_id is provided, create + assign atomically and enforce
+    # uniqueness within that department.
+    department_id = getattr(course, "department_id", None)
+    is_primary = bool(getattr(course, "is_primary", True))
+
+    if department_id:
+        dept = db.query(models.Department).filter(models.Department.department_id == department_id).first()
+        if not dept:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Department with id {department_id} not found",
+            )
+
+        normalized_code = (course.course_code or "").strip()
+        duplicate_in_dept = (
+            db.query(models.Course.course_id)
+            .join(models.CourseDepartment, models.CourseDepartment.course_id == models.Course.course_id)
+            .filter(models.CourseDepartment.department_id == department_id)
+            .filter(models.Course.course_code == normalized_code)
+            .first()
         )
-    
+        if duplicate_in_dept:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Course with code {normalized_code} already exists in department {department_id}",
+            )
+
+        payload = _normalize_course_fields(course.dict(exclude={"department_id", "is_primary"}))
+        payload["course_code"] = normalized_code
+        db_course = models.Course(**payload)
+        db.add(db_course)
+        db.flush()  # assign course_id
+
+        db_assignment = models.CourseDepartment(
+            course_id=db_course.course_id,
+            department_id=department_id,
+            is_primary=is_primary,
+        )
+        db.add(db_assignment)
+        db.commit()
+        db.refresh(db_course)
+        return db_course
+
     payload = _normalize_course_fields(course.dict())
+    payload["course_code"] = (payload.get("course_code") or "").strip()
     db_course = models.Course(**payload)
     db.add(db_course)
     db.commit()
     db.refresh(db_course)
-    
     return db_course
 
 @router.put("/{course_id}", response_model=schemas.CourseResponse)
@@ -194,6 +227,23 @@ def assign_course_to_department(course_id: int, assignment: schemas.CourseDepart
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Course {course_id} is already assigned to department {assignment.department_id}"
         )
+
+    # Enforce uniqueness of course_code within a department.
+    normalized_code = (course.course_code or "").strip()
+    if normalized_code:
+        duplicate_code = (
+            db.query(models.Course.course_id)
+            .join(models.CourseDepartment, models.CourseDepartment.course_id == models.Course.course_id)
+            .filter(models.CourseDepartment.department_id == assignment.department_id)
+            .filter(models.Course.course_code == normalized_code)
+            .filter(models.Course.course_id != course_id)
+            .first()
+        )
+        if duplicate_code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Course with code {normalized_code} already exists in department {assignment.department_id}",
+            )
     
     # `course_id` is provided by the path. The request schema also includes `course_id`
     # for historical reasons / client convenience; ignore it to avoid passing it twice.
@@ -268,7 +318,7 @@ def add_course_timeslot(course_id: int, timeslot: schemas.CourseTimeslotCreate,
             detail=f"Timeslot requirement already exists"
         )
     
-    db_timeslot = models.CourseTimeslot(course_id=course_id, **timeslot.dict())
+    db_timeslot = models.CourseTimeslot(course_id=course_id, **timeslot.dict(exclude={"course_id"}))
     db.add(db_timeslot)
     db.commit()
     db.refresh(db_timeslot)

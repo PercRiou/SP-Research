@@ -134,7 +134,8 @@ CREATE TABLE IF NOT EXISTS room_department (
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS courses (
   course_id INT AUTO_INCREMENT PRIMARY KEY,
-  course_code VARCHAR(20) NOT NULL UNIQUE,
+  -- NOTE (2026-01): course_code is not globally unique; uniqueness is enforced per department.
+  course_code VARCHAR(20) NOT NULL,
   course_name VARCHAR(100) NOT NULL,
   year_level INT NOT NULL,
   is_lab TINYINT(1) NOT NULL DEFAULT 0,

@@ -473,12 +473,12 @@ export default function Courses() {
           }
         }
       } else {
-        const created = await courseAPI.create(payload)
+        const created = await courseAPI.create({
+          ...(payload as any),
+          department_id: nextDeptId || undefined,
+          is_primary: true,
+        } as any)
         setCourses([...courses, created])
-
-        if (nextDeptId) {
-          await courseAPI.assignToDepartment(created.id, nextDeptId, true)
-        }
 
         // If user selected a semester, immediately create an offering for that term
         // so the course appears under the correct semester section.
@@ -524,11 +524,11 @@ export default function Courses() {
     { name: 'course_code', label: 'Course Code', type: 'text', placeholder: 'e.g., CS101', required: true },
     { name: 'course_name', label: 'Course Name', type: 'text', placeholder: 'e.g., Introduction to Programming', required: true },
     { name: 'department_id', label: 'Department', type: 'select', options: departmentOptions },
-    { name: 'year_level', label: 'Year Level', type: 'number', required: true },
-    { name: 'units', label: 'Units', type: 'number', required: true },
-    { name: 'pay_units', label: 'Pay Units', type: 'number', required: false },
-    { name: 'lecture_hours', label: 'Lecture Hours', type: 'number', required: true },
-    { name: 'lab_hours', label: 'Lab Hours', type: 'number', required: true },
+    { name: 'year_level', label: 'Year Level', type: 'number', required: true, min: 1, step: 1 },
+    { name: 'units', label: 'Units', type: 'number', required: true, min: 0, step: 1 },
+    { name: 'pay_units', label: 'Pay Units', type: 'number', required: false, min: 0, step: 1 },
+    { name: 'lecture_hours', label: 'Lecture Hours', type: 'number', required: true, min: 0, step: 1 },
+    { name: 'lab_hours', label: 'Lab Hours', type: 'number', required: true, min: 0, step: 1 },
     { name: 'is_lab', label: 'Is Lab Course', type: 'checkbox' },
   ]
 
