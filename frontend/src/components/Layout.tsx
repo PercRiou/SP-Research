@@ -48,11 +48,11 @@ export default function Layout() {
         } bg-gray-900 text-white transition-all duration-300 overflow-hidden flex flex-col shadow-xl z-20`}
       >
         <div className="p-6 border-b border-gray-800 flex items-center gap-3">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center shadow-lg shadow-blue-500/30">
-            <Calendar size={20} className="text-white" />
+          <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center bg-white shadow-lg shadow-blue-500/30">
+            <img src="/adnu-logo.svg" alt="ADNU logo" className="w-full h-full object-contain" />
           </div>
           <div>
-            <h1 className="text-lg font-bold leading-none">Scheduler</h1>
+            <h1 className="text-lg font-bold leading-none">ADNU Scheduler</h1>
             <p className="text-xs text-gray-500 mt-1">Admin Console</p>
           </div>
         </div>
@@ -107,7 +107,7 @@ export default function Layout() {
                 {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
               </button>
               <h2 className="text-xl font-semibold text-gray-800 hidden sm:block">
-                Academic Scheduling System
+                College of Science, Engineering and Architecture Scheduling System
               </h2>
             </div>
 
