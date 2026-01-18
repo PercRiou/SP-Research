@@ -45,8 +45,8 @@ services:
     container_name: sp-research-frontend
     environment:
       # This value is embedded into the JS served to your browser.
-      # Keep it host-reachable (localhost works when you access the UI from the same machine).
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api}
+      # Keep it host-reachable (empty uses the runtime hostname fallback).
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     ports:
       - "5173:5173"
     depends_on:

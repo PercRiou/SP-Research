@@ -170,6 +170,7 @@ export default function BulkEditModal({
                   <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 text-sm font-semibold text-gray-700">
                     {rowLabel ? rowLabel(row) : `#${String(row.id)}`}
                   </div>
+
                   <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                     {fields.map((field) => (
                       <FieldControl
@@ -177,6 +178,7 @@ export default function BulkEditModal({
                         field={field}
                         value={(valuesById[row.id] ?? {})[field.name]}
                         onChange={(v) => setValue(row.id, field.name, v)}
+                        disabled={isLoading}
                       />
                     ))}
                   </div>
@@ -290,6 +292,9 @@ function FieldControl({
         placeholder={field.placeholder}
         required={field.required}
         disabled={disabled}
+        min={field.type === 'number' ? field.min : undefined}
+        max={field.type === 'number' ? field.max : undefined}
+        step={field.type === 'number' ? field.step : undefined}
         className={baseClasses}
       />
     </div>

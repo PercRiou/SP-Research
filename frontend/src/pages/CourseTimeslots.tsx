@@ -291,7 +291,6 @@ export default function CourseTimeslots() {
           if (nextTimeslotId !== existing.timeslot_id || nextMeetingType !== existing.meeting_type) {
             await courseAPI.removeTimeslotRequirement(courseId, existing.timeslot_id, existing.meeting_type)
             await courseAPI.addTimeslotRequirement(courseId, {
-              course_id: courseId,
               timeslot_id: nextTimeslotId,
               meeting_type: nextMeetingType,
               is_required: nextRequired,
@@ -334,7 +333,6 @@ export default function CourseTimeslots() {
         setRows(rows.map((r) => (r.id === editingId ? (updated as any) : r)))
       } else {
         const payload = {
-          course_id: Number(selectedCourseId),
           timeslot_id: Number(values.timeslot_id),
           meeting_type: values.meeting_type,
           is_required: Boolean(values.is_required),

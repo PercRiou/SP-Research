@@ -41,19 +41,28 @@ app = FastAPI(
 )
 
 # Add CORS middleware
-# Configure allowed origins from environment variable or use defaults
+# Configure allowed origins from environment variable or use safe localhost defaults.
+# NOTE: Browsers reject `Access-Control-Allow-Origin: *` when `allow_credentials=True`.
+# That combination commonly breaks POST/PUT/DELETE due to failed preflight.
 cors_origins_str = os.getenv("CORS_ORIGINS", "")
+
 if cors_origins_str:
     # Parse comma-separated origins from environment
     cors_origins = [origin.strip() for origin in cors_origins_str.split(",") if origin.strip()]
+    cors_origin_regex: str | None = None
+    cors_allow_credentials = True
 else:
-    # Development defaults - allow all origins
+    # Dev default: allow any origin, but disable credentials so browsers accept '*'.
+    # This avoids CORS preflight failures showing up as generic "Cannot reach API" errors.
     cors_origins = ["*"]
+    cors_origin_regex = None
+    cors_allow_credentials = False
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_credentials=True,
+    allow_origin_regex=cors_origin_regex,
+    allow_credentials=cors_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -168,6 +177,51 @@ def _ensure_schema_on_startup() -> None:
             db.execute(text("UPDATE courses SET pay_units = units WHERE pay_units IS NULL"))
             db.commit()
             logger.info("Applied schema patch: added courses.pay_units")
+
+        # Relax courses.course_code uniqueness (2026-01): allow same course_code across departments.
+        # Older DB volumes may have a UNIQUE index created by earlier schemas.
+        unique_course_code_idxs = db.execute(
+            text(
+                """
+                SELECT DISTINCT INDEX_NAME
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'courses'
+                  AND COLUMN_NAME = 'course_code'
+                  AND NON_UNIQUE = 0
+                  AND INDEX_NAME <> 'PRIMARY'
+                """
+            )
+        ).fetchall()
+
+        for (idx_name,) in unique_course_code_idxs:
+            try:
+                db.execute(text(f"ALTER TABLE courses DROP INDEX `{idx_name}`"))
+                db.commit()
+                logger.info("Applied schema patch: dropped UNIQUE index on courses.course_code (%s)", idx_name)
+            except Exception:
+                db.rollback()
+
+        # Ensure we still have a (non-unique) index on course_code for lookups.
+        course_code_idx_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'courses'
+                  AND COLUMN_NAME = 'course_code'
+                """
+            )
+        ).scalar_one()
+
+        if int(course_code_idx_cnt or 0) == 0:
+            try:
+                db.execute(text("CREATE INDEX idx_course_code ON courses (course_code)"))
+                db.commit()
+                logger.info("Applied schema patch: added INDEX idx_course_code on courses.course_code")
+            except Exception:
+                db.rollback()
 
         # Enforce professors.employee_id uniqueness across existing volumes.
         # This prevents the same instructor from being stored as multiple rows.

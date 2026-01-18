@@ -417,6 +417,9 @@ export const courseAPI = {
       lecture_hours: payload.lecture_hours,
       lab_hours: payload.lab_hours ?? 0,
       description: (payload as any).description,
+      // Optional: allow create+assign in one call.
+      department_id: (payload as any).department_id,
+      is_primary: (payload as any).is_primary,
     }
     const { data } = await axiosInstance.post('/courses', backendPayload)
     return {

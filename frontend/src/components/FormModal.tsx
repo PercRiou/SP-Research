@@ -1,3 +1,4 @@
+import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
 
 export interface FormField {
@@ -9,6 +10,9 @@ export interface FormField {
   disabled?: boolean
   options?: { value: string | number; label: string }[]
   defaultValue?: any
+  min?: number
+  max?: number
+  step?: number
 }
 
 interface FormModalProps {
@@ -36,7 +40,7 @@ export default function FormModal({
 }: FormModalProps) {
   if (!isOpen) return null
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     onSubmit(values)
   }
@@ -54,13 +58,10 @@ export default function FormModal({
             <X size={24} className="text-gray-500" />
           </button>
         </div>
-
         {/* Content */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
-              {error}
-            </div>
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{error}</div>
           )}
 
           {fields.map((field) => (
@@ -153,10 +154,32 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           type={field.type}
           name={field.name}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            if (field.type !== 'number') {
+              onChange(e.target.value)
+              return
+            }
+
+            if (e.target.value === '') {
+              onChange('')
+              return
+            }
+
+            const parsed = Number(e.target.value)
+            if (!Number.isFinite(parsed)) {
+              onChange(e.target.value)
+              return
+            }
+
+            const min = typeof field.min === 'number' ? field.min : undefined
+            onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
+          }}
           placeholder={field.placeholder}
           required={field.required}
           disabled={field.disabled}
+          min={field.type === 'number' ? field.min : undefined}
+          max={field.type === 'number' ? field.max : undefined}
+          step={field.type === 'number' ? field.step : undefined}
           className={baseClasses}
         />
       )}

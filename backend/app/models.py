@@ -188,7 +188,8 @@ class Course(Base):
     __tablename__ = "courses"
     
     course_id = Column(Integer, primary_key=True)
-    course_code = Column(String(20), unique=True, nullable=False)
+    # NOTE: course_code is NOT globally unique; uniqueness is enforced per department.
+    course_code = Column(String(20), nullable=False)
     course_name = Column(String(100), nullable=False)
     year_level = Column(Integer, nullable=False)
     is_lab = Column(Boolean, default=False)
