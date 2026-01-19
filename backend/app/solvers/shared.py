@@ -297,6 +297,8 @@ def split_lecture_hours_to_slot_durations(lecture_hours: float) -> list[float]:
 
     if _near(h, 2.0):
         return [1.0, 1.0]
+    if _near(h, 6.0):
+        return [3.0, 3.0]
     if _near(h, 5.0):
         return [1.5, 1.5, 2.0]
     if _near(h, 3.0):

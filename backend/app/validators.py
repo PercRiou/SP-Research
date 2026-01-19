@@ -152,33 +152,7 @@ class ScheduleValidator:
         solver_run_id: int | None = None,
         upload_id: int | None = None,
     ) -> Tuple[bool, str, str | None]:
-        """Hard constraint (HC18): a section cannot have two classes at the same time."""
-        section_norm = self._normalize_section_id(section_id)
-        if not section_norm:
-            return False, "Missing section_id (cannot enforce section overlap constraint)", "HC18"
-
-        conflicting = (
-            self.db.query(GeneratedSchedule)
-            .join(CourseOffering, GeneratedSchedule.offering_id == CourseOffering.offering_id)
-            .filter(
-                func.upper(func.trim(CourseOffering.section_id)) == section_norm,
-                GeneratedSchedule.day_of_week == day_of_week,
-            )
-        )
-
-        if solver_run_id is not None:
-            conflicting = conflicting.filter(GeneratedSchedule.solver_run_id == solver_run_id)
-
-        if upload_id is not None:
-            conflicting = conflicting.filter(GeneratedSchedule.upload_id == upload_id)
-
-        if exclude_schedule_id:
-            conflicting = conflicting.filter(GeneratedSchedule.schedule_id != exclude_schedule_id)
-
-        for schedule in conflicting.all():
-            if self._times_overlap(start_time, end_time, schedule.start_time, schedule.end_time):
-                return False, f"Section conflict at {day_of_week} {start_time}-{end_time}", "HC18"
-
+        """HC18 removed: section overlap is no longer enforced."""
         return True, "OK", None
 
     def _covered_timeslot_ids(
@@ -340,8 +314,17 @@ class ScheduleValidator:
 
         return False, f"Course {course_id} must be scheduled in a required timeslot for {meeting_type}", "HC16"
 
-    def check_room_type(self, room_id: int, meeting_type: str) -> Tuple[bool, str, str | None]:
-        """Hard constraint (HC5): lab meetings must use lab rooms."""
+    def check_room_type(
+        self,
+        room_id: int,
+        meeting_type: str,
+        offering_id: int | None = None,
+    ) -> Tuple[bool, str, str | None]:
+        """Hard constraint (HC5): lab meetings must use lab rooms.
+
+        Exception: if the offering explicitly locks its lab room to a specific room,
+        allow that room even if it is not marked as lab-capable in the DB.
+        """
         if meeting_type != "lab":
             return True, "OK", None
 
@@ -350,6 +333,15 @@ class ScheduleValidator:
             return False, "Invalid room", "HC1"
 
         if not bool(getattr(room, "is_lab", False)):
+            if offering_id is not None:
+                offering = (
+                    self.db.query(CourseOffering)
+                    .filter(CourseOffering.offering_id == int(offering_id))
+                    .first()
+                )
+                if offering and int(getattr(offering, "locked_lab_room_id", 0) or 0) == int(room_id):
+                    return True, "OK", None
+
             return False, "Lab meeting scheduled in non-lab room", "HC5"
 
         return True, "OK", None
@@ -641,7 +633,7 @@ class ScheduleValidator:
         
         # Room type check (HC5)
         if meeting_type:
-            valid, msg, code = self.check_room_type(room_id, meeting_type)
+            valid, msg, code = self.check_room_type(room_id, meeting_type, offering_id=offering_id)
             if not valid:
                 results["violations"].append({"rule_code": code, "message": msg})
                 results["is_valid"] = False
@@ -679,20 +671,7 @@ class ScheduleValidator:
         ).first()
         
         if offering:
-            # Section overlap (HC18)
-            section_norm = self._normalize_section_id(getattr(offering, "section_id", None))
-            valid, msg, code = self.check_section_conflicts(
-                section_norm,
-                day_of_week,
-                start_time,
-                end_time,
-                exclude_schedule_id=exclude_schedule_id,
-                solver_run_id=solver_run_id,
-                upload_id=upload_id,
-            )
-            if not valid:
-                results["violations"].append({"rule_code": code, "message": msg})
-                results["is_valid"] = False
+            # HC18 removed: do not validate section overlap
 
             # Offering-level locked room/timeslot (HC15)
             for valid, msg, code in self.check_offering_room_timeslot_locks(

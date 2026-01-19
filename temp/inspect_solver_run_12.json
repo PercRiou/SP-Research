@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 12,
+    "academic_year": 2025,
+    "semester": 1,
+    "solver_type": "asp",
+    "status": "failed",
+    "total_violations": 0,
+    "total_penalty_points": 0,
+    "error_message": "ASP solver returned UNSATISFIABLE for the given inputs.\nclingo Models: {'Number': 0, 'More': 'no'}\nclingo stats: Result=UNSATISFIABLE; Time.Total=108.968; Time.Solve=79.605; Time.CPU=104.781; Models=0\nclingo stdout preview: {\n  \"Solver\": \"pyclingo version 5.8.0\",\n  \"Input\": [\n    \"-\"\n  ],\n  \"Call\": [\n    {\n      \"Start\": 0.000,\n      \"Stop\": 108.968\n    }\n  ],\n  \"Result\": \"UNSATISFIABLE\",\n  \"Models\": {\n    \"Number\": 0,\n    \"More\": \"no\"\n  },\n  \"Calls\": 1,\n  \"Time\": {\n    \"Total\": 108.968,\n    \"Solve\": 79.605,\n    \"Model\": 0.000,\n    \"Unsat\": 79.605,\n    \"CPU\": 104.781\n  },\n  \"Stats\": {\n    \"Core\": {\n      \"Choices\": 145228,\n      \"Conflicts\": 92995,\n      \"Backtracks\": 1,\n      \"Backjumps\": 92994,\n      \"Restarts\": ...\nMost constrained meetings (fewest options):\n- GESC112 – Chemistry for Engineers Laboratory (Section A) [lab] – Celeste Ojeda: 156 option(s)\n- QCPP330 – Data Structures and Algorithm Analysis (Section A) [lab] – Karla L.M. Sobrevilla: 156 option(s)\n- QCPA212 – Fundamentals of Electrical Circuits Laboratory (Section A) [lab] – Anacleto Casimiro: 156 option(s)\n- QECC101 – CAD 1: Fundamentals of CAD (Section A) [lab] – Anacleto Casimiro: 156 option(s)\n- QCPP412 – Logic Circuits and Design Laboratory (Section A) [lab] – Joel Noche: 156 option(s)\n- QCCP220 – CAD 2: Computer Engineering Drafting and Design (Section A) [lab] – Unknown —: 156 option(s)\n- Track A – Professional Elective 1 (Section A) [lab] – Cornelio Labrador: 156 option(s)\n- Track B – Professional Elective 1 (Section A) [lab] – Karla L.M. Sobrevilla: 156 option(s)\n- QCPP522 – Embedded Systems Laboratory (Section A) [lab] – Elmer Claveria: 156 option(s)\n- QCPP530 – Computer Architecture and Organization (Section A) [lab] – Joel Noche: 156 option(s)\nConsecutive-constraint capacity diagnostics (necessary conditions):\n- HC7/HC8 theoretical weekly capacity (no 3 consecutive)=156\n- HC9 theoretical weekly lab capacity (no consecutive labs)=156\nTimeslot chains by day:\n- Friday: timeslots=26, chains=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], HC7max=26, HC9labmax=26\n- Monday: timeslots=26, chains=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], HC7max=26, HC9labmax=26\n- Saturday: timeslots=26, chains=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], HC7max=26, HC9labmax=26\n- Thursday: timeslots=26, chains=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], HC7max=26, HC9labmax=26\n- Tuesday: timeslots=26, chains=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], HC7max=26, HC9labmax=26\n- Wednesday: timeslots=26, chains=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], HC7max=26, HC9labmax=26",
+    "run_timestamp": "2026-01-19 17:07:42",
+    "solver_time_seconds": null
+  },
+  "counts": {
+    "timeslots_blocked": 0,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 58,
+    "has_professor": 58,
+    "professor_locked": 53,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 24,
+    "locked_lab_room": 27,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

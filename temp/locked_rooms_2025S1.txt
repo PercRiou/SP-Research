@@ -1,0 +1,28 @@
+Locked room usage for AY 2025 Sem 1:
+  Offerings: 58
+  Offerings with locked lecture room: 24
+  Offerings with locked lab room: 27
+  Unique locked lecture rooms: 9
+  Unique locked lab rooms: 9
+
+Top locked lecture rooms:
+  D414: 7
+  D318: 6
+  D314: 3
+  D316: 3
+  D418: 1
+  P113: 1
+  D317: 1
+  CISCOLAB: 1
+  EB213: 1
+
+Top locked lab rooms:
+  D317: 7
+  CISCOLAB: 5
+  D316: 5
+  D413: 3
+  D414: 2
+  CHLAB2: 2
+  D318: 1
+  P113: 1
+  —: 1

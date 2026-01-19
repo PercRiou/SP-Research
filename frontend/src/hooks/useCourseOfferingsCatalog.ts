@@ -6,6 +6,7 @@ export type OfferingRow = {
   id: number
   course_id: number
   course: string
+  is_lab: boolean
   professor_id: number | null
   professor: string
   is_professor_locked: boolean
@@ -75,6 +76,7 @@ export function useCourseOfferingsCatalog() {
           id,
           course_id: courseId,
           course: courseLabel,
+          is_lab: Boolean(course?.is_lab),
           professor_id: professorId,
           professor: professorLabel,
           is_professor_locked: Boolean(o.is_professor_locked),

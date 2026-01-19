@@ -24,6 +24,377 @@
 				"kind": "test",
 				"isDefault": true
 			}
+		},
+		{
+			"label": "DB: inspect solver run 179",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"179"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "DB: inspect solver run 179 (write file)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"179",
+				"--out",
+				"temp\\inspect_solver_run_179.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: purge course_timeslots",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\purge_course_timeslots.py"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: re-inspect solver run 179 after purge",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"179",
+				"--out",
+				"temp\\inspect_solver_run_179_after_purge.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "API: trigger LP run (2025 S1)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\trigger_solver_run.py",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--time-limit-seconds",
+				"600"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect latest LP run (2025 S1)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"--latest",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--out",
+				"temp\\inspect_solver_run_latest_2025S1.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: wait+inspect run 181",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Start-Sleep -Seconds 25; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py 181 --out temp\\inspect_solver_run_181_after_wait.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect run 181 now",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"181",
+				"--out",
+				"temp\\inspect_solver_run_181.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: check latest run status",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"--latest",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: analyze section labs",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\analyze_section_labs.py",
+				"--year",
+				"2025",
+				"--semester",
+				"1"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: analyze section labs (v2)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\analyze_section_labs.py",
+				"--year",
+				"2025",
+				"--semester",
+				"1"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "API: trigger LP run after HC9 fix",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\trigger_solver_run.py",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--time-limit-seconds",
+				"300"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: wait+inspect after HC9 soft",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Start-Sleep -Seconds 45; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_after_hc9_soft.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect after HC9 soft (now)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"--latest",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--out",
+				"temp\\inspect_after_hc9_soft.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: wait 90s + inspect run 182",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Start-Sleep -Seconds 90; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py 182 --out temp\\inspect_run_182_final.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect run 182",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"182",
+				"--out",
+				"temp\\inspect_run_182.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "API: trigger LP run (with HC9 soft)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\trigger_solver_run.py",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--time-limit-seconds",
+				"300"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: wait 2min + inspect after rebuild",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Start-Sleep -Seconds 120; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_run_after_rebuild.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect latest LP run now",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"--latest",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--out",
+				"temp\\inspect_run_latest.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "API: trigger fresh LP run",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\trigger_solver_run.py",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--time-limit-seconds",
+				"300"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: wait 90s + inspect run 184",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Start-Sleep -Seconds 90; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_run_184.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect latest LP now",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"--latest",
+				"--year",
+				"2025",
+				"--semester",
+				"1",
+				"--solver",
+				"lp",
+				"--out",
+				"temp\\inspect_run_latest2.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: wait 3min + inspect run 184",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-Command",
+				"Start-Sleep -Seconds 180; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py 184 --out temp\\inspect_run_184_final.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: inspect 184",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\inspect_solver_run.py",
+				"184",
+				"--out",
+				"temp\\run184.json"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DB: analyze locked rooms (2025 S1)",
+			"type": "shell",
+			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"args": [
+				"backend\\tools\\analyze_locked_rooms.py",
+				"--db-port",
+				"3307",
+				"--top",
+				"50",
+				"--out",
+				"temp\\locked_rooms_2025S1.txt",
+				"--year",
+				"2025",
+				"--semester",
+				"1"
+			],
+			"isBackground": false
 		}
 	]
 }

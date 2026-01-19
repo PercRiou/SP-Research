@@ -29,7 +29,12 @@ services:
       DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
       UPLOAD_DIRECTORY: /data/uploads
       AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-1}
-      AUTO_SEED_SNAPSHOT_PATH: ${AUTO_SEED_SNAPSHOT_PATH:-seed_data/final_seed_snapshot.json}
+      AUTO_SEED_SOURCE: ${AUTO_SEED_SOURCE:-csv}
+      AUTO_SEED_CSV_DIR: ${AUTO_SEED_CSV_DIR:-/app/cpe_ece_department}
+      # Keep purge disabled by default; enable manually when you explicitly want a reset.
+      AUTO_SEED_PURGE_ALL: ${AUTO_SEED_PURGE_ALL:-0}
+      AUTO_SEED_ACADEMIC_YEAR: ${AUTO_SEED_ACADEMIC_YEAR:-2025}
+      AUTO_SEED_SECTION_ID: ${AUTO_SEED_SECTION_ID:-A}
     ports:
       - "8000:8000"
     volumes:
@@ -66,7 +71,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["python", "seed.py", "final", "--in", "seed_data/final_seed_snapshot.json", "--purge"]
+    command: ["python", "seed.py", "final", "--purge-all", "--academic-year", "2025", "--section-id", "A"]
     profiles: ["seed"]
     restart: "no"
 

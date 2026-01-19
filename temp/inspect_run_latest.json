@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 183,
+    "academic_year": 2025,
+    "semester": 1,
+    "solver_type": "lp",
+    "status": "failed",
+    "total_violations": 0,
+    "total_penalty_points": 0,
+    "error_message": "Backend restarted at 2026-01-18 16:45:22 UTC. Previous solver run was left in 'running' and has been marked as failed. Re-run the solver.",
+    "run_timestamp": "2026-01-18 16:45:11",
+    "solver_time_seconds": null
+  },
+  "counts": {
+    "timeslots_blocked": 0,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 58,
+    "has_professor": 58,
+    "professor_locked": 24,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 0,
+    "locked_lab_room": 0,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { timeslotAPI } from '../api/endpoints'
 import { Timeslot } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -19,6 +19,67 @@ export default function Timeslots() {
   const [bulkError, setBulkError] = useState('')
 
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+  const durationSortKey = (hours: number | null | undefined): number => {
+    if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
+    const preferred = [1.5, 3, 2, 1]
+    const idx = preferred.findIndex((x) => Math.abs(x - Number(hours)) <= 0.01)
+    if (idx >= 0) return idx
+    return 100 + Number(hours)
+  }
+
+  const daySortKey = (day: string): number => {
+    const idx = days.indexOf(day)
+    return idx >= 0 ? idx : 999
+  }
+
+  const groupedTimeslots = useMemo(() => {
+    const items = [...(timeslots || [])]
+
+    // Sort within a bucket for stable display.
+    items.sort((a, b) => {
+      const da = Number(a.duration_hours)
+      const db = Number(b.duration_hours)
+      const ka = durationSortKey(Number.isFinite(da) ? da : null)
+      const kb = durationSortKey(Number.isFinite(db) ? db : null)
+      if (ka !== kb) return ka - kb
+
+      const dayA = daySortKey(String(a.day_of_week))
+      const dayB = daySortKey(String(b.day_of_week))
+      if (dayA !== dayB) return dayA - dayB
+
+      const startCmp = String(a.start_time).localeCompare(String(b.start_time))
+      if (startCmp !== 0) return startCmp
+      return String(a.end_time).localeCompare(String(b.end_time))
+    })
+
+    const byDuration = new Map<string, { durationHours: number | null; label: string; rows: Timeslot[] }>()
+    for (const ts of items) {
+      const dur = Number(ts.duration_hours)
+      const durationHours = Number.isFinite(dur) ? dur : null
+      const key = durationHours === null ? 'unknown' : String(durationHours)
+      if (!byDuration.has(key)) {
+        const label = durationHours === null ? 'Unknown duration' : `${durationHours}h`
+        byDuration.set(key, { durationHours, label, rows: [] })
+      }
+      byDuration.get(key)!.rows.push(ts)
+    }
+
+    const buckets = Array.from(byDuration.values())
+    buckets.sort((a, b) => {
+      const ka = durationSortKey(a.durationHours)
+      const kb = durationSortKey(b.durationHours)
+      if (ka !== kb) return ka - kb
+      const da = a.durationHours
+      const db = b.durationHours
+      if (da === null && db !== null) return 1
+      if (da !== null && db === null) return -1
+      if (da !== null && db !== null && Math.abs(da - db) > 0.01) return da - db
+      return a.label.localeCompare(b.label)
+    })
+
+    return buckets
+  }, [timeslots])
 
   useEffect(() => {
     loadTimeslots()
@@ -219,17 +280,29 @@ export default function Timeslots() {
         </div>
       )}
 
-      <DataTable
-        title="⏰ Timeslots"
-        data={timeslots}
-        columns={columns}
-        onAdd={handleAdd}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onBulkEdit={openBulkEdit}
-        onBulkDelete={handleBulkDelete}
-        isLoading={isLoading}
-      />
+      <div className="card">
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-2xl font-bold">⏰ Timeslots</h2>
+          <button onClick={handleAdd} className="btn btn-primary">
+            Add New
+          </button>
+        </div>
+        <div className="text-sm text-gray-600">Organized by duration (hours)</div>
+      </div>
+
+      {groupedTimeslots.map((bucket) => (
+        <DataTable
+          key={bucket.label}
+          title={`🕒 ${bucket.label}`}
+          data={bucket.rows}
+          columns={columns}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          onBulkEdit={openBulkEdit}
+          onBulkDelete={handleBulkDelete}
+          isLoading={isLoading}
+        />
+      ))}
 
       <FormModal
         title={editingId ? 'Edit Timeslot' : 'Add Timeslot'}

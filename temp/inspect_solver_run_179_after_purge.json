@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 179,
+    "academic_year": 2025,
+    "semester": 1,
+    "solver_type": "lp",
+    "status": "failed",
+    "total_violations": 0,
+    "total_penalty_points": 0,
+    "error_message": "No feasible schedule found (status=Infeasible).\nAll meetings had at least one option, so infeasibility is caused by global conflicts.\nCommon hard-constraint causes include: HC2 (prof overlap), HC3 (room overlap), HC18 (section overlap), HC7/HC8 (no 3 consecutive), HC9 (no consecutive labs), HC15 (locked room/timeslot), HC16 (course timeslot), HC4 (capacity), HC5 (lab room).\nMost constrained meetings (fewest options):\n- GESC112 – Chemistry for Engineers Laboratory (Section ECE1A) [lab] – Faculty OJEDA: 144 option(s)\n- QECC101 – CAD 1: Fundamentals of CAD (Section ECE1A) [lab] – Faculty OJEDA: 144 option(s)\n- QECP112 – Engineering Electronics 1 Laboratory: Electronic Devices and Circuits (Section ECE2A) [lab] – Faculty CASIMIRO: 144 option(s)\n- QECA312 – Engineering Electric Circuits 1 Laboratory (Section ECE2A) [lab] – Faculty CASIMIRO: 144 option(s)\n- QECP132 – Engineering Electronics 3 Laboratory: Electronic Systems and Design (Section ECE3A) [lab] – Faculty CASIMIRO: 144 option(s)\n- QECP412 – Engineering Communication 1 Laboratory: Principles of Communication Systems (Section ECE3A) [lab] – Faculty DY: 144 option(s)\n- QECP222 – Digital Electronics 2 Laboratory: Microprocessor & Microcontroller Systems & Design (Section ECE3A) [lab] – Faculty LABRADOR: 144 option(s)\n- QECP310 – Signal Processing and Fundamentals (Section ECE3A) [lab] – Faculty SORIANO: 144 option(s)\n- QECE001 – Computer Networks 1 (Section ECE3A) [lab] – Faculty MERCADO: 144 option(s)\n- QECP442 – Engineering Communication 4 Laboratory: Data Communications (Section ECE4A) [lab] – Faculty DY: 144 option(s)\n\nInfeasibility diagnostics (heuristics):\n- meetings=92, total_candidate_pairs=51522, avg_options_per_meeting=560.0\n- lecture_meetings=13, lab_meetings=29, required_occupied_slots_min(lecture=1,lab=2)=71\n- total_room_timeslot_capacity=4002 (=rooms*timeslots)\n- lab_rooms=8, lab_2slot_block_capacity_total=1344 (=lab_rooms*sum_floor(chain/2))\n- forced_timeslot_meetings=0, forced_single_pair_meetings=0\n- locked_timeslot_meetings=0, locked_room_meetings=0\n- HC7/HC8 theoretical weekly capacity (no 3 consecutive)=156\n- HC9 theoretical weekly lab capacity (no consecutive labs)=150\nTimeslot chains by day (for consecutive constraints):\n- Friday: timeslots=29, HC7max=26, HC9labmax=25, Lab2SlotBlocksMax=28\n- Monday: timeslots=29, HC7max=26, HC9labmax=25, Lab2SlotBlocksMax=28\n- Saturday: timeslots=29, HC7max=26, HC9labmax=25, Lab2SlotBlocksMax=28\n- Thursday: timeslots=29, HC7max=26, HC9labmax=25, Lab2SlotBlocksMax=28\n- Tuesday: timeslots=29, HC7max=26, HC9labmax=25, Lab2SlotBlocksMax=28\n- Wednesday: timeslots=29, HC7max=26, HC9labmax=25, Lab2SlotBlocksMax=28",
+    "run_timestamp": "2026-01-18 16:22:36",
+    "solver_time_seconds": null
+  },
+  "counts": {
+    "timeslots_blocked": 0,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 58,
+    "has_professor": 58,
+    "professor_locked": 24,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 0,
+    "locked_lab_room": 0,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

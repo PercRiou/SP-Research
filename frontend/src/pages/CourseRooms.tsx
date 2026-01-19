@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Building, BookOpen, Check, X } from 'lucide-react'
-import { courseAPI, roomAPI, courseRoomAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
-import { Course, Room } from '../api/types'
+import { Plus, Trash2, Building, BookOpen, Check, X, ChevronDown, ChevronRight, Search, Layers, Filter } from 'lucide-react'
+import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
+import { Course, Room, Department, CourseOffering } from '../api/types'
 
 type MeetingType = 'lecture' | 'lab' | 'any'
 
@@ -9,22 +9,29 @@ export default function CourseRooms() {
   // Lookup data
   const [courses, setCourses] = useState<Course[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
-  
+  const [departments, setDepartments] = useState<Department[]>([])
+  const [offerings, setOfferings] = useState<CourseOffering[]>([])
+
+  // Derived state for rigorous grouping
+  // map course_id -> department_id (authoritative from departmentAPI.getCourses)
+  const [courseDeptMap, setCourseDeptMap] = useState<Map<number, string>>(new Map())
+
   // Course room assignments overview
   const [coursesWithRooms, setCoursesWithRooms] = useState<CourseWithRoomCount[]>([])
-  
+
   // Current selection
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
   const [selectedMeetingType, setSelectedMeetingType] = useState<MeetingType>('any')
-  
+
   // Assignments for selected course
   const [assignments, setAssignments] = useState<CourseRoomAssignment[]>([])
-  
+
   // UI state
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
-  
+  const [expandedDepts, setExpandedDepts] = useState<Set<string>>(new Set())
+
   // Modal for adding rooms
   const [showAddModal, setShowAddModal] = useState(false)
   const [addMeetingType, setAddMeetingType] = useState<MeetingType>('any')
@@ -57,15 +64,60 @@ export default function CourseRooms() {
     try {
       setIsLoading(true)
       setError('')
-      const [courseData, roomData, coursesWithRoomsData] = await Promise.all([
+
+      // 1. Fetch base resources
+      const [courseData, roomData, coursesWithRoomsData, deptData, offeringData] = await Promise.all([
         courseAPI.list(0, 5000),
         roomAPI.list(0, 500),
         courseRoomAPI.getCoursesWithRoomAssignments(),
+        departmentAPI.list(0, 500),
+        offeringAPI.list(0, 5000),
       ])
+
+      const loadedDepts = normalizeList(deptData) as Department[]
+
+      // 2. Authoritative Grouping: Fetch courses for each department
+      // This ensures we know exactly which courses belong to which department,
+      // indistinguishably from how they are assigned in the curriculum/setup.
+      const newCourseDeptMap = new Map<number, string>()
+
+      // We can run these in parallel
+      await Promise.all(loadedDepts.map(async (dept) => {
+        try {
+          const deptCourses = await departmentAPI.getCourses(dept.id)
+          const validCourses = normalizeList(deptCourses)
+          for (const c of validCourses) {
+            // c might be a Course object
+            if (c && c.course_id) {
+              newCourseDeptMap.set(c.course_id, dept.id)
+            }
+          }
+        } catch (e) {
+          console.warn(`Failed to load courses for dept ${dept.department_code}`, e)
+        }
+      }))
+
+      // Also fallback: if a course is not in the map from the explicit fetch,
+      // check if it has an offering with a department_id.
+      const loadedOfferings = normalizeList(offeringData) as CourseOffering[]
+      for (const off of loadedOfferings) {
+        if (off.department_id && !newCourseDeptMap.has(off.course_id)) {
+          newCourseDeptMap.set(off.course_id, off.department_id)
+        }
+      }
+
       setCourses(normalizeList(courseData) as Course[])
       setRooms(normalizeList(roomData) as Room[])
       setCoursesWithRooms(coursesWithRoomsData)
+      setDepartments(loadedDepts)
+      setOfferings(loadedOfferings)
+      setCourseDeptMap(newCourseDeptMap)
+
+      // Expand all departments by default
+      setExpandedDepts(new Set(loadedDepts.map(d => d.id)))
+
     } catch (err: any) {
+      console.error(err)
       setError(err.response?.data?.detail || 'Failed to load data')
     } finally {
       setIsLoading(false)
@@ -74,14 +126,12 @@ export default function CourseRooms() {
 
   const loadAssignments = async (courseId: number) => {
     try {
-      setIsLoading(true)
+      // Don't set full page loading for this, just local if we had a spinner
       setError('')
       const data = await courseRoomAPI.list({ course_id: courseId })
       setAssignments(data)
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to load room assignments')
-    } finally {
-      setIsLoading(false)
     }
   }
 
@@ -94,10 +144,21 @@ export default function CourseRooms() {
     }
   }
 
+  const toggleDept = (deptId: string) => {
+    const next = new Set(expandedDepts)
+    if (next.has(deptId)) {
+      next.delete(deptId)
+    } else {
+      next.add(deptId)
+    }
+    setExpandedDepts(next)
+  }
+
+  // --- Handlers (Delete, Clear, Add) ---
+
   const handleDeleteAssignment = async (id: number) => {
     if (!window.confirm('Remove this room assignment?')) return
     try {
-      setIsLoading(true)
       await courseRoomAPI.delete(id)
       setSuccessMsg('Room assignment removed')
       setTimeout(() => setSuccessMsg(''), 3000)
@@ -107,8 +168,6 @@ export default function CourseRooms() {
       await refreshCoursesWithRooms()
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to delete assignment')
-    } finally {
-      setIsLoading(false)
     }
   }
 
@@ -116,7 +175,6 @@ export default function CourseRooms() {
     if (!selectedCourseId) return
     if (!window.confirm('Remove ALL room assignments for this course?')) return
     try {
-      setIsLoading(true)
       await courseRoomAPI.clearCourseRooms(selectedCourseId)
       setSuccessMsg('All room assignments cleared')
       setTimeout(() => setSuccessMsg(''), 3000)
@@ -124,8 +182,6 @@ export default function CourseRooms() {
       await refreshCoursesWithRooms()
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to clear assignments')
-    } finally {
-      setIsLoading(false)
     }
   }
 
@@ -152,10 +208,8 @@ export default function CourseRooms() {
     }
   }
 
-  // Toggle preferred status
   const handleTogglePreferred = async (assignment: CourseRoomAssignment) => {
     try {
-      setIsLoading(true)
       await courseRoomAPI.update(assignment.course_room_id, {
         is_preferred: !assignment.is_preferred,
       })
@@ -164,12 +218,11 @@ export default function CourseRooms() {
       }
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Failed to update assignment')
-    } finally {
-      setIsLoading(false)
     }
   }
 
-  // Memoized data
+  // --- Derived State for Rendering ---
+
   const roomsById = useMemo(() => {
     return Object.fromEntries(rooms.map((r) => [r.id, r])) as Record<number, Room>
   }, [rooms])
@@ -180,24 +233,75 @@ export default function CourseRooms() {
 
   const selectedCourse = selectedCourseId ? coursesById[selectedCourseId] : null
 
-  // Filter courses by search
-  const filteredCoursesWithRooms = useMemo(() => {
-    if (!courseSearch.trim()) return coursesWithRooms
-    const lower = courseSearch.toLowerCase()
-    return coursesWithRooms.filter(
-      (c) =>
-        c.course_code.toLowerCase().includes(lower) ||
-        c.course_name.toLowerCase().includes(lower)
-    )
-  }, [coursesWithRooms, courseSearch])
+  // Group courses by Department -> Year Level
+  const groupedCourses = useMemo(() => {
+    const groups: Record<string, { deptName: string, deptCode: string, years: Record<number, CourseWithRoomCount[]> }> = {}
 
-  // Filter assignments by meeting type
+    // Helper to get or create group
+    const getGroup = (deptId: string, deptName: string, deptCode: string) => {
+      if (!groups[deptId]) {
+        groups[deptId] = { deptName, deptCode, years: {} }
+      }
+      return groups[deptId]
+    }
+
+    const deptMap = new Map<string, Department>(departments.map(d => [d.id, d]))
+
+    // Filter first
+    let filtered = coursesWithRooms
+    if (courseSearch.trim()) {
+      const q = courseSearch.toLowerCase()
+      filtered = filtered.filter(c =>
+        c.course_code.toLowerCase().includes(q) ||
+        c.course_name.toLowerCase().includes(q)
+      )
+    }
+
+    for (const c of filtered) {
+      const deptId = courseDeptMap.get(c.course_id)
+      let targetDeptId = 'unassigned'
+
+      if (deptId && deptMap.has(deptId)) {
+        targetDeptId = deptId
+      }
+
+      const dept = deptMap.get(targetDeptId)
+      const group = getGroup(
+        targetDeptId,
+        dept ? dept.department_name : 'Unassigned Courses',
+        dept ? dept.department_code : 'N/A'
+      )
+
+      const yl = c.year_level || 0
+      if (!group.years[yl]) group.years[yl] = []
+      group.years[yl].push(c)
+    }
+
+    // Sort within years
+    for (const d of Object.values(groups)) {
+      for (const y of Object.keys(d.years)) {
+        d.years[Number(y)].sort((a, b) => a.course_code.localeCompare(b.course_code))
+      }
+    }
+
+    return groups
+  }, [coursesWithRooms, courseDeptMap, departments, courseSearch])
+
+  // Sort department keys: real departments alphabetically, then unassigned at bottom
+  const sortedDeptIds = useMemo(() => {
+    return Object.keys(groupedCourses).sort((a, b) => {
+      if (a === 'unassigned') return 1
+      if (b === 'unassigned') return -1
+      return groupedCourses[a].deptName.localeCompare(groupedCourses[b].deptName)
+    })
+  }, [groupedCourses])
+
+
   const filteredAssignments = useMemo(() => {
     if (selectedMeetingType === 'any') return assignments
     return assignments.filter((a) => a.meeting_type === selectedMeetingType || a.meeting_type === 'any')
   }, [assignments, selectedMeetingType])
 
-  // Available rooms for adding (exclude already assigned for same meeting type)
   const availableRoomsForAdd = useMemo(() => {
     const assignedRoomIds = new Set(
       assignments
@@ -207,113 +311,185 @@ export default function CourseRooms() {
     return rooms.filter((r) => !assignedRoomIds.has(r.id))
   }, [rooms, assignments, addMeetingType])
 
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-6 h-[calc(100vh-64px)] overflow-hidden flex flex-col bg-gray-50/50">
+      <div className="flex items-center justify-between mb-6 flex-shrink-0">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Course Room Assignments</h1>
-          <p className="text-gray-600 mt-1">
-            Assign specific rooms to courses to limit scheduling options. Courses without assignments can use any compatible room.
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <Building className="text-blue-600" />
+            Course Room Assignments
+          </h1>
+          <p className="text-gray-500 text-sm mt-1">
+            Restrict courses to specific rooms. Unassigned courses will use any compatible room.
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-          {error}
-          <button onClick={() => setError('')} className="ml-2 text-red-500 hover:text-red-700">
-            ×
-          </button>
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4 flex-shrink-0 flex justify-between items-center">
+          <span>{error}</span>
+          <button onClick={() => setError('')} className="text-red-500 hover:text-red-700"><X size={16} /></button>
         </div>
       )}
 
       {successMsg && (
-        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg">
+        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg mb-4 flex-shrink-0">
           {successMsg}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left panel: Course list */}
-        <div className="lg:col-span-1 bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          <div className="p-4 border-b border-gray-200 bg-gray-50">
-            <h2 className="font-semibold text-gray-800 flex items-center gap-2">
-              <BookOpen size={18} />
-              Courses
-            </h2>
-            <input
-              type="text"
-              placeholder="Search courses..."
-              value={courseSearch}
-              onChange={(e) => setCourseSearch(e.target.value)}
-              className="mt-2 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
+      <div className="flex gap-6 flex-1 overflow-hidden">
+
+        {/* LEFT PANEL: Course Navigator */}
+        <div className="w-[400px] flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-shrink-0">
+          <div className="p-4 border-b border-gray-100 bg-gray-50/50">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+              <input
+                type="text"
+                placeholder="Filter courses..."
+                value={courseSearch}
+                onChange={(e) => setCourseSearch(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all shadow-sm"
+              />
+            </div>
           </div>
-          <div className="max-h-[600px] overflow-y-auto">
-            {isLoading && filteredCoursesWithRooms.length === 0 ? (
-              <div className="p-4 text-center text-gray-500">Loading...</div>
-            ) : filteredCoursesWithRooms.length === 0 ? (
-              <div className="p-4 text-center text-gray-500">No courses found</div>
+
+          <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
+            {isLoading && coursesWithRooms.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-40 text-gray-400">
+                <div className="animate-spin mb-2"><Layers size={24} /></div>
+                <p className="text-sm">Loading catalog...</p>
+              </div>
+            ) : sortedDeptIds.length === 0 ? (
+              <div className="p-8 text-center text-gray-400 text-sm">
+                No courses found matching your filter.
+              </div>
             ) : (
-              <ul className="divide-y divide-gray-100">
-                {filteredCoursesWithRooms.map((course) => (
-                  <li
-                    key={course.course_id}
-                    onClick={() => setSelectedCourseId(course.course_id)}
-                    className={`p-3 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      selectedCourseId === course.course_id ? 'bg-blue-50 border-l-4 border-blue-500' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-medium text-gray-900">{course.course_code}</div>
-                        <div className="text-sm text-gray-500 truncate max-w-[200px]">{course.course_name}</div>
+              sortedDeptIds.map(deptId => {
+                const group = groupedCourses[deptId]
+                const isExpanded = expandedDepts.has(deptId)
+                const totalCourses = Object.values(group.years).reduce((acc, l) => acc + l.length, 0)
+
+                return (
+                  <div key={deptId} className="border border-gray-200 rounded-lg bg-white overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                    <button
+                      onClick={() => toggleDept(deptId)}
+                      className="w-full flex items-center justify-between p-3 bg-gray-50 hover:bg-gray-100 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-2 overflow-hidden">
+                        {isExpanded ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
+                        <div className="font-semibold text-gray-800 truncate" title={group.deptName}>
+                          {group.deptName}
+                        </div>
                       </div>
-                      <div className="text-right">
-                        {course.uses_all_rooms ? (
-                          <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded">All rooms</span>
-                        ) : (
-                          <span className="text-xs text-blue-600 bg-blue-100 px-2 py-1 rounded font-medium">
-                            {course.assigned_room_count} room(s)
-                          </span>
-                        )}
-                        {course.is_lab && (
-                          <div className="text-xs text-purple-600 mt-1">Lab course</div>
-                        )}
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <span className="text-xs font-mono bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded">
+                          {group.deptCode}
+                        </span>
+                        <span className="text-xs text-gray-400 w-6 text-right">{totalCourses}</span>
                       </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                    </button>
+
+                    {isExpanded && (
+                      <div className="divide-y divide-gray-100">
+                        {Object.keys(group.years)
+                          .map(Number)
+                          .sort((a, b) => a - b)
+                          .map(year => (
+                            <div key={year} className="bg-white">
+                              <div className="px-3 py-1.5 bg-gray-50/50 border-b border-gray-50 flex items-center justify-between">
+                                <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                                  {year === 0 ? 'Elective / Other' : `${year}${year === 1 ? 'st' : year === 2 ? 'nd' : year === 3 ? 'rd' : 'th'} Year`}
+                                </span>
+                              </div>
+                              <div>
+                                {group.years[year].map(c => {
+                                  const isSelected = selectedCourseId === c.course_id
+                                  return (
+                                    <div
+                                      key={c.course_id}
+                                      onClick={() => setSelectedCourseId(c.course_id)}
+                                      className={`
+                                              px-4 py-3 cursor-pointer transition-all border-l-4
+                                              ${isSelected
+                                          ? 'bg-blue-50 border-blue-500'
+                                          : 'border-transparent hover:bg-gray-50 hover:border-gray-200'
+                                        }
+                                            `}
+                                    >
+                                      <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                          <div className={`font-medium text-sm truncate ${isSelected ? 'text-blue-700' : 'text-gray-900'}`}>
+                                            {c.course_code}
+                                          </div>
+                                          <div className="text-xs text-gray-500 truncate" title={c.course_name}>
+                                            {c.course_name}
+                                          </div>
+                                        </div>
+
+                                        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                                          <div className="flex gap-1">
+                                            {c.is_lab && (
+                                              <span className="bg-purple-100 text-purple-700 text-[10px] px-1.5 py-0.5 rounded font-medium border border-purple-200">
+                                                LAB
+                                              </span>
+                                            )}
+                                            {c.uses_all_rooms ? (
+                                              <span className="bg-orange-100 text-orange-700 text-[10px] px-1.5 py-0.5 rounded font-medium border border-orange-200">
+                                                ALL
+                                              </span>
+                                            ) : (
+                                              c.assigned_room_count > 0 && (
+                                                <span className="bg-blue-100 text-blue-700 text-[10px] px-1.5 py-0.5 rounded font-medium border border-blue-200">
+                                                  {c.assigned_room_count}
+                                                </span>
+                                              )
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })
             )}
           </div>
         </div>
 
-        {/* Right panel: Room assignments for selected course */}
-        <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        {/* RIGHT PANEL: Assignments */}
+        <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col">
           {!selectedCourse ? (
-            <div className="flex items-center justify-center h-[400px] text-gray-500">
-              <div className="text-center">
-                <Building size={48} className="mx-auto mb-4 text-gray-300" />
-                <p>Select a course to manage room assignments</p>
+            <div className="flex-1 flex flex-col items-center justify-center text-gray-400 p-8">
+              <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mb-4">
+                <BookOpen size={24} className="text-gray-300" />
               </div>
+              <h3 className="text-lg font-semibold text-gray-700">No Course Selected</h3>
+              <p className="text-sm mt-1 max-w-xs text-center">
+                Select a course from the list on the left to view or manage its room assignments.
+              </p>
             </div>
           ) : (
             <>
-              <div className="p-4 border-b border-gray-200 bg-gray-50">
-                <div className="flex items-center justify-between">
+              {/* Header */}
+              <div className="p-6 border-b border-gray-100 flex flex-col gap-4">
+                <div className="flex items-start justify-between">
                   <div>
-                    <h2 className="font-semibold text-gray-800 flex items-center gap-2">
-                      <Building size={18} />
-                      {selectedCourse.course_code} - Room Assignments
+                    <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+                      {selectedCourse.course_code}
+                      {selectedCourse.is_lab && <span className="bg-purple-100 text-purple-700 text-xs px-2 py-0.5 rounded-full border border-purple-200">Lab Course</span>}
                     </h2>
-                    <p className="text-sm text-gray-500 mt-1">{selectedCourse.course_name}</p>
-                    <div className="flex gap-4 text-xs text-gray-500 mt-2">
-                      <span>Lecture: {selectedCourse.lecture_hours || 0}h</span>
-                      <span>Lab: {selectedCourse.lab_hours || 0}h</span>
-                    </div>
+                    <p className="text-gray-600 mt-1">{selectedCourse.course_name}</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2">
                     <button
                       onClick={() => {
                         setAddMeetingType('any')
@@ -321,116 +497,115 @@ export default function CourseRooms() {
                         setAddIsPreferred(false)
                         setShowAddModal(true)
                       }}
-                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-sm transition-all text-sm font-medium"
                     >
-                      <Plus size={16} />
-                      Add Rooms
+                      <Plus size={16} /> Add Assignment
                     </button>
+                  </div>
+                </div>
+
+                {/* Stats & Tools */}
+                <div className="flex items-center justify-between bg-gray-50/80 p-3 rounded-lg border border-gray-100">
+                  <div className="flex items-center gap-6 text-sm text-gray-600">
+                    <div title="Lecture Hours">
+                      <span className="font-semibold text-gray-900">{selectedCourse.lecture_hours}h</span> Lecture
+                    </div>
+                    <div title="Lab Hours">
+                      <span className="font-semibold text-gray-900">{selectedCourse.lab_hours}h</span> Lab
+                    </div>
+                    <div title="Year Level">
+                      Year <span className="font-semibold text-gray-900">{selectedCourse.year_level || '?'}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
                     {assignments.length > 0 && (
                       <button
                         onClick={handleClearAllRooms}
-                        className="flex items-center gap-2 px-4 py-2 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors"
+                        className="text-xs text-red-600 hover:text-red-800 hover:underline flex items-center gap-1"
                       >
-                        <Trash2 size={16} />
-                        Clear All
+                        <Trash2 size={12} /> Clear All
                       </button>
                     )}
+                    <div className="h-4 w-px bg-gray-300 mx-2"></div>
+                    <div className="flex bg-white rounded-md border border-gray-200 p-0.5">
+                      {(['any', 'lecture', 'lab'] as MeetingType[]).map(t => (
+                        <button
+                          key={t}
+                          onClick={() => setSelectedMeetingType(t)}
+                          className={`
+                                  px-3 py-1 text-xs font-medium rounded transition-all capitalize
+                                  ${selectedMeetingType === t ? 'bg-gray-100 text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}
+                                `}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-
-                {/* Meeting type filter */}
-                <div className="mt-4 flex gap-2">
-                  {(['any', 'lecture', 'lab'] as MeetingType[]).map((type) => (
-                    <button
-                      key={type}
-                      onClick={() => setSelectedMeetingType(type)}
-                      className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
-                        selectedMeetingType === type
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                      }`}
-                    >
-                      {type === 'any' ? 'All Types' : type.charAt(0).toUpperCase() + type.slice(1)}
-                    </button>
-                  ))}
                 </div>
               </div>
 
-              <div className="max-h-[500px] overflow-y-auto">
+              {/* List */}
+              <div className="flex-1 overflow-y-auto bg-gray-50/30">
                 {filteredAssignments.length === 0 ? (
-                  <div className="p-8 text-center text-gray-500">
-                    <Building size={32} className="mx-auto mb-3 text-gray-300" />
-                    <p>No room assignments for this course.</p>
-                    <p className="text-sm mt-1">This course can use any compatible room during scheduling.</p>
+                  <div className="flex flex-col items-center justify-center h-64 text-gray-400">
+                    <Filter size={32} className="mb-3 text-gray-300" />
+                    <p className="font-medium">No assignments found</p>
+                    <p className="text-xs mt-1">This course currently has no {selectedMeetingType !== 'any' ? selectedMeetingType : ''} room restrictions.</p>
                   </div>
                 ) : (
-                  <table className="w-full">
-                    <thead className="bg-gray-50 text-left text-xs text-gray-500 uppercase tracking-wider">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500 font-semibold sticky top-0">
                       <tr>
-                        <th className="px-4 py-3">Room</th>
-                        <th className="px-4 py-3">Type</th>
-                        <th className="px-4 py-3">Meeting Type</th>
-                        <th className="px-4 py-3">Preferred</th>
-                        <th className="px-4 py-3">Actions</th>
+                        <th className="px-6 py-3">Room</th>
+                        <th className="px-6 py-3">Room Type</th>
+                        <th className="px-6 py-3">For Meeting</th>
+                        <th className="px-6 py-3 text-center">Preferred</th>
+                        <th className="px-6 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {filteredAssignments.map((assignment) => {
-                        const room = roomsById[assignment.room_id]
+                    <tbody className="divide-y divide-gray-100 bg-white">
+                      {filteredAssignments.map(a => {
+                        const room = roomsById[a.room_id]
                         return (
-                          <tr key={assignment.course_room_id} className="hover:bg-gray-50">
-                            <td className="px-4 py-3">
-                              <div className="font-medium text-gray-900">
-                                {room?.room_code || assignment.room_code || `Room #${assignment.room_id}`}
-                              </div>
-                              {assignment.room_name && (
-                                <div className="text-sm text-gray-500">
-                                  {assignment.room_name}
-                                </div>
+                          <tr key={a.course_room_id} className="hover:bg-blue-50/50 transition-colors group">
+                            <td className="px-6 py-3">
+                              <div className="font-medium text-gray-900">{room?.room_code || a.room_code || `ID:${a.room_id}`}</div>
+                              <div className="text-xs text-gray-500">{room?.room_name || a.room_name}</div>
+                            </td>
+                            <td className="px-6 py-3">
+                              {room?.is_lab || a.room_is_lab ? (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-purple-50 text-purple-700 text-xs font-medium border border-purple-100">
+                                  Lab Room
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-gray-100 text-gray-600 text-xs font-medium border border-gray-200">
+                                  Lecture Room
+                                </span>
                               )}
                             </td>
-                            <td className="px-4 py-3">
-                              <span
-                                className={`text-xs px-2 py-1 rounded ${
-                                  room?.is_lab || assignment.room_is_lab
-                                    ? 'bg-purple-100 text-purple-700'
-                                    : 'bg-gray-100 text-gray-700'
-                                }`}
-                              >
-                                {room?.is_lab || assignment.room_is_lab ? 'Lab' : 'Lecture'}
+                            <td className="px-6 py-3">
+                              <span className={`inline-block px-2 py-1 rounded text-xs capitalize border 
+                                        ${a.meeting_type === 'lab' ? 'bg-purple-50 text-purple-700 border-purple-100' :
+                                  a.meeting_type === 'lecture' ? 'bg-blue-50 text-blue-700 border-blue-100' :
+                                    'bg-gray-50 text-gray-600 border-gray-200'}
+                                     `}>
+                                {a.meeting_type}
                               </span>
                             </td>
-                            <td className="px-4 py-3">
-                              <span
-                                className={`text-xs px-2 py-1 rounded ${
-                                  assignment.meeting_type === 'lecture'
-                                    ? 'bg-blue-100 text-blue-700'
-                                    : assignment.meeting_type === 'lab'
-                                    ? 'bg-purple-100 text-purple-700'
-                                    : 'bg-gray-100 text-gray-700'
-                                }`}
-                              >
-                                {assignment.meeting_type === 'any' ? 'Any' : assignment.meeting_type}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3">
+                            <td className="px-6 py-3 text-center">
                               <button
-                                onClick={() => handleTogglePreferred(assignment)}
-                                className={`p-1.5 rounded transition-colors ${
-                                  assignment.is_preferred
-                                    ? 'bg-green-100 text-green-600 hover:bg-green-200'
-                                    : 'bg-gray-100 text-gray-400 hover:bg-gray-200'
-                                }`}
-                                title={assignment.is_preferred ? 'Preferred room' : 'Not preferred'}
+                                onClick={() => handleTogglePreferred(a)}
+                                className={`p-1.5 rounded-full transition-all ${a.is_preferred ? 'text-green-600 bg-green-50 hover:bg-green-100' : 'text-gray-300 hover:bg-gray-100 hover:text-gray-500'}`}
                               >
-                                {assignment.is_preferred ? <Check size={16} /> : <X size={16} />}
+                                <Check size={18} className={a.is_preferred ? 'opacity-100' : 'opacity-50'} />
                               </button>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-6 py-3 text-right">
                               <button
-                                onClick={() => handleDeleteAssignment(assignment.course_room_id)}
-                                className="p-1.5 text-red-500 hover:bg-red-100 rounded transition-colors"
-                                title="Remove assignment"
+                                onClick={() => handleDeleteAssignment(a.course_room_id)}
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors opacity-0 group-hover:opacity-100"
                               >
                                 <Trash2 size={16} />
                               </button>
@@ -445,113 +620,128 @@ export default function CourseRooms() {
             </>
           )}
         </div>
+
       </div>
 
-      {/* Add Rooms Modal */}
+      {/* MODAL: Add Room */}
       {showAddModal && selectedCourse && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full mx-4 max-h-[80vh] flex flex-col">
-            <div className="p-4 border-b border-gray-200">
-              <h3 className="text-lg font-semibold">Add Room Assignments</h3>
-              <p className="text-sm text-gray-500 mt-1">
-                Select rooms for {selectedCourse.course_code}
-              </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col animate-in fade-in zoom-in duration-200">
+            <div className="p-5 border-b border-gray-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">Add Room Assignments</h3>
+                <p className="text-sm text-gray-500">Select rooms for 1<span className="font-medium text-gray-900">{selectedCourse.course_code}</span></p>
+              </div>
+              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
+                <X size={20} />
+              </button>
             </div>
 
-            <div className="p-4 space-y-4 flex-1 overflow-y-auto">
-              {/* Meeting type selector */}
+            <div className="p-5 overflow-y-auto flex-1 space-y-6">
+
+              {/* 1. Meeting Type */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Meeting Type</label>
-                <div className="flex gap-2">
-                  {(['any', 'lecture', 'lab'] as MeetingType[]).map((type) => (
+                <label className="block text-sm font-semibold text-gray-700 mb-2">Apply to Meeting Type</label>
+                <div className="flex items-center gap-3">
+                  {(['any', 'lecture', 'lab'] as MeetingType[]).map(t => (
                     <button
-                      key={type}
-                      onClick={() => setAddMeetingType(type)}
-                      className={`px-4 py-2 text-sm rounded-lg transition-colors ${
-                        addMeetingType === type
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                      }`}
+                      key={t}
+                      onClick={() => setAddMeetingType(t)}
+                      className={`flex-1 py-2.5 px-4 rounded-lg border text-sm font-medium transition-all capitalize
+                                ${addMeetingType === t
+                          ? 'bg-blue-50 border-blue-200 text-blue-700 shadow-sm ring-1 ring-blue-500'
+                          : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'}
+                             `}
                     >
-                      {type === 'any' ? 'Any' : type.charAt(0).toUpperCase() + type.slice(1)}
+                      {t}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Preferred checkbox */}
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="addIsPreferred"
-                  checked={addIsPreferred}
-                  onChange={(e) => setAddIsPreferred(e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                <label htmlFor="addIsPreferred" className="text-sm text-gray-700">
-                  Mark as preferred rooms
-                </label>
-              </div>
-
-              {/* Room selection */}
+              {/* 2. Room Selector */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Select Rooms ({addRoomIds.length} selected)
-                </label>
-                <div className="border border-gray-200 rounded-lg max-h-[300px] overflow-y-auto">
-                  {availableRoomsForAdd.length === 0 ? (
-                    <div className="p-4 text-center text-gray-500 text-sm">
-                      All rooms are already assigned for this meeting type.
-                    </div>
-                  ) : (
-                    <ul className="divide-y divide-gray-100">
-                      {availableRoomsForAdd.map((room) => (
-                        <li key={room.id} className="hover:bg-gray-50">
-                          <label className="flex items-center gap-3 p-3 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={addRoomIds.includes(room.id)}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setAddRoomIds([...addRoomIds, room.id])
-                                } else {
-                                  setAddRoomIds(addRoomIds.filter((id) => id !== room.id))
-                                }
-                              }}
-                              className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                            />
-                            <div className="flex-1">
-                              <div className="font-medium text-gray-900">{room.room_code}</div>
-                            </div>
-                            <span
-                              className={`text-xs px-2 py-1 rounded ${
-                                room.is_lab ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-700'
-                              }`}
-                            >
-                              {room.is_lab ? 'Lab' : 'Lecture'} | Cap: {room.capacity || '?'}
-                            </span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm font-semibold text-gray-700">Select Rooms</label>
+                  <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                    {addRoomIds.length} selected
+                  </span>
+                </div>
+
+                <div className="border border-gray-200 rounded-lg overflow-hidden h-64 flex flex-col">
+                  {/* Header for list */}
+                  <div className="bg-gray-50 border-b border-gray-200 px-3 py-2 text-xs font-semibold text-gray-500 flex">
+                    <div className="flex-1">Room Code</div>
+                    <div className="w-20 text-center">Type</div>
+                    <div className="w-20 text-right">Capacity</div>
+                  </div>
+
+                  <div className="overflow-y-auto p-0 flex-1 bg-white">
+                    {availableRoomsForAdd.length === 0 ? (
+                      <div className="h-full flex flex-col items-center justify-center text-gray-400 text-sm">
+                        <p>No available rooms found for this criteria.</p>
+                      </div>
+                    ) : (
+                      availableRoomsForAdd.map(room => (
+                        <label
+                          key={room.id}
+                          className={`flex items-center px-3 py-2 border-b border-gray-50 hover:bg-blue-50 cursor-pointer transition-colors
+                                      ${addRoomIds.includes(room.id) ? 'bg-blue-50' : ''}
+                                   `}
+                        >
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 mr-3"
+                            checked={addRoomIds.includes(room.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) setAddRoomIds(prev => [...prev, room.id])
+                              else setAddRoomIds(prev => prev.filter(id => id !== room.id))
+                            }}
+                          />
+                          <div className="flex-1 font-medium text-gray-700 text-sm">{room.room_code}</div>
+                          <div className="w-20 text-center">
+                            {room.is_lab ? (
+                              <span className="text-[10px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded border border-purple-200">LAB</span>
+                            ) : (
+                              <span className="text-[10px] bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded border border-gray-200">LEC</span>
+                            )}
+                          </div>
+                          <div className="w-20 text-right text-sm text-gray-500 font-mono">{room.capacity}</div>
+                        </label>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {/* 3. Options */}
+              <label className="flex items-center gap-3 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={addIsPreferred}
+                  onChange={e => setAddIsPreferred(e.target.checked)}
+                  className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                />
+                <div>
+                  <div className="text-sm font-medium text-gray-900">Mark as Preferred</div>
+                  <div className="text-xs text-gray-500">Soft constraint: Scheduler will try to prioritizing these rooms but may use others if needed.</div>
+                </div>
+              </label>
             </div>
 
-            <div className="p-4 border-t border-gray-200 flex justify-end gap-3">
+            <div className="p-5 border-t border-gray-200 bg-gray-50 rounded-b-xl flex items-center justify-end gap-3">
               <button
                 onClick={() => setShowAddModal(false)}
-                className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+                className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleBulkAssign}
                 disabled={addRoomIds.length === 0 || isLoading}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
               >
-                {isLoading ? 'Adding...' : `Add ${addRoomIds.length} Room(s)`}
+                {isLoading ? 'Saving...' : `Add ${addRoomIds.length} Assignment${addRoomIds.length !== 1 ? 's' : ''}`}
               </button>
             </div>
           </div>
