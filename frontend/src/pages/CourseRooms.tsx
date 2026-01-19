@@ -221,6 +221,48 @@ export default function CourseRooms() {
     }
   }
 
+  const handleClearOfferingLock = async (
+    offeringId: number,
+    which: 'lecture_room' | 'lab_room' | 'lecture_timeslot' | 'lab_timeslot' | 'all'
+  ) => {
+    if (!Number.isFinite(offeringId) || offeringId <= 0) return
+    const label =
+      which === 'all'
+        ? 'ALL locks (rooms + timeslots)'
+        : which === 'lecture_room'
+          ? 'lecture room lock'
+          : which === 'lab_room'
+            ? 'lab room lock'
+            : which === 'lecture_timeslot'
+              ? 'lecture timeslot lock'
+              : 'lab timeslot lock'
+
+    if (!window.confirm(`Clear ${label} for this offering?`)) return
+
+    try {
+      setIsLoading(true)
+      setError('')
+
+      const payload: any = {}
+      if (which === 'lecture_room' || which === 'all') payload.locked_lecture_room_id = null
+      if (which === 'lab_room' || which === 'all') payload.locked_lab_room_id = null
+      if (which === 'lecture_timeslot' || which === 'all') payload.locked_lecture_timeslot_id = null
+      if (which === 'lab_timeslot' || which === 'all') payload.locked_lab_timeslot_id = null
+
+      await offeringAPI.update(offeringId, payload)
+      setSuccessMsg('Offering lock cleared')
+      setTimeout(() => setSuccessMsg(''), 3000)
+
+      // Refresh offerings so the lock panel updates immediately.
+      const offeringData = await offeringAPI.list(0, 5000)
+      setOfferings(normalizeList(offeringData) as CourseOffering[])
+    } catch (err: any) {
+      setError(err.response?.data?.detail || 'Failed to clear offering lock')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   // --- Derived State for Rendering ---
 
   const roomsById = useMemo(() => {
@@ -232,6 +274,53 @@ export default function CourseRooms() {
   }, [courses])
 
   const selectedCourse = selectedCourseId ? coursesById[selectedCourseId] : null
+
+  const lockedRoomCountsByCourseId = useMemo(() => {
+    const map = new Map<number, { lecture: number; lab: number }>()
+    for (const off of offerings) {
+      const lectureLocked = Number((off as any)?.locked_lecture_room_id ?? 0) > 0
+      const labLocked = Number((off as any)?.locked_lab_room_id ?? 0) > 0
+      if (!lectureLocked && !labLocked) continue
+      const courseId = Number((off as any)?.course_id)
+      if (!courseId) continue
+      const prev = map.get(courseId) ?? { lecture: 0, lab: 0 }
+      if (lectureLocked) prev.lecture += 1
+      if (labLocked) prev.lab += 1
+      map.set(courseId, prev)
+    }
+    return map
+  }, [offerings])
+
+  const selectedCourseOfferingLocks = useMemo(() => {
+    if (!selectedCourseId) return []
+    return offerings
+      .filter((o) => Number((o as any)?.course_id) === selectedCourseId)
+      .map((o) => {
+        const offeringId = Number((o as any)?.offering_id ?? (o as any)?.id)
+        const lectureRoomId = (o as any)?.locked_lecture_room_id ?? null
+        const labRoomId = (o as any)?.locked_lab_room_id ?? null
+        const lectureTimeslotId = (o as any)?.locked_lecture_timeslot_id ?? null
+        const labTimeslotId = (o as any)?.locked_lab_timeslot_id ?? null
+        return {
+          offeringId,
+          academic_year: (o as any)?.academic_year,
+          semester: (o as any)?.semester,
+          section_id: (o as any)?.section_id,
+          locked_lecture_room_id: lectureRoomId,
+          locked_lab_room_id: labRoomId,
+          locked_lecture_timeslot_id: lectureTimeslotId,
+          locked_lab_timeslot_id: labTimeslotId,
+        }
+      })
+      .filter((o) => Number(o.locked_lecture_room_id ?? 0) > 0 || Number(o.locked_lab_room_id ?? 0) > 0 || Number(o.locked_lecture_timeslot_id ?? 0) > 0 || Number(o.locked_lab_timeslot_id ?? 0) > 0)
+      .sort((a, b) => {
+        const ay = Number(a.academic_year ?? 0) - Number(b.academic_year ?? 0)
+        if (ay !== 0) return ay
+        const sem = Number(a.semester ?? 0) - Number(b.semester ?? 0)
+        if (sem !== 0) return sem
+        return String(a.section_id ?? '').localeCompare(String(b.section_id ?? ''))
+      })
+  }, [offerings, selectedCourseId])
 
   // Group courses by Department -> Year Level
   const groupedCourses = useMemo(() => {
@@ -407,6 +496,8 @@ export default function CourseRooms() {
                               <div>
                                 {group.years[year].map(c => {
                                   const isSelected = selectedCourseId === c.course_id
+                                  const lockCounts = lockedRoomCountsByCourseId.get(c.course_id)
+                                  const lockedOfferingCount = (lockCounts?.lecture || 0) + (lockCounts?.lab || 0)
                                   return (
                                     <div
                                       key={c.course_id}
@@ -434,6 +525,14 @@ export default function CourseRooms() {
                                             {c.is_lab && (
                                               <span className="bg-purple-100 text-purple-700 text-[10px] px-1.5 py-0.5 rounded font-medium border border-purple-200">
                                                 LAB
+                                              </span>
+                                            )}
+                                            {lockedOfferingCount > 0 && (
+                                              <span
+                                                title={`Offering locks: lecture=${lockCounts?.lecture || 0}, lab=${lockCounts?.lab || 0}`}
+                                                className="bg-red-100 text-red-700 text-[10px] px-1.5 py-0.5 rounded font-medium border border-red-200"
+                                              >
+                                                LOCK
                                               </span>
                                             )}
                                             {c.uses_all_rooms ? (
@@ -544,6 +643,100 @@ export default function CourseRooms() {
                     </div>
                   </div>
                 </div>
+
+                <div className="text-xs text-gray-500">
+                  Room assignments below are a hard restriction: if you assign multiple rooms, the solver may use any of them. Preferred rooms are a soft preference. Offering-level locks (if present) override and force a specific room.
+                </div>
+
+                {selectedCourseOfferingLocks.length > 0 && (
+                  <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-lg">
+                    <div className="text-sm font-semibold">Offering-level locks</div>
+                    <div className="text-xs text-amber-700 mt-0.5">
+                      These are hard constraints per offering (section) and meeting type.
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      {selectedCourseOfferingLocks.map((o) => {
+                        const lectureRoom = o.locked_lecture_room_id ? roomsById[Number(o.locked_lecture_room_id)] : undefined
+                        const labRoom = o.locked_lab_room_id ? roomsById[Number(o.locked_lab_room_id)] : undefined
+                        const label = `${o.academic_year ?? '?'} S${o.semester ?? '?'} ${o.section_id ?? ''}`.trim()
+                        const canUpdate = Number.isFinite(Number(o.offeringId)) && Number(o.offeringId) > 0
+                        return (
+                          <div key={String(o.offeringId ?? label)} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="font-mono text-amber-900">{label}</div>
+                            <div className="flex flex-wrap gap-2">
+                              {o.locked_lecture_room_id && (
+                                <span className="inline-flex items-center gap-2 px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-100">
+                                  <span>Lecture: {lectureRoom?.room_code || `ID:${o.locked_lecture_room_id}`}</span>
+                                  {canUpdate && (
+                                    <button
+                                      onClick={() => handleClearOfferingLock(Number(o.offeringId), 'lecture_room')}
+                                      className="text-[11px] underline hover:text-blue-900"
+                                      title="Remove lecture room lock"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </span>
+                              )}
+                              {o.locked_lab_room_id && (
+                                <span className="inline-flex items-center gap-2 px-2 py-1 rounded bg-purple-50 text-purple-700 border border-purple-100">
+                                  <span>Lab: {labRoom?.room_code || `ID:${o.locked_lab_room_id}`}</span>
+                                  {canUpdate && (
+                                    <button
+                                      onClick={() => handleClearOfferingLock(Number(o.offeringId), 'lab_room')}
+                                      className="text-[11px] underline hover:text-purple-900"
+                                      title="Remove lab room lock"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </span>
+                              )}
+                              {o.locked_lecture_timeslot_id && (
+                                <span className="inline-flex items-center gap-2 px-2 py-1 rounded bg-gray-50 text-gray-700 border border-gray-200">
+                                  <span>Lecture TS: ID:{o.locked_lecture_timeslot_id}</span>
+                                  {canUpdate && (
+                                    <button
+                                      onClick={() => handleClearOfferingLock(Number(o.offeringId), 'lecture_timeslot')}
+                                      className="text-[11px] underline hover:text-gray-900"
+                                      title="Remove lecture timeslot lock"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </span>
+                              )}
+                              {o.locked_lab_timeslot_id && (
+                                <span className="inline-flex items-center gap-2 px-2 py-1 rounded bg-gray-50 text-gray-700 border border-gray-200">
+                                  <span>Lab TS: ID:{o.locked_lab_timeslot_id}</span>
+                                  {canUpdate && (
+                                    <button
+                                      onClick={() => handleClearOfferingLock(Number(o.offeringId), 'lab_timeslot')}
+                                      className="text-[11px] underline hover:text-gray-900"
+                                      title="Remove lab timeslot lock"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </span>
+                              )}
+
+                              {canUpdate && (
+                                <button
+                                  onClick={() => handleClearOfferingLock(Number(o.offeringId), 'all')}
+                                  className="inline-flex items-center px-2 py-1 rounded bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-200 transition-colors"
+                                  title="Clear all locks for this offering"
+                                >
+                                  Clear All
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* List */}

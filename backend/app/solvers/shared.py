@@ -346,9 +346,15 @@ def lecture_day_patterns_for_count(n: int) -> dict[str, set[str]]:
         }
 
     if count == 3:
-        # Include MTW explicitly (requested) and a couple of common alternatives.
+        # Include MTW explicitly (requested) and common alternatives.
+        # Now expanded to include all consecutive 3-day blocks + alternating patterns.
         return {
+            # Consecutive
             "MTW": {"Monday", "Tuesday", "Wednesday"},
+            "TWTh": {"Tuesday", "Wednesday", "Thursday"},
+            "WThF": {"Wednesday", "Thursday", "Friday"},
+            "ThFS": {"Thursday", "Friday", "Saturday"},
+            # Alternating / Split
             "MWF": {"Monday", "Wednesday", "Friday"},
             "WFS": {"Wednesday", "Friday", "Saturday"},
             "TThSat": {"Tuesday", "Thursday", "Saturday"},

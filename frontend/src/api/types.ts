@@ -47,6 +47,7 @@ export interface Custodian {
 export interface Room {
   id: number
   room_code: string
+  room_name?: string
   capacity: number
   is_lab: boolean
   custodian_id?: number
@@ -96,7 +97,10 @@ export interface CourseDepartment {
 }
 
 export interface CourseOffering {
-  id: number
+  // NOTE: Some backend responses use `offering_id` instead of `id`.
+  // Keep both optional to support mixed shapes until endpoints.ts normalizes.
+  id?: number
+  offering_id?: number
   course_id: number
   professor_id?: number | null
   is_professor_locked?: boolean
@@ -106,6 +110,10 @@ export interface CourseOffering {
   section_id: string
   expected_student_count?: number | null
   curriculum_note?: string | null
+  locked_lecture_room_id?: number | null
+  locked_lecture_timeslot_id?: number | null
+  locked_lab_room_id?: number | null
+  locked_lab_timeslot_id?: number | null
   created_at: string
   updated_at: string
 }

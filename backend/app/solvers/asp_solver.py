@@ -1505,16 +1505,58 @@ def run_asp_solver_from_db(
         def _day_chains(day_ts: list[models.Timeslot]) -> list[int]:
             if not day_ts:
                 return []
-            ordered = sorted(day_ts, key=lambda t: (t.start_time, t.end_time, int(t.timeslot_id)))
+            
+            # Build an adjacency graph based on time continuity (end==start)
+            # Use string representation of times to avoid object identity issues
+            start_map: dict[str, list[models.Timeslot]] = {}
+            ts_by_id = {t.timeslot_id: t for t in day_ts}
+            for t in day_ts:
+                start_map.setdefault(str(t.start_time), []).append(t)
+
+            adj: dict[int, list[int]] = {t.timeslot_id: [] for t in day_ts}
+            for t1 in day_ts:
+                successors = start_map.get(str(t1.end_time), [])
+                for t2 in successors:
+                    adj[t1.timeslot_id].append(t2.timeslot_id)
+
+            # Decompose into chains greedily
+            visited: set[int] = set()
             chains: list[int] = []
-            current = 1
-            for i in range(len(ordered) - 1):
-                if ordered[i].end_time == ordered[i + 1].start_time:
-                    current += 1
-                else:
-                    chains.append(current)
-                    current = 1
-            chains.append(current)
+            
+            # Sort to start processes from earliest slots
+            ordered_ids = sorted(ts_by_id.keys(), key=lambda tid: (ts_by_id[tid].start_time, ts_by_id[tid].end_time))
+
+            for root in ordered_ids:
+                if root in visited:
+                    continue
+                
+                # Check if this node has unvisited incoming edges? (Ideally we start at roots of graph)
+                # But greedy interaction is fine for a heuristic.
+                
+                curr = root
+                length = 0
+                while curr is not None:
+                    if curr in visited:
+                        break
+                    visited.add(curr)
+                    length += 1
+                    
+                    next_node = None
+                    # Prioritize neighbors that continue this specific duration if possible? 
+                    # For now just take first unvisited.
+                    possible_nexts = adj[curr]
+                    # Sort nexts by start time (should be same) then end time
+                    # possible_nexts.sort(...)
+                    
+                    for n in possible_nexts:
+                        if n not in visited:
+                            next_node = n
+                            break
+                    curr = next_node
+                
+                if length > 0:
+                    chains.append(length)
+
             return chains
 
         def _max_no_three_consecutive(n: int) -> int:
