@@ -273,54 +273,64 @@ export default function Rooms() {
       return i === -1 ? Number.POSITIVE_INFINITY : i
     }
 
-    const buckets = new Map<string, Room[]>()
-    const sharedKey = '__shared__'
-    const unassignedKey = '__unassigned__'
+    const groupRooms = (subset: Room[]) => {
+      const buckets = new Map<string, Room[]>()
+      const sharedKey = '__shared__'
+      const unassignedKey = '__unassigned__'
 
-    for (const room of rooms) {
-      const deptIds = roomDeptIdsMap[room.id] || []
-      if (deptIds.length === 0) {
-        if (!buckets.has(unassignedKey)) buckets.set(unassignedKey, [])
-        buckets.get(unassignedKey)!.push(room)
-        continue
-      }
-      if (deptIds.length > 1) {
-        if (!buckets.has(sharedKey)) buckets.set(sharedKey, [])
-        buckets.get(sharedKey)!.push(room)
-        continue
+      for (const room of subset) {
+        const deptIds = roomDeptIdsMap[room.id] || []
+        if (deptIds.length === 0) {
+          if (!buckets.has(unassignedKey)) buckets.set(unassignedKey, [])
+          buckets.get(unassignedKey)!.push(room)
+          continue
+        }
+        if (deptIds.length > 1) {
+          if (!buckets.has(sharedKey)) buckets.set(sharedKey, [])
+          buckets.get(sharedKey)!.push(room)
+          continue
+        }
+
+        const deptId = String(deptIds[0])
+        if (!buckets.has(deptId)) buckets.set(deptId, [])
+        buckets.get(deptId)!.push(room)
       }
 
-      const deptId = String(deptIds[0])
-      if (!buckets.has(deptId)) buckets.set(deptId, [])
-      buckets.get(deptId)!.push(room)
+      const groups: Group[] = Array.from(buckets.entries()).map(([key, items]) => {
+        let label = 'Unassigned Rooms'
+        if (key === sharedKey) label = 'Shared Rooms (Multiple Departments)'
+        else if (key === unassignedKey) label = 'Unassigned Rooms'
+        else {
+          const dept = departmentsById[key]
+          label = dept ? `${dept.department_code} - ${dept.department_name}` : `Department #${key}`
+        }
+        const sorted = [...items].sort((a, b) => a.room_code.localeCompare(b.room_code))
+        return { key, label, items: sorted }
+      })
+
+      groups.sort((a, b) => {
+        // Put real departments first, then shared, then unassigned.
+        const aIsSpecial = a.key.startsWith('__')
+        const bIsSpecial = b.key.startsWith('__')
+        if (aIsSpecial !== bIsSpecial) return aIsSpecial ? 1 : -1
+        if (!aIsSpecial && !bIsSpecial) {
+          const ao = orderIndex(departmentsById[a.key]?.department_code)
+          const bo = orderIndex(departmentsById[b.key]?.department_code)
+          if (ao !== bo) return ao - bo
+        }
+        return a.label.localeCompare(b.label)
+      })
+
+      return groups
     }
 
-    const groups: Group[] = Array.from(buckets.entries()).map(([key, items]) => {
-      let label = 'Unassigned Rooms'
-      if (key === sharedKey) label = 'Shared Rooms (Multiple Departments)'
-      else if (key === unassignedKey) label = 'Unassigned Rooms'
-      else {
-        const dept = departmentsById[key]
-        label = dept ? `${dept.department_code} - ${dept.department_name}` : `Department #${key}`
-      }
-      const sorted = [...items].sort((a, b) => a.room_code.localeCompare(b.room_code))
-      return { key, label, items: sorted }
-    })
+    const lectureRooms = rooms.filter(r => !r.is_lab)
+    const labRooms = rooms.filter(r => r.is_lab)
 
-    groups.sort((a, b) => {
-      // Put real departments first, then shared, then unassigned.
-      const aIsSpecial = a.key.startsWith('__')
-      const bIsSpecial = b.key.startsWith('__')
-      if (aIsSpecial !== bIsSpecial) return aIsSpecial ? 1 : -1
-      if (!aIsSpecial && !bIsSpecial) {
-        const ao = orderIndex(departmentsById[a.key]?.department_code)
-        const bo = orderIndex(departmentsById[b.key]?.department_code)
-        if (ao !== bo) return ao - bo
-      }
-      return a.label.localeCompare(b.label)
-    })
-
-    return groups
+    return {
+      lectureGroups: groupRooms(lectureRooms).map(g => ({ ...g, key: `lecture-${g.key}` })),
+      labGroups: groupRooms(labRooms).map(g => ({ ...g, key: `lab-${g.key}` }))
+    }
   }, [rooms, roomDeptIdsMap, departmentsById])
 
   return (
@@ -333,38 +343,81 @@ export default function Rooms() {
           <button onClick={handleAdd} className="btn btn-primary">+ Add Room</button>
         </div>
 
-        <div className="space-y-3">
-          {grouped.map((g) => {
-            const expanded = !!expandedGroups[g.key]
-            return (
-              <div key={g.key} className="border border-gray-200 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(g.key)}
-                  className="w-full flex items-center justify-between px-4 py-3 text-left"
-                >
-                  <span className="font-semibold">{g.label}</span>
-                  <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
-                </button>
+        {grouped.lectureGroups.length > 0 && (
+          <div className="mb-8">
+            <h3 className="text-xl font-semibold mb-3 text-gray-700">Lecture Rooms</h3>
+            <div className="space-y-3">
+              {grouped.lectureGroups.map((g) => {
+                const expanded = !!expandedGroups[g.key]
+                return (
+                  <div key={g.key} className="border border-gray-200 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(g.key)}
+                      className="w-full flex items-center justify-between px-4 py-3 text-left"
+                    >
+                      <span className="font-semibold">{g.label}</span>
+                      <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
+                    </button>
 
-                {expanded && (
-                  <div className="px-2 pb-2">
-                    <DataTable
-                      title={undefined}
-                      data={g.items}
-                      columns={columns}
-                      onEdit={handleEdit}
-                      onDelete={handleDelete}
-                      onBulkEdit={openBulkEdit}
-                      onBulkDelete={handleBulkDelete}
-                      isLoading={isLoading}
-                    />
+                    {expanded && (
+                      <div className="px-2 pb-2">
+                        <DataTable
+                          title={undefined}
+                          data={g.items}
+                          columns={columns}
+                          onEdit={handleEdit}
+                          onDelete={handleDelete}
+                          onBulkEdit={openBulkEdit}
+                          onBulkDelete={handleBulkDelete}
+                          isLoading={isLoading}
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {grouped.labGroups.length > 0 && (
+          <div>
+            <h3 className="text-xl font-semibold mb-3 text-gray-700">Laboratories</h3>
+            <div className="space-y-3">
+              {grouped.labGroups.map((g) => {
+                const expanded = !!expandedGroups[g.key]
+                return (
+                  <div key={g.key} className="border border-gray-200 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(g.key)}
+                      className="w-full flex items-center justify-between px-4 py-3 text-left"
+                    >
+                      <span className="font-semibold">{g.label}</span>
+                      <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
+                    </button>
+
+                    {expanded && (
+                      <div className="px-2 pb-2">
+                        <DataTable
+                          title={undefined}
+                          data={g.items}
+                          columns={columns}
+                          onEdit={handleEdit}
+                          onDelete={handleDelete}
+                          onBulkEdit={openBulkEdit}
+                          onBulkDelete={handleBulkDelete}
+                          isLoading={isLoading}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <FormModal

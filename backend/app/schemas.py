@@ -279,6 +279,7 @@ class CourseCreate(CourseBase):
     is_primary: bool = True
 
 class CourseUpdate(BaseModel):
+    course_code: Optional[str] = None
     course_name: Optional[str] = None
     year_level: Optional[int] = None
     is_lab: Optional[bool] = None

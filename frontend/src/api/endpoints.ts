@@ -82,8 +82,8 @@ export const departmentAPI = {
 // ============================================================================
 export const professorAPI = {
   list: async (skip = 0, limit = 100, department_id?: string) => {
-    const { data } = await axiosInstance.get('/professors', { 
-      params: { skip, limit, department_id } 
+    const { data } = await axiosInstance.get('/professors', {
+      params: { skip, limit, department_id }
     })
     // backend returns List[ProfessorResponse]; map to frontend-friendly shape
     const mapped = (data || []).map((p: any) => ({
@@ -440,6 +440,7 @@ export const courseAPI = {
   },
   update: async (id: number, payload: Partial<Course>) => {
     const backendPayload: any = {
+      course_code: payload.course_code,
       course_name: payload.course_name,
       year_level: payload.year_level,
       is_lab: payload.is_lab,
@@ -619,8 +620,8 @@ export const custodianAPI = {
 // ============================================================================
 export const offeringAPI = {
   list: async (skip = 0, limit = 100, filters?: any) => {
-    const { data } = await axiosInstance.get('/offerings', { 
-      params: { skip, limit, ...filters } 
+    const { data } = await axiosInstance.get('/offerings', {
+      params: { skip, limit, ...filters }
     })
     return data
   },
@@ -743,20 +744,20 @@ export const schedulerAPI = {
         solver_type,
         ...(solver_type === 'asp'
           ? {
-              // Enable run-to-run diversity for ASP by default.
-              // 'time' is parsed by the backend into an integer seed.
-              asp_random_seed: 'time',
-              // Small randomization frequency to keep overhead modest.
-              asp_rand_freq: 0.1,
-            }
+            // Enable run-to-run diversity for ASP by default.
+            // 'time' is parsed by the backend into an integer seed.
+            asp_random_seed: 'time',
+            // Small randomization frequency to keep overhead modest.
+            asp_rand_freq: 0.1,
+          }
           : {}),
         ...(solver_type === 'lp'
           ? {
-              // Enable run-to-run diversity for LP by default.
-              // Uses a tiny objective tie-break term so the primary objective stays dominant.
-              lp_random_seed: 'time',
-              lp_tiebreak_eps: 0.000001,
-            }
+            // Enable run-to-run diversity for LP by default.
+            // Uses a tiny objective tie-break term so the primary objective stays dominant.
+            lp_random_seed: 'time',
+            lp_tiebreak_eps: 0.000001,
+          }
           : {}),
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
       },
@@ -970,6 +971,7 @@ export interface CourseWithRoomCount {
   course_id: number
   course_code: string
   course_name: string
+  year_level: number
   is_lab: boolean
   lecture_hours: number
   lab_hours: number
@@ -982,17 +984,17 @@ export const courseRoomAPI = {
     const { data } = await axiosInstance.get<CourseRoomAssignment[]>('/course-rooms', { params })
     return data
   },
-  
+
   getCoursesWithRoomAssignments: async () => {
     const { data } = await axiosInstance.get<CourseWithRoomCount[]>('/course-rooms/courses-with-rooms')
     return data
   },
-  
+
   get: async (id: number) => {
     const { data } = await axiosInstance.get<CourseRoomAssignment>(`/course-rooms/${id}`)
     return data
   },
-  
+
   create: async (payload: {
     course_id: number
     room_id: number
@@ -1004,7 +1006,7 @@ export const courseRoomAPI = {
     const { data } = await axiosInstance.post<CourseRoomAssignment>('/course-rooms', payload)
     return data
   },
-  
+
   update: async (id: number, payload: {
     meeting_type?: 'lecture' | 'lab' | 'any'
     is_preferred?: boolean
@@ -1014,11 +1016,11 @@ export const courseRoomAPI = {
     const { data } = await axiosInstance.put<CourseRoomAssignment>(`/course-rooms/${id}`, payload)
     return data
   },
-  
+
   delete: async (id: number) => {
     await axiosInstance.delete(`/course-rooms/${id}`)
   },
-  
+
   bulkAssign: async (payload: {
     course_id: number
     meeting_type: 'lecture' | 'lab' | 'any'
@@ -1028,7 +1030,7 @@ export const courseRoomAPI = {
     const { data } = await axiosInstance.post<CourseRoomAssignment[]>('/course-rooms/bulk-assign', payload)
     return data
   },
-  
+
   clearCourseRooms: async (course_id: number, meeting_type?: string) => {
     await axiosInstance.delete(`/course-rooms/course/${course_id}`, { params: { meeting_type } })
   },

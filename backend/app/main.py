@@ -403,26 +403,39 @@ def _auto_seed_on_startup() -> None:
 
     Controlled via env vars:
     - AUTO_SEED_ON_STARTUP: default "0" (disabled)
-    - AUTO_SEED_SNAPSHOT_PATH: default "<backend>/seed_data/final_seed_snapshot.json"
+    - AUTO_SEED_SOURCE: default "csv" (supported: csv)
+    - AUTO_SEED_CSV_DIR: default "<repo_root>/cpe_ece_department"
+    - AUTO_SEED_PURGE_ALL: default "0" (DANGEROUS: purges ALL tables before seeding)
+    - AUTO_SEED_ACADEMIC_YEAR: default "2025"
+    - AUTO_SEED_SECTION_ID: default "A"
     """
 
     enabled = (os.getenv("AUTO_SEED_ON_STARTUP", "0") or "0").strip().lower() in {"1", "true", "yes"}
     if not enabled:
         return
 
-    backend_dir = Path(__file__).resolve().parents[1]
-    default_snapshot = backend_dir / "seed_data" / "final_seed_snapshot.json"
-    snapshot_path = Path(os.getenv("AUTO_SEED_SNAPSHOT_PATH", str(default_snapshot))).resolve()
+    source = (os.getenv("AUTO_SEED_SOURCE", "csv") or "csv").strip().lower()
+    repo_root = Path(__file__).resolve().parents[2]
+    default_csv_dir = repo_root / "cpe_ece_department"
+    csv_dir = Path(os.getenv("AUTO_SEED_CSV_DIR", str(default_csv_dir))).resolve()
 
-    if not snapshot_path.exists():
-        logger.warning("AUTO_SEED_ON_STARTUP is enabled but snapshot not found: %s", snapshot_path)
+    if source != "csv":
+        logger.warning("AUTO_SEED_ON_STARTUP: unsupported AUTO_SEED_SOURCE=%r (expected 'csv')", source)
         return
+
+    if not csv_dir.exists():
+        logger.warning("AUTO_SEED_ON_STARTUP is enabled but CSV dir not found: %s", csv_dir)
+        return
+
+    purge_all_enabled = (os.getenv("AUTO_SEED_PURGE_ALL", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    academic_year = int((os.getenv("AUTO_SEED_ACADEMIC_YEAR", "2025") or "2025").strip())
+    section_id = (os.getenv("AUTO_SEED_SECTION_ID", "A") or "A").strip()
 
     db = SessionLocal()
     try:
-        # Only seed if the DB is empty (use a cheap existence check).
+        # Only seed if the DB is empty, unless explicitly told to purge.
         has_any_department = db.query(models.Department.department_id).limit(1).first() is not None
-        if has_any_department:
+        if has_any_department and not purge_all_enabled:
             return
 
         # Prevent concurrent seed attempts (e.g., multiple workers/containers).
@@ -437,13 +450,36 @@ def _auto_seed_on_startup() -> None:
 
         # Re-check after acquiring lock.
         has_any_department = db.query(models.Department.department_id).limit(1).first() is not None
-        if has_any_department:
+        if has_any_department and not purge_all_enabled:
             return
 
-        logger.info("AUTO_SEED_ON_STARTUP: seeding DB from %s", snapshot_path)
-        from seed_snapshot import apply_seed_snapshot
+        if purge_all_enabled:
+            logger.warning("AUTO_SEED_ON_STARTUP: purging ALL tables before seeding (AUTO_SEED_PURGE_ALL=1)")
+            from sqlalchemy import text as _text
 
-        apply_seed_snapshot(in_path=snapshot_path, purge=False)
+            db.execute(_text("SET FOREIGN_KEY_CHECKS=0"))
+            tables = db.execute(
+                _text(
+                    """
+                    SELECT TABLE_NAME
+                    FROM INFORMATION_SCHEMA.TABLES
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_TYPE = 'BASE TABLE'
+                    ORDER BY TABLE_NAME
+                    """
+                )
+            ).fetchall()
+            for (tname,) in tables:
+                safe = str(tname).replace("`", "")
+                db.execute(_text(f"TRUNCATE TABLE `{safe}`"))
+            db.execute(_text("SET FOREIGN_KEY_CHECKS=1"))
+            db.commit()
+
+        logger.info("AUTO_SEED_ON_STARTUP: seeding DB from CSV dir %s", csv_dir)
+        from seed_from_csv import seed_from_csv
+
+        seed_from_csv(db=db, csv_dir=csv_dir, academic_year=academic_year, section_id=section_id)
+        db.commit()
         logger.info("AUTO_SEED_ON_STARTUP: seed completed")
     except Exception:
         logger.exception("AUTO_SEED_ON_STARTUP: failed")

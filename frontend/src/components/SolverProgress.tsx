@@ -11,6 +11,7 @@ export default function SolverProgress({ run }: Props) {
   const isRunning = run.status === 'running'
   const isCompleted = run.status === 'completed'
   const isFailed = run.status === 'failed'
+  const hasMessage = Boolean((run.error_message || '').trim())
 
   const [stats, setStats] = useState<SolverStatistics | null>(null)
   const [loadingStats, setLoadingStats] = useState(false)
@@ -83,6 +84,14 @@ export default function SolverProgress({ run }: Props) {
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
           <p className="text-red-700 font-semibold">Error</p>
           <p className="text-red-600 whitespace-pre-wrap">{run.error_message}</p>
+        </div>
+      )}
+
+      {/* Warning Message (Completed runs may still carry warnings, e.g., relaxation mode) */}
+      {isCompleted && hasMessage && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+          <p className="text-yellow-800 font-semibold">Notice</p>
+          <p className="text-yellow-800 whitespace-pre-wrap">{run.error_message}</p>
         </div>
       )}
 

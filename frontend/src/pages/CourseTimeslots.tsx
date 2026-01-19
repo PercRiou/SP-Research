@@ -7,7 +7,6 @@ import { Course, Department, Professor, Timeslot } from '../api/types'
 
 type CourseTimeslotRow = {
   id: number
-  course_id: number
   timeslot_id: number
   meeting_type: 'lecture' | 'lab'
   is_required: boolean
@@ -27,6 +26,9 @@ export default function CourseTimeslots() {
   const [semester, setSemester] = useState(1)
   const [teachingProfessorNames, setTeachingProfessorNames] = useState<string[]>([])
   const [departmentCourseIds, setDepartmentCourseIds] = useState<Set<number> | null>(null)
+
+  const [termOfferings, setTermOfferings] = useState<any[]>([])
+  const [termOfferingCourseIds, setTermOfferingCourseIds] = useState<Set<number> | null>(null)
 
   const [rows, setRows] = useState<CourseTimeslotRow[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -51,6 +53,20 @@ export default function CourseTimeslots() {
   useEffect(() => {
     void loadLookups()
   }, [])
+
+  const durationSortKey = (hours: number | null | undefined): number => {
+    if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
+    // Prefer common buckets first (matches how users think about meeting blocks).
+    const preferred = [1.5, 3, 2, 1]
+    const idx = preferred.findIndex((x) => Math.abs(x - Number(hours)) <= 0.01)
+    if (idx >= 0) return idx
+    // Then by ascending duration.
+    return 100 + Number(hours)
+  }
+  useEffect(() => {
+    void loadTermOfferings(academicYear, semester)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [academicYear, semester])
 
   useEffect(() => {
     void loadDepartmentCourseIds(selectedDepartmentId)
@@ -99,6 +115,21 @@ export default function CourseTimeslots() {
       setError(message)
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const loadTermOfferings = async (ay: number, sem: number) => {
+    try {
+      // Offerings are the "basis" for scheduling; course-timeslot restrictions only
+      // matter when the course is actually offered in the selected term.
+      const data = await offeringAPI.list(0, 20000, { academic_year: ay, semester: sem })
+      const items = normalizeList(data)
+      setTermOfferings(items)
+      setTermOfferingCourseIds(new Set(items.map((o: any) => Number(o?.course_id)).filter((x: any) => Number.isFinite(x))))
+    } catch {
+      // Don't block the page; fall back to showing all courses.
+      setTermOfferings([])
+      setTermOfferingCourseIds(null)
     }
   }
 
@@ -162,13 +193,75 @@ export default function CourseTimeslots() {
     const list = [...(courses || [])]
       .filter((c) => {
         if (departmentCourseIds && !departmentCourseIds.has(c.id)) return false
+        if (termOfferingCourseIds && !termOfferingCourseIds.has(c.id)) return false
         if (selectedYearLevel && c.year_level !== Number(selectedYearLevel)) return false
         return true
       })
 
     list.sort((a, b) => a.course_code.localeCompare(b.course_code))
     return list
-  }, [courses, departmentCourseIds, selectedYearLevel])
+  }, [courses, departmentCourseIds, termOfferingCourseIds, selectedYearLevel])
+
+  const selectedCourse = useMemo(() => {
+    if (!selectedCourseId) return null
+    const id = Number(selectedCourseId)
+    return courses.find((c) => c.id === id) || null
+  }, [courses, selectedCourseId])
+
+  const termOfferingsForSelectedCourse = useMemo(() => {
+    if (!selectedCourseId) return []
+    const id = Number(selectedCourseId)
+    return (termOfferings || []).filter((o: any) => Number(o?.course_id) === id)
+  }, [termOfferings, selectedCourseId])
+
+  const baseSlotHours = useMemo(() => {
+    const ds = (timeslots || [])
+      .map((t) => Number((t as any).duration_hours))
+      .filter((x) => Number.isFinite(x) && x > 0)
+    if (ds.length === 0) return null
+    return Math.min(...ds)
+  }, [timeslots])
+
+  const effectiveLectureHours = useMemo(() => {
+    const c = selectedCourse
+    if (!c) return 0
+    const units = Number((c as any).units ?? 0) || 0
+    const lectureHours = Number(c.lecture_hours ?? 0) || 0
+    const labHours = Number(c.lab_hours ?? 0) || 0
+
+    // Mirror backend logic (lp_solver._effective_lecture_hours):
+    // - If no lecture hours, don't invent lecture for lab-only courses.
+    // - Otherwise, lecture defaults to max(lecture_hours, units) in some datasets.
+    if (lectureHours <= 0) {
+      if (labHours > 0) return 0
+      return units
+    }
+    if (labHours <= 0 && units && units > lectureHours) return units
+    return lectureHours
+  }, [selectedCourse])
+
+  const meetingTypeOptionsForSelectedCourse = useMemo(() => {
+    const c = selectedCourse
+    if (!c) {
+      return [
+        { value: 'lecture', label: 'Lecture' },
+        { value: 'lab', label: 'Lab' },
+      ]
+    }
+
+    const lectureOk = Number(effectiveLectureHours) > 0
+    const labOk = Number(c.lab_hours || 0) > 0
+
+    const opts: Array<{ value: 'lecture' | 'lab'; label: string }> = []
+    if (lectureOk) opts.push({ value: 'lecture', label: 'Lecture' })
+    if (labOk) opts.push({ value: 'lab', label: 'Lab' })
+    return opts.length ? opts : [{ value: 'lecture', label: 'Lecture' }]
+  }, [selectedCourse, effectiveLectureHours])
+
+  const lectureNeedsDouble = useMemo(() => {
+    if (!baseSlotHours) return false
+    return Number(effectiveLectureHours) >= 2 * Number(baseSlotHours) - 1e-6
+  }, [effectiveLectureHours, baseSlotHours])
 
   const coursesByYearLevel = useMemo(() => {
     const groups = new Map<number, Course[]>()
@@ -184,10 +277,81 @@ export default function CourseTimeslots() {
     return Object.fromEntries((timeslots || []).map((t) => [t.id, t])) as Record<number, Timeslot>
   }, [timeslots])
 
-  const timeslotOptions = (timeslots || []).map((t) => ({
-    value: t.id,
-    label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
-  }))
+  const pairedTimeslotOptions = useMemo(() => {
+    type PairSpec = { a: Timeslot['day_of_week']; b: Timeslot['day_of_week'] }
+    const pairSpecs: PairSpec[] = [
+      { a: 'Monday', b: 'Wednesday' },
+      { a: 'Tuesday', b: 'Thursday' },
+      { a: 'Friday', b: 'Saturday' },
+    ]
+
+    const byTime = new Map<string, Map<Timeslot['day_of_week'], Timeslot>>()
+    for (const ts of timeslots || []) {
+      const timeKey = `${ts.start_time}__${ts.end_time}`
+      if (!byTime.has(timeKey)) byTime.set(timeKey, new Map())
+      byTime.get(timeKey)!.set(ts.day_of_week, ts)
+    }
+
+    const options: Array<{ value: string; label: string; timeslotIds: [number, number]; durationHours: number | null }> = []
+    for (const [timeKey, byDay] of byTime.entries()) {
+      for (const spec of pairSpecs) {
+        const a = byDay.get(spec.a)
+        const b = byDay.get(spec.b)
+        if (!a || !b) continue
+        const durA = Number((a as any).duration_hours)
+        const value = `${spec.a}__${spec.b}__${timeKey}`
+        options.push({
+          value,
+          label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
+          timeslotIds: [a.id, b.id],
+          durationHours: Number.isFinite(durA) ? durA : null,
+        })
+      }
+    }
+
+    options.sort((x, y) => {
+      const kx = durationSortKey(x.durationHours)
+      const ky = durationSortKey(y.durationHours)
+      if (kx !== ky) return kx - ky
+      return x.label.localeCompare(y.label)
+    })
+
+    return options.map((o) => {
+      const durLabel = o.durationHours !== null ? `${o.durationHours}h ` : ''
+      return {
+        value: o.value,
+        label: `${durLabel}${o.label}`,
+        timeslotIds: o.timeslotIds,
+      }
+    })
+  }, [timeslots])
+
+  const pairedTimeslotIdsByKey = useMemo(() => {
+    return new Map(pairedTimeslotOptions.map((o) => [o.value, o.timeslotIds] as const))
+  }, [pairedTimeslotOptions])
+
+  const timeslotOptions = useMemo(() => {
+    const list = [...(timeslots || [])]
+    list.sort((a, b) => {
+      const da = Number((a as any).duration_hours)
+      const db = Number((b as any).duration_hours)
+      const ka = durationSortKey(Number.isFinite(da) ? da : null)
+      const kb = durationSortKey(Number.isFinite(db) ? db : null)
+      if (ka !== kb) return ka - kb
+      const la = `${a.day_of_week} ${a.start_time}-${a.end_time}`
+      const lb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
+      return la.localeCompare(lb)
+    })
+
+    return list.map((t) => {
+      const dur = Number((t as any).duration_hours)
+      const durLabel = Number.isFinite(dur) ? `${dur}h ` : ''
+      return {
+        value: t.id,
+        label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+      }
+    })
+  }, [timeslots])
 
   const loadCourseRequirements = async (courseId: number) => {
     try {
@@ -208,10 +372,20 @@ export default function CourseTimeslots() {
       setError('Select a course first')
       return
     }
+
+    if (termOfferingsForSelectedCourse.length === 0) {
+      setError(`No offerings found for AY ${academicYear}-${academicYear + 1} / Sem ${semester}. Create an offering first.`)
+      return
+    }
+
     setEditingId(null)
+
+    const defaultMeetingType = (meetingTypeOptionsForSelectedCourse[0]?.value || 'lecture') as 'lecture' | 'lab'
     setFormValues({
+      entry_mode: 'single',
       timeslot_id: '',
-      meeting_type: 'lecture',
+      paired_timeslot_key: '',
+      meeting_type: defaultMeetingType,
       is_required: true,
     })
     setFormError('')
@@ -332,13 +506,80 @@ export default function CourseTimeslots() {
         )
         setRows(rows.map((r) => (r.id === editingId ? (updated as any) : r)))
       } else {
-        const payload = {
-          timeslot_id: Number(values.timeslot_id),
-          meeting_type: values.meeting_type,
-          is_required: Boolean(values.is_required),
+        if (termOfferingsForSelectedCourse.length === 0) {
+          throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / Sem ${semester}. Create an offering first.`)
         }
-        const created = await courseAPI.addTimeslotRequirement(Number(selectedCourseId), payload)
-        setRows([...rows, created as any])
+
+        const mode = String(values.entry_mode || 'single')
+
+        const meetingType = String(values.meeting_type || 'lecture') as 'lecture' | 'lab'
+        const isRequired = Boolean(values.is_required)
+
+        const validateRequiredTimeslot = (timeslotId: number) => {
+          if (!isRequired) return
+          const ts = timeslotsById[Number(timeslotId)]
+          if (!ts) return
+
+          const dur = Number((ts as any).duration_hours)
+          if (!Number.isFinite(dur) || dur <= 0) return
+
+          if (meetingType === 'lab') {
+            const labH = Number(selectedCourse?.lab_hours || 0)
+            if (labH > 0 && Math.abs(dur - labH) > 0.01) {
+              throw new Error(`Lab requires ${labH}h, but selected timeslot is ${dur}h.`)
+            }
+            return
+          }
+
+          // Lecture
+          if (lectureNeedsDouble) {
+            if (baseSlotHours && Math.abs(dur - baseSlotHours) > 0.01) {
+              throw new Error(
+                `Lecture is ${effectiveLectureHours}h and uses consecutive base slots. Select a base-slot start time (${baseSlotHours}h timeslot).`
+              )
+            }
+          } else {
+            const req = Number(effectiveLectureHours)
+            if (req > 0 && Math.abs(dur - req) > 0.01) {
+              throw new Error(`Lecture requires ${req}h, but selected timeslot is ${dur}h.`)
+            }
+          }
+        }
+
+        if (mode === 'paired') {
+          const key = String(values.paired_timeslot_key || '')
+          const pair = pairedTimeslotIdsByKey.get(key)
+          if (!pair) {
+            throw new Error('Select a paired days timeslot')
+          }
+
+          validateRequiredTimeslot(pair[0])
+          validateRequiredTimeslot(pair[1])
+
+          const basePayload = {
+            meeting_type: meetingType,
+            is_required: isRequired,
+          }
+
+          const created = await Promise.all(
+            pair.map((timeslotId) =>
+              courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+                timeslot_id: timeslotId,
+                ...basePayload,
+              })
+            )
+          )
+          setRows([...rows, ...(created as any[])])
+        } else {
+          const payload = {
+            timeslot_id: Number(values.timeslot_id),
+            meeting_type: meetingType,
+            is_required: isRequired,
+          }
+          validateRequiredTimeslot(payload.timeslot_id)
+          const created = await courseAPI.addTimeslotRequirement(Number(selectedCourseId), payload)
+          setRows([...rows, created as any])
+        }
       }
 
       setShowModal(false)
@@ -376,16 +617,38 @@ export default function CourseTimeslots() {
   const fields: FormField[] = editingId
     ? [{ name: 'is_required', label: 'Required', type: 'checkbox' }]
     : [
-        { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+        {
+          name: 'entry_mode',
+          label: 'Entry Mode',
+          type: 'select',
+          required: true,
+          options: [
+            { value: 'single', label: 'Single Timeslot' },
+            { value: 'paired', label: 'Paired Days' },
+          ],
+        },
+        ...(String(formValues.entry_mode || 'single') === 'paired'
+          ? [
+              {
+                name: 'paired_timeslot_key',
+                label: 'Paired Days Timeslot',
+                type: 'select',
+                required: true,
+                options: pairedTimeslotOptions.map((o) => ({ value: o.value, label: o.label })),
+              } as FormField,
+            ]
+          : ([
+              { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+            ] as FormField[])),
         {
           name: 'meeting_type',
           label: 'Meeting Type',
           type: 'select',
           required: true,
           options: [
-            { value: 'lecture', label: 'Lecture' },
-            { value: 'lab', label: 'Lab' },
+            ...meetingTypeOptionsForSelectedCourse,
           ],
+          disabled: meetingTypeOptionsForSelectedCourse.length <= 1,
         },
         { name: 'is_required', label: 'Required', type: 'checkbox' },
       ]
@@ -505,6 +768,30 @@ export default function CourseTimeslots() {
           </div>
         </div>
 
+        {selectedCourse && (
+          <div className="mt-4 text-sm text-gray-700 space-y-1">
+            <div className="font-medium">Course basis</div>
+            <div>
+              Units: {Number((selectedCourse as any).units ?? 0) || 0} | Lecture hours: {effectiveLectureHours} | Lab hours:{' '}
+              {Number(selectedCourse.lab_hours || 0) || 0}
+            </div>
+            <div>
+              Offerings this term (AY {academicYear}-{academicYear + 1} / Sem {semester}): {termOfferingsForSelectedCourse.length}{' '}
+              {termOfferingsForSelectedCourse.length > 0
+                ? `(${termOfferingsForSelectedCourse
+                    .map((o: any) => String(o?.section_id || '').trim())
+                    .filter(Boolean)
+                    .join(', ')})`
+                : ''}
+            </div>
+            {lectureNeedsDouble && baseSlotHours ? (
+              <div className="text-amber-700">
+                Lecture uses consecutive base slots. When adding REQUIRED lecture timeslots, select {baseSlotHours}h start times.
+              </div>
+            ) : null}
+          </div>
+        )}
+
         {selectedCourseId && (
           <div className="mt-4 text-sm text-gray-700">
             <div className="font-medium mb-1">
@@ -515,6 +802,12 @@ export default function CourseTimeslots() {
                 ? teachingProfessorNames.join(', ')
                 : 'None (no offerings or no assigned professor)'}
             </div>
+          </div>
+        )}
+
+        {selectedCourseId && termOfferingsForSelectedCourse.length === 0 && (
+          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-sm">
+            No course offerings found for the selected term. Create an offering first before setting course-timeslot requirements.
           </div>
         )}
       </div>

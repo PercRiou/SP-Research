@@ -57,9 +57,10 @@ def run_asp_solver_from_db(
     # Backward compatible: if ASP_3H_POLICY is unset, fall back to LP_3H_POLICY.
     asp_3h_policy = (os.getenv("ASP_3H_POLICY", "") or "").strip().lower()
     if not asp_3h_policy:
-        asp_3h_policy = (os.getenv("LP_3H_POLICY", "prefer_block") or "prefer_block").strip().lower()
+        # Default to split so 3h lectures become 1.5 + 1.5 when supported.
+        asp_3h_policy = (os.getenv("LP_3H_POLICY", "split") or "split").strip().lower()
     if asp_3h_policy not in {"split", "block", "auto", "prefer_block"}:
-        asp_3h_policy = "prefer_block"
+        asp_3h_policy = "split"
 
     # ------------------------------------------------------------------
     # SC4: discourage/forbid late classes for first-year students.
@@ -162,9 +163,9 @@ def run_asp_solver_from_db(
 
     def _effective_lecture_hours(course: models.Course) -> float:
         try:
-            units = int(getattr(course, "units", 0) or 0)
+            pay_units = int(getattr(course, "pay_units", 0) or 0)
         except Exception:
-            units = 0
+            pay_units = 0
         try:
             lecture_hours = int(getattr(course, "lecture_hours", 0) or 0)
         except Exception:
@@ -175,13 +176,17 @@ def run_asp_solver_from_db(
             lab_hours = 0
 
         # If this is a lab-only course (no lecture_hours but has lab_hours), do NOT
-        # invent lecture meetings from `units`.
+        # invent lecture meetings.
         if lecture_hours <= 0:
             if lab_hours > 0:
                 return 0.0
-            return float(units or 0)
-        if lab_hours <= 0 and units and units > lecture_hours:
-            return float(units)
+            if pay_units > 0:
+                return float(pay_units)
+            return 0.0
+
+        # Lecture-only: use pay_units as the basis.
+        if lab_hours <= 0:
+            return float(pay_units)
         return float(lecture_hours)
 
     def _slots_needed(required_hours: float, slot_hours: float) -> int:
@@ -203,10 +208,10 @@ def run_asp_solver_from_db(
         return _fail_timeout("before start")
 
     offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
-    created_sections = _auto_fix_expected_and_split_oversize_offerings(db, offerings=offerings)
-    if created_sections:
-        offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
+    offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
+    # Note: HC11 (oversize splitting) is disabled.
     if not offerings:
+
         solver_run.status = "failed"
         solver_run.error_message = "No course offerings found for this academic year/semester"
         db.commit()
@@ -381,10 +386,6 @@ def run_asp_solver_from_db(
                 next_section_key += 1
             section_key = section_to_key[section_id]
 
-        try:
-            units = int(getattr(off.course, "units", 0) or 0)
-        except Exception:
-            units = 0
         lab_hours = int(getattr(off.course, "lab_hours", 0) or 0)
 
         if apply_sc4:
@@ -397,19 +398,24 @@ def run_asp_solver_from_db(
 
         # Mark 5-unit offerings (lecture-only) so we can enforce the requested
         # 1.5 + 1.5 + 2 day-pairing behavior in ASP.
-        # We align to the splitter's explicit 5h pattern.
+        # Policy (pay-units based): use pay_units as the weekly contact-hour basis.
         is_five_unit = False
         try:
-            if units == 5 and int(getattr(off.course, "lab_hours", 0) or 0) == 0:
+            pay_units = int(getattr(off.course, "pay_units", 0) or 0)
+            if pay_units == 5 and int(getattr(off.course, "lab_hours", 0) or 0) == 0:
                 is_five_unit = True
         except Exception:
             is_five_unit = False
         if is_five_unit:
             facts.append(f"five_unit({int(off.offering_id)}).")
 
-        # Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab.
-        # Represent the lecture as a single 3-hour block (consecutive double-slot).
-        if units == 4 and int(getattr(off.course, "lecture_hours", 0) or 0) == 3 and int(getattr(off.course, "lab_hours", 0) or 0) == 3:
+        # Policy (pay-units based): pay_units=6 courses commonly meet 6 contact-hours/week
+        # as 3h lecture + 3h lab. Represent the lecture as a single 3-hour block.
+        try:
+            pay_units = int(getattr(off.course, "pay_units", 0) or 0)
+        except Exception:
+            pay_units = 0
+        if pay_units == 6 and int(getattr(off.course, "lecture_hours", 0) or 0) == 3 and int(getattr(off.course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [2.0 * float(base_slot_hours)]
             facts.append(f"four_unit({int(off.offering_id)}).")
         else:
@@ -463,9 +469,9 @@ def run_asp_solver_from_db(
                 facts.append(f"locked_ts({off.offering_id},lab,{int(off.locked_lab_timeslot_id)}).")
 
         if not lecture_parts and lab_hours == 0:
-            # Fallback: treat units as lecture-hours.
-            fallback_hours = float(getattr(off.course, "units", 1) or 1)
-            fallback_parts = split_lecture_hours_to_slot_durations(float(fallback_hours)) or [float(base_slot_hours)]
+            # Fallback: treat pay_units as lecture-hours.
+            fallback_pay = float(getattr(off.course, "pay_units", 0) or 0)
+            fallback_parts = split_lecture_hours_to_slot_durations(float(fallback_pay)) or []
             for i, dur_h in enumerate(fallback_parts, start=1):
                 mtype = f"lecture_{i}" if len(fallback_parts) > 1 else "lecture"
                 lecture_type_labels.add(mtype)
@@ -645,7 +651,10 @@ def run_asp_solver_from_db(
         for r in rooms:
             if locked_room and r.room_id != int(locked_room):
                 continue
-            if mtype == "lab" and not bool(r.is_lab):
+            # Lab meetings normally require lab-capable rooms (HC5). However, if the
+            # offering explicitly locks the lab to a specific room, allow that room
+            # even if it is not marked as a lab room in the DB.
+            if mtype == "lab" and not bool(r.is_lab) and not locked_room:
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
@@ -861,7 +870,7 @@ def run_asp_solver_from_db(
         for r in rooms:
             if locked_room and int(r.room_id) != int(locked_room):
                 continue
-            if mtype == "lab" and not bool(r.is_lab):
+            if mtype == "lab" and not bool(r.is_lab) and not locked_room:
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
@@ -890,16 +899,17 @@ def run_asp_solver_from_db(
                         facts.append(f"cand_lab2_time({off_id},{int(t1)},{int(t2)}).")
                         lab2_starts_by_off.setdefault(int(off_id), set()).add(int(t1))
 
-    # For 4-unit offerings, precompute allowed lecture<->lab paired-day combinations for 3-hour blocks.
+    # For pay_units=6 offerings with 3h lecture + 3h lab, precompute allowed lecture<->lab paired-day
+    # combinations for 3-hour blocks.
     ts_by_id: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
     for off in offerings:
         if not off or not off.course:
             continue
         try:
-            units = int(getattr(off.course, "units", 0) or 0)
+            pay_units = int(getattr(off.course, "pay_units", 0) or 0)
         except Exception:
-            units = 0
-        if units != 4:
+            pay_units = 0
+        if pay_units != 6:
             continue
         if int(getattr(off.course, "lecture_hours", 0) or 0) != 3 or int(getattr(off.course, "lab_hours", 0) or 0) != 3:
             continue
@@ -1047,14 +1057,15 @@ def run_asp_solver_from_db(
             ":- assign(O,M1,T,R), assign(O,M2,T,R), M1 < M2.",
             ":- assign(O1,M1,T1,R), assign(O2,M2,T2,R), overlap(T1,T2), O1 < O2.",
             ":- assign(O,M1,T1,R), assign(O,M2,T2,R), overlap(T1,T2), M1 < M2.",
+            # Always prevent two meetings of the same offering from overlapping,
+            # regardless of room (this is not HC18; it's basic consistency).
+            ":- assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
+            ":- assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
             ":- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.",
             ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
             ":- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
             ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
-            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.",
-            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), S > 0, assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
-            ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
-            ":- meeting(O,M1,_,_,S,_), meeting(O,M2,_,_,S,_), S > 0, assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
+            # HC18 removed: do not prevent overlaps by section/student group.
 
             # HC7/HC8: no three consecutive classes (aggregate form to reduce grounding blow-up)
             "prof(P) :- meeting(_,_,P,_,_,_).",
@@ -1468,7 +1479,7 @@ def run_asp_solver_from_db(
             for r in rooms:
                 if locked_room and r.room_id != int(locked_room):
                     continue
-                if mtype == "lab" and not bool(r.is_lab):
+                if mtype == "lab" and not bool(r.is_lab) and not locked_room:
                     continue
                 if students and int(r.capacity or 0) < students:
                     continue
@@ -1494,16 +1505,58 @@ def run_asp_solver_from_db(
         def _day_chains(day_ts: list[models.Timeslot]) -> list[int]:
             if not day_ts:
                 return []
-            ordered = sorted(day_ts, key=lambda t: (t.start_time, t.end_time, int(t.timeslot_id)))
+            
+            # Build an adjacency graph based on time continuity (end==start)
+            # Use string representation of times to avoid object identity issues
+            start_map: dict[str, list[models.Timeslot]] = {}
+            ts_by_id = {t.timeslot_id: t for t in day_ts}
+            for t in day_ts:
+                start_map.setdefault(str(t.start_time), []).append(t)
+
+            adj: dict[int, list[int]] = {t.timeslot_id: [] for t in day_ts}
+            for t1 in day_ts:
+                successors = start_map.get(str(t1.end_time), [])
+                for t2 in successors:
+                    adj[t1.timeslot_id].append(t2.timeslot_id)
+
+            # Decompose into chains greedily
+            visited: set[int] = set()
             chains: list[int] = []
-            current = 1
-            for i in range(len(ordered) - 1):
-                if ordered[i].end_time == ordered[i + 1].start_time:
-                    current += 1
-                else:
-                    chains.append(current)
-                    current = 1
-            chains.append(current)
+            
+            # Sort to start processes from earliest slots
+            ordered_ids = sorted(ts_by_id.keys(), key=lambda tid: (ts_by_id[tid].start_time, ts_by_id[tid].end_time))
+
+            for root in ordered_ids:
+                if root in visited:
+                    continue
+                
+                # Check if this node has unvisited incoming edges? (Ideally we start at roots of graph)
+                # But greedy interaction is fine for a heuristic.
+                
+                curr = root
+                length = 0
+                while curr is not None:
+                    if curr in visited:
+                        break
+                    visited.add(curr)
+                    length += 1
+                    
+                    next_node = None
+                    # Prioritize neighbors that continue this specific duration if possible? 
+                    # For now just take first unvisited.
+                    possible_nexts = adj[curr]
+                    # Sort nexts by start time (should be same) then end time
+                    # possible_nexts.sort(...)
+                    
+                    for n in possible_nexts:
+                        if n not in visited:
+                            next_node = n
+                            break
+                    curr = next_node
+                
+                if length > 0:
+                    chains.append(length)
+
             return chains
 
         def _max_no_three_consecutive(n: int) -> int:

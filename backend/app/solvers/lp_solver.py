@@ -115,6 +115,9 @@ def run_lp_solver_from_db(
     auto_relax_on_infeasible = os.getenv("LP_AUTO_RELAX_ON_INFEASIBLE", "1").strip().lower() not in {"0", "false", "no"}
     relax_hard_constraints = bool(relax_hard_constraints or (os.getenv("LP_RELAX_HARD_CONSTRAINTS", "0").strip().lower() in {"1", "true", "yes"}))
     RELAX_PENALTY = int(os.getenv("LP_RELAX_PENALTY", "100000") or 100000)
+    # Soft penalty for HC9 (no consecutive labs) - lower than RELAX_PENALTY since this
+    # is a quality preference, not a hard constraint.
+    HC9_SOFT_PENALTY = int(os.getenv("LP_HC9_SOFT_PENALTY", "500") or 500)
     relax_terms: list = []
 
     # Additional objective terms for soft preferences not modeled as per-assignment penalties.
@@ -176,12 +179,10 @@ def run_lp_solver_from_db(
     _mark_stage("init")
 
     offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
-    # Defensive: split oversize offerings into multiple sections before building room candidates.
-    # This prevents failures like: "No compatible rooms ... students=178" when max room capacity is smaller.
-    created_sections = _auto_fix_expected_and_split_oversize_offerings(db, offerings=offerings)
-    if created_sections:
-        offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
+    # Defensive: defaults for missing expected student counts?
+    # Note: HC11 (oversize splitting) is disabled.
     if not offerings:
+
         solver_run.status = "failed"
         solver_run.error_message = "No course offerings found for this academic year/semester"
         db.commit()
@@ -442,6 +443,16 @@ def run_lp_solver_from_db(
                 if can_block:
                     return [3.0]
 
+        # Special-case 2-hour lectures:
+        # Prefer 2×1h when the grid supports 1h slots; otherwise allow a single 2h block.
+        if _near(h, 2.0):
+            can_split = bool(_supports_duration(1.0) and _supports_duration(1.0))
+            can_block = bool(_supports_duration(2.0))
+            if can_split:
+                return [1.0, 1.0]
+            if can_block:
+                return [2.0]
+
         # Prefer the legacy patterns (including explicit 5h -> 1.5+1.5+2) when the
         # resulting durations are actually schedulable on this grid.
         parts = split_lecture_hours_to_slot_durations(h)
@@ -465,10 +476,54 @@ def run_lp_solver_from_db(
         n = int((h / bs) + 0.999999)
         return [bs] * max(1, n)
 
+    def _split_lab_hours_for_grid(total_hours: float) -> list[float]:
+        """Split lab hours into meeting durations that this LP model can represent.
+
+        This LP model supports consecutive *double-slot* blocks (z-vars) for meetings
+        of duration 2*base_slot_hours.
+
+        Therefore, a 6-hour lab on a 1.5-hour grid must be represented as two 3-hour
+        lab meetings (each a 2-slot block), not one 6-hour meeting.
+        """
+
+        try:
+            h = float(total_hours)
+        except Exception:
+            return []
+        if h <= 0:
+            return []
+
+        try:
+            block = 2.0 * float(base_slot_hours)
+        except Exception:
+            block = 3.0
+
+        # Prefer packing into 2*base-slot blocks when possible (e.g., 1.5h base -> 3h blocks).
+        try:
+            if can_use_consecutive_double and block > 0 and h >= block:
+                k = int(round(h / block))
+                if k >= 1 and _near(float(k) * block, h):
+                    return [block] * k
+        except Exception:
+            pass
+
+        if _supports_duration(h):
+            return [h]
+
+        # Fallback: pack into base-slot chunks (ceil).
+        try:
+            bs = float(base_slot_hours) if float(base_slot_hours) > 0 else 1.5
+        except Exception:
+            bs = 1.5
+        n = int((h / bs) + 0.999999)
+        return [bs] * max(1, n)
+
     def _base_mtype(mtype: str) -> str:
         mt = str(mtype or "")
         if mt.startswith("lecture_"):
             return "lecture"
+        if mt.startswith("lab_"):
+            return "lab"
         return mt
 
     def _lecture_instance(mtype: str) -> int:
@@ -485,14 +540,14 @@ def run_lp_solver_from_db(
     def _effective_lecture_hours(course: models.Course) -> float:
         """Hours for lecture scheduling.
 
-        Data note: some datasets encode lecture contact hours in `units`.
-        If a course is lecture-only (lab_hours==0) and units exceed lecture_hours,
-        prefer units so 5-unit courses consume 5 lecture-hours.
+        Policy: Pay units is the basis for total weekly contact hours.
+        - If lab_hours > 0: lecture hours should come from lecture_hours (seeded split).
+        - If lab_hours == 0: lecture hours should come from pay_units.
         """
         try:
-            units = int(getattr(course, "units", 0) or 0)
+            pay_units = int(getattr(course, "pay_units", 0) or 0)
         except Exception:
-            units = 0
+            pay_units = 0
         try:
             lecture_hours = int(getattr(course, "lecture_hours", 0) or 0)
         except Exception:
@@ -503,13 +558,15 @@ def run_lp_solver_from_db(
             lab_hours = 0
 
         # If this is a lab-only course (no lecture_hours but has lab_hours), do NOT
-        # invent lecture meetings from `units`.
+        # invent lecture meetings.
         if lecture_hours <= 0:
             if lab_hours > 0:
                 return 0.0
-            return float(units or 0)
-        if lab_hours <= 0 and units and units > lecture_hours:
-            return float(units)
+            return float(pay_units)
+
+        # Lecture-only: use pay_units as the basis.
+        if lab_hours <= 0:
+            return float(pay_units)
         return float(lecture_hours)
 
     def _dur_matches(ts: models.Timeslot, required_hours: float) -> bool:
@@ -546,14 +603,14 @@ def run_lp_solver_from_db(
         section_id = str(getattr(off, "section_id", "") or "").strip().upper()
 
         # Lecture meeting decomposition (duration-aware).
-        # Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab,
-        # which we represent as two 3-hour blocks (each block is a consecutive double-slot).
+        # Policy (pay-units based): pay_units=6 courses commonly meet 6 contact-hours/week
+        # as 3h lecture + 3h lab, which we represent as two 3-hour blocks.
         try:
-            units = int(getattr(course, "units", 0) or 0)
+            pay_units = int(getattr(course, "pay_units", 0) or 0)
         except Exception:
-            units = 0
+            pay_units = 0
 
-        if units == 4 and int(getattr(course, "lecture_hours", 0) or 0) == 3 and int(getattr(course, "lab_hours", 0) or 0) == 3:
+        if pay_units == 6 and int(getattr(course, "lecture_hours", 0) or 0) == 3 and int(getattr(course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [float(getattr(course, "lecture_hours", 3) or 3)]
         else:
             lecture_hours = _effective_lecture_hours(course)
@@ -566,17 +623,20 @@ def run_lp_solver_from_db(
                 meeting_professor[mk] = prof_id
                 meeting_section[mk] = section_id
 
-        if int(getattr(course, "lab_hours", 0) or 0) > 0:
-            mk = (off.offering_id, "lab")
-            meeting_keys.append(mk)
-            meeting_required_hours[mk] = float(course.lab_hours)
-            meeting_professor[mk] = prof_id
-            meeting_section[mk] = section_id
+        lab_hours_val = float(getattr(course, "lab_hours", 0) or 0)
+        if lab_hours_val > 0:
+            lab_parts = _split_lab_hours_for_grid(lab_hours_val)
+            for i, dur_h in enumerate(lab_parts, start=1):
+                mk = (off.offering_id, f"lab_{i}" if len(lab_parts) > 1 else "lab")
+                meeting_keys.append(mk)
+                meeting_required_hours[mk] = float(dur_h)
+                meeting_professor[mk] = prof_id
+                meeting_section[mk] = section_id
 
-        # If no hours are encoded anywhere, fall back to units as lecture-hours.
+        # If no hours are encoded anywhere, fall back to pay_units as lecture-hours.
         if not lecture_parts and int(getattr(course, "lab_hours", 0) or 0) == 0:
-            fallback_hours = float(getattr(course, "units", 1) or 1)
-            fallback_parts = split_lecture_hours_to_slot_durations(float(fallback_hours)) or [1.5]
+            fallback_hours = float(getattr(course, "pay_units", 0) or 0)
+            fallback_parts = split_lecture_hours_to_slot_durations(float(fallback_hours)) or []
             for i, dur_h in enumerate(fallback_parts, start=1):
                 mk = (off.offering_id, f"lecture_{i}" if len(fallback_parts) > 1 else "lecture")
                 meeting_keys.append(mk)
@@ -657,8 +717,8 @@ def run_lp_solver_from_db(
         meeting_count = len(candidates)
         avg_options = (total_pairs / meeting_count) if meeting_count else 0
 
-        lecture_meetings = sum(1 for _off_id, mt in candidates.keys() if str(mt) == "lecture")
-        lab_meetings = sum(1 for _off_id, mt in candidates.keys() if str(mt) == "lab")
+        lecture_meetings = sum(1 for _off_id, mt in candidates.keys() if _base_mtype(str(mt)) == "lecture")
+        lab_meetings = sum(1 for _off_id, mt in candidates.keys() if _base_mtype(str(mt)) == "lab")
         required_occupied_slots_min = int(lecture_meetings + 2 * lab_meetings)
         room_timeslot_capacity = int(len(rooms) * len(timeslots))
 
@@ -775,19 +835,20 @@ def run_lp_solver_from_db(
             _, mtype = mk
             prof_id = meeting_professor.get(mk)
             section_id = meeting_section.get(mk)
+            base = _base_mtype(str(mtype))
             if prof_id is not None:
                 pid = int(prof_id)
                 prof_meeting_counts[pid] = prof_meeting_counts.get(pid, 0) + 1
-                if str(mtype) == "lab":
+                if base == "lab":
                     prof_lab_counts[pid] = prof_lab_counts.get(pid, 0) + 1
-                elif str(mtype) == "lecture":
+                elif base == "lecture":
                     prof_lecture_counts[pid] = prof_lecture_counts.get(pid, 0) + 1
             if section_id is not None:
                 sid = str(section_id)
                 section_meeting_counts[sid] = section_meeting_counts.get(sid, 0) + 1
-                if str(mtype) == "lab":
+                if base == "lab":
                     section_lab_counts[sid] = section_lab_counts.get(sid, 0) + 1
-                elif str(mtype) == "lecture":
+                elif base == "lecture":
                     section_lecture_counts[sid] = section_lecture_counts.get(sid, 0) + 1
 
         prof_required_slots: dict[int, int] = {}
@@ -1032,7 +1093,10 @@ def run_lp_solver_from_db(
         for room in rooms:
             if locked_room_id and room.room_id != int(locked_room_id):
                 continue
-            if _base_mtype(meeting_type) == "lab" and not room.is_lab:
+            # Lab meetings normally require lab-capable rooms (HC5). However, if the offering
+            # explicitly locks its lab to a specific room, allow that room even if it is not
+            # marked as lab-capable in the DB.
+            if _base_mtype(meeting_type) == "lab" and not bool(room.is_lab) and not locked_room_id:
                 continue
             if expected_students and room.capacity < expected_students:
                 continue
@@ -1411,7 +1475,7 @@ def run_lp_solver_from_db(
     # Enforce day-pairing between the 3h lecture block and 3h lab block.
     #
     # Interpretation:
-    # - For units==4 with lecture_hours==3 and lab_hours==3, we schedule:
+    # - For pay_units==6 with lecture_hours==3 and lab_hours==3, we schedule:
     #   - one 3-hour lecture block (consecutive double-slot)
     #   - one 3-hour lab block (consecutive double-slot)
     # - The two blocks must be on paired days (MW / TTh / FriSat) and share the same start time.
@@ -1447,10 +1511,10 @@ def run_lp_solver_from_db(
         if not course:
             continue
         try:
-            units = int(getattr(course, "units", 0) or 0)
+            pay_units = int(getattr(course, "pay_units", 0) or 0)
         except Exception:
-            units = 0
-        if units != 4:
+            pay_units = 0
+        if pay_units != 6:
             continue
         if int(getattr(course, "lecture_hours", 0) or 0) != 3 or int(getattr(course, "lab_hours", 0) or 0) != 3:
             continue
@@ -1577,12 +1641,8 @@ def run_lp_solver_from_db(
                     if str(ts.day_of_week) not in days:
                         bad_vars.append(var)
                 if bad_vars:
-                    if relax_hard_constraints:
-                        s = lp.LpVariable(f"slack_lectpat_bad_{off_id}_{str(mtype_label)}_{pname}", lowBound=0)
-                        relax_terms.append(int(RELAX_PENALTY) * s)
-                        model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname] + s
-                    else:
-                        model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname]
+                    # Keep lecture day-patterns hard (no relaxation) to preserve pairing guidelines.
+                    model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname]
 
         # Enforce distinct days across the lecture meetings (so MW means one on M and one on W).
         days_union: set[str] = set()
@@ -1601,12 +1661,8 @@ def run_lp_solver_from_db(
                     if str(ts.day_of_week) == day:
                         vars_on_day.append(var)
             if vars_on_day:
-                if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_lect_distinct_day_{off_id}_{day}", lowBound=0)
-                    relax_terms.append(int(RELAX_PENALTY) * s)
-                    model += lp.lpSum(vars_on_day) <= 1 + s
-                else:
-                    model += lp.lpSum(vars_on_day) <= 1
+                # Keep distinct-day enforcement hard.
+                model += lp.lpSum(vars_on_day) <= 1
 
         # For 2-meeting lectures, additionally force same room and same time block (classic pairing).
         if n == 2:
@@ -1618,15 +1674,8 @@ def run_lp_solver_from_db(
                 v1 = [var for (o, mt, room_id, _ts), var in x.items() if int(o) == off_id and str(mt) == str(mk1[1]) and int(room_id) == rid]
                 v2 = [var for (o, mt, room_id, _ts), var in x.items() if int(o) == off_id and str(mt) == str(mk2[1]) and int(room_id) == rid]
                 if v1 or v2:
-                    if relax_hard_constraints:
-                        sp = lp.LpVariable(f"slack_lect_same_room_pos_{off_id}_{rid}", lowBound=0)
-                        sn = lp.LpVariable(f"slack_lect_same_room_neg_{off_id}_{rid}", lowBound=0)
-                        relax_terms.append(int(RELAX_PENALTY) * sp)
-                        relax_terms.append(int(RELAX_PENALTY) * sn)
-                        model += lp.lpSum(v1) - lp.lpSum(v2) <= sp
-                        model += lp.lpSum(v2) - lp.lpSum(v1) <= sn
-                    else:
-                        model += lp.lpSum(v1) == lp.lpSum(v2)
+                    # Keep same-room pairing hard.
+                    model += lp.lpSum(v1) == lp.lpSum(v2)
 
             # Same time block: match (start_time,end_time) across the two meetings.
             # Use all time blocks present in either meeting's candidate set.
@@ -1656,15 +1705,8 @@ def run_lp_solver_from_db(
                         if ts and str(ts.start_time) == st and str(ts.end_time) == et:
                             v2.append(var)
                 if v1 or v2:
-                    if relax_hard_constraints:
-                        sp = lp.LpVariable(f"slack_lect_same_block_pos_{off_id}_{st}_{et}", lowBound=0)
-                        sn = lp.LpVariable(f"slack_lect_same_block_neg_{off_id}_{st}_{et}", lowBound=0)
-                        relax_terms.append(int(RELAX_PENALTY) * sp)
-                        relax_terms.append(int(RELAX_PENALTY) * sn)
-                        model += lp.lpSum(v1) - lp.lpSum(v2) <= sp
-                        model += lp.lpSum(v2) - lp.lpSum(v1) <= sn
-                    else:
-                        model += lp.lpSum(v1) == lp.lpSum(v2)
+                    # Keep same-time-block pairing hard.
+                    model += lp.lpSum(v1) == lp.lpSum(v2)
 
     for room in rooms:
         rid = int(room.room_id)
@@ -1697,25 +1739,10 @@ def run_lp_solver_from_db(
                 model += lp.lpSum(vars_for_prof_overlap) <= 1
 
     sections = {str(s) for s in meeting_section.values() if str(s).strip()}
-    for section_id in sections:
-        sid = str(section_id)
-        for ts in timeslots:
-            tid = int(ts.timeslot_id)
-            vars_for_section_ts = (x_by_section_ts.get((sid, tid), []) or [])
-            vars_for_section_ts += (y_by_section_ts.get((sid, tid), []) or [])
-            vars_for_section_ts += (z_by_section_ts.get((sid, tid), []) or [])
-            if vars_for_section_ts:
-                model += lp.lpSum(vars_for_section_ts) <= 1
-        for t1_id, t2_id in overlap_pairs:
-            vars_for_section_overlap = (x_by_section_ts.get((sid, int(t1_id)), []) or []) + (x_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_section_overlap += (y_by_section_ts.get((sid, int(t1_id)), []) or []) + (y_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_section_overlap += (z_by_section_ts.get((sid, int(t1_id)), []) or []) + (z_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_section_overlap = _dedupe_vars(vars_for_section_overlap)
-            if vars_for_section_overlap:
-                model += lp.lpSum(vars_for_section_overlap) <= 1
+    # HC18 removed: do not enforce section overlap constraints.
 
-    # HC7/HC8: No 3 consecutive classes for professors
-    # Count slot-uses (not meetings) to match ASP behavior:
+    # HC7: No 3 consecutive classes for professors
+    # Softened (slack) to avoid infeasibility. Count slot-uses (not meetings) to match ASP behavior:
     # A 2-slot lab spanning T1-T2 contributes to both T1 and T2 counts
     for prof_id in prof_ids:
         for t1_id, t2_id, t3_id in triplets:
@@ -1729,35 +1756,32 @@ def run_lp_solver_from_db(
             vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
             if vars_for_prof_triplet:
-                if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_hc7_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
-                    relax_terms.append(int(RELAX_PENALTY) * s)
-                    model += lp.lpSum(vars_for_prof_triplet) <= 2 + s
-                else:
-                    model += lp.lpSum(vars_for_prof_triplet) <= 2
+                s = lp.LpVariable(f"slack_hc7_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
+                relax_terms.append(int(RELAX_PENALTY) * s)
+                model += lp.lpSum(vars_for_prof_triplet) <= 2 + s
 
-    # HC7/HC8: No 3 consecutive classes for sections
+    # HC8: No 3 consecutive classes for sections (kept hard)
+    # Count meetings (PRIMARY/start slot) rather than slot-occupancy.
+    # Otherwise a 2-slot block (e.g., 3h lab) would count as 2 within a 3-slot window,
+    # effectively forcing an empty slot next to every 3h block.
     for section_id in sections:
         for t1_id, t2_id, t3_id in triplets:
             sid = str(section_id)
-            vars_for_section_triplet = (x_by_section_ts.get((sid, int(t1_id)), []) or [])
-            vars_for_section_triplet += (x_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_section_triplet += (x_by_section_ts.get((sid, int(t3_id)), []) or [])
-            vars_for_section_triplet += (y_by_section_ts.get((sid, int(t1_id)), []) or [])
-            vars_for_section_triplet += (y_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_section_triplet += (y_by_section_ts.get((sid, int(t3_id)), []) or [])
-            vars_for_section_triplet += (z_by_section_ts.get((sid, int(t1_id)), []) or [])
-            vars_for_section_triplet += (z_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_section_triplet += (z_by_section_ts.get((sid, int(t3_id)), []) or [])
+            vars_for_section_triplet = (x_by_section_ts_primary.get((sid, int(t1_id)), []) or [])
+            vars_for_section_triplet += (x_by_section_ts_primary.get((sid, int(t2_id)), []) or [])
+            vars_for_section_triplet += (x_by_section_ts_primary.get((sid, int(t3_id)), []) or [])
+            vars_for_section_triplet += (y_by_section_ts_primary.get((sid, int(t1_id)), []) or [])
+            vars_for_section_triplet += (y_by_section_ts_primary.get((sid, int(t2_id)), []) or [])
+            vars_for_section_triplet += (y_by_section_ts_primary.get((sid, int(t3_id)), []) or [])
+            vars_for_section_triplet += (z_by_section_ts_primary.get((sid, int(t1_id)), []) or [])
+            vars_for_section_triplet += (z_by_section_ts_primary.get((sid, int(t2_id)), []) or [])
+            vars_for_section_triplet += (z_by_section_ts_primary.get((sid, int(t3_id)), []) or [])
             if vars_for_section_triplet:
-                if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_hc7_sect_{sid}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
-                    relax_terms.append(int(RELAX_PENALTY) * s)
-                    model += lp.lpSum(vars_for_section_triplet) <= 2 + s
-                else:
-                    model += lp.lpSum(vars_for_section_triplet) <= 2
+                model += lp.lpSum(vars_for_section_triplet) <= 2
 
-    # HC9: No 2 consecutive labs for professors
+    # HC9: No 2 consecutive labs for professors (soft constraint with penalty)
+    # This is soft by default because with many labs per professor, strict enforcement
+    # can cause global infeasibility. The penalty discourages violations.
     for prof_id in prof_ids:
         for t1_id, t2_id in adjacent_pairs:
             vars_for_lab_pair = (x_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
@@ -1768,14 +1792,14 @@ def run_lp_solver_from_db(
             vars_for_lab_pair += (z_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
-                if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_hc9_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
-                    relax_terms.append(int(RELAX_PENALTY) * s)
-                    model += lp.lpSum(vars_for_lab_pair) <= 1 + s
-                else:
-                    model += lp.lpSum(vars_for_lab_pair) <= 1
+                # Always soft: use slack with HC9_SOFT_PENALTY
+                s = lp.LpVariable(f"slack_hc9_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
+                relax_terms.append(int(HC9_SOFT_PENALTY) * s)
+                model += lp.lpSum(vars_for_lab_pair) <= 1 + s
 
-    # HC9: No 2 consecutive labs for sections
+    # HC9: No 2 consecutive labs for sections (soft constraint with penalty)
+    # This is soft by default because sections with many labs (e.g., 5-6 labs)
+    # cannot always avoid consecutive labs. The penalty discourages violations.
     for section_id in sections:
         for t1_id, t2_id in adjacent_pairs:
             sid = str(section_id)
@@ -1787,12 +1811,10 @@ def run_lp_solver_from_db(
             vars_for_lab_pair += (z_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
-                if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_hc9_sect_{sid}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
-                    relax_terms.append(int(RELAX_PENALTY) * s)
-                    model += lp.lpSum(vars_for_lab_pair) <= 1 + s
-                else:
-                    model += lp.lpSum(vars_for_lab_pair) <= 1
+                # Always soft: use slack with HC9_SOFT_PENALTY
+                s = lp.LpVariable(f"slack_hc9_sect_{sid}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
+                relax_terms.append(int(HC9_SOFT_PENALTY) * s)
+                model += lp.lpSum(vars_for_lab_pair) <= 1 + s
 
     # ------------------------------------------------------------------
     # Soft preference: discourage very late classes for first-year students.
@@ -2137,7 +2159,7 @@ def run_lp_solver_from_db(
         solver_run.error_message = (
             f"No feasible schedule found (status={status_name}).\n"
             "All meetings had at least one option, so infeasibility is caused by global conflicts.\n"
-            "Common hard-constraint causes include: HC2 (prof overlap), HC3 (room overlap), HC18 (section overlap), "
+            "Common hard-constraint causes include: HC2 (prof overlap), HC3 (room overlap), "
             "HC7/HC8 (no 3 consecutive), HC9 (no consecutive labs), HC15 (locked room/timeslot), HC16 (course timeslot), "
             "HC4 (capacity), HC5 (lab room).\n"
             + _constrained_meetings_summary(limit=10)

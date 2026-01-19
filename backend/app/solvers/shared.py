@@ -297,6 +297,8 @@ def split_lecture_hours_to_slot_durations(lecture_hours: float) -> list[float]:
 
     if _near(h, 2.0):
         return [1.0, 1.0]
+    if _near(h, 6.0):
+        return [3.0, 3.0]
     if _near(h, 5.0):
         return [1.5, 1.5, 2.0]
     if _near(h, 3.0):
@@ -344,9 +346,15 @@ def lecture_day_patterns_for_count(n: int) -> dict[str, set[str]]:
         }
 
     if count == 3:
-        # Include MTW explicitly (requested) and a couple of common alternatives.
+        # Include MTW explicitly (requested) and common alternatives.
+        # Now expanded to include all consecutive 3-day blocks + alternating patterns.
         return {
+            # Consecutive
             "MTW": {"Monday", "Tuesday", "Wednesday"},
+            "TWTh": {"Tuesday", "Wednesday", "Thursday"},
+            "WThF": {"Wednesday", "Thursday", "Friday"},
+            "ThFS": {"Thursday", "Friday", "Saturday"},
+            # Alternating / Split
             "MWF": {"Monday", "Wednesday", "Friday"},
             "WFS": {"Wednesday", "Friday", "Saturday"},
             "TThSat": {"Tuesday", "Thursday", "Saturday"},

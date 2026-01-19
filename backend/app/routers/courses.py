@@ -139,6 +139,38 @@ def update_course(course_id: int, course: schemas.CourseUpdate, db: Session = De
     
     update_data = course.dict(exclude_unset=True)
 
+    # Allow updating course_code (normalized + uniqueness within each assigned department).
+    if "course_code" in update_data:
+        normalized_code = (update_data.get("course_code") or "").strip()
+        if not normalized_code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="course_code cannot be empty",
+            )
+
+        dept_ids = [
+            r[0]
+            for r in db.query(models.CourseDepartment.department_id)
+            .filter(models.CourseDepartment.course_id == course_id)
+            .all()
+        ]
+        for dept_id in dept_ids:
+            duplicate_code = (
+                db.query(models.Course.course_id)
+                .join(models.CourseDepartment, models.CourseDepartment.course_id == models.Course.course_id)
+                .filter(models.CourseDepartment.department_id == dept_id)
+                .filter(models.Course.course_code == normalized_code)
+                .filter(models.Course.course_id != course_id)
+                .first()
+            )
+            if duplicate_code:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Course with code {normalized_code} already exists in department {dept_id}",
+                )
+
+        update_data["course_code"] = normalized_code
+
     # If units is being updated and pay_units isn't explicitly set, keep them aligned.
     if "units" in update_data and "pay_units" not in update_data:
         try:
