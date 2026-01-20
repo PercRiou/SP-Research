@@ -134,6 +134,21 @@ def run_asp_solver_from_db(
     except Exception:
         hc9_soft_penalty = 500
 
+    # ------------------------------------------------------------------
+    # HC18: No section overlap (students in the same section cannot have
+    # two different classes at the same time).
+    # By default this is a HARD constraint to prevent student conflicts.
+    # Set ASP_HC18_HARD=0 to make it a soft constraint (penalized but allowed).
+    # Set ASP_HC18_SOFT_PENALTY to adjust the penalty when soft (default 800).
+    # Set ASP_HC18_ENABLED=0 to disable entirely.
+    # ------------------------------------------------------------------
+    hc18_enabled = os.getenv("ASP_HC18_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+    hc18_is_hard = os.getenv("ASP_HC18_HARD", "1").strip().lower() not in {"0", "false", "no"}
+    try:
+        hc18_soft_penalty = int(os.getenv("ASP_HC18_SOFT_PENALTY", "") or os.getenv("LP_HC18_SOFT_PENALTY", "800") or 800)
+    except Exception:
+        hc18_soft_penalty = 800
+
     # Wall-clock cap for the entire run (including preprocessing before invoking clingo).
     # This prevents "time limit exceeded" cases where clingo respects --time-limit but
     # the Python-side model construction takes longer than expected.
@@ -1201,19 +1216,47 @@ def run_asp_solver_from_db(
             ":~ lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2. [200@1,O,M1,M2]",
 
             # Conflicts: room/professor/section overlap constraints
-            ":- assign(O1,M1,T,R), assign(O2,M2,T,R), O1 < O2.",
-            ":- assign(O,M1,T,R), assign(O,M2,T,R), M1 < M2.",
-            ":- assign(O1,M1,T1,R), assign(O2,M2,T2,R), overlap(T1,T2), O1 < O2.",
-            ":- assign(O,M1,T1,R), assign(O,M2,T2,R), overlap(T1,T2), M1 < M2.",
-            # Always prevent two meetings of the same offering from overlapping,
-            # regardless of room (this is not HC18; it's basic consistency).
-            ":- assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
-            ":- assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
-            ":- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), assign(O1,M1,T,_), assign(O2,M2,T,_), O1 < O2.",
-            ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T,_), assign(O,M2,T,_), M1 < M2.",
-            ":- meeting(O1,M1,P,_,_,_), meeting(O2,M2,P,_,_,_), assign(O1,M1,T1,_), assign(O2,M2,T2,_), overlap(T1,T2), O1 < O2.",
-            ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
-            # HC18 removed: do not prevent overlaps by section/student group.
+            # ------------------------------------------------------------
+            # Overhaul: Unified Time Conflict Predicates
+            # ------------------------------------------------------------
+            "conflict(T, T) :- ts(T,_,_,_,_).",
+            "conflict(T1, T2) :- overlap(T1, T2).",
+
+            # 1. Self-Consistency: An offering's meetings cannot overlap
+            ":- assign(O, M1, T1, _), assign(O, M2, T2, _), M1 < M2, conflict(T1, T2).",
+
+            # 2. Room Conflict: No two offerings in the same room at conflicting times
+            ":- assign(O1, M1, T1, R), assign(O2, M2, T2, R), O1 < O2, conflict(T1, T2).",
+
+            # 3. Professor Conflict: No two offerings with same professor at conflicting times
+            # Note: Single offering self-conflict is covered by rule #1, so we check O1 < O2 here.
+            ":- meeting(O1, M1, P, _, _, _), meeting(O2, M2, P, _, _, _), assign(O1, M1, T1, _), assign(O2, M2, T2, _), O1 < O2, conflict(T1, T2).",
+
+            # ------------------------------------------------------------
+            # HC18: Section/Student group overlap constraint.
+            # Students in the same section cannot have two classes at the same time.
+            # The constraint uses the section key (S > 0 means a valid section).
+            # different offerings (O1 != O2) with the same section must not overlap.
+            # We explicitly check start/end times from ts() to ensure accuracy.
+            # ------------------------------------------------------------
+            *(
+                # Hard constraint version
+                [
+                    ":- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, O1 < O2, "
+                    "assign(O1,M1,T1,_), assign(O2,M2,T2,_), conflict(T1,T2)."
+                ]
+                if hc18_enabled and hc18_is_hard
+                else (
+                    # Soft constraint version
+                    [
+                        f":~ meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, O1 < O2, "
+                        f"assign(O1,M1,T1,_), assign(O2,M2,T2,_), conflict(T1,T2). "
+                        f"[{int(hc18_soft_penalty)}@1,O1,M1,O2,M2]"
+                    ]
+                    if hc18_enabled and (not hc18_is_hard) and int(hc18_soft_penalty) > 0
+                    else []
+                )
+            ),
 
             # ------------------------------------------------------------
             # Consecutive-class constraints (MEETING-based, not timeslot-occupancy-based)
@@ -1239,17 +1282,57 @@ def run_asp_solver_from_db(
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
 
-            # No two labs back-to-back (professor + section)
-            ":- p_sess(P,D,TS1,TE1,lab), p_sess(P,D,TS2,_,lab), adj(TE1,TS2).",
-            ":- s_sess(S,D,TS1,TE1,lab), s_sess(S,D,TS2,_,lab), adj(TE1,TS2).",
+            # ------------------------------------------------------------
+            # HC9: No two consecutive laboratory classes (professor + section)
+            # Default behavior: SOFT (penalize) to avoid global infeasibility.
+            # Toggle with ASP_HC9_HARD=1.
+            # ------------------------------------------------------------
+            "hc9_prof_violation(P,D,TE1,TS2) :- p_sess(P,D,_,TE1,lab), p_sess(P,D,TS2,_,lab), adj(TE1,TS2).",
+            "hc9_sect_violation(S,D,TE1,TS2) :- s_sess(S,D,_,TE1,lab), s_sess(S,D,TS2,_,lab), adj(TE1,TS2).",
+            *(
+                [
+                    ":- hc9_prof_violation(P,D,TE1,TS2).",
+                    ":- hc9_sect_violation(S,D,TE1,TS2).",
+                ]
+                if hc9_is_hard
+                else (
+                    [
+                        f":~ hc9_prof_violation(P,D,TE1,TS2). [{int(hc9_soft_penalty)}@1,P,D,TE1,TS2]",
+                        f":~ hc9_sect_violation(S,D,TE1,TS2). [{int(hc9_soft_penalty)}@1,S,D,TE1,TS2]",
+                    ]
+                    if int(hc9_soft_penalty) > 0
+                    else []
+                )
+            ),
 
-            # No three consecutive lectures (professor + section)
-            ":- p_sess(P,D,TS1,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
-            ":- s_sess(S,D,TS1,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
-
-            # No (lecture, lecture, lab) consecutive chain (professor + section)
-            ":- p_sess(P,D,TS1,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
-            ":- s_sess(S,D,TS1,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
+            # ------------------------------------------------------------
+            # HC7/HC8: No 3 consecutive lectures OR lecture-lecture-lab
+            # Default behavior: SOFT (penalize) to avoid infeasibility.
+            # Toggle with ASP_HC7_HARD=1.
+            # ------------------------------------------------------------
+            "hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3) :- p_sess(P,D,_,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
+            "hc7_sect_3lec(S,D,TE1,TS2,TE2,TS3) :- s_sess(S,D,_,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
+            "hc7_prof_llab(P,D,TE1,TS2,TE2,TS3) :- p_sess(P,D,_,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
+            "hc7_sect_llab(S,D,TE1,TS2,TE2,TS3) :- s_sess(S,D,_,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
+            *(
+                [
+                    ":- hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3).",
+                    ":- hc7_sect_3lec(S,D,TE1,TS2,TE2,TS3).",
+                    ":- hc7_prof_llab(P,D,TE1,TS2,TE2,TS3).",
+                    ":- hc7_sect_llab(S,D,TE1,TS2,TE2,TS3).",
+                ]
+                if hc7_is_hard
+                else (
+                    [
+                        f":~ hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,1]",
+                        f":~ hc7_sect_3lec(S,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,S,D,TE1,TS2,TE2,TS3,2]",
+                        f":~ hc7_prof_llab(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,3]",
+                        f":~ hc7_sect_llab(S,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,S,D,TE1,TS2,TE2,TS3,4]",
+                    ]
+                    if int(hc7_soft_penalty) > 0
+                    else []
+                )
+            ),
 
             # Soft constraints
             ":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]",
