@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import time
+import os
 from typing import Dict, List, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -27,6 +28,37 @@ class ScheduleValidator:
         self.db = db
         self.violations = []
         self._course_room_cache: Dict[Tuple[int, str], Tuple[set[int] | None, set[int]]] = {}
+        self._rule_cache: dict[str, ViolationRule | None] = {}
+
+    def _get_rule(self, rule_code: str) -> ViolationRule | None:
+        code = str(rule_code or "").strip()
+        if not code:
+            return None
+        cached = self._rule_cache.get(code)
+        if cached is not None or code in self._rule_cache:
+            return cached
+        rule = self.db.query(ViolationRule).filter(ViolationRule.rule_code == code).first()
+        self._rule_cache[code] = rule
+        return rule
+
+    @staticmethod
+    def _env_truthy(name: str) -> bool:
+        return (os.getenv(name, "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"}
+
+    def _treat_hc10_as_preference(self) -> bool:
+        # User-requested behavior: allow cross-department teaching; treat mastery mismatch as preference.
+        if self._env_truthy("ALLOW_CROSS_DEPARTMENT_TEACHING") or self._env_truthy("HC10_AS_PREFERENCE"):
+            return True
+
+        rule = self._get_rule("HC10")
+        if rule is None:
+            return False
+        if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+            return True
+        try:
+            return str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft"
+        except Exception:
+            return False
 
     @staticmethod
     def _normalize_section_id(section_id: object | None) -> str:
@@ -657,8 +689,12 @@ class ScheduleValidator:
         # Mastery check (HC10) + professor-lock check (HC14)
         valid, msg, code = self.check_professor_mastery(offering_id)
         if not valid:
-            results["violations"].append({"rule_code": code, "message": msg})
-            results["is_valid"] = False
+            # HC10 is optionally treated as a preference (soft) to allow cross-department teaching.
+            if str(code) == "HC10" and self._treat_hc10_as_preference():
+                results["warnings"].append({"rule_code": code, "message": msg})
+            else:
+                results["violations"].append({"rule_code": code, "message": msg})
+                results["is_valid"] = False
 
         # Custodian availability (SC3)
         valid, msg, code = self.check_custodian_availability(room_id, start_time, end_time)
@@ -851,106 +887,88 @@ class ScheduleValidator:
                     "message": msg,
                 })
 
-        # HC7/HC8: no 3 consecutive timeslots (professor/section)
-        day_slots_cache: Dict[str, List[Timeslot]] = {}
+        # HC7/HC8: meeting-based consecutive pattern checks (not timeslot-occupancy).
+        # Back-to-back is allowed, but we disallow:
+        # - 3 consecutive lectures
+        # - lecture + lecture + lab consecutive
+        # HC9: lab + lab consecutive (professor + section)
 
-        def _day_slots(day: str) -> List[Timeslot]:
-            if day in day_slots_cache:
-                return day_slots_cache[day]
-            slots = (
-                self.db.query(Timeslot)
-                .filter(Timeslot.day_of_week == day)
-                .order_by(Timeslot.start_time.asc(), Timeslot.end_time.asc(), Timeslot.timeslot_id.asc())
-                .all()
-            )
-            day_slots_cache[day] = slots
-            return slots
-
-        def _append_consecutive_violations(rule_code: str, message: str, schedule_ids: set[int]) -> None:
-            for sid in schedule_ids:
+        def _append_for_scheds(rule_code: str, message: str, scheds: list[GeneratedSchedule]) -> None:
+            for s in scheds:
                 results.append({
-                    "schedule_id": sid,
+                    "schedule_id": int(s.schedule_id),
                     "rule_code": rule_code,
                     "message": message,
                 })
 
-        prof_day_slot_to_scheds: Dict[Tuple[int, str], Dict[int, set[int]]] = {}
-        section_day_slot_to_scheds: Dict[Tuple[str, str], Dict[int, set[int]]] = {}
+        def _kind(s: GeneratedSchedule) -> str:
+            mt = str(getattr(s, "meeting_type", "") or "").strip().lower()
+            if mt.startswith("lecture"):
+                return "lecture"
+            if mt == "lab":
+                return "lab"
+            return mt or "unknown"
 
+        by_prof_day: dict[tuple[int, str], list[GeneratedSchedule]] = {}
+        by_section_day: dict[tuple[str, str], list[GeneratedSchedule]] = {}
         for s in schedules:
             off = offering_by_id.get(s.offering_id)
             if not off:
                 continue
-
             day = str(s.day_of_week)
-            covered_ids = self._covered_timeslot_ids(int(s.timeslot_id or 0), day, s.start_time, s.end_time)
-            if not covered_ids:
-                continue
-
             if off.professor_id is not None:
-                key = (int(off.professor_id), day)
-                m = prof_day_slot_to_scheds.setdefault(key, {})
-                for tid in covered_ids:
-                    m.setdefault(int(tid), set()).add(int(s.schedule_id))
+                by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
+            by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
 
-            skey = (self._normalize_section_id(getattr(off, "section_id", None)), day)
-            m2 = section_day_slot_to_scheds.setdefault(skey, {})
-            for tid in covered_ids:
-                m2.setdefault(int(tid), set()).add(int(s.schedule_id))
+        # HC7 patterns for professors
+        for (prof_id, day), items in by_prof_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 2):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                c = items_sorted[i + 2]
+                if not (a.end_time == b.start_time and b.end_time == c.start_time):
+                    continue
+                ka, kb, kc = _kind(a), _kind(b), _kind(c)
+                if ka == "lecture" and kb == "lecture" and kc == "lecture":
+                    _append_for_scheds("HC7", f"Professor has 3 consecutive lectures on {day}", [a, b, c])
+                elif ka == "lecture" and kb == "lecture" and kc == "lab":
+                    _append_for_scheds("HC7", f"Professor has lecture-lecture-lab consecutive on {day}", [a, b, c])
 
-        for (prof_id, day), slot_map in prof_day_slot_to_scheds.items():
-            slots = _day_slots(day)
-            if not slots:
-                continue
-            slot_ids = [int(t.timeslot_id) for t in slots]
-            run_len = 0
-            run_scheds: set[int] = set()
-            for tid in slot_ids:
-                if tid in slot_map:
-                    run_len += 1
-                    run_scheds |= slot_map[tid]
-                else:
-                    if run_len >= 3:
-                        _append_consecutive_violations(
-                            "HC7",
-                            f"Professor has {run_len} consecutive timeslots on {day}",
-                            set(run_scheds),
-                        )
-                    run_len = 0
-                    run_scheds = set()
-            if run_len >= 3:
-                _append_consecutive_violations(
-                    "HC7",
-                    f"Professor has {run_len} consecutive timeslots on {day}",
-                    set(run_scheds),
-                )
+        # HC8 patterns for sections
+        for (section, day), items in by_section_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 2):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                c = items_sorted[i + 2]
+                if not (a.end_time == b.start_time and b.end_time == c.start_time):
+                    continue
+                ka, kb, kc = _kind(a), _kind(b), _kind(c)
+                if ka == "lecture" and kb == "lecture" and kc == "lecture":
+                    _append_for_scheds("HC8", f"Section has 3 consecutive lectures on {day}", [a, b, c])
+                elif ka == "lecture" and kb == "lecture" and kc == "lab":
+                    _append_for_scheds("HC8", f"Section has lecture-lecture-lab consecutive on {day}", [a, b, c])
 
-        for (section, day), slot_map in section_day_slot_to_scheds.items():
-            slots = _day_slots(day)
-            if not slots:
-                continue
-            slot_ids = [int(t.timeslot_id) for t in slots]
-            run_len = 0
-            run_scheds: set[int] = set()
-            for tid in slot_ids:
-                if tid in slot_map:
-                    run_len += 1
-                    run_scheds |= slot_map[tid]
-                else:
-                    if run_len >= 3:
-                        _append_consecutive_violations(
-                            "HC8",
-                            f"Section has {run_len} consecutive timeslots on {day}",
-                            set(run_scheds),
-                        )
-                    run_len = 0
-                    run_scheds = set()
-            if run_len >= 3:
-                _append_consecutive_violations(
-                    "HC8",
-                    f"Section has {run_len} consecutive timeslots on {day}",
-                    set(run_scheds),
-                )
+        # HC9: consecutive labs
+        def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:
+            _append_for_scheds("HC9", f"Two consecutive lab classes for {group_key}={group_val} on {day}", [a, b])
+
+        for (prof_id, day), items in by_prof_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 1):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                if a.end_time == b.start_time and _kind(a) == "lab" and _kind(b) == "lab":
+                    _add_consecutive_lab_violations("professor_id", str(prof_id), day, a, b)
+
+        for (section, day), items in by_section_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 1):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                if a.end_time == b.start_time and _kind(a) == "lab" and _kind(b) == "lab":
+                    _add_consecutive_lab_violations("section_id", str(section), day, a, b)
 
         # SC2: professor should not exceed max teaching pay units (within this upload)
         # Reuse the same logic as validate_run_constraints by aggregating by professor across offerings.
@@ -1067,117 +1085,32 @@ class ScheduleValidator:
                     "message": msg,
                 })
 
-        # HC7: professor must not have 3 consecutive timeslots scheduled
-        # HC8: section must not have 3 consecutive timeslots scheduled
+        # HC7/HC8: meeting-based consecutive pattern checks (not timeslot-occupancy).
+        # This aligns with the ASP model: back-to-back is allowed, but we disallow:
+        # - 3 consecutive lectures
+        # - lecture + lecture + lab consecutive
+        # HC9 separately handles lab + lab consecutive.
         #
-        # Important: GeneratedSchedule may span multiple consecutive timeslots (e.g., 3-hour labs).
-        # Validate consecutive streaks at the timeslot level, not by schedule row count.
+        # Important: GeneratedSchedule rows can span multiple timeslots (e.g., 3-hour labs).
+        # Using start_time/end_time avoids false positives from multi-slot coverage.
 
-        # day -> ordered day slots (by start time)
-        day_slots_cache: Dict[str, List[Timeslot]] = {}
-
-        def _day_slots(day: str) -> List[Timeslot]:
-            if day in day_slots_cache:
-                return day_slots_cache[day]
-            slots = (
-                self.db.query(Timeslot)
-                .filter(Timeslot.day_of_week == day)
-                .order_by(Timeslot.start_time.asc(), Timeslot.end_time.asc(), Timeslot.timeslot_id.asc())
-                .all()
-            )
-            day_slots_cache[day] = slots
-            return slots
-
-        def _append_consecutive_violations(rule_code: str, message: str, schedule_ids: set[int]) -> None:
-            for sid in schedule_ids:
+        def _append_for_scheds(rule_code: str, message: str, scheds: list[GeneratedSchedule]) -> None:
+            for s in scheds:
                 results.append({
-                    "schedule_id": sid,
+                    "schedule_id": int(s.schedule_id),
                     "rule_code": rule_code,
                     "message": message,
                 })
 
-        # Build prof/day -> timeslot occupancy -> schedule_id mapping
-        prof_day_slot_to_scheds: Dict[Tuple[int, str], Dict[int, set[int]]] = {}
-        section_day_slot_to_scheds: Dict[Tuple[str, str], Dict[int, set[int]]] = {}
+        def _kind(s: GeneratedSchedule) -> str:
+            mt = str(getattr(s, "meeting_type", "") or "").strip().lower()
+            if mt.startswith("lecture"):
+                return "lecture"
+            if mt == "lab":
+                return "lab"
+            return mt or "unknown"
 
-        for s in schedules:
-            off = offering_by_id.get(s.offering_id)
-            if not off:
-                continue
-
-            day = str(s.day_of_week)
-            covered_ids = self._covered_timeslot_ids(int(s.timeslot_id or 0), day, s.start_time, s.end_time)
-            if not covered_ids:
-                continue
-
-            if off.professor_id is not None:
-                key = (int(off.professor_id), day)
-                m = prof_day_slot_to_scheds.setdefault(key, {})
-                for tid in covered_ids:
-                    m.setdefault(int(tid), set()).add(int(s.schedule_id))
-
-            skey = (self._normalize_section_id(getattr(off, "section_id", None)), day)
-            m2 = section_day_slot_to_scheds.setdefault(skey, {})
-            for tid in covered_ids:
-                m2.setdefault(int(tid), set()).add(int(s.schedule_id))
-
-        # Scan runs for professors
-        for (prof_id, day), slot_map in prof_day_slot_to_scheds.items():
-            slots = _day_slots(day)
-            if not slots:
-                continue
-            slot_ids = [int(t.timeslot_id) for t in slots]
-            run_len = 0
-            run_scheds: set[int] = set()
-            for tid in slot_ids:
-                if tid in slot_map:
-                    run_len += 1
-                    run_scheds |= slot_map[tid]
-                else:
-                    if run_len >= 3:
-                        _append_consecutive_violations(
-                            "HC7",
-                            f"Professor has {run_len} consecutive timeslots on {day}",
-                            set(run_scheds),
-                        )
-                    run_len = 0
-                    run_scheds = set()
-            if run_len >= 3:
-                _append_consecutive_violations(
-                    "HC7",
-                    f"Professor has {run_len} consecutive timeslots on {day}",
-                    set(run_scheds),
-                )
-
-        # Scan runs for sections
-        for (section, day), slot_map in section_day_slot_to_scheds.items():
-            slots = _day_slots(day)
-            if not slots:
-                continue
-            slot_ids = [int(t.timeslot_id) for t in slots]
-            run_len = 0
-            run_scheds: set[int] = set()
-            for tid in slot_ids:
-                if tid in slot_map:
-                    run_len += 1
-                    run_scheds |= slot_map[tid]
-                else:
-                    if run_len >= 3:
-                        _append_consecutive_violations(
-                            "HC8",
-                            f"Section {section} has {run_len} consecutive timeslots on {day}",
-                            set(run_scheds),
-                        )
-                    run_len = 0
-                    run_scheds = set()
-            if run_len >= 3:
-                _append_consecutive_violations(
-                    "HC8",
-                    f"Section {section} has {run_len} consecutive timeslots on {day}",
-                    set(run_scheds),
-                )
-
-        # Build schedule lists by professor/day and section/day for HC9 checks.
+        # Build schedule lists by professor/day and section/day.
         by_prof_day = {}
         by_section_day = {}
         for s in schedules:
@@ -1188,6 +1121,36 @@ class ScheduleValidator:
             if off.professor_id is not None:
                 by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
             by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
+
+        # Professor consecutive patterns (HC7)
+        for (prof_id, day), items in by_prof_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 2):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                c = items_sorted[i + 2]
+                if not (a.end_time == b.start_time and b.end_time == c.start_time):
+                    continue
+                ka, kb, kc = _kind(a), _kind(b), _kind(c)
+                if ka == "lecture" and kb == "lecture" and kc == "lecture":
+                    _append_for_scheds("HC7", f"Professor has 3 consecutive lectures on {day}", [a, b, c])
+                elif ka == "lecture" and kb == "lecture" and kc == "lab":
+                    _append_for_scheds("HC7", f"Professor has lecture-lecture-lab consecutive on {day}", [a, b, c])
+
+        # Section consecutive patterns (HC8)
+        for (section, day), items in by_section_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 2):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                c = items_sorted[i + 2]
+                if not (a.end_time == b.start_time and b.end_time == c.start_time):
+                    continue
+                ka, kb, kc = _kind(a), _kind(b), _kind(c)
+                if ka == "lecture" and kb == "lecture" and kc == "lecture":
+                    _append_for_scheds("HC8", f"Section {section} has 3 consecutive lectures on {day}", [a, b, c])
+                elif ka == "lecture" and kb == "lecture" and kc == "lab":
+                    _append_for_scheds("HC8", f"Section {section} has lecture-lecture-lab consecutive on {day}", [a, b, c])
 
         # HC9: two consecutive laboratory classes not allowed (professor + section)
         def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:

@@ -35,6 +35,19 @@ class MergeGroup:
     professor_ids: Tuple[int, ...]
 
 
+def _name_identity_key(p: models.Professor) -> str:
+    """A conservative identity key derived from stored name parts.
+
+    Used for CSV-seeded datasets where employee_id may be synthetic and department-scoped.
+    """
+    first = str(getattr(p, "first_name", "") or "").strip().upper()
+    last = str(getattr(p, "last_name", "") or "").strip().upper()
+    first_token = (first.split() or [""])[0]
+    last_token = (last.split() or [""])[-1]
+    key = f"NAME:{last_token}|{first_token}".strip("|")
+    return key
+
+
 def _prof_name(p: models.Professor) -> str:
     return f"{p.first_name} {p.last_name}".strip()
 
@@ -104,6 +117,11 @@ def _merge_one_group(db, canonical_id: int, duplicate_ids: List[int], dry_run: b
 def main() -> int:
     parser = argparse.ArgumentParser(description="Merge duplicate professors with dept-prefixed employee_id")
     parser.add_argument("--dry-run", action="store_true", help="Print actions but do not modify the database")
+    parser.add_argument(
+        "--by-name",
+        action="store_true",
+        help="Also merge duplicates by normalized (first,last) name key. Useful for CSV-seeded employee_id like CPE_* vs ECE_*.",
+    )
     args = parser.parse_args()
 
     with get_db_session() as db:
@@ -111,16 +129,19 @@ def main() -> int:
 
         groups: Dict[str, List[models.Professor]] = defaultdict(list)
         for p in professors:
-            canonical = normalize_employee_id(p.employee_id)
-            if not canonical:
+            canonical_emp = normalize_employee_id(p.employee_id)
+            if canonical_emp:
+                groups[f"EMP:{canonical_emp}"].append(p)
                 continue
-            groups[canonical].append(p)
 
-        merge_groups = [
-            MergeGroup(canonical_employee_id=k, professor_ids=tuple(sorted([p.professor_id for p in v])))
-            for k, v in groups.items()
-            if len(v) > 1
-        ]
+            if args.by_name:
+                groups[_name_identity_key(p)].append(p)
+
+        merge_groups = []
+        for k, v in groups.items():
+            if len(v) <= 1:
+                continue
+            merge_groups.append(MergeGroup(canonical_employee_id=k, professor_ids=tuple(sorted([p.professor_id for p in v]))))
         merge_groups.sort(key=lambda g: (g.canonical_employee_id, g.professor_ids))
 
         print(f"Found {len(merge_groups)} duplicate professor groups by canonical employee_id")

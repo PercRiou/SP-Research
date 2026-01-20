@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 export interface FormField {
   name: string
   label: string
-  type: 'text' | 'email' | 'number' | 'select' | 'checkbox' | 'textarea'
+  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea'
   placeholder?: string
   required?: boolean
   disabled?: boolean
@@ -134,6 +134,25 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           className={baseClasses}
         >
           <option value="">Select {field.label}</option>
+          {field.options?.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      ) : field.type === 'multiselect' ? (
+        <select
+          name={field.name}
+          multiple
+          value={Array.isArray(value) ? value.map(String) : []}
+          onChange={(e) => {
+            const selected = Array.from(e.target.selectedOptions).map((o) => o.value)
+            onChange(selected)
+          }}
+          required={field.required}
+          disabled={field.disabled}
+          className={baseClasses}
+        >
           {field.options?.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}

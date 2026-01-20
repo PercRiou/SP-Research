@@ -243,15 +243,15 @@ class RoomResponse(RoomBase):
 # ============================================================================
 # ROOM_DEPARTMENT
 # ============================================================================
-class RoomDepartmentBase(BaseModel):
-    room_id: int
+class RoomDepartmentCreate(BaseModel):
     department_id: str
     is_primary: bool = False
 
-class RoomDepartmentCreate(RoomDepartmentBase):
-    pass
 
-class RoomDepartmentResponse(RoomDepartmentBase):
+class RoomDepartmentResponse(BaseModel):
+    room_id: int
+    department_id: str
+    is_primary: bool = False
     room_department_id: int
     created_at: datetime
     

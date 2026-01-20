@@ -262,6 +262,17 @@ export const roomAPI = {
   delete: async (id: number) => {
     await axiosInstance.delete(`/rooms/${id}`)
   },
+  assignToDepartment: async (roomId: number, departmentId: string, isPrimary = false) => {
+    const payload = {
+      department_id: departmentId,
+      is_primary: Boolean(isPrimary),
+    }
+    const { data } = await axiosInstance.post(`/rooms/${roomId}/departments`, payload)
+    return data
+  },
+  unassignFromDepartment: async (roomId: number, departmentId: string) => {
+    await axiosInstance.delete(`/rooms/${roomId}/departments/${departmentId}`)
+  },
 }
 
 // ============================================================================

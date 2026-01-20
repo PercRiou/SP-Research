@@ -91,6 +91,9 @@ export default function Rooms() {
       capacity: 30,
       is_lab: false,
       custodian_id: '',
+      sharing_mode: 'single',
+      department_id: '',
+      department_ids: [],
     })
     setFormError('')
     setShowModal(true)
@@ -98,11 +101,16 @@ export default function Rooms() {
 
   const handleEdit = (room: Room) => {
     setEditingId(room.id)
+    const deptIds = roomDeptIdsMap[room.id] || []
+    const isShared = deptIds.length > 1
     setFormValues({
       room_code: room.room_code,
       capacity: room.capacity,
       is_lab: room.is_lab,
       custodian_id: room.custodian_id ?? '',
+      sharing_mode: isShared ? 'shared' : 'single',
+      department_id: !isShared && deptIds.length === 1 ? String(deptIds[0]) : '',
+      department_ids: deptIds,
     })
     setFormError('')
     setShowModal(true)
@@ -175,17 +183,56 @@ export default function Rooms() {
     try {
       setIsLoading(true)
       setFormError('')
+
+      const sharingMode = String(values.sharing_mode || 'single')
+      const desiredDeptIds =
+        sharingMode === 'shared'
+          ? (Array.isArray(values.department_ids) ? (values.department_ids as any[]).map(String).filter(Boolean) : [])
+          : (values.department_id ? [String(values.department_id)] : [])
+
       const payload = {
         ...values,
         capacity: parseInt(values.capacity),
         custodian_id: values.custodian_id ? Number(values.custodian_id) : undefined,
       }
+
+      // Departments are managed via room_department endpoints, not the /rooms payload.
+      delete (payload as any).department_ids
+      delete (payload as any).department_id
+      delete (payload as any).sharing_mode
+
       if (editingId) {
         const updated = await roomAPI.update(editingId, payload)
         setRooms(rooms.map((r) => (r.id === editingId ? updated : r)))
+
+        const currentDeptIds = (roomDeptIdsMap[editingId] || []).map(String)
+        const toAdd = desiredDeptIds.filter((d) => !currentDeptIds.includes(d))
+        const toRemove = currentDeptIds.filter((d) => !desiredDeptIds.includes(d))
+
+        await Promise.all([
+          ...toRemove.map((deptId) => roomAPI.unassignFromDepartment(editingId, deptId)),
+          ...toAdd.map((deptId, idx) => roomAPI.assignToDepartment(editingId, deptId, desiredDeptIds.length === 1 || idx === 0)),
+        ])
+
+        setRoomDeptIdsMap((prev) => ({
+          ...prev,
+          [editingId]: desiredDeptIds,
+        }))
       } else {
         const created = await roomAPI.create(payload)
         setRooms([...rooms, created])
+
+        if (desiredDeptIds.length > 0) {
+          await Promise.all(
+            desiredDeptIds.map((deptId, idx) =>
+              roomAPI.assignToDepartment(created.id, deptId, desiredDeptIds.length === 1 || idx === 0)
+            )
+          )
+          setRoomDeptIdsMap((prev) => ({
+            ...prev,
+            [created.id]: desiredDeptIds,
+          }))
+        }
       }
       setShowModal(false)
     } catch (err: any) {
@@ -200,6 +247,32 @@ export default function Rooms() {
     {
       header: 'Room Code',
       key: 'room_code',
+    },
+    {
+      header: 'Departments',
+      key: 'id',
+      render: (_value, row) => {
+        const deptIds = roomDeptIdsMap[row.id] || []
+        if (deptIds.length === 0) return <span className="text-gray-400">Unassigned</span>
+        return (
+          <div className="flex flex-wrap gap-1">
+            {deptIds
+              .map(String)
+              .map((id) => departmentsById[id])
+              .filter(Boolean)
+              .map((d) => (
+                <span
+                  key={d.id}
+                  className="px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 border border-blue-200"
+                  title={d.department_name}
+                >
+                  {d.department_code}
+                </span>
+              ))}
+          </div>
+        )
+      },
+      width: '220px',
     },
     {
       header: 'Capacity',
@@ -232,14 +305,57 @@ export default function Rooms() {
     label: `${c.first_name} ${c.last_name}`.trim(),
   }))
 
-  const fields: FormField[] = [
+  const departmentOptions = useMemo(
+    () =>
+      (departments || [])
+        .map((d) => ({
+          value: String(d.id),
+          label: `${d.department_code} - ${d.department_name}`,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [departments]
+  )
+
+  const hasCpeEce = useMemo(() => {
+    const ids = new Set((departments || []).map((d) => String(d.id)))
+    return ids.has('CPE') && ids.has('ECE')
+  }, [departments])
+
+  const formFields: FormField[] = [
     {
       name: 'room_code',
       label: 'Room Code',
       type: 'text',
       placeholder: 'e.g., A101',
       required: true,
+      disabled: Boolean(editingId),
     },
+    {
+      name: 'sharing_mode',
+      label: 'Usage',
+      type: 'select',
+      options: [
+        { value: 'single', label: 'Single department' },
+        { value: 'shared', label: 'Shared (multiple departments)' },
+      ],
+    },
+    ...(String(formValues.sharing_mode || 'single') === 'shared'
+      ? [
+          {
+            name: 'department_ids',
+            label: hasCpeEce ? 'Shared With (Departments) (tip: select CPE + ECE)' : 'Shared With (Departments)',
+            type: 'multiselect' as const,
+            options: departmentOptions,
+          },
+        ]
+      : [
+          {
+            name: 'department_id',
+            label: 'Department',
+            type: 'select' as const,
+            options: departmentOptions,
+          },
+        ]),
     {
       name: 'capacity',
       label: 'Capacity',
@@ -259,9 +375,20 @@ export default function Rooms() {
     },
   ]
 
+  const bulkFields: FormField[] = formFields.filter(
+    (f) => !['department_ids', 'department_id', 'sharing_mode'].includes(f.name)
+  )
+
   const departmentsById = useMemo(() => {
     return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
   }, [departments])
+
+  const sharedRooms = useMemo(() => {
+    return rooms
+      .filter((r) => (roomDeptIdsMap[r.id] || []).length > 1)
+      .slice()
+      .sort((a, b) => a.room_code.localeCompare(b.room_code))
+  }, [rooms, roomDeptIdsMap])
 
   const grouped = useMemo(() => {
     type Group = { key: string; label: string; items: Room[] }
@@ -275,7 +402,6 @@ export default function Rooms() {
 
     const groupRooms = (subset: Room[]) => {
       const buckets = new Map<string, Room[]>()
-      const sharedKey = '__shared__'
       const unassignedKey = '__unassigned__'
 
       for (const room of subset) {
@@ -285,11 +411,8 @@ export default function Rooms() {
           buckets.get(unassignedKey)!.push(room)
           continue
         }
-        if (deptIds.length > 1) {
-          if (!buckets.has(sharedKey)) buckets.set(sharedKey, [])
-          buckets.get(sharedKey)!.push(room)
-          continue
-        }
+        // Shared rooms are handled in a single dedicated container above.
+        if (deptIds.length > 1) continue
 
         const deptId = String(deptIds[0])
         if (!buckets.has(deptId)) buckets.set(deptId, [])
@@ -298,8 +421,7 @@ export default function Rooms() {
 
       const groups: Group[] = Array.from(buckets.entries()).map(([key, items]) => {
         let label = 'Unassigned Rooms'
-        if (key === sharedKey) label = 'Shared Rooms (Multiple Departments)'
-        else if (key === unassignedKey) label = 'Unassigned Rooms'
+        if (key === unassignedKey) label = 'Unassigned Rooms'
         else {
           const dept = departmentsById[key]
           label = dept ? `${dept.department_code} - ${dept.department_name}` : `Department #${key}`
@@ -309,7 +431,7 @@ export default function Rooms() {
       })
 
       groups.sort((a, b) => {
-        // Put real departments first, then shared, then unassigned.
+        // Put real departments first, then unassigned.
         const aIsSpecial = a.key.startsWith('__')
         const bIsSpecial = b.key.startsWith('__')
         if (aIsSpecial !== bIsSpecial) return aIsSpecial ? 1 : -1
@@ -342,6 +464,22 @@ export default function Rooms() {
           <h2 className="text-2xl font-bold">🏫 Rooms</h2>
           <button onClick={handleAdd} className="btn btn-primary">+ Add Room</button>
         </div>
+
+        {sharedRooms.length > 0 && (
+          <div className="mb-8">
+            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Rooms (Multiple Departments)</h3>
+            <DataTable
+              title={undefined}
+              data={sharedRooms}
+              columns={columns}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+              onBulkEdit={openBulkEdit}
+              onBulkDelete={handleBulkDelete}
+              isLoading={isLoading}
+            />
+          </div>
+        )}
 
         {grouped.lectureGroups.length > 0 && (
           <div className="mb-8">
@@ -423,21 +561,45 @@ export default function Rooms() {
       <FormModal
         title={editingId ? 'Edit Room' : 'Add Room'}
         isOpen={showModal}
-        fields={fields}
+        fields={formFields}
         values={formValues}
         onClose={() => setShowModal(false)}
         onSubmit={handleSubmit}
         isLoading={isLoading}
         error={formError}
-        onValueChange={(name, value) =>
+        onValueChange={(name, value) => {
+          // Help users quickly share rooms across CPE/ECE.
+          if (name === 'sharing_mode') {
+            const nextMode = String(value || 'single')
+            if (nextMode === 'shared' && hasCpeEce) {
+              setFormValues({
+                ...formValues,
+                sharing_mode: nextMode,
+                department_id: '',
+                department_ids: Array.from(new Set([...(formValues.department_ids || []), 'CPE', 'ECE'])),
+              })
+              return
+            }
+            if (nextMode === 'single') {
+              const first = Array.isArray(formValues.department_ids) && formValues.department_ids.length > 0 ? String(formValues.department_ids[0]) : ''
+              setFormValues({
+                ...formValues,
+                sharing_mode: nextMode,
+                department_id: formValues.department_id || first,
+                department_ids: [],
+              })
+              return
+            }
+          }
+
           setFormValues({ ...formValues, [name]: value })
-        }
+        }}
       />
 
       <BulkEditModal
         title={bulkIds.length > 0 ? `Bulk Edit Rooms (${bulkIds.length})` : 'Bulk Edit Rooms'}
         isOpen={bulkShowModal}
-        fields={fields}
+        fields={bulkFields}
         rows={rooms.filter((r) => bulkIds.includes(r.id)) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}

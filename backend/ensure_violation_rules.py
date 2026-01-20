@@ -30,7 +30,7 @@ REQUIRED_RULES = [
     {"rule_code": "HC7", "rule_name": "Professor Consecutive Limit", "constraint_type": "hard", "penalty_points": 40, "description": "Professors must not exceed allowed consecutive classes."},
     {"rule_code": "HC8", "rule_name": "No Three Consecutive (Section)", "constraint_type": "hard", "penalty_points": 40, "description": "Three consecutive class schedules are not allowed."},
     {"rule_code": "HC9", "rule_name": "No Two Consecutive Labs", "constraint_type": "hard", "penalty_points": 35, "description": "Two consecutive laboratory classes are not allowed."},
-    {"rule_code": "HC10", "rule_name": "Professor Mastery", "constraint_type": "hard", "penalty_points": 30, "description": "Professors must only teach courses included in their mastery."},
+    {"rule_code": "HC10", "rule_name": "Professor Mastery", "constraint_type": "soft", "penalty_points": 0, "description": "Cross-department teaching is allowed; department mismatch is treated as a preference/warning."},
     {"rule_code": "HC11", "rule_name": "Multiple Sections for Oversize", "constraint_type": "hard", "penalty_points": 30, "description": "Courses exceeding room capacity must have two or more sections."},
     {"rule_code": "HC12", "rule_name": "No Activity Period Classes", "constraint_type": "hard", "penalty_points": 40, "description": "Classes are not allowed during activity periods."},
     {"rule_code": "HC13", "rule_name": "Professor Forbidden Timeslots", "constraint_type": "hard", "penalty_points": 30, "description": "Professors must not be scheduled in specific timeslots."},
@@ -76,12 +76,12 @@ def main() -> None:
             )
             if existing:
                 # Keep user-customized penalties if they already differ; update only missing fields.
-                if existing.rule_code == "HC19":
+                if existing.rule_code in ("HC19", "HC10"):
                     # Allow policy changes (hard -> soft) to take effect.
                     existing.rule_name = rule_data["rule_name"]
                     existing.constraint_type = rule_data["constraint_type"]
                     existing.description = rule_data["description"]
-                    if existing.penalty_points is None or int(existing.penalty_points) in (40, 10):
+                    if existing.penalty_points is None or int(existing.penalty_points) in (40, 10, 30):
                         existing.penalty_points = rule_data["penalty_points"]
                 else:
                     existing.rule_name = existing.rule_name or rule_data["rule_name"]

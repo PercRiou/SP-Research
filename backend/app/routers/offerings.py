@@ -293,26 +293,36 @@ def create_course_offering(
             detail=f"Department with id {department_id} not found",
         )
 
-    # Enforce refined mastery (HC10 heuristic):
-    # - If professor is assigned, they must match offering.department_id OR be eligible via course_departments
-    #   (shared/general courses).
-    if professor is not None and str(professor.department_id) != str(department_id):
-        course_depts = (
-            db.query(models.CourseDepartment)
-            .filter(models.CourseDepartment.course_id == offering.course_id)
-            .all()
-        )
-        course_dept_ids = {cd.department_id for cd in course_depts}
-        if course_dept_ids and professor.department_id in course_dept_ids:
-            pass
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Professor {offering.professor_id} department ({professor.department_id}) is not eligible for "
-                    f"offering department ({department_id})."
-                ),
+    # Enforce refined mastery (HC10 heuristic) only when HC10 is enabled+hard.
+    # If HC10 is soft (preference) or disabled, allow cross-department teaching.
+    try:
+        hc10_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC10").first()
+        hc10_enabled = hc10_rule is None or bool(getattr(hc10_rule, "enabled", True))
+        hc10_is_hard = hc10_rule is None or str(getattr(hc10_rule, "constraint_type", "hard") or "hard").strip().lower() == "hard"
+    except Exception:
+        hc10_enabled = True
+        hc10_is_hard = True
+
+    if hc10_enabled and hc10_is_hard:
+        # - If professor is assigned, they must match offering.department_id OR be eligible via course_departments
+        #   (shared/general courses).
+        if professor is not None and str(professor.department_id) != str(department_id):
+            course_depts = (
+                db.query(models.CourseDepartment)
+                .filter(models.CourseDepartment.course_id == offering.course_id)
+                .all()
             )
+            course_dept_ids = {cd.department_id for cd in course_depts}
+            if course_dept_ids and professor.department_id in course_dept_ids:
+                pass
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Professor {offering.professor_id} department ({professor.department_id}) is not eligible for "
+                        f"offering department ({department_id})."
+                    ),
+                )
     
     # Check for duplicate
     normalized_section_id = _normalize_section_id(getattr(offering, "section_id", None))
@@ -420,29 +430,38 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="professor_id is required when is_professor_locked is true",
             )
-    # Enforce department-centric mastery when course/department/professor change.
-    if any(k in update_data for k in ("course_id", "department_id", "professor_id")):
-        prof_id = update_data.get("professor_id", db_offering.professor_id)
-        dept_id = update_data.get("department_id", db_offering.department_id)
-        if prof_id is not None and dept_id is not None:
-            prof = db.query(models.Professor).filter(models.Professor.professor_id == int(prof_id)).first()
-            if prof and str(prof.department_id) != str(dept_id):
-                course_id_for_check = int(update_data.get("course_id", db_offering.course_id))
-                course_depts = (
-                    db.query(models.CourseDepartment)
-                    .filter(models.CourseDepartment.course_id == course_id_for_check)
-                    .all()
-                )
-                course_dept_ids = {cd.department_id for cd in course_depts}
-                if course_dept_ids and prof.department_id in course_dept_ids:
-                    pass
-                else:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=(
-                            f"Professor {prof_id} department ({prof.department_id}) is not eligible for offering department ({dept_id})."
-                        ),
+    # Enforce department-centric mastery when course/department/professor change only when HC10 is enabled+hard.
+    try:
+        hc10_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC10").first()
+        hc10_enabled = hc10_rule is None or bool(getattr(hc10_rule, "enabled", True))
+        hc10_is_hard = hc10_rule is None or str(getattr(hc10_rule, "constraint_type", "hard") or "hard").strip().lower() == "hard"
+    except Exception:
+        hc10_enabled = True
+        hc10_is_hard = True
+
+    if hc10_enabled and hc10_is_hard:
+        if any(k in update_data for k in ("course_id", "department_id", "professor_id")):
+            prof_id = update_data.get("professor_id", db_offering.professor_id)
+            dept_id = update_data.get("department_id", db_offering.department_id)
+            if prof_id is not None and dept_id is not None:
+                prof = db.query(models.Professor).filter(models.Professor.professor_id == int(prof_id)).first()
+                if prof and str(prof.department_id) != str(dept_id):
+                    course_id_for_check = int(update_data.get("course_id", db_offering.course_id))
+                    course_depts = (
+                        db.query(models.CourseDepartment)
+                        .filter(models.CourseDepartment.course_id == course_id_for_check)
+                        .all()
                     )
+                    course_dept_ids = {cd.department_id for cd in course_depts}
+                    if course_dept_ids and prof.department_id in course_dept_ids:
+                        pass
+                    else:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=(
+                                f"Professor {prof_id} department ({prof.department_id}) is not eligible for offering department ({dept_id})."
+                            ),
+                        )
 
     # Uniqueness check if identity fields change
     next_academic_year = update_data.get("academic_year", db_offering.academic_year)

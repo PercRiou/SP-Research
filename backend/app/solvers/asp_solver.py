@@ -108,6 +108,32 @@ def run_asp_solver_from_db(
 
     apply_sc4 = bool(sc4_enabled and (sc4_is_hard or sc4_penalty > 0))
 
+    # ------------------------------------------------------------------
+    # HC7/HC8: No three consecutive classes for professors/sections.
+    # By default this is a SOFT constraint to avoid infeasibility with dense schedules.
+    # Set ASP_HC7_HARD=1 to enforce as a hard constraint.
+    # Set ASP_HC7_SOFT_PENALTY to adjust the penalty (default 1000).
+    # ------------------------------------------------------------------
+    hc7_is_hard = os.getenv("ASP_HC7_HARD", "0").strip().lower() in {"1", "true", "yes"}
+    try:
+        hc7_soft_penalty = int(os.getenv("ASP_HC7_SOFT_PENALTY", "") or os.getenv("LP_RELAX_PENALTY", "1000") or 1000)
+    except Exception:
+        hc7_soft_penalty = 1000
+
+    # ------------------------------------------------------------------
+    # HC9: No two consecutive laboratory classes.
+    # By default this is a SOFT constraint (like the LP solver) because
+    # with many labs per professor/section, strict enforcement can cause
+    # global infeasibility. The penalty discourages violations.
+    # Set ASP_HC9_HARD=1 to enforce as a hard constraint.
+    # Set ASP_HC9_SOFT_PENALTY to adjust the penalty (default 500).
+    # ------------------------------------------------------------------
+    hc9_is_hard = os.getenv("ASP_HC9_HARD", "0").strip().lower() in {"1", "true", "yes"}
+    try:
+        hc9_soft_penalty = int(os.getenv("ASP_HC9_SOFT_PENALTY", "") or os.getenv("LP_HC9_SOFT_PENALTY", "500") or 500)
+    except Exception:
+        hc9_soft_penalty = 500
+
     # Wall-clock cap for the entire run (including preprocessing before invoking clingo).
     # This prevents "time limit exceeded" cases where clingo respects --time-limit but
     # the Python-side model construction takes longer than expected.
@@ -214,6 +240,122 @@ def run_asp_solver_from_db(
 
         solver_run.status = "failed"
         solver_run.error_message = "No course offerings found for this academic year/semester"
+        db.commit()
+        db.refresh(solver_run)
+        return solver_run
+
+    # HC10/HC14 pre-check (robust): use the same validator logic that would
+    # discard generated schedules.
+    #
+    # Optional escape hatch:
+    # - ASP_AUTO_UNLOCK_MASTERY_MISMATCH=1 will automatically set professor_id=NULL
+    #   and is_professor_locked=0 for offerings that fail HC10, allowing scheduling.
+    #   (This does NOT reassign professors; it simply unlocks the offering.)
+    auto_unlock_mastery = (os.getenv("ASP_AUTO_UNLOCK_MASTERY_MISMATCH", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    validator = ScheduleValidator(db)
+    mastery_failures: list[str] = []
+    unlocked_count = 0
+
+    # If HC10 is configured as soft/disabled (or explicitly allowed via env),
+    # do not block solver feasibility on department mismatches.
+    hc10_preference = (os.getenv("ALLOW_CROSS_DEPARTMENT_TEACHING", "0") or "0").strip().lower() in {"1", "true", "yes"} or (
+        os.getenv("HC10_AS_PREFERENCE", "0") or "0"
+    ).strip().lower() in {"1", "true", "yes"}
+    try:
+        hc10_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC10").first()
+    except Exception:
+        hc10_rule = None
+    if hc10_rule is not None:
+        try:
+            if hasattr(hc10_rule, "enabled") and bool(getattr(hc10_rule, "enabled")) is False:
+                hc10_preference = True
+            elif str(getattr(hc10_rule, "constraint_type", "") or "").strip().lower() == "soft":
+                hc10_preference = True
+        except Exception:
+            pass
+
+    for off in offerings:
+        if not off:
+            continue
+        try:
+            ok, msg, code = validator.check_professor_mastery(int(off.offering_id))
+        except Exception as e:
+            ok, msg, code = False, f"Exception during mastery check: {e}", "HC10"
+
+        if ok:
+            continue
+
+        # If mastery is only a preference, do not fail feasibility on HC10.
+        if hc10_preference and str(code) == "HC10":
+            continue
+
+        # Auto-unlock only for HC10 mastery mismatch.
+        if auto_unlock_mastery and str(code) == "HC10":
+            try:
+                off.professor_id = None
+                if hasattr(off, "is_professor_locked"):
+                    setattr(off, "is_professor_locked", False)
+                unlocked_count += 1
+                continue
+            except Exception:
+                # Fall through to failure reporting.
+                pass
+
+        # Add context to make it easy to fix data in the UI/DB.
+        try:
+            course_code = getattr(getattr(off, "course", None), "course_code", None) or f"course_id={int(getattr(off, 'course_id', 0) or 0)}"
+        except Exception:
+            course_code = f"course_id={int(getattr(off, 'course_id', 0) or 0)}"
+        try:
+            course_name = getattr(getattr(off, "course", None), "course_name", None) or ""
+        except Exception:
+            course_name = ""
+        try:
+            section = str(getattr(off, "section_id", "") or "").strip()
+        except Exception:
+            section = ""
+        try:
+            prof_obj = getattr(off, "professor", None)
+        except Exception:
+            prof_obj = None
+        try:
+            prof_name = (getattr(prof_obj, "name", None) or getattr(prof_obj, "full_name", None) or "") if prof_obj is not None else ""
+        except Exception:
+            prof_name = ""
+        if not prof_name:
+            try:
+                prof_id = getattr(off, "professor_id", None)
+                prof_name = f"professor_id={int(prof_id)}" if prof_id is not None else "(no professor)"
+            except Exception:
+                prof_name = "(no professor)"
+
+        section_part = f" section={section}" if section else ""
+        name_part = f" – {course_name}" if course_name else ""
+        mastery_failures.append(
+            f"offering_id={int(off.offering_id)}: {course_code}{name_part}{section_part} – {prof_name}: {msg} ({code})"
+        )
+
+    if unlocked_count > 0:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            mastery_failures.append("Failed to commit auto-unlock changes for mastery mismatches")
+
+    if mastery_failures:
+        solver_run.status = "failed"
+        preview = "\n".join(f"- {e}" for e in mastery_failures[:25])
+        extra = "\n..." if len(mastery_failures) > 25 else ""
+        auto_note = (
+            "\n\nTip: set ASP_AUTO_UNLOCK_MASTERY_MISMATCH=1 to auto-unlock HC10 mismatches (professor_id=NULL, is_professor_locked=0)."
+            if not auto_unlock_mastery
+            else ""
+        )
+        solver_run.error_message = (
+            f"Pre-check failed: {len(mastery_failures)} offering(s) violate HC10/HC14 (Professor Mastery / Professor Lock).\n"
+            f"These must be fixed or unlocked before ASP can produce a valid schedule.{auto_note}\n\n"
+            f"Examples:\n{preview}{extra}"
+        )
         db.commit()
         db.refresh(solver_run)
         return solver_run
@@ -410,14 +552,14 @@ def run_asp_solver_from_db(
             facts.append(f"five_unit({int(off.offering_id)}).")
 
         # Policy (pay-units based): pay_units=6 courses commonly meet 6 contact-hours/week
-        # as 3h lecture + 3h lab. Represent the lecture as a single 3-hour block.
+        # as 3h lecture + 3h lab with day pairing (e.g., lecture MW, lab TTh, same time).
         try:
             pay_units = int(getattr(off.course, "pay_units", 0) or 0)
         except Exception:
             pay_units = 0
         if pay_units == 6 and int(getattr(off.course, "lecture_hours", 0) or 0) == 3 and int(getattr(off.course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [2.0 * float(base_slot_hours)]
-            facts.append(f"four_unit({int(off.offering_id)}).")
+            facts.append(f"six_unit({int(off.offering_id)}).")
         else:
             lecture_hours = _effective_lecture_hours(off.course)
             if _near(float(lecture_hours), 3.0):
@@ -940,7 +1082,7 @@ def run_asp_solver_from_db(
                     continue
                 if tsb.start_time != tsl.start_time:
                     continue
-                facts.append(f'cand_4u_pair({off_id},{int(tl)},{int(tb)},"{patt}").')
+                facts.append(f'cand_6u_pair({off_id},{int(tl)},{int(tb)},"{patt}").')
 
     # Basic program size stats for diagnostics (especially timeouts).
     cand_time_count = sum(1 for f in facts if f.startswith("cand_time("))
@@ -1033,10 +1175,13 @@ def run_asp_solver_from_db(
             "assign(O,lab,T2,R) :- choose_room(O,lab,R), choose_lab2_time(O,T1,T2).",
 
             # ------------------------------------------------------------
-            # 4-unit policy: 3h lecture block + 3h lab block (paired days + same start time)
+            # 6-unit policy: 3h lecture block + 3h lab block (paired days + same start time)
+            # This is now SOFT to avoid infeasibility when day pairing isn't possible.
             # ------------------------------------------------------------
-            ":- four_unit(O), meeting(O,lab,_,_,_,_), lab_slots(O,2), not choose_lab2_time(O,_,_).",
-            ":- four_unit(O), choose_lect2_time(O,_,TL,_), choose_lab2_time(O,TB,_), not cand_4u_pair(O,TL,TB,_).",
+            ":- six_unit(O), meeting(O,lab,_,_,_,_), lab_slots(O,2), not choose_lab2_time(O,_,_).",
+            # Soft: prefer day pairing, but allow violations if no valid pairs exist
+            "six_unit_day_pair_ok(O) :- six_unit(O), choose_lect2_time(O,_,TL,_), choose_lab2_time(O,TB,_), cand_6u_pair(O,TL,TB,_).",
+            ":~ six_unit(O), not six_unit_day_pair_ok(O). [300@1,O]",
 
             # ------------------------------------------------------------
             # Lecture day patterns for split lectures
@@ -1047,10 +1192,13 @@ def run_asp_solver_from_db(
             ":- use_pat(O,P), lect_day(O,M,D), not pat_day(P,D).",
             # Split lecture meetings must be on distinct days.
             ":- use_pat(O,_), lect_day(O,M1,D), lect_day(O,M2,D), M1 != M2.",
-            # For 2-meeting split lectures, keep the classic behavior: same room and same time block.
-            ":- lect_count(O,2), assign(O,M1,_,R1), assign(O,M2,_,R2), lecture_type(M1), lecture_type(M2), M1 != M2, R1 != R2.",
-            ":- lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
-            ":- lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2.",
+            # For 2-meeting split lectures: prefer same room and same time block (SOFT).
+            # Hard same-room can cause infeasibility if room availability differs by day.
+            ":~ lect_count(O,2), assign(O,M1,_,R1), assign(O,M2,_,R2), lecture_type(M1), lecture_type(M2), M1 != M2, R1 != R2. [100@1,O,M1,M2]",
+            # Soft same start time
+            ":~ lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2. [200@1,O,M1,M2]",
+            # Soft same end time
+            ":~ lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2. [200@1,O,M1,M2]",
 
             # Conflicts: room/professor/section overlap constraints
             ":- assign(O1,M1,T,R), assign(O2,M2,T,R), O1 < O2.",
@@ -1067,15 +1215,41 @@ def run_asp_solver_from_db(
             ":- meeting(O,M1,P,_,_,_), meeting(O,M2,P,_,_,_), assign(O,M1,T1,_), assign(O,M2,T2,_), overlap(T1,T2), M1 < M2.",
             # HC18 removed: do not prevent overlaps by section/student group.
 
-            # HC7/HC8: no three consecutive classes (aggregate form to reduce grounding blow-up)
-            "prof(P) :- meeting(_,_,P,_,_,_).",
-            "sect(S) :- meeting(_,_,_,_,S,_), S > 0.",
-            ":- triple(T1,T2,T3), prof(P), 3 { assign(O,M,T1,_) : meeting(O,M,P,_,_,_); assign(O,M,T2,_) : meeting(O,M,P,_,_,_); assign(O,M,T3,_) : meeting(O,M,P,_,_,_) }.",
-            ":- triple(T1,T2,T3), sect(S), 3 { assign(O,M,T1,_) : meeting(O,M,_,_,S,_); assign(O,M,T2,_) : meeting(O,M,_,_,S,_); assign(O,M,T3,_) : meeting(O,M,_,_,S,_) }.",
+            # ------------------------------------------------------------
+            # Consecutive-class constraints (MEETING-based, not timeslot-occupancy-based)
+            #
+            # Requirements:
+            # - Back-to-back lecture/lab is allowed.
+            # - Disallow: 3 consecutive lectures.
+            # - Disallow: 2 lectures followed by 1 lab, all consecutive.
+            # - Disallow: 2 labs back-to-back.
+            #
+            # Implementation notes:
+            # - Build per-meeting sessions with a (start_ts, end_ts) interval.
+            # - For 2-slot blocks (labs/lecture blocks), end_ts is the 2nd slot.
+            # - "Consecutive" means adj(end_ts_of_A, start_ts_of_B).
+            # ------------------------------------------------------------
+            "sess(O,M,T,T,lecture) :- lecture_type(M), choose_lect_single(O,M,T).",
+            "sess(O,M,T1,T1,lecture) :- lecture_type(M), choose_lect_pair(O,M,T1,_,_).",
+            "sess(O,M,T2,T2,lecture) :- lecture_type(M), choose_lect_pair(O,M,_,T2,_).",
+            "sess(O,M,T1,T2,lecture) :- lecture_type(M), choose_lect2_time(O,M,T1,T2).",
+            "sess(O,lab,T,T,lab) :- choose_lab_single(O,T).",
+            "sess(O,lab,T1,T2,lab) :- choose_lab2_time(O,T1,T2).",
 
-            # HC9: no two consecutive labs (professor + section), excluding adjacency within same lab block
-            ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,P,_,_,_), meeting(O2,lab,P,_,_,_), O1 != O2.",
-            ":- adj(T1,T2), assign(O1,lab,T1,_), assign(O2,lab,T2,_), meeting(O1,lab,_,_,S,_), meeting(O2,lab,_,_,S,_), O1 != O2.",
+            "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
+            "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
+
+            # No two labs back-to-back (professor + section)
+            ":- p_sess(P,D,TS1,TE1,lab), p_sess(P,D,TS2,_,lab), adj(TE1,TS2).",
+            ":- s_sess(S,D,TS1,TE1,lab), s_sess(S,D,TS2,_,lab), adj(TE1,TS2).",
+
+            # No three consecutive lectures (professor + section)
+            ":- p_sess(P,D,TS1,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
+            ":- s_sess(S,D,TS1,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
+
+            # No (lecture, lecture, lab) consecutive chain (professor + section)
+            ":- p_sess(P,D,TS1,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
+            ":- s_sess(S,D,TS1,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
 
             # Soft constraints
             ":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]",

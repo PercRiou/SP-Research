@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import hashlib
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
@@ -131,12 +132,47 @@ def _parse_semester(value: str | None) -> int:
     return int(num or 1)
 
 
+# Known professor name aliases/abbreviations -> canonical form (lowercase keys)
+_PROFESSOR_ALIASES: dict[str, str] = {
+    "regond": "REGONDOLA",
+}
+
+
 def _clean_professor_name(value: str | None) -> str | None:
+    """Clean and normalize professor name.
+
+    Rules:
+    - "unknown" or blank means unassigned (return None)
+    - "name1 / name2" means either can teach; pick the first one
+    - Known aliases (e.g., "regond" -> "regondola") are normalized
+    - Single-word names like "CUETO" are treated as surnames
+    """
     if value is None:
         return None
     v = re.sub(r"\s+", " ", str(value)).strip()
     if not v or v in {"-", "N/A", "n/a"}:
         return None
+
+    # "Unknown" means unassigned - anyone can teach
+    if v.lower() == "unknown":
+        return None
+
+    # Handle "name1 / name2" or "name1/name2" - pick the first professor
+    # Do this BEFORE alias check since the full string might not match
+    if "/" in v:
+        parts = [p.strip() for p in v.split("/") if p.strip()]
+        if parts:
+            v = parts[0]
+
+    # Check for known aliases (after splitting)
+    v_lower = v.lower()
+    if v_lower in _PROFESSOR_ALIASES:
+        v = _PROFESSOR_ALIASES[v_lower]
+
+    # Final check: if result is "unknown" after processing, treat as unassigned
+    if v.lower() == "unknown":
+        return None
+
     return v
 
 
@@ -211,12 +247,50 @@ def _split_rooms(room_raw: str | None) -> list[str]:
     return out
 
 
-def _normalize_employee_id(dept_id: str, professor_name: str) -> str:
-    # Stable across devices: derived from name.
-    slug = re.sub(r"[^A-Z0-9]+", "_", professor_name.strip().upper()).strip("_")
-    if not slug:
-        slug = "UNKNOWN"
-    return f"{dept_id}_{slug}"[:20]
+_NAME_TITLE_PREFIX_RE = re.compile(
+    r"^\s*(ENGR\.?|DR\.?|PROF\.?|MR\.?|MS\.?|MRS\.?)\s+",
+    flags=re.IGNORECASE,
+)
+_NAME_SUFFIX_RE = re.compile(r"\s+(JR\.?|SR\.?|II|III|IV)\s*$", flags=re.IGNORECASE)
+
+
+def _strip_professor_titles(value: str) -> str:
+    v = str(value or "").strip()
+    # Remove repeated leading titles like "Engr. Dr.".
+    while True:
+        nv = _NAME_TITLE_PREFIX_RE.sub("", v)
+        if nv == v:
+            break
+        v = nv.strip()
+    # Remove suffixes like "Jr.".
+    v = _NAME_SUFFIX_RE.sub("", v).strip()
+    return v
+
+
+def _normalize_employee_id(professor_name: str) -> str:
+    """Generate a stable, department-independent employee_id.
+
+    The CSVs do not provide real employee IDs; using a department-prefixed key creates
+    duplicate professor rows when the same person appears in both CPE and ECE.
+
+    We derive a canonical identity key from the professor's SURNAME ONLY, since:
+    - The CSV data is inconsistent (sometimes "SOBREVILLA", sometimes "SOBREVILLA, Karla L.M.")
+    - Same person should map to same record regardless of whether first name is included
+    """
+
+    cleaned = _strip_professor_titles(professor_name)
+    first_name, last_name = _parse_professor_parts(cleaned)
+
+    # Use ONLY the last name (surname) for identity key
+    # This ensures "SOBREVILLA" and "SOBREVILLA, Karla L.M." map to the same person
+    key = last_name.strip().upper()
+    if not key or key == "UNKNOWN":
+        # Fallback to full cleaned name if no surname
+        key = re.sub(r"\s+", " ", cleaned).strip().upper() or "UNKNOWN"
+
+    # 20 chars max in schema; keep it deterministic and collision-resistant.
+    digest = hashlib.sha1(key.encode("utf-8")).hexdigest().upper()[:19]
+    return f"P{digest}"
 
 
 def _parse_professor_parts(professor_name: str) -> tuple[str, str]:
@@ -433,12 +507,27 @@ def seed_from_csv(
         return room
 
     def get_or_create_professor(dept_id: str, professor_name: str) -> models.Professor:
-        emp = _normalize_employee_id(dept_id, professor_name)
+        emp = _normalize_employee_id(professor_name)
         existing = professors_by_emp.get(emp)
         if existing is not None:
+            # If the same professor appears in both CPE and ECE datasets, keep a single
+            # professor record. Prefer ECE as the owning department when there's a conflict.
+            if str(getattr(existing, "department_id", "") or "") != dept_id and dept_id == "ECE":
+                existing.department_id = dept_id
+
+            # Update first name if we now have a more complete name
+            # (e.g., existing has "Unknown" but new row has "Karla L.M.")
+            cleaned_name = _strip_professor_titles(professor_name)
+            first_name, last_name = _parse_professor_parts(cleaned_name)
+            existing_first = str(getattr(existing, "first_name", "") or "").strip()
+            if existing_first.lower() == "unknown" and first_name.lower() != "unknown":
+                existing.first_name = first_name
+                db.flush()
+
             return existing
 
-        first_name, last_name = _parse_professor_parts(professor_name)
+        cleaned_name = _strip_professor_titles(professor_name)
+        first_name, last_name = _parse_professor_parts(cleaned_name)
         prof = models.Professor(
             employee_id=emp,
             first_name=first_name,
