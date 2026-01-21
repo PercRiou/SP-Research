@@ -120,6 +120,66 @@ def run_asp_solver_from_db(
     except Exception:
         hc7_soft_penalty = 1000
 
+    # Prefer DB-configured rule settings when present (mirrors UI/admin config).
+    hc7_enabled = True
+    try:
+        hc7_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC7").first()
+    except Exception:
+        hc7_rule = None
+    try:
+        hc8_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC8").first()
+    except Exception:
+        hc8_rule = None
+
+    def _rule_enabled(rule: models.ViolationRule | None) -> bool | None:
+        if rule is None:
+            return None
+        try:
+            return bool(getattr(rule, "enabled"))
+        except Exception:
+            return True
+
+    def _rule_is_hard(rule: models.ViolationRule | None) -> bool | None:
+        if rule is None:
+            return None
+        try:
+            return str(getattr(rule, "constraint_type", "") or "").strip().lower() == "hard"
+        except Exception:
+            return None
+
+    def _rule_penalty(rule: models.ViolationRule | None) -> int | None:
+        if rule is None:
+            return None
+        try:
+            return int(getattr(rule, "penalty_points", None) or 0)
+        except Exception:
+            return None
+
+    hc7_enabled_vals = [_rule_enabled(hc7_rule), _rule_enabled(hc8_rule)]
+    if any(v is False for v in hc7_enabled_vals if v is not None):
+        # If either HC7 or HC8 is explicitly disabled, treat the family as disabled.
+        hc7_enabled = False
+    elif all(v is None for v in hc7_enabled_vals):
+        hc7_enabled = True
+    else:
+        hc7_enabled = True
+
+    if hc7_enabled:
+        hard_vals = [_rule_is_hard(hc7_rule), _rule_is_hard(hc8_rule)]
+        if any(v is True for v in hard_vals if v is not None):
+            hc7_is_hard = True
+        elif all(v is None for v in hard_vals):
+            pass
+        else:
+            hc7_is_hard = False
+
+        penalty_vals = [_rule_penalty(hc7_rule), _rule_penalty(hc8_rule)]
+        penalties = [p for p in penalty_vals if isinstance(p, int) and p > 0]
+        if penalties:
+            hc7_soft_penalty = max(penalties)
+
+    apply_hc7 = bool(hc7_enabled and (hc7_is_hard or int(hc7_soft_penalty) > 0))
+
     # ------------------------------------------------------------------
     # HC9: No two consecutive laboratory classes.
     # By default this is a SOFT constraint (like the LP solver) because
@@ -1310,26 +1370,28 @@ def run_asp_solver_from_db(
             # Default behavior: SOFT (penalize) to avoid infeasibility.
             # Toggle with ASP_HC7_HARD=1.
             # ------------------------------------------------------------
-            "hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3) :- p_sess(P,D,_,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
-            "hc7_sect_3lec(S,D,TE1,TS2,TE2,TS3) :- s_sess(S,D,_,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lecture), adj(TE1,TS2), adj(TE2,TS3).",
+            # HC7/HC8: any 3 consecutive classes (sessions), regardless of lecture/lab type.
+            "hc7_prof_3cls(P,D,TE1,TS2,TE2,TS3) :- p_sess(P,D,_,TE1,_), p_sess(P,D,TS2,TE2,_), p_sess(P,D,TS3,_,_), adj(TE1,TS2), adj(TE2,TS3).",
+            "hc7_sect_3cls(S,D,TE1,TS2,TE2,TS3) :- s_sess(S,D,_,TE1,_), s_sess(S,D,TS2,TE2,_), s_sess(S,D,TS3,_,_), adj(TE1,TS2), adj(TE2,TS3).",
             "hc7_prof_llab(P,D,TE1,TS2,TE2,TS3) :- p_sess(P,D,_,TE1,lecture), p_sess(P,D,TS2,TE2,lecture), p_sess(P,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
             "hc7_sect_llab(S,D,TE1,TS2,TE2,TS3) :- s_sess(S,D,_,TE1,lecture), s_sess(S,D,TS2,TE2,lecture), s_sess(S,D,TS3,_,lab), adj(TE1,TS2), adj(TE2,TS3).",
+
+            # Always forbid lecture-lecture-lab consecutive (requested behavior).
+            # Any 3 consecutive classes are enforced via HC7/HC8 settings (DB-configurable, env fallback).
+            ":- hc7_prof_llab(P,D,TE1,TS2,TE2,TS3).",
+            ":- hc7_sect_llab(S,D,TE1,TS2,TE2,TS3).",
             *(
                 [
-                    ":- hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3).",
-                    ":- hc7_sect_3lec(S,D,TE1,TS2,TE2,TS3).",
-                    ":- hc7_prof_llab(P,D,TE1,TS2,TE2,TS3).",
-                    ":- hc7_sect_llab(S,D,TE1,TS2,TE2,TS3).",
+                    ":- hc7_prof_3cls(P,D,TE1,TS2,TE2,TS3).",
+                    ":- hc7_sect_3cls(S,D,TE1,TS2,TE2,TS3).",
                 ]
-                if hc7_is_hard
+                if apply_hc7 and hc7_is_hard
                 else (
                     [
-                        f":~ hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,1]",
-                        f":~ hc7_sect_3lec(S,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,S,D,TE1,TS2,TE2,TS3,2]",
-                        f":~ hc7_prof_llab(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,3]",
-                        f":~ hc7_sect_llab(S,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,S,D,TE1,TS2,TE2,TS3,4]",
+                        f":~ hc7_prof_3cls(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,1]",
+                        f":~ hc7_sect_3cls(S,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,S,D,TE1,TS2,TE2,TS3,2]",
                     ]
-                    if int(hc7_soft_penalty) > 0
+                    if apply_hc7 and int(hc7_soft_penalty) > 0
                     else []
                 )
             ),
