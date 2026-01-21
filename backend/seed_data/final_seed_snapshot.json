@@ -1,6 +1,6 @@
 {
   "meta": {
-    "exported_at": "2026-01-18T16:07:53.193166+00:00",
+    "exported_at": "2026-01-21T14:28:46Z",
     "include_solver_outputs": false,
     "db": {
       "host": "db",
@@ -2013,50 +2013,6 @@
   ],
   "courses": [
     {
-      "course_code": "CPEPE1Y3S1",
-      "course_name": "Professional Elective 1",
-      "year_level": 3,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "CPEPE2Y3S2",
-      "course_name": "Professional Elective 2",
-      "year_level": 3,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "CPEPE3Y4S1",
-      "course_name": "Professional Elective 3",
-      "year_level": 4,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "CPEPE4Y4S2",
-      "course_name": "Professional Elective 4",
-      "year_level": 4,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
       "course_code": "GEAL101",
       "course_name": "Engineering Data Analysis",
       "year_level": 2,
@@ -2090,25 +2046,14 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "GEAL104",
-      "course_name": "Engineering Technopreneurship",
-      "year_level": 3,
-      "is_lab": false,
-      "units": 3,
-      "pay_units": 3,
-      "lecture_hours": 3,
-      "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
-    },
-    {
       "course_code": "GECC020",
       "course_name": "ECE/CPE Laws and Professional Practice",
       "year_level": 4,
       "is_lab": false,
       "units": 3,
       "pay_units": 3,
-      "lecture_hours": 0,
-      "lab_hours": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2172,7 +2117,7 @@
       "year_level": 1,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2194,7 +2139,7 @@
       "year_level": 1,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2222,88 +2167,11 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "OCCP220",
+      "course_code": "QCCP220",
       "course_name": "CAD 2: Computer Engineering Drafting and Design",
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
-      "lecture_hours": 3,
-      "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP340",
-      "course_name": "Software Design and Development",
-      "year_level": 3,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP350",
-      "course_name": "Operating Systems Concepts and Development",
-      "year_level": 3,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP411",
-      "course_name": "Logic Circuits and Design Lecture",
-      "year_level": 3,
-      "is_lab": true,
-      "units": 3,
-      "pay_units": 3,
-      "lecture_hours": 0,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP420",
-      "course_name": "Introduction to Feedback and Control Systems",
-      "year_level": 3,
-      "is_lab": false,
-      "units": 3,
-      "pay_units": 3,
-      "lecture_hours": 0,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP430",
-      "course_name": "Fundamentals of Mixed Signals and Sensors",
-      "year_level": 3,
-      "is_lab": false,
-      "units": 3,
-      "pay_units": 3,
-      "lecture_hours": 3,
-      "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP451",
-      "course_name": "Digital Signal Processing and Applications Lecture",
-      "year_level": 3,
-      "is_lab": false,
-      "units": 3,
-      "pay_units": 3,
-      "lecture_hours": 3,
-      "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "OCPP650",
-      "course_name": "Emerging Technologies in CPE",
-      "year_level": 4,
-      "is_lab": false,
-      "units": 3,
       "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
@@ -2327,8 +2195,8 @@
       "is_lab": false,
       "units": 3,
       "pay_units": 3,
-      "lecture_hours": 0,
-      "lab_hours": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2337,7 +2205,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2346,11 +2214,11 @@
       "course_code": "QCPA221",
       "course_name": "Fundamentals of Electronic Circuits Lecture",
       "year_level": 2,
-      "is_lab": true,
+      "is_lab": false,
       "units": 3,
       "pay_units": 3,
-      "lecture_hours": 0,
-      "lab_hours": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2359,7 +2227,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2381,7 +2249,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2400,7 +2268,7 @@
     {
       "course_code": "QCPP230",
       "course_name": "Basic Occupational Health and Safety",
-      "year_level": 4,
+      "year_level": 3,
       "is_lab": false,
       "units": 3,
       "pay_units": 3,
@@ -2414,20 +2282,9 @@
       "year_level": 1,
       "is_lab": true,
       "units": 2,
-      "pay_units": 2,
+      "pay_units": 6,
       "lecture_hours": 0,
-      "lab_hours": 2,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "QCPP323",
-      "course_name": "Object-Oriented Programming",
-      "year_level": 2,
-      "is_lab": true,
-      "units": 2,
-      "pay_units": 2,
-      "lecture_hours": 0,
-      "lab_hours": 2,
+      "lab_hours": 6,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2436,10 +2293,32 @@
       "year_level": 2,
       "is_lab": true,
       "units": 2,
-      "pay_units": 2,
+      "pay_units": 6,
       "lecture_hours": 0,
-      "lab_hours": 2,
+      "lab_hours": 6,
       "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "QCPP340",
+      "course_name": "Software Design and Development",
+      "year_level": 2,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": null
+    },
+    {
+      "course_code": "QCPP350",
+      "course_name": "Operating Systems Concepts and Development",
+      "year_level": 2,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": null
     },
     {
       "course_code": "QCPP360",
@@ -2447,9 +2326,20 @@
       "year_level": 4,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "QCPP411",
+      "course_name": "Logic Circuits and Design Lecture",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2458,9 +2348,31 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "QCPP420",
+      "course_name": "Introduction to Feedback and Control Systems",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "QCPP430",
+      "course_name": "Fundamentals of Mixed Signals and Sensors",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2469,9 +2381,20 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "QCPP451",
+      "course_name": "Digital Signal Processing and Applications Lecture",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2480,7 +2403,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2502,7 +2425,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2524,7 +2447,7 @@
       "year_level": 4,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2535,7 +2458,7 @@
       "year_level": 4,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2552,24 +2475,13 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "QCPP630",
-      "course_name": "CPE Practice and Design 1",
-      "year_level": 4,
-      "is_lab": true,
-      "units": 1,
-      "pay_units": 1,
-      "lecture_hours": 0,
-      "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "QCPP640",
-      "course_name": "CPE Practice and Design 2",
+      "course_code": "QCPP650",
+      "course_name": "Emerging Technologies in CPE",
       "year_level": 4,
       "is_lab": false,
-      "units": 2,
-      "pay_units": 2,
-      "lecture_hours": 0,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
       "lab_hours": 0,
       "description": "Imported from curriculum CSV"
     },
@@ -2579,9 +2491,9 @@
       "year_level": 2,
       "is_lab": true,
       "units": 2,
-      "pay_units": 2,
+      "pay_units": 6,
       "lecture_hours": 0,
-      "lab_hours": 2,
+      "lab_hours": 6,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2607,6 +2519,17 @@
       "description": "Imported from curriculum CSV"
     },
     {
+      "course_code": "QECA030",
+      "course_name": "Environmental Science and Engineering",
+      "year_level": 2,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": null
+    },
+    {
       "course_code": "QECA221",
       "course_name": "Engineering Physics 2 Lecture: Physics for ECE",
       "year_level": 1,
@@ -2623,7 +2546,7 @@
       "year_level": 1,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2645,7 +2568,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2667,7 +2590,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2675,7 +2598,7 @@
     {
       "course_code": "QECC010",
       "course_name": "Engineering Technopreneurship",
-      "year_level": 3,
+      "year_level": 4,
       "is_lab": false,
       "units": 3,
       "pay_units": 3,
@@ -2700,9 +2623,9 @@
       "year_level": 4,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
-      "lab_hours": 0,
+      "lab_hours": 3,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2711,7 +2634,7 @@
       "year_level": 1,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2728,34 +2651,12 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "QECC220",
-      "course_name": "Engineering Design 1 /Capstone Project 1",
-      "year_level": 4,
-      "is_lab": false,
-      "units": 1,
-      "pay_units": 1,
-      "lecture_hours": 0,
-      "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "QECC230",
-      "course_name": "Engineering Design 2 /Capstone Project 2",
-      "year_level": 4,
-      "is_lab": true,
-      "units": 2,
-      "pay_units": 2,
-      "lecture_hours": 0,
-      "lab_hours": 2,
-      "description": "Imported from curriculum CSV"
-    },
-    {
       "course_code": "QECE001",
       "course_name": "Computer Networks 1",
       "year_level": 3,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2766,7 +2667,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2777,29 +2678,18 @@
       "year_level": 4,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
     },
     {
       "course_code": "QECE004",
-      "course_name": "Professional Elective 4",
+      "course_name": "Computer Networks 4: Connecting Networks",
       "year_level": 4,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
-      "lecture_hours": 3,
-      "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
-    },
-    {
-      "course_code": "QECE005",
-      "course_name": "Internet of Things (IoT) Fundamentals",
-      "year_level": 4,
-      "is_lab": true,
-      "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2810,7 +2700,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2843,7 +2733,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2865,7 +2755,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2887,7 +2777,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2909,7 +2799,7 @@
       "year_level": 2,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2931,7 +2821,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2942,7 +2832,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 4,
-      "pay_units": 4,
+      "pay_units": 6,
       "lecture_hours": 3,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2964,7 +2854,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2986,7 +2876,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -2994,7 +2884,7 @@
     {
       "course_code": "QECP431",
       "course_name": "Engineering Communication 3 Lecture: Transmission Media and Antenna System",
-      "year_level": 4,
+      "year_level": 3,
       "is_lab": false,
       "units": 3,
       "pay_units": 3,
@@ -3005,7 +2895,7 @@
     {
       "course_code": "QECP432",
       "course_name": "Engineering Communication 3 Laboratory: Transmission Media and Antenna System",
-      "year_level": 4,
+      "year_level": 3,
       "is_lab": true,
       "units": 1,
       "pay_units": 1,
@@ -3030,7 +2920,7 @@
       "year_level": 4,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -3052,7 +2942,7 @@
       "year_level": 3,
       "is_lab": true,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
       "description": "Imported from curriculum CSV"
@@ -3067,16 +2957,189 @@
       "lecture_hours": 3,
       "lab_hours": 0,
       "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "Track A",
+      "course_name": "Professional Elective 1",
+      "year_level": 3,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "Track A2",
+      "course_name": "Professional Elective 2",
+      "year_level": 3,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "Track A3",
+      "course_name": "Professional Elective 3",
+      "year_level": 4,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "Track A4",
+      "course_name": "Professional Elective 4",
+      "year_level": 4,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": "Imported from curriculum CSV"
+    },
+    {
+      "course_code": "Track B",
+      "course_name": "Professional Elective 1",
+      "year_level": 3,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": null
+    },
+    {
+      "course_code": "Track B2",
+      "course_name": "Professional Elective 2",
+      "year_level": 3,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": null
+    },
+    {
+      "course_code": "Track B3",
+      "course_name": "Professional Elective 3",
+      "year_level": 4,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": null
+    },
+    {
+      "course_code": "Track B4",
+      "course_name": "Professional Elective 4",
+      "year_level": 4,
+      "is_lab": true,
+      "units": 4,
+      "pay_units": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
+      "description": null
     }
   ],
   "course_departments": [
     {
-      "course_code": "NSCS101",
+      "course_code": "Track A",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "Track A2",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "Track A3",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "Track A4",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL101",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL101",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL102",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL102",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL103",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL103",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GECC020",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT100",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT100",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT101",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT101",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT102",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT102",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT103",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEMT103",
       "department_id": "ECE",
       "is_primary": true
     },
@@ -3101,51 +3164,6 @@
       "is_primary": true
     },
     {
-      "course_code": "GEMT100",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEMT100",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEMT101",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEMT101",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC101",
-      "department_id": "CPE",
-      "is_primary": false
-    },
-    {
-      "course_code": "QECC101",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "MTHS101",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "MTHS101",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA020",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
       "course_code": "GESC211",
       "department_id": "CPE",
       "is_primary": true
@@ -3166,312 +3184,57 @@
       "is_primary": true
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "MTHS101",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "MTHS101",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "QECA221",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA222",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA030",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP111",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP112",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA311",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA312",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEMT103",
+      "course_code": "NSCS101",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT103",
+      "course_code": "NSCS101",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "QCCP220",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL101",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA010",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP121",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP122",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA321",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECA322",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP010",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP211",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP212",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP020",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP131",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP132",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP310",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP411",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP412",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP221",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP222",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECE001",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP511",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP512",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP421",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP422",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEAL104",
+      "course_code": "QCPP411",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL104",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC210",
-      "department_id": "CPE",
-      "is_primary": false
-    },
-    {
-      "course_code": "QECC210",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEAL102",
+      "course_code": "QCPP420",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL102",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECE002",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC040",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC220",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP441",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP442",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP431",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECP432",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEAL103",
+      "course_code": "QCPP430",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL103",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECE003",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC020",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC230",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECE004",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECE005",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QEMT103",
-      "department_id": "CPE",
-      "is_primary": false
-    },
-    {
-      "course_code": "QEMT103",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QECC010",
-      "department_id": "CPE",
-      "is_primary": false
-    },
-    {
-      "course_code": "QECC010",
-      "department_id": "ECE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QCPP210",
+      "course_code": "QCPP451",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "QCPP010",
+      "course_code": "QCPP650",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "QCPP310",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QCPP323",
+      "course_code": "QCCP460",
       "department_id": "CPE",
       "is_primary": true
     },
@@ -3486,16 +3249,6 @@
       "is_primary": true
     },
     {
-      "course_code": "QCPP330",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QCPP020",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
       "course_code": "QCPA221",
       "department_id": "CPE",
       "is_primary": true
@@ -3506,7 +3259,37 @@
       "is_primary": true
     },
     {
-      "course_code": "OCPP411",
+      "course_code": "QCPP010",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QCPP020",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QCPP210",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QCPP230",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QCPP310",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QCPP330",
+      "department_id": "CPE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QCPP360",
       "department_id": "CPE",
       "is_primary": true
     },
@@ -3516,27 +3299,12 @@
       "is_primary": true
     },
     {
-      "course_code": "OCPP420",
+      "course_code": "QCPP440",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "OCPP340",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "OCCP220",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "OCPP350",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "CPEPE1Y3S1",
+      "course_code": "QCPP452",
       "department_id": "CPE",
       "is_primary": true
     },
@@ -3547,31 +3315,6 @@
     },
     {
       "course_code": "QCPP512",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QCPP440",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "OCPP430",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "OCPP451",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QCPP452",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "CPEPE2Y3S2",
       "department_id": "CPE",
       "is_primary": true
     },
@@ -3591,52 +3334,272 @@
       "is_primary": true
     },
     {
-      "course_code": "QCCP460",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "QCPP630",
-      "department_id": "CPE",
-      "is_primary": true
-    },
-    {
       "course_code": "QCPP620",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "QCPP230",
+      "course_code": "QECA010",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA020",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA030",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA221",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA222",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA311",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA312",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA321",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA322",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECC010",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "course_code": "QECC010",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECC020",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECC040",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECC101",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "course_code": "QECC101",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECC210",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "course_code": "QECC210",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECE001",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECE002",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECE003",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECE004",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP010",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP020",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP111",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP112",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP121",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP122",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP131",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP132",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP211",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP212",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP221",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP222",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP310",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP411",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP412",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP421",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP422",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP431",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP432",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP441",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP442",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP511",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECP512",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QEMT103",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "course_code": "QEMT103",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "QECA030",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "CPEPE3Y4S1",
+      "course_code": "QCPP340",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GECC020",
+      "course_code": "QCPP350",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "QCPP360",
+      "course_code": "Track B",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "OCPP650",
+      "course_code": "Track B2",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "QCPP640",
+      "course_code": "Track B3",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "CPEPE4Y4S2",
+      "course_code": "Track B4",
       "department_id": "CPE",
       "is_primary": true
     }
@@ -3648,7 +3611,7 @@
       "course_code": "GESC211",
       "academic_year": 2024,
       "semester": 2,
-      "section_id": "A",
+      "section_id": "CPE1A",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": false,
@@ -3663,10 +3626,118 @@
       "notes": null
     },
     {
+      "course_code": "GEMT100",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE1",
+      "department_id": "CPE",
+      "professor_employee_id": "143786524",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": "2025",
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "GEMT101",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE1",
+      "department_id": "CPE",
+      "professor_employee_id": "169149000",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": "2025",
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "GESC111",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE1",
+      "department_id": "CPE",
+      "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": "2025",
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "GESC112",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE1",
+      "department_id": "CPE",
+      "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": "2025",
+      "expected_student_count": 30,
+      "notes": null
+    },
+    {
+      "course_code": "NSCS101",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE1",
+      "department_id": "CPE",
+      "professor_employee_id": "14876830",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": "2025",
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "QCPP210",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE1",
+      "department_id": "CPE",
+      "professor_employee_id": "CPE277480180",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": "2025",
+      "expected_student_count": 30,
+      "notes": null
+    },
+    {
       "course_code": "QECC101",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "A",
+      "section_id": "CPE1",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": false,
@@ -3681,10 +3752,28 @@
       "notes": null
     },
     {
+      "course_code": "GEAL101",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE2",
+      "department_id": "CPE",
+      "professor_employee_id": "73728366",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
       "course_code": "QCPA211",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "A",
+      "section_id": "CPE2",
       "department_id": "CPE",
       "professor_employee_id": "CPE277480180",
       "is_professor_locked": true,
@@ -3702,7 +3791,7 @@
       "course_code": "QCPA212",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "A",
+      "section_id": "CPE2",
       "department_id": "CPE",
       "professor_employee_id": "CPE172294728",
       "is_professor_locked": true,
@@ -3717,13 +3806,13 @@
       "notes": null
     },
     {
-      "course_code": "QCPP630",
+      "course_code": "QCPP330",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "A",
+      "section_id": "CPE2",
       "department_id": "CPE",
-      "professor_employee_id": "48234785",
-      "is_professor_locked": false,
+      "professor_employee_id": "CPE277480180",
+      "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
       "locked_lecture_timeslot": null,
@@ -3731,14 +3820,14 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 25,
+      "expected_student_count": 35,
       "notes": null
     },
     {
       "course_code": "QEMT103",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ACPE",
+      "section_id": "CPE2",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": false,
@@ -3753,12 +3842,12 @@
       "notes": null
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "QECA030",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE1A",
+      "section_id": "CPE2",
       "department_id": "CPE",
-      "professor_employee_id": "14876830",
+      "professor_employee_id": null,
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -3766,71 +3855,17 @@
       "locked_lab_timeslot": null,
       "lecture_pattern": null,
       "lab_pattern": null,
-      "curriculum_note": "2025",
-      "expected_student_count": 60,
+      "curriculum_note": null,
+      "expected_student_count": null,
       "notes": null
     },
     {
-      "course_code": "GESC111",
+      "course_code": "Track A",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE1A",
+      "section_id": "CPE3",
       "department_id": "CPE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": "2025",
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "GESC112",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "CPE1A",
-      "department_id": "CPE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": "2025",
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "GEMT100",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "CPE1A",
-      "department_id": "CPE",
-      "professor_employee_id": "143786524",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": "2025",
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "GEMT101",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "CPE1A",
-      "department_id": "CPE",
-      "professor_employee_id": "169149000",
+      "professor_employee_id": "CPE172294728",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -3838,15 +3873,15 @@
       "locked_lab_timeslot": null,
       "lecture_pattern": null,
       "lab_pattern": null,
-      "curriculum_note": "2025",
-      "expected_student_count": 60,
+      "curriculum_note": null,
+      "expected_student_count": 30,
       "notes": null
     },
     {
-      "course_code": "QCPP210",
+      "course_code": "QCCP220",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE1A",
+      "section_id": "CPE3",
       "department_id": "CPE",
       "professor_employee_id": "CPE277480180",
       "is_professor_locked": true,
@@ -3856,18 +3891,18 @@
       "locked_lab_timeslot": null,
       "lecture_pattern": null,
       "lab_pattern": null,
-      "curriculum_note": "2025",
+      "curriculum_note": null,
       "expected_student_count": 30,
       "notes": null
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "QCPP411",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE2A",
+      "section_id": "CPE3",
       "department_id": "CPE",
-      "professor_employee_id": "73728366",
-      "is_professor_locked": false,
+      "professor_employee_id": "CPE172294728",
+      "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
       "locked_lecture_timeslot": null,
@@ -3875,14 +3910,14 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 60,
+      "expected_student_count": 30,
       "notes": null
     },
     {
-      "course_code": "QCPP323",
+      "course_code": "QCPP420",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE2A",
+      "section_id": "CPE3",
       "department_id": "CPE",
       "professor_employee_id": "CPE1056507503",
       "is_professor_locked": true,
@@ -3893,16 +3928,16 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 35,
+      "expected_student_count": 30,
       "notes": null
     },
     {
-      "course_code": "OCPP411",
+      "course_code": "QCPP430",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE3A",
+      "section_id": "CPE3",
       "department_id": "CPE",
-      "professor_employee_id": "CPE172294728",
+      "professor_employee_id": "CPE277480180",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -3918,7 +3953,7 @@
       "course_code": "QCPP412",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE3A",
+      "section_id": "CPE3",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": true,
@@ -3933,13 +3968,13 @@
       "notes": null
     },
     {
-      "course_code": "OCPP420",
+      "course_code": "QECC210",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE3A",
+      "section_id": "CPE3",
       "department_id": "CPE",
-      "professor_employee_id": "CPE1056507503",
-      "is_professor_locked": true,
+      "professor_employee_id": "134218236",
+      "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
       "locked_lecture_timeslot": null,
@@ -3947,14 +3982,32 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 30,
+      "expected_student_count": 45,
       "notes": null
     },
     {
-      "course_code": "OCPP340",
+      "course_code": "Track B",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE3A",
+      "section_id": "CPE3",
+      "department_id": "CPE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "Track A3",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "CPE4",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": true,
@@ -3965,14 +4018,14 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 30,
+      "expected_student_count": 25,
       "notes": null
     },
     {
-      "course_code": "OCCP220",
+      "course_code": "QCCP460",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE3A",
+      "section_id": "CPE4",
       "department_id": "CPE",
       "professor_employee_id": "CPE277480180",
       "is_professor_locked": true,
@@ -3983,50 +4036,14 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "OCPP350",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "CPE3A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE277480180",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "CPEPE1Y3S1",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "CPE3A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE172294728",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
+      "expected_student_count": 25,
       "notes": null
     },
     {
       "course_code": "QCPP521",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE4A",
+      "section_id": "CPE4",
       "department_id": "CPE",
       "professor_employee_id": "CPE1056507503",
       "is_professor_locked": true,
@@ -4044,7 +4061,7 @@
       "course_code": "QCPP522",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE4A",
+      "section_id": "CPE4",
       "department_id": "CPE",
       "professor_employee_id": "CPE277480180",
       "is_professor_locked": true,
@@ -4062,27 +4079,9 @@
       "course_code": "QCPP530",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE4A",
+      "section_id": "CPE4",
       "department_id": "CPE",
       "professor_employee_id": "CPE172294728",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "QCCP460",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "CPE4A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE277480180",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4098,7 +4097,7 @@
       "course_code": "QCPP620",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE4A",
+      "section_id": "CPE4",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": true,
@@ -4113,13 +4112,13 @@
       "notes": null
     },
     {
-      "course_code": "QCPP230",
+      "course_code": "QECC010",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE4A",
+      "section_id": "CPE4",
       "department_id": "CPE",
-      "professor_employee_id": "CPE1056507503",
-      "is_professor_locked": true,
+      "professor_employee_id": null,
+      "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
       "locked_lecture_timeslot": null,
@@ -4127,34 +4126,16 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 25,
+      "expected_student_count": null,
       "notes": null
     },
     {
-      "course_code": "CPEPE3Y4S1",
+      "course_code": "Track B3",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "CPE4A",
+      "section_id": "CPE4",
       "department_id": "CPE",
-      "professor_employee_id": "48234785",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "NSCS101",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE1A",
-      "department_id": "ECE",
-      "professor_employee_id": "56548",
+      "professor_employee_id": null,
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4163,50 +4144,14 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "GESC111",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE1A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "GESC112",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE1A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
+      "expected_student_count": null,
       "notes": null
     },
     {
       "course_code": "GEMT100",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE1A",
+      "section_id": "ECE1",
       "department_id": "ECE",
       "professor_employee_id": "72352100",
       "is_professor_locked": false,
@@ -4224,7 +4169,7 @@
       "course_code": "GEMT101",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE1A",
+      "section_id": "ECE1",
       "department_id": "ECE",
       "professor_employee_id": "48234785",
       "is_professor_locked": false,
@@ -4239,10 +4184,64 @@
       "notes": null
     },
     {
+      "course_code": "GESC111",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE1",
+      "department_id": "ECE",
+      "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "GESC112",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE1",
+      "department_id": "ECE",
+      "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 30,
+      "notes": null
+    },
+    {
+      "course_code": "NSCS101",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE1",
+      "department_id": "ECE",
+      "professor_employee_id": "56548",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
       "course_code": "QECC101",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE1A",
+      "section_id": "ECE1",
       "department_id": "ECE",
       "professor_employee_id": "72352100",
       "is_professor_locked": true,
@@ -4257,48 +4256,12 @@
       "notes": null
     },
     {
-      "course_code": "GESC112",
+      "course_code": "GEMT103",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE1A1",
+      "section_id": "ECE2",
       "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECC101",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE1A1",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP111",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE2A",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
+      "professor_employee_id": "48234785",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4311,13 +4274,13 @@
       "notes": null
     },
     {
-      "course_code": "QECP112",
+      "course_code": "QECA010",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE2A",
+      "section_id": "ECE2",
       "department_id": "ECE",
-      "professor_employee_id": "172491352",
-      "is_professor_locked": false,
+      "professor_employee_id": "73728366",
+      "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
       "locked_lecture_timeslot": null,
@@ -4332,7 +4295,7 @@
       "course_code": "QECA311",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE2A",
+      "section_id": "ECE2",
       "department_id": "ECE",
       "professor_employee_id": "172491352",
       "is_professor_locked": false,
@@ -4350,7 +4313,7 @@
       "course_code": "QECA312",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE2A",
+      "section_id": "ECE2",
       "department_id": "ECE",
       "professor_employee_id": "172491352",
       "is_professor_locked": false,
@@ -4365,12 +4328,12 @@
       "notes": null
     },
     {
-      "course_code": "GEMT103",
+      "course_code": "QECP111",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE2A",
+      "section_id": "ECE2",
       "department_id": "ECE",
-      "professor_employee_id": "48234785",
+      "professor_employee_id": "172491352",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4383,31 +4346,13 @@
       "notes": null
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "QECP112",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE2A",
+      "section_id": "ECE2",
       "department_id": "ECE",
-      "professor_employee_id": "73728366",
+      "professor_employee_id": "172491352",
       "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "QECA010",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE2A",
-      "department_id": "ECE",
-      "professor_employee_id": "73728366",
-      "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
       "locked_lecture_timeslot": null,
@@ -4419,10 +4364,28 @@
       "notes": null
     },
     {
+      "course_code": "QECE001",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE3",
+      "department_id": "ECE",
+      "professor_employee_id": "134218236",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 23,
+      "notes": null
+    },
+    {
       "course_code": "QECP131",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE3A",
+      "section_id": "ECE3",
       "department_id": "ECE",
       "professor_employee_id": "172491352",
       "is_professor_locked": false,
@@ -4440,63 +4403,9 @@
       "course_code": "QECP132",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE3A",
+      "section_id": "ECE3",
       "department_id": "ECE",
       "professor_employee_id": "172491352",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 23,
-      "notes": null
-    },
-    {
-      "course_code": "QECP310",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE3A",
-      "department_id": "ECE",
-      "professor_employee_id": "143786524",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 23,
-      "notes": null
-    },
-    {
-      "course_code": "QECP411",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE3A",
-      "department_id": "ECE",
-      "professor_employee_id": "14876830",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 45,
-      "notes": null
-    },
-    {
-      "course_code": "QECP412",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE3A",
-      "department_id": "ECE",
-      "professor_employee_id": "14876830",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4512,7 +4421,7 @@
       "course_code": "QECP221",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE3A",
+      "section_id": "ECE3",
       "department_id": "ECE",
       "professor_employee_id": "169149000",
       "is_professor_locked": false,
@@ -4530,7 +4439,7 @@
       "course_code": "QECP222",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE3A",
+      "section_id": "ECE3",
       "department_id": "ECE",
       "professor_employee_id": "169149000",
       "is_professor_locked": false,
@@ -4545,30 +4454,12 @@
       "notes": null
     },
     {
-      "course_code": "QECE001",
+      "course_code": "QECP310",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE3A",
+      "section_id": "ECE3",
       "department_id": "ECE",
-      "professor_employee_id": "134218236",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 23,
-      "notes": null
-    },
-    {
-      "course_code": "QECC040",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
+      "professor_employee_id": "143786524",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4581,12 +4472,84 @@
       "notes": null
     },
     {
-      "course_code": "QECC220",
+      "course_code": "QECP411",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE4A",
+      "section_id": "ECE3",
+      "department_id": "ECE",
+      "professor_employee_id": "14876830",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 45,
+      "notes": null
+    },
+    {
+      "course_code": "QECP412",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE3",
+      "department_id": "ECE",
+      "professor_employee_id": "14876830",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 23,
+      "notes": null
+    },
+    {
+      "course_code": "GEAL103",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE4",
       "department_id": "ECE",
       "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 45,
+      "notes": null
+    },
+    {
+      "course_code": "QECC040",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE4",
+      "department_id": "ECE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "QECE003",
+      "academic_year": 2025,
+      "semester": 1,
+      "section_id": "ECE4",
+      "department_id": "ECE",
+      "professor_employee_id": "169149000",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4602,7 +4565,7 @@
       "course_code": "QECP441",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE4A",
+      "section_id": "ECE4",
       "department_id": "ECE",
       "professor_employee_id": "14876830",
       "is_professor_locked": false,
@@ -4620,7 +4583,7 @@
       "course_code": "QECP442",
       "academic_year": 2025,
       "semester": 1,
-      "section_id": "ECE4A",
+      "section_id": "ECE4",
       "department_id": "ECE",
       "professor_employee_id": "14876830",
       "is_professor_locked": false,
@@ -4635,192 +4598,12 @@
       "notes": null
     },
     {
-      "course_code": "QECP431",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "134218236",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "QECP432",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "143786524",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "GEAL103",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 45,
-      "notes": null
-    },
-    {
-      "course_code": "QECE003",
-      "academic_year": 2025,
-      "semester": 1,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "169149000",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 23,
-      "notes": null
-    },
-    {
-      "course_code": "QECC010",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "A",
-      "department_id": "CPE",
-      "professor_employee_id": null,
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": null,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP330",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE277480180",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 35,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP020",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE277480180",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 35,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP511",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "A",
-      "department_id": "CPE",
-      "professor_employee_id": null,
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": null,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP512",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "A",
-      "department_id": "CPE",
-      "professor_employee_id": null,
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": null,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP640",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "A",
-      "department_id": "CPE",
-      "professor_employee_id": null,
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": null,
-      "notes": null
-    },
-    {
-      "course_code": "MTHS101",
+      "course_code": "GEMT102",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE1A",
       "department_id": "CPE",
-      "professor_employee_id": "56548",
+      "professor_employee_id": "48234785",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4869,12 +4652,12 @@
       "notes": null
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "MTHS101",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE1A",
       "department_id": "CPE",
-      "professor_employee_id": "48234785",
+      "professor_employee_id": "56548",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4923,12 +4706,12 @@
       "notes": null
     },
     {
-      "course_code": "GESC212",
+      "course_code": "GEAL101",
       "academic_year": 2025,
       "semester": 2,
-      "section_id": "CPE1A1",
+      "section_id": "CPE2A",
       "department_id": "CPE",
-      "professor_employee_id": "48234785",
+      "professor_employee_id": "73728366",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -4937,25 +4720,7 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP310",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "CPE1A1",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE172294728",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
+      "expected_student_count": 60,
       "notes": null
     },
     {
@@ -4995,12 +4760,30 @@
       "notes": null
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QCPP020",
       "academic_year": 2025,
       "semester": 2,
-      "section_id": "CPE3A",
+      "section_id": "CPE2A",
       "department_id": "CPE",
-      "professor_employee_id": "134218236",
+      "professor_employee_id": "CPE277480180",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 35,
+      "notes": null
+    },
+    {
+      "course_code": "QCPP340",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE2A",
+      "department_id": "CPE",
+      "professor_employee_id": null,
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5009,7 +4792,43 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 45,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "QCPP350",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE2A",
+      "department_id": "CPE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "Track A2",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE3A",
+      "department_id": "CPE",
+      "professor_employee_id": "48234785",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 30,
       "notes": null
     },
     {
@@ -5031,48 +4850,48 @@
       "notes": null
     },
     {
+      "course_code": "QCPP451",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE3A",
+      "department_id": "CPE",
+      "professor_employee_id": "CPE172294728",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 30,
+      "notes": null
+    },
+    {
+      "course_code": "QCPP230",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE3A",
+      "department_id": "CPE",
+      "professor_employee_id": "CPE1056507503",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 25,
+      "notes": null
+    },
+    {
       "course_code": "QCPP440",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE3A",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "OCPP430",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "CPE3A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE277480180",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "OCPP451",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "CPE3A",
-      "department_id": "CPE",
-      "professor_employee_id": "CPE172294728",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5103,10 +4922,64 @@
       "notes": null
     },
     {
-      "course_code": "CPEPE2Y3S2",
+      "course_code": "QCPP511",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE3A",
+      "department_id": "CPE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "QCPP512",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE3A",
+      "department_id": "CPE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "Track B2",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE3A",
+      "department_id": "CPE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "Track A4",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE4A",
       "department_id": "CPE",
       "professor_employee_id": "48234785",
       "is_professor_locked": true,
@@ -5117,25 +4990,7 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "GEAL103",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "CPE4A",
-      "department_id": "CPE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 45,
+      "expected_student_count": 25,
       "notes": null
     },
     {
@@ -5145,6 +5000,24 @@
       "section_id": "CPE4A",
       "department_id": "CPE",
       "professor_employee_id": "CPE277480180",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 25,
+      "notes": null
+    },
+    {
+      "course_code": "QCPP650",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "CPE4A",
+      "department_id": "CPE",
+      "professor_employee_id": "CPE1056507503",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5175,48 +5048,12 @@
       "notes": null
     },
     {
-      "course_code": "OCPP650",
+      "course_code": "Track B4",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE4A",
       "department_id": "CPE",
-      "professor_employee_id": "CPE1056507503",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "CPEPE4Y4S2",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "CPE4A",
-      "department_id": "CPE",
-      "professor_employee_id": "48234785",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "MTHS101",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE1A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
+      "professor_employee_id": null,
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5225,16 +5062,16 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 60,
+      "expected_student_count": null,
       "notes": null
     },
     {
-      "course_code": "QECA020",
+      "course_code": "GEMT102",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
       "department_id": "ECE",
-      "professor_employee_id": "72352100",
+      "professor_employee_id": "48234785",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5283,12 +5120,48 @@
       "notes": null
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "MTHS101",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
       "department_id": "ECE",
-      "professor_employee_id": "48234785",
+      "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "QECA020",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE1A",
+      "department_id": "ECE",
+      "professor_employee_id": "72352100",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "QECA030",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE1A",
+      "department_id": "ECE",
+      "professor_employee_id": "72352100",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5325,96 +5198,6 @@
       "section_id": "ECE1A",
       "department_id": "ECE",
       "professor_employee_id": "14876830",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECA030",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE1A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "GESC212",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE1A1",
-      "department_id": "ECE",
-      "professor_employee_id": "48234785",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECA222",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE1A1",
-      "department_id": "ECE",
-      "professor_employee_id": "14876830",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP121",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 60,
-      "notes": null
-    },
-    {
-      "course_code": "QECP122",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5481,6 +5264,60 @@
       "notes": null
     },
     {
+      "course_code": "QECP020",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE2A",
+      "department_id": "ECE",
+      "professor_employee_id": "73728366",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 30,
+      "notes": null
+    },
+    {
+      "course_code": "QECP121",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE2A",
+      "department_id": "ECE",
+      "professor_employee_id": "172491352",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 60,
+      "notes": null
+    },
+    {
+      "course_code": "QECP122",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE2A",
+      "department_id": "ECE",
+      "professor_employee_id": "172491352",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 30,
+      "notes": null
+    },
+    {
       "course_code": "QECP211",
       "academic_year": 2025,
       "semester": 2,
@@ -5517,120 +5354,12 @@
       "notes": null
     },
     {
-      "course_code": "QECP020",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A",
-      "department_id": "ECE",
-      "professor_employee_id": "73728366",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP122",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A1",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECA322",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A1",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP010",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A1",
-      "department_id": "ECE",
-      "professor_employee_id": "134218236",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP212",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A1",
-      "department_id": "ECE",
-      "professor_employee_id": "73728366",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP020",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE2A1",
-      "department_id": "ECE",
-      "professor_employee_id": "73728366",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 30,
-      "notes": null
-    },
-    {
-      "course_code": "QECP511",
+      "course_code": "GEAL102",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
       "department_id": "ECE",
-      "professor_employee_id": "169149000",
+      "professor_employee_id": "72352100",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5643,7 +5372,25 @@
       "notes": null
     },
     {
-      "course_code": "QECP512",
+      "course_code": "QECC210",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE3A",
+      "department_id": "ECE",
+      "professor_employee_id": "134218236",
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 45,
+      "notes": null
+    },
+    {
+      "course_code": "QECE002",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
@@ -5697,7 +5444,25 @@
       "notes": null
     },
     {
-      "course_code": "GEAL104",
+      "course_code": "QECP431",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "ECE3A",
+      "department_id": "ECE",
+      "professor_employee_id": "134218236",
+      "is_professor_locked": true,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": 25,
+      "notes": null
+    },
+    {
+      "course_code": "QECP432",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
@@ -5711,16 +5476,16 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 30,
+      "expected_student_count": 25,
       "notes": null
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QECP511",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
       "department_id": "ECE",
-      "professor_employee_id": "134218236",
+      "professor_employee_id": "169149000",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5733,25 +5498,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL102",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE3A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 45,
-      "notes": null
-    },
-    {
-      "course_code": "QECE002",
+      "course_code": "QECP512",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
@@ -5769,12 +5516,12 @@
       "notes": null
     },
     {
-      "course_code": "QECP512",
+      "course_code": "GEAL103",
       "academic_year": 2025,
       "semester": 2,
-      "section_id": "ECE3A1",
+      "section_id": "ECE4A",
       "department_id": "ECE",
-      "professor_employee_id": "169149000",
+      "professor_employee_id": "72352100",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -5783,43 +5530,7 @@
       "lecture_pattern": null,
       "lab_pattern": null,
       "curriculum_note": null,
-      "expected_student_count": 22,
-      "notes": null
-    },
-    {
-      "course_code": "QECP422",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE3A1",
-      "department_id": "ECE",
-      "professor_employee_id": "143786524",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 22,
-      "notes": null
-    },
-    {
-      "course_code": "QECE002",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE3A1",
-      "department_id": "ECE",
-      "professor_employee_id": "169149000",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 22,
+      "expected_student_count": 45,
       "notes": null
     },
     {
@@ -5841,24 +5552,6 @@
       "notes": null
     },
     {
-      "course_code": "QECC230",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 23,
-      "notes": null
-    },
-    {
       "course_code": "QECE004",
       "academic_year": 2025,
       "semester": 2,
@@ -5874,60 +5567,6 @@
       "lab_pattern": null,
       "curriculum_note": null,
       "expected_student_count": 23,
-      "notes": null
-    },
-    {
-      "course_code": "QECE005",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE4A",
-      "department_id": "ECE",
-      "professor_employee_id": "172491352",
-      "is_professor_locked": true,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 25,
-      "notes": null
-    },
-    {
-      "course_code": "QECC230",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE4A1",
-      "department_id": "ECE",
-      "professor_employee_id": "72352100",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 22,
-      "notes": null
-    },
-    {
-      "course_code": "QECE004",
-      "academic_year": 2025,
-      "semester": 2,
-      "section_id": "ECE4A1",
-      "department_id": "ECE",
-      "professor_employee_id": "169149000",
-      "is_professor_locked": false,
-      "locked_lecture_room_code": null,
-      "locked_lab_room_code": null,
-      "locked_lecture_timeslot": null,
-      "locked_lab_timeslot": null,
-      "lecture_pattern": null,
-      "lab_pattern": null,
-      "curriculum_note": null,
-      "expected_student_count": 22,
       "notes": null
     }
   ],
@@ -5959,10 +5598,10 @@
     {
       "rule_code": "HC10",
       "rule_name": "Professor Mastery",
-      "constraint_type": "hard",
+      "constraint_type": "soft",
       "enabled": true,
-      "penalty_points": 30,
-      "description": "Professors must only teach courses included in their mastery."
+      "penalty_points": 0,
+      "description": "Cross-department teaching is allowed; department mismatch is treated as a preference/warning."
     },
     {
       "rule_code": "HC11",

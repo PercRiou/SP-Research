@@ -322,6 +322,63 @@ export default function Courses() {
     return 'A'
   }
 
+  const ensureOfferingForCourseInSemester = async (courseId: number, departmentId: string, semester: 1 | 2) => {
+    const academicYear = offeringsAcademicYear ?? new Date().getFullYear()
+    if (!Number.isFinite(academicYear)) return
+    if (!departmentId) return
+
+    const list = normalizeList(rawOfferings)
+    const offeringsForCourseAy = list.filter(
+      (o) => Number(o?.course_id) === Number(courseId) && Number(o?.academic_year) === Number(academicYear)
+    )
+
+    const offeringsInTargetSem = offeringsForCourseAy.filter((o) => Number(o?.semester) === semester)
+
+    // If an offering already exists in the target semester, keep it there and
+    // (best-effort) align its department with the selected department.
+    if (offeringsInTargetSem.length > 0) {
+      const candidate = [...offeringsInTargetSem]
+        .filter((o) => Number.isFinite(Number(o?.offering_id)))
+        .sort((a, b) => Number(a?.offering_id) - Number(b?.offering_id))[0]
+
+      if (candidate && String(candidate?.department_id ?? '') !== String(departmentId)) {
+        await offeringAPI.update(Number(candidate.offering_id), { department_id: String(departmentId) } as any)
+      }
+      return
+    }
+
+    const usedSections = offeringsForCourseAy
+      .filter((o) => Number(o?.semester) === semester)
+      .map((o) => String(o?.section_id ?? ''))
+    const nextSectionId = pickAvailableSectionId(usedSections)
+
+    const movable = [...offeringsForCourseAy]
+      .filter((o) => Number.isFinite(Number(o?.offering_id)))
+      .sort((a, b) => Number(a?.offering_id) - Number(b?.offering_id))[0]
+
+    if (movable?.offering_id) {
+      await offeringAPI.update(Number(movable.offering_id), {
+        semester,
+        section_id: nextSectionId,
+        department_id: String(departmentId),
+      } as any)
+      return
+    }
+
+    await offeringAPI.create({
+      course_id: Number(courseId),
+      department_id: String(departmentId),
+      academic_year: Number(academicYear),
+      semester,
+      section_id: nextSectionId,
+      professor_id: null,
+      is_professor_locked: false,
+      expected_student_count: null,
+      curriculum_note: null,
+      notes: null,
+    } as any)
+  }
+
   const handleDelete = async (id: number) => {
     try {
       setIsLoading(true)
@@ -388,6 +445,11 @@ export default function Courses() {
             }
           }
 
+          const semester = Number(r.semester)
+          if (nextDeptId && (semester === 1 || semester === 2)) {
+            await ensureOfferingForCourseInSemester(courseId, nextDeptId, semester as 1 | 2)
+          }
+
           return res
         })
       )
@@ -431,46 +493,9 @@ export default function Courses() {
           }
         }
 
-        // If user changed semester, ensure the course has an offering in that semester
-        // for the inferred latest academic year so it appears in the correct semester section.
-        const academicYear = offeringsAcademicYear ?? new Date().getFullYear()
         const semester = Number(values.semester)
-        if (nextDeptId && Number.isFinite(academicYear) && (semester === 1 || semester === 2)) {
-          const list = normalizeList(rawOfferings)
-          const courseOfferings = list.filter(
-            (o) =>
-              Number(o?.course_id) === Number(editingId) &&
-              Number(o?.academic_year) === Number(academicYear) &&
-              String(o?.department_id ?? '') === String(nextDeptId)
-          )
-
-          const hasTargetSem = courseOfferings.some((o) => Number(o?.semester) === semester)
-          if (!hasTargetSem) {
-            const candidate = courseOfferings[0]
-            if (candidate?.offering_id) {
-              const existingTarget = courseOfferings
-                .filter((o) => Number(o?.semester) === semester)
-                .map((o) => String(o?.section_id ?? ''))
-              const nextSectionId = pickAvailableSectionId(existingTarget)
-              await offeringAPI.update(Number(candidate.offering_id), {
-                semester,
-                section_id: nextSectionId,
-              } as any)
-            } else {
-              await offeringAPI.create({
-                course_id: Number(editingId),
-                department_id: String(nextDeptId),
-                academic_year: Number(academicYear),
-                semester,
-                section_id: 'A',
-                professor_id: null,
-                is_professor_locked: false,
-                expected_student_count: null,
-                curriculum_note: null,
-                notes: null,
-              } as any)
-            }
-          }
+        if (nextDeptId && (semester === 1 || semester === 2)) {
+          await ensureOfferingForCourseInSemester(editingId, nextDeptId, semester as 1 | 2)
         }
       } else {
         const created = await courseAPI.create({
@@ -480,23 +505,9 @@ export default function Courses() {
         } as any)
         setCourses([...courses, created])
 
-        // If user selected a semester, immediately create an offering for that term
-        // so the course appears under the correct semester section.
-        const academicYear = offeringsAcademicYear ?? new Date().getFullYear()
         const semester = Number(values.semester)
-        if (nextDeptId && Number.isFinite(academicYear) && (semester === 1 || semester === 2)) {
-          await offeringAPI.create({
-            course_id: Number(created.id),
-            department_id: String(nextDeptId),
-            academic_year: academicYear,
-            semester,
-            section_id: 'A',
-            professor_id: null,
-            is_professor_locked: false,
-            expected_student_count: null,
-            curriculum_note: null,
-            notes: null,
-          } as any)
+        if (nextDeptId && (semester === 1 || semester === 2)) {
+          await ensureOfferingForCourseInSemester(Number(created.id), nextDeptId, semester as 1 | 2)
         }
       }
       setShowModal(false)

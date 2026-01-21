@@ -201,12 +201,20 @@ export default function CourseOfferings() {
           const profRaw = r.professor_id
           const professorId = profRaw === '' || profRaw == null ? null : Number(profRaw)
 
+          const deptRaw = r.department_id
+          const departmentId = deptRaw === '' || deptRaw == null ? null : String(deptRaw)
+
+          if (!departmentId) {
+            throw new Error('Department is required')
+          }
+
           if (isLocked && !professorId) {
             throw new Error('Professor is required when “Professor Locked” is enabled')
           }
 
           const payload: any = {
             course_id: Number(r.course_id),
+            department_id: departmentId,
             professor_id: professorId,
             is_professor_locked: isLocked,
             academic_year: Number(r.academic_year),

@@ -340,9 +340,18 @@ def create_course_offering(
     ).first()
     
     if existing:
+        conflict_schedules = (
+            db.query(models.GeneratedSchedule)
+            .filter(models.GeneratedSchedule.offering_id == int(existing.offering_id))
+            .count()
+        )
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Course offering already exists"
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Course offering already exists for that course/year/semester/section. "
+                f"Conflicts with offering_id={int(existing.offering_id)} (has {int(conflict_schedules)} schedule entry/entries). "
+                "If this is a duplicate section label, delete/merge the conflicting offering first."
+            ),
         )
     
     payload = offering.dict()
@@ -481,9 +490,18 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
             .first()
         )
         if duplicate:
+            conflict_schedules = (
+                db.query(models.GeneratedSchedule)
+                .filter(models.GeneratedSchedule.offering_id == int(duplicate.offering_id))
+                .count()
+            )
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Course offering already exists for that course/year/semester/section.",
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cannot save: another offering already uses that course/year/semester/section. "
+                    f"Conflicts with offering_id={int(duplicate.offering_id)} (has {int(conflict_schedules)} schedule entry/entries). "
+                    "Delete/merge the conflicting offering, or choose a different section_id."
+                ),
             )
 
     for field, value in update_data.items():
