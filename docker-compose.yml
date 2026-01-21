@@ -35,6 +35,10 @@ services:
       AUTO_SEED_PURGE_ALL: ${AUTO_SEED_PURGE_ALL:-0}
       AUTO_SEED_ACADEMIC_YEAR: ${AUTO_SEED_ACADEMIC_YEAR:-2025}
       AUTO_SEED_SECTION_ID: ${AUTO_SEED_SECTION_ID:-A}
+      # Enforce "no 3 consecutive classes" as a hard ASP constraint.
+      ASP_HC7_HARD: ${ASP_HC7_HARD:-1}
+      # Ensure there is no "soft" fallback penalty path.
+      ASP_HC7_SOFT_PENALTY: ${ASP_HC7_SOFT_PENALTY:-0}
     ports:
       - "8000:8000"
     volumes:
