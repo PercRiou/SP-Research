@@ -50,6 +50,7 @@ If someone already has a DB volume and wants to reset to the snapshot, run:
 To disable or override:
 
 - Disable auto-seed: set `AUTO_SEED_ON_STARTUP=0`
+- Force re-seed (purges even if DB has data): set `AUTO_SEED_FORCE=1`
 - Override snapshot path: set `AUTO_SEED_SNAPSHOT_PATH=seed_data/final_seed_snapshot.json`
 
 ### Windows: One-script setup (recommended for new users)
