@@ -478,6 +478,28 @@ export const courseAPI = {
       ...(data.description ? { description: data.description } : {}),
     }
   },
+  cloneForDepartment: async (courseId: number, department_id: string) => {
+    const { data } = await axiosInstance.post(`/courses/${courseId}/clone-for-department`, {
+      department_id,
+      clone_policies: true,
+      move_offerings: true,
+    })
+    return {
+      id: data.course_id,
+      course_code: data.course_code,
+      course_name: data.course_name,
+      year_level: data.year_level,
+      is_lab: data.is_lab,
+      lecture_hours: data.lecture_hours,
+      lab_hours: data.lab_hours,
+      expected_student_count: 0,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+      ...(data.units !== undefined ? { units: data.units } : {}),
+      ...(data.pay_units !== undefined ? { pay_units: data.pay_units } : {}),
+      ...(data.description ? { description: data.description } : {}),
+    }
+  },
   delete: async (id: number) => {
     await axiosInstance.delete(`/courses/${id}`)
   },

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "exported_at": "2026-01-22T00:31:15Z",
+    "exported_at": "2026-01-22T09:22:17Z",
     "include_solver_outputs": false,
     "db": {
       "host": "db",
@@ -50,6 +50,14 @@
     },
     {
       "day_of_week": "Monday",
+      "start_time": "07:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
       "start_time": "08:00:00",
       "end_time": "11:00:00",
       "duration_hours": 3.0,
@@ -77,6 +85,14 @@
       "start_time": "09:00:00",
       "end_time": "11:00:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -205,6 +221,14 @@
       "start_time": "16:30:00",
       "end_time": "18:30:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "16:30:00",
+      "end_time": "19:30:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -282,6 +306,14 @@
     },
     {
       "day_of_week": "Tuesday",
+      "start_time": "07:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
       "start_time": "08:00:00",
       "end_time": "11:00:00",
       "duration_hours": 3.0,
@@ -309,6 +341,14 @@
       "start_time": "09:00:00",
       "end_time": "11:00:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -437,6 +477,14 @@
       "start_time": "16:30:00",
       "end_time": "18:30:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "16:30:00",
+      "end_time": "19:30:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -514,6 +562,14 @@
     },
     {
       "day_of_week": "Wednesday",
+      "start_time": "07:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
       "start_time": "08:00:00",
       "end_time": "11:00:00",
       "duration_hours": 3.0,
@@ -541,6 +597,14 @@
       "start_time": "09:00:00",
       "end_time": "11:00:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -669,6 +733,14 @@
       "start_time": "16:30:00",
       "end_time": "18:30:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "16:30:00",
+      "end_time": "19:30:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -746,6 +818,14 @@
     },
     {
       "day_of_week": "Thursday",
+      "start_time": "07:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
       "start_time": "08:00:00",
       "end_time": "11:00:00",
       "duration_hours": 3.0,
@@ -773,6 +853,14 @@
       "start_time": "09:00:00",
       "end_time": "11:00:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -901,6 +989,14 @@
       "start_time": "16:30:00",
       "end_time": "18:30:00",
       "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "16:30:00",
+      "end_time": "19:30:00",
+      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -1010,6 +1106,14 @@
     },
     {
       "day_of_week": "Friday",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
       "start_time": "10:30:00",
       "end_time": "11:30:00",
       "duration_hours": 1.0,
@@ -1058,6 +1162,14 @@
     },
     {
       "day_of_week": "Friday",
+      "start_time": "12:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
       "start_time": "13:30:00",
       "end_time": "14:30:00",
       "duration_hours": 1.0,
@@ -1101,7 +1213,7 @@
       "start_time": "15:00:00",
       "end_time": "16:30:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1109,7 +1221,7 @@
       "start_time": "15:00:00",
       "end_time": "17:00:00",
       "duration_hours": 2.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1117,7 +1229,7 @@
       "start_time": "16:30:00",
       "end_time": "17:30:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1125,15 +1237,7 @@
       "start_time": "16:30:00",
       "end_time": "18:00:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Friday",
-      "start_time": "16:30:00",
-      "end_time": "18:30:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1141,7 +1245,7 @@
       "start_time": "18:00:00",
       "end_time": "19:00:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1149,15 +1253,7 @@
       "start_time": "18:00:00",
       "end_time": "19:30:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Friday",
-      "start_time": "18:00:00",
-      "end_time": "20:00:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1173,7 +1269,7 @@
       "start_time": "19:30:00",
       "end_time": "20:30:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1181,7 +1277,7 @@
       "start_time": "19:30:00",
       "end_time": "21:00:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1242,6 +1338,14 @@
     },
     {
       "day_of_week": "Saturday",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
       "start_time": "10:30:00",
       "end_time": "11:30:00",
       "duration_hours": 1.0,
@@ -1290,6 +1394,14 @@
     },
     {
       "day_of_week": "Saturday",
+      "start_time": "12:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
       "start_time": "13:30:00",
       "end_time": "14:30:00",
       "duration_hours": 1.0,
@@ -1325,7 +1437,7 @@
       "start_time": "15:00:00",
       "end_time": "16:00:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1333,7 +1445,7 @@
       "start_time": "15:00:00",
       "end_time": "16:30:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1341,7 +1453,7 @@
       "start_time": "15:00:00",
       "end_time": "17:00:00",
       "duration_hours": 2.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1349,7 +1461,7 @@
       "start_time": "16:30:00",
       "end_time": "17:30:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1357,7 +1469,7 @@
       "start_time": "16:30:00",
       "end_time": "18:00:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1365,7 +1477,7 @@
       "start_time": "16:30:00",
       "end_time": "18:30:00",
       "duration_hours": 2.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1373,7 +1485,7 @@
       "start_time": "18:00:00",
       "end_time": "19:00:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1381,15 +1493,7 @@
       "start_time": "18:00:00",
       "end_time": "19:30:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "18:00:00",
-      "end_time": "20:00:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1405,7 +1509,7 @@
       "start_time": "19:30:00",
       "end_time": "20:30:00",
       "duration_hours": 1.0,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     },
     {
@@ -1413,7 +1517,7 @@
       "start_time": "19:30:00",
       "end_time": "21:00:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
+      "is_blocked": true,
       "notes": null
     }
   ],
@@ -2063,7 +2167,7 @@
   ],
   "courses": [
     {
-      "course_code": "GEAL101",
+      "course_code": "GEAL101-CPE",
       "course_name": "Engineering Data Analysis",
       "year_level": 2,
       "is_lab": false,
@@ -2071,10 +2175,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEAL101"
     },
     {
-      "course_code": "GEAL102",
+      "course_code": "GEAL101-ECE",
+      "course_name": "Engineering Data Analysis",
+      "year_level": 2,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEAL101"
+    },
+    {
+      "course_code": "GEAL102-CPE",
       "course_name": "Engineering Economics",
       "year_level": 3,
       "is_lab": false,
@@ -2082,10 +2199,35 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEAL102"
     },
     {
-      "course_code": "GEAL103",
+      "course_code": "GEAL102-ECE",
+      "course_name": "Engineering Economics",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEAL102"
+    },
+    {
+      "course_code": "GEAL103-CPE",
+      "course_name": "Engineering Management",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 2,
+      "pay_units": 2,
+      "lecture_hours": 2,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEAL103"
+    },
+    {
+      "course_code": "GEAL103-ECE",
       "course_name": "Engineering Management",
       "year_level": 4,
       "is_lab": false,
@@ -2093,7 +2235,8 @@
       "pay_units": 2,
       "lecture_hours": 2,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEAL103"
     },
     {
       "course_code": "GECC020",
@@ -2107,7 +2250,7 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "GEMT100",
+      "course_code": "GEMT100-CPE",
       "course_name": "Basic Engineering Mathematics",
       "year_level": 1,
       "is_lab": false,
@@ -2115,10 +2258,23 @@
       "pay_units": 5,
       "lecture_hours": 5,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT100"
     },
     {
-      "course_code": "GEMT101",
+      "course_code": "GEMT100-ECE",
+      "course_name": "Basic Engineering Mathematics",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 5,
+      "pay_units": 5,
+      "lecture_hours": 5,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT100"
+    },
+    {
+      "course_code": "GEMT101-CPE",
       "course_name": "Engineering Calculus 1: Differential Calculus",
       "year_level": 1,
       "is_lab": false,
@@ -2126,10 +2282,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT101"
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "GEMT101-ECE",
+      "course_name": "Engineering Calculus 1: Differential Calculus",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT101"
+    },
+    {
+      "course_code": "GEMT102-CPE",
       "course_name": "Engineering Calculus 2: Integral Calculus",
       "year_level": 1,
       "is_lab": false,
@@ -2137,10 +2306,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT102"
     },
     {
-      "course_code": "GEMT103",
+      "course_code": "GEMT102-ECE",
+      "course_name": "Engineering Calculus 2: Integral Calculus",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT102"
+    },
+    {
+      "course_code": "GEMT103-CPE",
       "course_name": "Differential Equations",
       "year_level": 2,
       "is_lab": false,
@@ -2148,10 +2330,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT103"
     },
     {
-      "course_code": "GESC111",
+      "course_code": "GEMT103-ECE",
+      "course_name": "Differential Equations",
+      "year_level": 2,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GEMT103"
+    },
+    {
+      "course_code": "GESC111-CPE",
       "course_name": "Chemistry for Engineers Lecture",
       "year_level": 1,
       "is_lab": false,
@@ -2159,10 +2354,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC111"
     },
     {
-      "course_code": "GESC112",
+      "course_code": "GESC111-ECE",
+      "course_name": "Chemistry for Engineers Lecture",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC111"
+    },
+    {
+      "course_code": "GESC112-CPE",
       "course_name": "Chemistry for Engineers Laboratory",
       "year_level": 1,
       "is_lab": true,
@@ -2170,10 +2378,23 @@
       "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC112"
     },
     {
-      "course_code": "GESC211",
+      "course_code": "GESC112-ECE",
+      "course_name": "Chemistry for Engineers Laboratory",
+      "year_level": 1,
+      "is_lab": true,
+      "units": 1,
+      "pay_units": 3,
+      "lecture_hours": 0,
+      "lab_hours": 3,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC112"
+    },
+    {
+      "course_code": "GESC211-CPE",
       "course_name": "Engineering Physics 1 Lecture",
       "year_level": 1,
       "is_lab": false,
@@ -2181,10 +2402,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC211"
     },
     {
-      "course_code": "GESC212",
+      "course_code": "GESC211-ECE",
+      "course_name": "Engineering Physics 1 Lecture",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC211"
+    },
+    {
+      "course_code": "GESC212-CPE",
       "course_name": "Engineering Physics 1 Laboratory",
       "year_level": 1,
       "is_lab": true,
@@ -2192,10 +2426,23 @@
       "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC212"
     },
     {
-      "course_code": "MTHS101",
+      "course_code": "GESC212-ECE",
+      "course_name": "Engineering Physics 1 Laboratory",
+      "year_level": 1,
+      "is_lab": true,
+      "units": 1,
+      "pay_units": 3,
+      "lecture_hours": 0,
+      "lab_hours": 3,
+      "description": "Imported from curriculum CSV",
+      "original_code": "GESC212"
+    },
+    {
+      "course_code": "MTHS101-CPE",
       "course_name": "Mathematics for Modern world",
       "year_level": 1,
       "is_lab": false,
@@ -2203,10 +2450,23 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "MTHS101"
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "MTHS101-ECE",
+      "course_name": "Mathematics for Modern world",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "MTHS101"
+    },
+    {
+      "course_code": "NSCS101-CPE",
       "course_name": "Science, Technology & Society",
       "year_level": 1,
       "is_lab": false,
@@ -2214,7 +2474,20 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "NSCS101"
+    },
+    {
+      "course_code": "NSCS101-ECE",
+      "course_name": "Science, Technology & Society",
+      "year_level": 1,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "NSCS101"
     },
     {
       "course_code": "QCCP220",
@@ -2333,8 +2606,8 @@
       "is_lab": true,
       "units": 2,
       "pay_units": 6,
-      "lecture_hours": 0,
-      "lab_hours": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2344,8 +2617,8 @@
       "is_lab": true,
       "units": 2,
       "pay_units": 6,
-      "lecture_hours": 0,
-      "lab_hours": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2519,9 +2792,9 @@
       "year_level": 4,
       "is_lab": false,
       "units": 1,
-      "pay_units": 1,
+      "pay_units": 3,
       "lecture_hours": 0,
-      "lab_hours": 0,
+      "lab_hours": 3,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2542,8 +2815,8 @@
       "is_lab": true,
       "units": 2,
       "pay_units": 6,
-      "lecture_hours": 0,
-      "lab_hours": 6,
+      "lecture_hours": 3,
+      "lab_hours": 3,
       "description": "Imported from curriculum CSV"
     },
     {
@@ -2558,7 +2831,7 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "QECA030",
+      "course_code": "QECA030-ECE",
       "course_name": "Environmental Sciences & Engineering",
       "year_level": 1,
       "is_lab": false,
@@ -2566,10 +2839,11 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "QECA030"
     },
     {
-      "course_code": "QECA030",
+      "course_code": "QECA030-CPE",
       "course_name": "Environmental Science and Engineering",
       "year_level": 2,
       "is_lab": false,
@@ -2577,7 +2851,8 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": null
+      "description": null,
+      "original_code": "QECA030"
     },
     {
       "course_code": "QECA221",
@@ -2679,7 +2954,7 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "QECC101",
+      "course_code": "QECC101-CPE",
       "course_name": "CAD 1: Fundamentals of CAD",
       "year_level": 2,
       "is_lab": true,
@@ -2687,10 +2962,11 @@
       "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
-      "description": null
+      "description": null,
+      "original_code": "QECC101"
     },
     {
-      "course_code": "QECC101",
+      "course_code": "QECC101-ECE",
       "course_name": "CAD 1: Fundamentals of CAD",
       "year_level": 1,
       "is_lab": true,
@@ -2698,10 +2974,11 @@
       "pay_units": 3,
       "lecture_hours": 0,
       "lab_hours": 3,
-      "description": null
+      "description": null,
+      "original_code": "QECC101"
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QECC210-CPE",
       "course_name": "Methods of Research for Engineers",
       "year_level": 3,
       "is_lab": false,
@@ -2709,7 +2986,20 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "QECC210"
+    },
+    {
+      "course_code": "QECC210-ECE",
+      "course_name": "Methods of Research for Engineers",
+      "year_level": 3,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "QECC210"
     },
     {
       "course_code": "QECE001",
@@ -3009,7 +3299,7 @@
       "description": "Imported from curriculum CSV"
     },
     {
-      "course_code": "QEMT103",
+      "course_code": "QEMT103-CPE",
       "course_name": "Differential Equations for ECE/CPE",
       "year_level": 2,
       "is_lab": false,
@@ -3017,7 +3307,20 @@
       "pay_units": 3,
       "lecture_hours": 3,
       "lab_hours": 0,
-      "description": "Imported from curriculum CSV"
+      "description": "Imported from curriculum CSV",
+      "original_code": "QEMT103"
+    },
+    {
+      "course_code": "QEMT103-ECE",
+      "course_name": "Differential Equations for ECE/CPE",
+      "year_level": 2,
+      "is_lab": false,
+      "units": 3,
+      "pay_units": 3,
+      "lecture_hours": 3,
+      "lab_hours": 0,
+      "description": "Imported from curriculum CSV",
+      "original_code": "QEMT103"
     },
     {
       "course_code": "Track A",
@@ -3130,33 +3433,28 @@
       "is_primary": true
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "GEAL101-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "GEAL101-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL102",
+      "course_code": "GEAL102-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL102",
+      "course_code": "GEAL102-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GEAL103",
+      "course_code": "GEAL103-CPE",
       "department_id": "CPE",
-      "is_primary": true
-    },
-    {
-      "course_code": "GEAL103",
-      "department_id": "ECE",
       "is_primary": true
     },
     {
@@ -3165,102 +3463,102 @@
       "is_primary": true
     },
     {
-      "course_code": "GEMT100",
+      "course_code": "GEMT100-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT100",
+      "course_code": "GEMT100-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT101",
+      "course_code": "GEMT101-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT101",
+      "course_code": "GEMT101-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "GEMT102-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "GEMT102-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT103",
+      "course_code": "GEMT103-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GEMT103",
+      "course_code": "GEMT103-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GESC111",
+      "course_code": "GESC111-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GESC111",
+      "course_code": "GESC111-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GESC112",
+      "course_code": "GESC112-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GESC112",
+      "course_code": "GESC112-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GESC211",
+      "course_code": "GESC211-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GESC211",
+      "course_code": "GESC211-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "GESC212",
+      "course_code": "GESC212-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "GESC212",
+      "course_code": "GESC212-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "MTHS101",
+      "course_code": "MTHS101-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "MTHS101",
+      "course_code": "MTHS101-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "NSCS101-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "NSCS101-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
@@ -3410,7 +3708,7 @@
       "is_primary": true
     },
     {
-      "course_code": "QECA030",
+      "course_code": "QECA030-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
@@ -3460,12 +3758,12 @@
       "is_primary": true
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QECC210-CPE",
       "department_id": "CPE",
       "is_primary": false
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QECC210-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
@@ -3605,17 +3903,17 @@
       "is_primary": true
     },
     {
-      "course_code": "QEMT103",
+      "course_code": "QEMT103-CPE",
       "department_id": "CPE",
       "is_primary": false
     },
     {
-      "course_code": "QEMT103",
+      "course_code": "QEMT103-ECE",
       "department_id": "ECE",
       "is_primary": true
     },
     {
-      "course_code": "QECA030",
+      "course_code": "QECA030-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
@@ -3650,12 +3948,17 @@
       "is_primary": true
     },
     {
-      "course_code": "QECC101",
+      "course_code": "QECC101-CPE",
       "department_id": "CPE",
       "is_primary": true
     },
     {
-      "course_code": "QECC101",
+      "course_code": "QECC101-ECE",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "course_code": "GEAL103-ECE",
       "department_id": "ECE",
       "is_primary": true
     }
@@ -3664,7 +3967,7 @@
   "course_timeslots": [],
   "course_offerings": [
     {
-      "course_code": "GESC211",
+      "course_code": "GESC211-CPE",
       "academic_year": 2024,
       "semester": 2,
       "section_id": "CPE1A",
@@ -3682,7 +3985,7 @@
       "notes": null
     },
     {
-      "course_code": "GEMT100",
+      "course_code": "GEMT100-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE1",
@@ -3700,7 +4003,7 @@
       "notes": null
     },
     {
-      "course_code": "GEMT101",
+      "course_code": "GEMT101-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE1",
@@ -3718,7 +4021,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC111",
+      "course_code": "GESC111-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE1",
@@ -3736,7 +4039,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC112",
+      "course_code": "GESC112-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE1",
@@ -3754,7 +4057,7 @@
       "notes": null
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "NSCS101-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE1",
@@ -3790,7 +4093,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "GEAL101-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE2",
@@ -3862,7 +4165,7 @@
       "notes": null
     },
     {
-      "course_code": "QEMT103",
+      "course_code": "QEMT103-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE2",
@@ -3880,7 +4183,7 @@
       "notes": null
     },
     {
-      "course_code": "QECA030",
+      "course_code": "QECA030-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE2",
@@ -3898,7 +4201,7 @@
       "notes": null
     },
     {
-      "course_code": "QECC101",
+      "course_code": "QECC101-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE2",
@@ -4042,7 +4345,7 @@
       "notes": null
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QECC210-CPE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "CPE3",
@@ -4204,7 +4507,7 @@
       "notes": null
     },
     {
-      "course_code": "GEMT100",
+      "course_code": "GEMT100-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE1",
@@ -4222,7 +4525,7 @@
       "notes": null
     },
     {
-      "course_code": "GEMT101",
+      "course_code": "GEMT101-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE1",
@@ -4240,7 +4543,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC111",
+      "course_code": "GESC111-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE1",
@@ -4258,7 +4561,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC112",
+      "course_code": "GESC112-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE1",
@@ -4276,7 +4579,7 @@
       "notes": null
     },
     {
-      "course_code": "NSCS101",
+      "course_code": "NSCS101-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE1",
@@ -4294,7 +4597,7 @@
       "notes": null
     },
     {
-      "course_code": "QECC101",
+      "course_code": "QECC101-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE1",
@@ -4312,7 +4615,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "GEAL101-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE2",
@@ -4330,7 +4633,7 @@
       "notes": null
     },
     {
-      "course_code": "GEMT103",
+      "course_code": "GEMT103-ECE",
       "academic_year": 2025,
       "semester": 1,
       "section_id": "ECE2",
@@ -4672,7 +4975,25 @@
       "notes": null
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "GEAL103-ECE",
+      "academic_year": 2025,
+      "semester": 2,
+      "section_id": "A",
+      "department_id": "ECE",
+      "professor_employee_id": null,
+      "is_professor_locked": false,
+      "locked_lecture_room_code": null,
+      "locked_lab_room_code": null,
+      "locked_lecture_timeslot": null,
+      "locked_lab_timeslot": null,
+      "lecture_pattern": null,
+      "lab_pattern": null,
+      "curriculum_note": null,
+      "expected_student_count": null,
+      "notes": null
+    },
+    {
+      "course_code": "GEMT102-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE1A",
@@ -4690,7 +5011,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC211",
+      "course_code": "GESC211-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE1A",
@@ -4708,7 +5029,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC212",
+      "course_code": "GESC212-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE1A",
@@ -4726,7 +5047,7 @@
       "notes": null
     },
     {
-      "course_code": "MTHS101",
+      "course_code": "MTHS101-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE1A",
@@ -4780,7 +5101,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL101",
+      "course_code": "GEAL101-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE2A",
@@ -4906,7 +5227,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL102",
+      "course_code": "GEAL102-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE3A",
@@ -4924,7 +5245,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL103",
+      "course_code": "GEAL103-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "CPE3A",
@@ -5158,7 +5479,7 @@
       "notes": null
     },
     {
-      "course_code": "GEMT102",
+      "course_code": "GEMT102-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
@@ -5176,7 +5497,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC211",
+      "course_code": "GESC211-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
@@ -5194,7 +5515,7 @@
       "notes": null
     },
     {
-      "course_code": "GESC212",
+      "course_code": "GESC212-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
@@ -5212,7 +5533,7 @@
       "notes": null
     },
     {
-      "course_code": "MTHS101",
+      "course_code": "MTHS101-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
@@ -5248,7 +5569,7 @@
       "notes": null
     },
     {
-      "course_code": "QECA030",
+      "course_code": "QECA030-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE1A",
@@ -5446,7 +5767,7 @@
       "notes": null
     },
     {
-      "course_code": "GEAL102",
+      "course_code": "GEAL102-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
@@ -5464,7 +5785,7 @@
       "notes": null
     },
     {
-      "course_code": "QECC210",
+      "course_code": "QECC210-ECE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE3A",
@@ -5608,11 +5929,11 @@
       "notes": null
     },
     {
-      "course_code": "GEAL103",
+      "course_code": "GEAL103-CPE",
       "academic_year": 2025,
       "semester": 2,
       "section_id": "ECE4A",
-      "department_id": "ECE",
+      "department_id": "CPE",
       "professor_employee_id": "72352100",
       "is_professor_locked": false,
       "locked_lecture_room_code": null,

@@ -79,6 +79,12 @@ def _fmt_timeslot_name(ts: models.Timeslot | None) -> str:
     return f"{ts.day_of_week} {_fmt_time(ts.start_time)}-{_fmt_time(ts.end_time)}"
 
 
+def _fmt_schedule_time(sched: models.GeneratedSchedule | None) -> str:
+    if not sched:
+        return "(unknown time)"
+    return f"{sched.day_of_week} {_fmt_time(getattr(sched, 'start_time', None))}-{_fmt_time(getattr(sched, 'end_time', None))}"
+
+
 def _fmt_meeting_name(off: models.CourseOffering | None, meeting_type: str) -> str:
     if not off:
         return f"(unknown offering) [{meeting_type}]"
@@ -135,12 +141,8 @@ def _summarize_hard_violations_for_run(db: Session, solver_run_id: int) -> str:
         for sv, sched in examples:
             off = db.query(models.CourseOffering).filter(models.CourseOffering.offering_id == sched.offering_id).first()
             room = db.query(models.Room).filter(models.Room.room_id == sched.room_id).first()
-            ts = None
-            if sched.timeslot_id is not None:
-                ts = db.query(models.Timeslot).filter(models.Timeslot.timeslot_id == sched.timeslot_id).first()
-
             lines.append(
-                f"  • {_fmt_meeting_name(off, str(getattr(sched, 'meeting_type', '')))} @ {_fmt_room_name(room)} / {_fmt_timeslot_name(ts)}"
+                f"  • {_fmt_meeting_name(off, str(getattr(sched, 'meeting_type', '')))} @ {_fmt_room_name(room)} / {_fmt_schedule_time(sched)}"
             )
 
     return "\n".join(lines)

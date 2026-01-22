@@ -218,66 +218,206 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                 }
             )
 
-        courses = db.query(models.Course).order_by(models.Course.course_code.asc()).all()
-        for c in courses:
-            payload["courses"].append(
-                {
-                    "course_code": c.course_code,
-                    "course_name": c.course_name,
-                    "year_level": int(c.year_level) if c.year_level is not None else None,
-                    "is_lab": bool(c.is_lab),
-                    "units": int(c.units) if c.units is not None else None,
-                    "pay_units": int(c.pay_units) if c.pay_units is not None else None,
-                    "lecture_hours": int(c.lecture_hours) if c.lecture_hours is not None else None,
-                    "lab_hours": int(c.lab_hours) if c.lab_hours is not None else None,
-                    "description": c.description,
-                }
-            )
+        # ------------------------------------------------------------------
+        # Courses (+ department-aware course_code remapping)
+        #
+        # The live DB schema (2026-01) allows the same `course_code` to exist in
+        # multiple departments (or multiple course rows).
+        #
+        # However, the seed snapshot APPLY logic uses `course_code` as the unique
+        # key (no course_id in JSON). To keep the seed loadable and deterministic,
+        # we export a department-suffixed code when a base code is ambiguous.
+        # Example: QECC101-CPE, QECC101-ECE.
+        #
+        # This matches the earlier "split_shared_courses" approach, but done
+        # directly at export-time so the exported seed always works.
+        # ------------------------------------------------------------------
 
-        course_code_by_id = {c.course_id: c.course_code for c in courses}
+        courses = db.query(models.Course).order_by(models.Course.course_code.asc(), models.Course.course_id.asc()).all()
 
-        for cd in (
+        # course_id -> set(department_id)
+        course_depts = (
             db.query(models.CourseDepartment)
             .order_by(models.CourseDepartment.course_id.asc(), models.CourseDepartment.department_id.asc())
             .all()
-        ):
+        )
+        dept_ids_by_course_id: dict[int, set[str]] = {}
+        for cd in course_depts:
+            dept_ids_by_course_id.setdefault(int(cd.course_id), set()).add(str(cd.department_id))
+
+        # Fallback: infer dept_ids via offerings if CourseDepartment rows are missing.
+        offering_rows = (
+            db.query(models.CourseOffering.course_id, models.CourseOffering.department_id)
+            .order_by(models.CourseOffering.course_id.asc())
+            .all()
+        )
+        offering_depts_by_course_id: dict[int, set[str]] = {}
+        for course_id, dept_id in offering_rows:
+            if course_id is None or not dept_id:
+                continue
+            offering_depts_by_course_id.setdefault(int(course_id), set()).add(str(dept_id))
+
+        # Determine ambiguous base codes.
+        ids_by_code: dict[str, set[int]] = {}
+        for c in courses:
+            ids_by_code.setdefault(str(c.course_code), set()).add(int(c.course_id))
+
+        ambiguous_codes: set[str] = set()
+        for code, ids in ids_by_code.items():
+            if len(ids) > 1:
+                ambiguous_codes.add(code)
+                continue
+            # Even a single course row can map to multiple departments.
+            only_id = next(iter(ids))
+            dept_ids = dept_ids_by_course_id.get(int(only_id)) or offering_depts_by_course_id.get(int(only_id)) or set()
+            if len(dept_ids) > 1:
+                ambiguous_codes.add(code)
+
+        # Remap: (course_id, department_id) -> exported course_code
+        code_remap: dict[tuple[int, str], str] = {}
+
+        exported_courses: list[dict[str, Any]] = []
+        for c in courses:
+            base_code = str(c.course_code)
+            course_id = int(c.course_id)
+
+            dept_ids = dept_ids_by_course_id.get(course_id) or offering_depts_by_course_id.get(course_id) or set()
+
+            if base_code in ambiguous_codes:
+                # Export one course entry per department.
+                if not dept_ids:
+                    # Last-resort: keep base code (may produce duplicates), but still export.
+                    exported_courses.append(
+                        {
+                            "course_code": base_code,
+                            "course_name": c.course_name,
+                            "year_level": int(c.year_level) if c.year_level is not None else None,
+                            "is_lab": bool(c.is_lab),
+                            "units": int(c.units) if c.units is not None else None,
+                            "pay_units": int(c.pay_units) if c.pay_units is not None else None,
+                            "lecture_hours": int(c.lecture_hours) if c.lecture_hours is not None else None,
+                            "lab_hours": int(c.lab_hours) if c.lab_hours is not None else None,
+                            "description": c.description,
+                            "original_code": base_code,
+                        }
+                    )
+                else:
+                    for dept_id in sorted(dept_ids):
+                        new_code = f"{base_code}-{dept_id}"
+                        code_remap[(course_id, str(dept_id))] = new_code
+                        exported_courses.append(
+                            {
+                                "course_code": new_code,
+                                "course_name": c.course_name,
+                                "year_level": int(c.year_level) if c.year_level is not None else None,
+                                "is_lab": bool(c.is_lab),
+                                "units": int(c.units) if c.units is not None else None,
+                                "pay_units": int(c.pay_units) if c.pay_units is not None else None,
+                                "lecture_hours": int(c.lecture_hours) if c.lecture_hours is not None else None,
+                                "lab_hours": int(c.lab_hours) if c.lab_hours is not None else None,
+                                "description": c.description,
+                                "original_code": base_code,
+                            }
+                        )
+            else:
+                exported_courses.append(
+                    {
+                        "course_code": base_code,
+                        "course_name": c.course_name,
+                        "year_level": int(c.year_level) if c.year_level is not None else None,
+                        "is_lab": bool(c.is_lab),
+                        "units": int(c.units) if c.units is not None else None,
+                        "pay_units": int(c.pay_units) if c.pay_units is not None else None,
+                        "lecture_hours": int(c.lecture_hours) if c.lecture_hours is not None else None,
+                        "lab_hours": int(c.lab_hours) if c.lab_hours is not None else None,
+                        "description": c.description,
+                    }
+                )
+                # Non-ambiguous: map all known dept_ids to the base code.
+                for dept_id in sorted(dept_ids):
+                    code_remap[(course_id, str(dept_id))] = base_code
+
+        payload["courses"] = exported_courses
+
+        def _course_code_for(course_id: int, dept_id: str | None) -> str | None:
+            try:
+                cid = int(course_id)
+            except Exception:
+                return None
+            dept = str(dept_id) if dept_id else ""
+            if dept:
+                if (cid, dept) in code_remap:
+                    return code_remap[(cid, dept)]
+            # Fallback: prefer a non-department mapping if it exists.
+            try:
+                base = next((cc for (c_id, _d), cc in code_remap.items() if int(c_id) == cid), None)
+                if base:
+                    return base
+            except Exception:
+                pass
+            # Last resort: use the raw course_code.
+            try:
+                return str(next(c.course_code for c in courses if int(c.course_id) == cid))
+            except Exception:
+                return None
+
+        for cd in course_depts:
             payload["course_departments"].append(
                 {
-                    "course_code": course_code_by_id.get(cd.course_id),
+                    "course_code": _course_code_for(int(cd.course_id), str(cd.department_id)),
                     "department_id": cd.department_id,
                     "is_primary": bool(cd.is_primary),
                 }
             )
+
+        # Build a convenient course_id -> list of exported codes (used to duplicate constraints).
+        exported_codes_by_course_id: dict[int, list[str]] = {}
+        for (cid, _dept), code in code_remap.items():
+            exported_codes_by_course_id.setdefault(int(cid), []).append(str(code))
 
         for cr in (
             db.query(models.CourseRoom)
             .order_by(models.CourseRoom.course_id.asc(), models.CourseRoom.room_id.asc(), models.CourseRoom.meeting_type.asc())
             .all()
         ):
-            payload["course_rooms"].append(
-                {
-                    "course_code": course_code_by_id.get(cr.course_id),
-                    "room_code": room_by_id.get(cr.room_id),
-                    "meeting_type": cr.meeting_type,
-                    "is_preferred": bool(cr.is_preferred),
-                    "priority": int(cr.priority) if cr.priority is not None else 0,
-                    "notes": cr.notes,
-                }
-            )
+            # If a course was exported as multiple department-suffixed codes, duplicate
+            # room preferences/constraints for each exported code.
+            codes = exported_codes_by_course_id.get(int(cr.course_id)) or []
+            if not codes:
+                base = _course_code_for(int(cr.course_id), None)
+                if base:
+                    codes = [base]
+            for code in sorted(set(codes)):
+                payload["course_rooms"].append(
+                    {
+                        "course_code": code,
+                        "room_code": room_by_id.get(cr.room_id),
+                        "meeting_type": cr.meeting_type,
+                        "is_preferred": bool(cr.is_preferred),
+                        "priority": int(cr.priority) if cr.priority is not None else 0,
+                        "notes": cr.notes,
+                    }
+                )
 
         for ct in (
             db.query(models.CourseTimeslot)
             .order_by(models.CourseTimeslot.course_id.asc(), models.CourseTimeslot.timeslot_id.asc(), models.CourseTimeslot.meeting_type.asc())
             .all()
         ):
-            payload["course_timeslots"].append(
-                {
-                    "course_code": course_code_by_id.get(ct.course_id),
-                    "timeslot": timeslot_key_by_id.get(ct.timeslot_id),
-                    "meeting_type": ct.meeting_type,
-                    "is_required": bool(ct.is_required),
-                }
-            )
+            codes = exported_codes_by_course_id.get(int(ct.course_id)) or []
+            if not codes:
+                base = _course_code_for(int(ct.course_id), None)
+                if base:
+                    codes = [base]
+            for code in sorted(set(codes)):
+                payload["course_timeslots"].append(
+                    {
+                        "course_code": code,
+                        "timeslot": timeslot_key_by_id.get(ct.timeslot_id),
+                        "meeting_type": ct.meeting_type,
+                        "is_required": bool(ct.is_required),
+                    }
+                )
 
         offerings = (
             db.query(models.CourseOffering)
@@ -292,7 +432,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
         for o in offerings:
             payload["course_offerings"].append(
                 {
-                    "course_code": course_code_by_id.get(o.course_id),
+                    "course_code": _course_code_for(int(o.course_id), str(o.department_id)),
                     "academic_year": int(o.academic_year),
                     "semester": int(o.semester),
                     "section_id": o.section_id,

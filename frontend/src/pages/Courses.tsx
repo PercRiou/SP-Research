@@ -45,11 +45,13 @@ export default function Courses() {
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingDeptId, setEditingDeptId] = useState<string>('')
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
 
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkDeptId, setBulkDeptId] = useState<string>('')
   const [bulkError, setBulkError] = useState('')
 
   // Collapsible state
@@ -202,14 +204,16 @@ export default function Courses() {
         if (!deptBuckets.has(unknownDeptKey)) deptBuckets.set(unknownDeptKey, new Map())
         const yearBuckets = deptBuckets.get(unknownDeptKey)!
         if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
-        yearBuckets.get(yearLevel)!.push(course)
+        yearBuckets.get(yearLevel)!.push({ ...course, department_id: undefined, department_label: undefined })
       } else {
         // Add course to each department it belongs to
         for (const deptId of deptIds) {
           if (!deptBuckets.has(deptId)) deptBuckets.set(deptId, new Map())
           const yearBuckets = deptBuckets.get(deptId)!
           if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
-          yearBuckets.get(yearLevel)!.push(course)
+          const dept = departmentsById[deptId]
+          const deptLabel = dept ? `${dept.department_code} - ${dept.department_name}` : String(deptId)
+          yearBuckets.get(yearLevel)!.push({ ...course, department_id: deptId, department_label: deptLabel })
         }
       }
     }
@@ -271,6 +275,7 @@ export default function Courses() {
 
   const handleAdd = () => {
     setEditingId(null)
+    setEditingDeptId('')
     setFormValues({
       course_code: '',
       course_name: '',
@@ -289,6 +294,8 @@ export default function Courses() {
 
   const handleEdit = (course: CourseRow) => {
     setEditingId(course.id)
+    const contextDeptId = String(course.department_id ?? (courseDeptMap[course.id] ?? [])[0] ?? '')
+    setEditingDeptId(contextDeptId)
     const units = (course as any).units ?? 3
     const semesterPref = (() => {
       const entry = courseSemestersById.get(Number(course.id))
@@ -300,7 +307,7 @@ export default function Courses() {
     setFormValues({
       course_code: course.course_code,
       course_name: course.course_name,
-      department_id: (courseDeptMap[course.id] ?? [])[0] ?? '',
+      department_id: contextDeptId,
       semester: semesterPref,
       year_level: course.year_level,
       is_lab: course.is_lab,
@@ -392,8 +399,9 @@ export default function Courses() {
     }
   }
 
-  const openBulkEdit = async (ids: Array<number | string>) => {
+  const openBulkEdit = async (ids: Array<number | string>, deptId?: string | null) => {
     setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
+    setBulkDeptId(String(deptId || ''))
     setBulkError('')
     setBulkShowModal(true)
   }
@@ -421,9 +429,17 @@ export default function Courses() {
 
       const updated = await Promise.all(
         updatedRows.map(async (r) => {
-          const courseId = Number(r.id)
+          const originalCourseId = Number(r.id)
+          let courseId = originalCourseId
           const nextDeptId = String(r.department_id || '')
-          const currentDeptId = String((courseDeptMap[courseId] ?? [])[0] || '')
+          const currentDeptId = String(bulkDeptId || (courseDeptMap[courseId] ?? [])[0] || '')
+
+          // If this course is cross-listed, split it so edits are department-specific.
+          const assignedDeptIds = courseDeptMap[courseId] ?? []
+          if (currentDeptId && assignedDeptIds.length > 1) {
+            const cloned = await courseAPI.cloneForDepartment(courseId, currentDeptId)
+            courseId = Number(cloned.id)
+          }
 
           const res = await courseAPI.update(courseId, {
             course_code: r.course_code,
@@ -453,8 +469,15 @@ export default function Courses() {
           return res
         })
       )
-      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
-      setCourses((prev) => prev.map((c) => updatedById.get(c.id) ?? c))
+      setCourses((prev) => {
+        const next = [...prev]
+        for (const u of updated) {
+          const idx = next.findIndex((c) => c.id === u.id)
+          if (idx >= 0) next[idx] = u
+          else next.push(u)
+        }
+        return next
+      })
       setBulkShowModal(false)
       void loadAll()
     } catch (err: any) {
@@ -480,22 +503,32 @@ export default function Courses() {
         lab_hours: parseInt(values.lab_hours),
       }
       if (editingId) {
-        const updated = await courseAPI.update(editingId, payload)
-        setCourses(courses.map((c) => (c.id === editingId ? updated : c)))
+        let targetCourseId = editingId
+        const currentDeptId = String(editingDeptId || (courseDeptMap[editingId] ?? [])[0] || '')
+        const assignedDeptIds = courseDeptMap[editingId] ?? []
+        if (currentDeptId && assignedDeptIds.length > 1) {
+          const cloned = await courseAPI.cloneForDepartment(targetCourseId, currentDeptId)
+          targetCourseId = Number(cloned.id)
+        }
 
-        const currentDeptId = String((courseDeptMap[editingId] ?? [])[0] || '')
+        const updated = await courseAPI.update(targetCourseId, payload)
+        setCourses((prev) => {
+          const idx = prev.findIndex((c) => c.id === updated.id)
+          if (idx >= 0) return prev.map((c) => (c.id === updated.id ? updated : c))
+          return [...prev, updated]
+        })
         if (nextDeptId !== currentDeptId) {
           if (currentDeptId) {
-            await courseAPI.unassignFromDepartment(editingId, currentDeptId)
+            await courseAPI.unassignFromDepartment(targetCourseId, currentDeptId)
           }
           if (nextDeptId) {
-            await courseAPI.assignToDepartment(editingId, nextDeptId, true)
+            await courseAPI.assignToDepartment(targetCourseId, nextDeptId, true)
           }
         }
 
         const semester = Number(values.semester)
         if (nextDeptId && (semester === 1 || semester === 2)) {
-          await ensureOfferingForCourseInSemester(editingId, nextDeptId, semester as 1 | 2)
+          await ensureOfferingForCourseInSemester(targetCourseId, nextDeptId, semester as 1 | 2)
         }
       } else {
         const created = await courseAPI.create({
@@ -511,6 +544,7 @@ export default function Courses() {
         }
       }
       setShowModal(false)
+      setEditingDeptId('')
       // Reload to get updated department mappings
       void loadAll()
     } catch (err: any) {
@@ -522,7 +556,11 @@ export default function Courses() {
   }
 
   const columns: Column<CourseRow>[] = [
-    { header: 'Code', key: 'course_code', width: '120px' },
+    { header: 'Code', key: 'course_code', width: '120px', render: (value) => {
+      // Strip department suffix (e.g., NSCS101-CPE -> NSCS101) for display
+      const code = String(value || '')
+      return code.replace(/-(CPE|ECE|CE|ARCHI|NATSCHI|MATH)$/i, '')
+    }},
     { header: 'Name', key: 'course_name' },
     { header: 'Units', key: 'units' as any, width: '80px', render: (value) => (value ?? '—') as any },
     { header: 'Pay Units', key: 'pay_units' as any, width: '90px', render: (_, row) => ((row as any)?.pay_units ?? (row as any)?.units ?? '—') as any },
@@ -573,9 +611,9 @@ export default function Courses() {
     const selected = courses.filter((c) => bulkIds.includes(c.id))
     return selected.map((c) => ({
       ...c,
-      department_id: (courseDeptMap[c.id] ?? [])[0] ?? '',
+      department_id: bulkDeptId || ((courseDeptMap[c.id] ?? [])[0] ?? ''),
     }))
-  }, [bulkIds, courses, courseDeptMap])
+  }, [bulkIds, courses, courseDeptMap, bulkDeptId])
 
   return (
     <div className="space-y-6">
@@ -672,7 +710,7 @@ export default function Courses() {
                                         columns={columns}
                                         onEdit={handleEdit}
                                         onDelete={(id) => handleDelete(Number(id))}
-                                        onBulkEdit={openBulkEdit}
+                                        onBulkEdit={(ids) => openBulkEdit(ids, deptGroup.department?.id ?? null)}
                                         onBulkDelete={handleBulkDelete}
                                         isLoading={isLoading}
                                       />

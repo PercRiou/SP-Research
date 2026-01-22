@@ -188,9 +188,29 @@ def run_asp_solver_from_db(
     # Set ASP_HC9_HARD=1 to enforce as a hard constraint.
     # Set ASP_HC9_SOFT_PENALTY to adjust the penalty (default 500).
     # ------------------------------------------------------------------
-    hc9_is_hard = os.getenv("ASP_HC9_HARD", "0").strip().lower() in {"1", "true", "yes"}
+    # Env vars can override DB-config.
+    _hc9_env = os.getenv("ASP_HC9_HARD", "").strip().lower()
+    if _hc9_env:
+        hc9_is_hard = _hc9_env in {"1", "true", "yes"}
+    else:
+        # Prefer DB-configured rule settings when present.
+        try:
+            hc9_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC9").first()
+        except Exception:
+            hc9_rule = None
+        hc9_is_hard = bool(_rule_is_hard(hc9_rule) is True)
+
     try:
-        hc9_soft_penalty = int(os.getenv("ASP_HC9_SOFT_PENALTY", "") or os.getenv("LP_HC9_SOFT_PENALTY", "500") or 500)
+        _hc9_env_pen = os.getenv("ASP_HC9_SOFT_PENALTY", "").strip()
+        if _hc9_env_pen:
+            hc9_soft_penalty = int(_hc9_env_pen)
+        else:
+            try:
+                hc9_rule = locals().get("hc9_rule")  # may already exist above
+            except Exception:
+                hc9_rule = None
+            db_pen = _rule_penalty(hc9_rule)
+            hc9_soft_penalty = int(db_pen) if isinstance(db_pen, int) and db_pen > 0 else int(os.getenv("LP_HC9_SOFT_PENALTY", "500") or 500)
     except Exception:
         hc9_soft_penalty = 500
 
@@ -913,6 +933,44 @@ def run_asp_solver_from_db(
                             continue
                 except Exception:
                     continue
+            elif base_m == "lab":
+                # Labs use the same consecutive-double representation as lecture blocks.
+                # IMPORTANT: The DB timeslot grid contains mixed durations (1.0/1.5/2.0/3.0...).
+                # If we don't enforce base-slot durations here, a 3-hour lab (needs_double) can
+                # incorrectly select a 3.0-hour slot + an adjacent 1.5-hour slot, yielding a
+                # 4.5-hour block (e.g., 13:30–18:00) even though lab_hours=3.
+                try:
+                    req_h = float(getattr(off.course, "lab_hours", 0) or 0)
+                except Exception:
+                    req_h = 0.0
+
+                if req_h > 0:
+                    try:
+                        ts_dur = float(ts_duration_by_id.get(int(ts_id), float(base_slot_hours)))
+                        needs_double_lab = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
+                        if needs_double_lab:
+                            if abs(ts_dur - float(base_slot_hours)) > 0.01:
+                                continue
+                            ok_next = False
+                            for t2 in adjacent_nexts.get(int(ts_id), []):
+                                if int(t2) not in allowed_ts_ids:
+                                    continue
+                                if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
+                                    continue
+                                try:
+                                    t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
+                                except Exception:
+                                    t2_dur = float(base_slot_hours)
+                                if abs(t2_dur - float(base_slot_hours)) <= 0.01:
+                                    ok_next = True
+                                    break
+                            if not ok_next:
+                                continue
+                        else:
+                            if abs(ts_dur - float(req_h)) > 0.01:
+                                continue
+                    except Exception:
+                        continue
             feasible_ts_ids.append(int(ts_id))
 
         if not candidate_rooms or not feasible_ts_ids:
@@ -998,6 +1056,8 @@ def run_asp_solver_from_db(
 
         feasible_ts_ids: list[int] = []
         needs_double_lecture = False
+        lab2_start_candidates: set[int] = set()
+        allowed_ts_set = {int(t) for t in allowed_ts_ids}
         for ts_id in allowed_ts_ids:
             if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
                 continue
@@ -1027,6 +1087,40 @@ def run_asp_solver_from_db(
                             continue
                 except Exception:
                     continue
+            elif base_m == "lab":
+                # Labs are either:
+                # - a single block whose duration matches lab_hours (fallback), OR
+                # - a 2-slot consecutive block of base-slot durations (typical 3h lab = 2x1.5h).
+                try:
+                    req_h = float(getattr(off.course, "lab_hours", 0) or 0)
+                except Exception:
+                    req_h = 0.0
+                needs_two = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
+                try:
+                    ts_dur = float(ts_duration_by_id.get(int(ts_id), float(base_slot_hours)))
+                except Exception:
+                    ts_dur = float(base_slot_hours)
+
+                # cand_time(O,lab,T) is only used when the model chooses a single-slot lab.
+                # Keep it strictly duration-matching so labs can't be assigned to 1.5h/2h slots.
+                if abs(ts_dur - float(req_h)) <= 0.01:
+                    feasible_ts_ids.append(int(ts_id))
+
+                # For double-slot labs, separately collect valid base-slot starts for cand_lab2_time.
+                if needs_two and abs(ts_dur - float(base_slot_hours)) <= 0.01:
+                    for t2 in adjacent_nexts.get(int(ts_id), []):
+                        if int(t2) not in allowed_ts_set:
+                            continue
+                        if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
+                            continue
+                        try:
+                            t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
+                        except Exception:
+                            t2_dur = float(base_slot_hours)
+                        if abs(t2_dur - float(base_slot_hours)) <= 0.01:
+                            lab2_start_candidates.add(int(ts_id))
+                            break
+                continue
             feasible_ts_ids.append(int(ts_id))
         feasible_ts_set = set(feasible_ts_ids)
         for ts_id in feasible_ts_ids:
@@ -1103,9 +1197,12 @@ def run_asp_solver_from_db(
                 lab_hours = 0.0
             needs_two = bool(lab_hours >= (2.0 * float(base_slot_hours) - 1e-6))
             if needs_two:
-                for t1 in feasible_ts_ids:
+                # Only allow true base-slot + base-slot consecutive blocks.
+                for t1 in sorted(lab2_start_candidates):
                     for t2 in adjacent_nexts.get(int(t1), []):
-                        if int(t2) not in feasible_ts_set:
+                        if int(t2) not in allowed_ts_set:
+                            continue
+                        if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                             continue
                         try:
                             t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
@@ -2146,8 +2243,25 @@ def run_asp_solver_from_db(
                 created.append(sched)
             continue
 
-        ts1_id, ts1 = entries_sorted[0]
-        ts2_id, ts2 = entries_sorted[-1]
+        # Prefer an actual consecutive pair (end == start). Avoid spanning gaps.
+        pair: tuple[tuple[int, models.Timeslot], tuple[int, models.Timeslot]] | None = None
+        for i in range(len(entries_sorted) - 1):
+            a_id, a_ts = entries_sorted[i]
+            for j in range(i + 1, len(entries_sorted)):
+                b_id, b_ts = entries_sorted[j]
+                if str(a_ts.day_of_week) != str(b_ts.day_of_week):
+                    continue
+                if a_ts.end_time == b_ts.start_time:
+                    pair = ((a_id, a_ts), (b_id, b_ts))
+                    break
+            if pair is not None:
+                break
+
+        if pair is None:
+            ts1_id, ts1 = entries_sorted[0]
+            ts2_id, ts2 = entries_sorted[1]
+        else:
+            (ts1_id, ts1), (ts2_id, ts2) = pair
         sched = models.GeneratedSchedule(
             offering_id=off_id,
             **snapshot,
@@ -2191,8 +2305,24 @@ def run_asp_solver_from_db(
                 created.append(sched)
             continue
 
-        ts1_id, ts1 = entries_sorted[0]
-        ts2_id, ts2 = entries_sorted[-1]
+        pair: tuple[tuple[int, models.Timeslot], tuple[int, models.Timeslot]] | None = None
+        for i in range(len(entries_sorted) - 1):
+            a_id, a_ts = entries_sorted[i]
+            for j in range(i + 1, len(entries_sorted)):
+                b_id, b_ts = entries_sorted[j]
+                if str(a_ts.day_of_week) != str(b_ts.day_of_week):
+                    continue
+                if a_ts.end_time == b_ts.start_time:
+                    pair = ((a_id, a_ts), (b_id, b_ts))
+                    break
+            if pair is not None:
+                break
+
+        if pair is None:
+            ts1_id, ts1 = entries_sorted[0]
+            ts2_id, ts2 = entries_sorted[1]
+        else:
+            (ts1_id, ts1), (ts2_id, ts2) = pair
         sched = models.GeneratedSchedule(
             offering_id=off_id,
             **snapshot,

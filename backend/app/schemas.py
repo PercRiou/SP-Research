@@ -289,6 +289,18 @@ class CourseUpdate(BaseModel):
     lab_hours: Optional[int] = Field(None, ge=0)
     description: Optional[str] = None
 
+
+class CourseCloneForDepartmentRequest(BaseModel):
+    """Create a department-specific copy of a (possibly shared) course.
+
+    This is used to prevent edits in one department from affecting other
+    departments when a single course row is cross-listed.
+    """
+
+    department_id: str
+    clone_policies: bool = True  # clones course_timeslots + course_rooms
+    move_offerings: bool = True  # moves offerings for this dept to the cloned course
+
 class CourseResponse(CourseBase):
     course_id: int
     created_at: datetime

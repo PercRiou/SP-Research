@@ -188,6 +188,134 @@ def update_course(course_id: int, course: schemas.CourseUpdate, db: Session = De
     
     return db_course
 
+
+@router.post(
+    "/{course_id}/clone-for-department",
+    response_model=schemas.CourseResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def clone_course_for_department(
+    course_id: int,
+    payload: schemas.CourseCloneForDepartmentRequest,
+    db: Session = Depends(get_db),
+):
+    """Clone a course into a department-specific copy.
+
+    If the course is assigned to multiple departments and a user needs to edit
+    it for just one department, we create a new `courses` row, move the
+    `course_departments` link for that department, and (optionally) move that
+    department's offerings. This prevents edits from affecting other
+    departments.
+    """
+
+    department_id = (payload.department_id or "").strip()
+    if not department_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="department_id is required",
+        )
+
+    course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found",
+        )
+
+    dept = db.query(models.Department).filter(models.Department.department_id == department_id).first()
+    if not dept:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Department with id {department_id} not found",
+        )
+
+    assignment = (
+        db.query(models.CourseDepartment)
+        .filter(
+            models.CourseDepartment.course_id == course_id,
+            models.CourseDepartment.department_id == department_id,
+        )
+        .first()
+    )
+    if not assignment:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course {course_id} is not assigned to department {department_id}",
+        )
+
+    dept_count = (
+        db.query(models.CourseDepartment.course_department_id)
+        .filter(models.CourseDepartment.course_id == course_id)
+        .count()
+    )
+    # If it's already department-specific, nothing to do.
+    if dept_count <= 1:
+        return course
+
+    # Clone the course row
+    db_course = models.Course(
+        course_code=course.course_code,
+        course_name=course.course_name,
+        year_level=course.year_level,
+        is_lab=course.is_lab,
+        units=course.units,
+        pay_units=course.pay_units,
+        lecture_hours=course.lecture_hours,
+        lab_hours=course.lab_hours,
+        description=course.description,
+    )
+    db.add(db_course)
+    db.flush()  # assign course_id
+
+    # Move the department assignment to the cloned course
+    assignment.course_id = db_course.course_id
+    db.add(assignment)
+
+    # Clone course policies so the new course starts identical but can diverge.
+    if payload.clone_policies:
+        for row in (
+            db.query(models.CourseTimeslot)
+            .filter(models.CourseTimeslot.course_id == course_id)
+            .all()
+        ):
+            db.add(
+                models.CourseTimeslot(
+                    course_id=db_course.course_id,
+                    timeslot_id=row.timeslot_id,
+                    meeting_type=row.meeting_type,
+                    is_required=row.is_required,
+                )
+            )
+
+        for row in (
+            db.query(models.CourseRoom)
+            .filter(models.CourseRoom.course_id == course_id)
+            .all()
+        ):
+            db.add(
+                models.CourseRoom(
+                    course_id=db_course.course_id,
+                    room_id=row.room_id,
+                    meeting_type=row.meeting_type,
+                    is_preferred=row.is_preferred,
+                    priority=row.priority,
+                    notes=row.notes,
+                )
+            )
+
+    # Move offerings for this department only.
+    if payload.move_offerings:
+        (
+            db.query(models.CourseOffering)
+            .filter(models.CourseOffering.course_id == course_id)
+            .filter(models.CourseOffering.department_id == department_id)
+            .update({models.CourseOffering.course_id: db_course.course_id}, synchronize_session=False)
+        )
+
+    db.commit()
+    db.refresh(db_course)
+    return db_course
+
 @router.delete("/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_course(course_id: int, db: Session = Depends(get_db)):
     """Delete a course (if not in use)"""
