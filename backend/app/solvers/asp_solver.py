@@ -42,6 +42,52 @@ def run_asp_solver_from_db(
     import shutil as _shutil
     import os
 
+    # Optimization priority for SC1–SC4.
+    # Higher priority values are minimized first (lexicographic optimization).
+    # This makes SC1–SC4 "nearly hard": clingo will avoid violating them unless
+    # required to keep the instance feasible.
+    try:
+        sc_primary_priority = int(os.getenv("ASP_SC_PRIMARY_PRIORITY", "50") or 50)
+    except Exception:
+        sc_primary_priority = 50
+
+    def _get_rule(code: str) -> models.ViolationRule | None:
+        try:
+            return db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == code).first()
+        except Exception:
+            return None
+
+    def _rule_cfg(code: str, *, default_enabled: bool, default_penalty: int) -> tuple[bool, bool, int]:
+        """Return (enabled, is_hard, penalty_points)."""
+        rule = _get_rule(code)
+        if rule is None:
+            return (bool(default_enabled), False, int(default_penalty))
+
+        try:
+            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                return (False, False, 0)
+        except Exception:
+            pass
+
+        try:
+            is_hard = str(getattr(rule, "constraint_type", "") or "").strip().lower() == "hard"
+        except Exception:
+            is_hard = False
+
+        try:
+            penalty = int(getattr(rule, "penalty_points", None) or 0)
+        except Exception:
+            penalty = 0
+
+        if (not is_hard) and penalty <= 0:
+            # Soft rule with no penalty does nothing.
+            return (False, False, 0)
+
+        if penalty <= 0:
+            penalty = int(default_penalty)
+
+        return (True, bool(is_hard), int(penalty))
+
     start = _time.time()
     diag_stats: str = ""
 
@@ -107,6 +153,31 @@ def run_asp_solver_from_db(
             sc4_penalty = 0
 
     apply_sc4 = bool(sc4_enabled and (sc4_is_hard or sc4_penalty > 0))
+
+    # ------------------------------------------------------------------
+    # SC1/SC2/SC3: Prefer to avoid these violations as much as possible.
+    # We treat them as the solver's primary soft constraints by assigning them
+    # a much higher optimization priority than other soft preferences.
+    # ------------------------------------------------------------------
+    sc1_enabled, sc1_is_hard, sc1_penalty = _rule_cfg("SC1", default_enabled=True, default_penalty=10)
+    sc2_enabled, sc2_is_hard, sc2_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
+    sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+
+    # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
+    # cannot be "optimized away" by changing times/rooms.
+    #
+    # Policy: treat SC2 as a *high-priority soft constraint* (never hard-fail).
+    # This keeps the run feasible while strongly discouraging overload when there is
+    # any flexibility elsewhere.
+    try:
+        sc2_cap_units = int(os.getenv("ASP_SC2_CAP", "27") or 27)
+    except Exception:
+        sc2_cap_units = 27
+    sc2_is_hard = False
+
+    apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
+    apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
+    apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
 
     # ------------------------------------------------------------------
     # HC7/HC8: No three consecutive classes for professors/sections.
@@ -518,6 +589,14 @@ def run_asp_solver_from_db(
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None}
 
+    professors_by_id: dict[int, models.Professor] = {}
+    if apply_sc2 and professor_ids:
+        try:
+            profs = db.query(models.Professor).filter(models.Professor.professor_id.in_(professor_ids)).all()
+            professors_by_id = {int(p.professor_id): p for p in profs}
+        except Exception:
+            professors_by_id = {}
+
     course_timeslots = db.query(models.CourseTimeslot).filter(models.CourseTimeslot.course_id.in_(course_ids)).all()
     course_ts_map: dict[tuple[int, str], list[models.CourseTimeslot]] = {}
     for row in course_timeslots:
@@ -554,6 +633,9 @@ def run_asp_solver_from_db(
     meeting_required_hours: dict[tuple[int, str], float] = {}
 
     base_slot_hours = _compute_base_slot_hours()
+
+    emitted_sc2_prof_caps: set[int] = set()
+    emitted_sc2_offs: set[int] = set()
 
     # Compute available durations from DB (for grid-aware splitting).
     available_durations: set[float] = set()
@@ -608,6 +690,33 @@ def run_asp_solver_from_db(
             return _fail_timeout("during preprocessing (facts)")
         if not off.course:
             continue
+
+        # SC2 (Teaching load cap): provide per-offering units and per-professor caps.
+        # This lets clingo avoid overloads where possible.
+        if apply_sc2 and off.professor_id is not None:
+            try:
+                pid = int(off.professor_id)
+            except Exception:
+                pid = None
+
+            if pid is not None:
+                try:
+                    pay_units = getattr(off.course, "pay_units", None)
+                    if pay_units is None:
+                        pay_units = getattr(off.course, "units", 0)
+                    units = int(pay_units or 0)
+                except Exception:
+                    units = 0
+
+                off_id_int = int(off.offering_id)
+                if off_id_int not in emitted_sc2_offs:
+                    facts.append(f"off_units({off_id_int},{int(units)}).")
+                    facts.append(f"teaches({int(pid)},{off_id_int},{int(units)}).")
+                    emitted_sc2_offs.add(off_id_int)
+
+                if int(pid) not in emitted_sc2_prof_caps:
+                    facts.append(f"prof_cap({int(pid)},{int(sc2_cap_units)}).")
+                    emitted_sc2_prof_caps.add(int(pid))
 
         prof_key = int(off.professor_id) if off.professor_id is not None else (1_000_000 + int(off.offering_id))
 
@@ -1494,12 +1603,55 @@ def run_asp_solver_from_db(
             ),
 
             # Soft constraints
-            ":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). [10@1,O,M,T]",
+
+            # SC1: Professor preferred timeslots
+            *(
+                [":- assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T)."]
+                if apply_sc1 and sc1_is_hard
+                else (
+                    [
+                        f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). "
+                        f"[{int(sc1_penalty)}@{int(sc_primary_priority)},O,M,T,P]"
+                    ]
+                    if apply_sc1 and (not sc1_is_hard) and int(sc1_penalty) > 0
+                    else []
+                )
+            ),
+
+            # CR2 / room preference stays as a lower-priority preference.
             ":~ choose_room(O,M,R), has_room_pref(O,M), not room_pref(O,M,R). [5@1,O,M,R]",
-            "cust_bad(R,T) :- room(R,_,_,1,CS,CE), ts(T,_,ST,ET,_), ST < CS.",
-            "cust_bad(R,T) :- room(R,_,_,1,CS,CE), ts(T,_,ST,ET,_), ET > CE.",
-            ":~ assign(_,_,T,R), cust_bad(R,T). [10@1,R,T]",
+
+            # SC3: Custodian availability (room has custodian work hours CS..CE).
+            # Penalize by *minutes* outside work hours, so early starts (e.g., 7:30 vs 8:00)
+            # are meaningfully discouraged.
+            *(
+                [
+                    ":- assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS.",
+                    ":- assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE.",
+                ]
+                if apply_sc3 and sc3_is_hard
+                else (
+                    [
+                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = (CS - ST) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = (ET - CE) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                    ]
+                    if apply_sc3 and (not sc3_is_hard) and int(sc3_penalty) > 0
+                    else []
+                )
+            ),
+
             ":~ choose_lect_single(O,M,_), pair_possible(O,M). [2@1,O,M]",
+
+            # SC2: Teaching load cap (sum of pay_units per professor)
+            *(
+                [
+                    "prof_total(P,Total) :- prof_cap(P,_), Total = #sum {U,O : teaches(P,O,U)}.",
+                    "sc2_over(P,Excess) :- prof_cap(P,Cap), prof_total(P,Total), Total > Cap, Excess = Total - Cap.",
+                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_primary_priority)},P,Excess]",
+                ]
+                if apply_sc2 and int(sc2_penalty) > 0
+                else []
+            ),
 
             # SC4: first-year late cutoff (>= cutoff time)
             # Hard: forbid late timeslots for first-year offerings.
@@ -1507,7 +1659,7 @@ def run_asp_solver_from_db(
             *(
                 [":- first_year(O), assign(O,_,T,_), late_ts(T)."]
                 if apply_sc4 and sc4_is_hard
-                else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@1,O,T]"]
+                else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
                       if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
                       else [])
             ),
