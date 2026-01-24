@@ -9,6 +9,8 @@ export type OfferingRow = {
   is_lab: boolean
   professor_id: number | null
   professor: string
+  eligible_professor_ids: number[]
+  eligible_professors: string
   is_professor_locked: boolean
   department_id?: string | null
   academic_year: number
@@ -72,6 +74,17 @@ export function useCourseOfferingsCatalog() {
         const courseLabel = course ? `${course.course_code} - ${course.course_name}` : `COURSE#${String(courseId || '?')}`
         const professorLabel = professor ? professor.professor_name : 'Unassigned'
 
+        const eligibleIdsRaw: unknown[] = Array.isArray(o.eligible_professor_ids) ? o.eligible_professor_ids : []
+        const eligibleIds: number[] = eligibleIdsRaw
+          .map((x: unknown) => Number(x))
+          .filter((x: number) => Number.isFinite(x))
+          .sort((a: number, b: number) => a - b)
+
+        const eligibleNames: string[] = eligibleIds
+          .map((pid: number) => professorsById[pid]?.professor_name)
+          .filter((n): n is string => Boolean(n))
+        const eligibleLabel = eligibleNames.length > 0 ? eligibleNames.join(', ') : '-'
+
         return {
           id,
           course_id: courseId,
@@ -79,6 +92,8 @@ export function useCourseOfferingsCatalog() {
           is_lab: Boolean(course?.is_lab),
           professor_id: professorId,
           professor: professorLabel,
+          eligible_professor_ids: eligibleIds,
+          eligible_professors: eligibleLabel,
           is_professor_locked: Boolean(o.is_professor_locked),
           department_id: o.department_id ?? null,
           academic_year: Number(o.academic_year),

@@ -71,6 +71,21 @@ export default function CourseOfferings() {
     )
   }, [professors])
 
+  const eligibleProfessorOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const list = [...(professors || [])]
+      .filter((p) => {
+        const name = (p.professor_name || '').trim()
+        if (!name) return false
+        const key = name.toLowerCase()
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+    list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
+    return list.map((p) => ({ value: p.id, label: p.professor_name }))
+  }, [professors])
+
   const allOfferings = useMemo(() => {
     return grouped.flatMap((deptGroup: any) => deptGroup.year_groups.flatMap((yearGroup: any) => yearGroup.offerings))
   }, [grouped])
@@ -86,6 +101,7 @@ export default function CourseOfferings() {
       expected_student_count: '',
       is_professor_locked: false,
       professor_id: '',
+      eligible_professor_ids: [],
       auto_split: true,
       curriculum_note: '',
       notes: '',
@@ -105,6 +121,7 @@ export default function CourseOfferings() {
       expected_student_count: row.expected_student_count ?? '',
       is_professor_locked: row.is_professor_locked,
       professor_id: row.professor_id ?? '',
+      eligible_professor_ids: row.eligible_professor_ids ?? [],
       curriculum_note: row.curriculum_note ?? '',
       notes: row.notes ?? '',
     })
@@ -201,6 +218,11 @@ export default function CourseOfferings() {
           const profRaw = r.professor_id
           const professorId = profRaw === '' || profRaw == null ? null : Number(profRaw)
 
+          const eligibleRaw = r.eligible_professor_ids
+          const eligibleIds = Array.isArray(eligibleRaw)
+            ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+            : []
+
           const deptRaw = r.department_id
           const departmentId = deptRaw === '' || deptRaw == null ? null : String(deptRaw)
 
@@ -212,10 +234,16 @@ export default function CourseOfferings() {
             throw new Error('Professor is required when “Professor Locked” is enabled')
           }
 
+          if (professorId != null) {
+            if (!eligibleIds.length) throw new Error('Eligible Professors is required when a Professor is assigned')
+            if (!eligibleIds.includes(professorId)) throw new Error('Assigned professor must be included in Eligible Professors')
+          }
+
           const payload: any = {
             course_id: Number(r.course_id),
             department_id: departmentId,
             professor_id: professorId,
+            eligible_professor_ids: eligibleIds,
             is_professor_locked: isLocked,
             academic_year: Number(r.academic_year),
             semester: Number(r.semester),
@@ -264,15 +292,32 @@ export default function CourseOfferings() {
       const profIdRaw = values.professor_id
       const professorId = profIdRaw === '' || profIdRaw == null ? null : Number(profIdRaw)
 
+      const eligibleRaw = values.eligible_professor_ids
+      const eligibleIds = Array.isArray(eligibleRaw)
+        ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+        : []
+
       if (isLocked && !professorId) {
         setFormError('Professor is required when “Professor Locked” is enabled')
         return
+      }
+
+      if (professorId != null) {
+        if (!eligibleIds.length) {
+          setFormError('Eligible Professors is required when a Professor is assigned')
+          return
+        }
+        if (!eligibleIds.includes(professorId)) {
+          setFormError('Assigned professor must be included in Eligible Professors')
+          return
+        }
       }
 
       const payload: any = {
         course_id: Number(values.course_id),
         department_id: values.department_id === '' || values.department_id == null ? null : String(values.department_id),
         professor_id: professorId,
+        eligible_professor_ids: eligibleIds,
         is_professor_locked: isLocked,
         academic_year: Number(values.academic_year),
         semester: Number(values.semester),
@@ -308,6 +353,43 @@ export default function CourseOfferings() {
     }
   }
 
+  const handleFormValueChange = (name: string, value: any) => {
+    setFormValues((prev) => {
+      const next = { ...prev, [name]: value }
+
+      // Keep invariants friendly: if an Assigned Professor is set, ensure they're included in Eligible Professors.
+      if (name === 'professor_id') {
+        const profIdRaw = value
+        const professorId = profIdRaw === '' || profIdRaw == null ? null : Number(profIdRaw)
+        if (professorId != null && Number.isFinite(professorId)) {
+          const eligibleRaw = next.eligible_professor_ids
+          const eligibleIds = Array.isArray(eligibleRaw)
+            ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+            : []
+          if (!eligibleIds.includes(professorId)) {
+            next.eligible_professor_ids = eligibleIds.concat([professorId])
+          }
+        }
+      }
+
+      if (name === 'eligible_professor_ids') {
+        const profIdRaw = next.professor_id
+        const professorId = profIdRaw === '' || profIdRaw == null ? null : Number(profIdRaw)
+        if (professorId != null && Number.isFinite(professorId)) {
+          const eligibleRaw = value
+          const eligibleIds = Array.isArray(eligibleRaw)
+            ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+            : []
+          if (!eligibleIds.includes(professorId)) {
+            next.eligible_professor_ids = eligibleIds.concat([professorId])
+          }
+        }
+      }
+
+      return next
+    })
+  }
+
   const columns: Column<OfferingRow>[] = [
     { header: 'Course', key: 'course' },
     {
@@ -326,6 +408,7 @@ export default function CourseOfferings() {
       render: (v) => (v != null ? String(v) : '-'),
     },
     { header: 'Professor', key: 'professor', width: '180px' },
+    { header: 'Eligible', key: 'eligible_professors', width: '220px' },
     {
       header: 'Locked',
       key: 'is_professor_locked',
@@ -352,7 +435,13 @@ export default function CourseOfferings() {
         { name: 'section_id', label: 'Section', type: 'text', required: true },
         { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
         { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
-        { name: 'professor_id', label: 'Professor', type: 'select', options: professorOptions },
+        { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
+        {
+          name: 'eligible_professor_ids',
+          label: 'Eligible Professors (Ctrl+Click for multiple)',
+          type: 'multiselect',
+          options: eligibleProfessorOptions,
+        },
         { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
         { name: 'notes', label: 'Notes', type: 'textarea' },
       ]
@@ -373,7 +462,13 @@ export default function CourseOfferings() {
         { name: 'section_id', label: 'Section', type: 'text', required: true },
         { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
         { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
-        { name: 'professor_id', label: 'Professor', type: 'select', options: professorOptions },
+        { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
+        {
+          name: 'eligible_professor_ids',
+          label: 'Eligible Professors (Ctrl+Click for multiple)',
+          type: 'multiselect',
+          options: eligibleProfessorOptions,
+        },
         { name: 'auto_split', label: 'Auto-split if oversized', type: 'checkbox' },
         { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
         { name: 'notes', label: 'Notes', type: 'textarea' },
@@ -396,7 +491,13 @@ export default function CourseOfferings() {
     { name: 'section_id', label: 'Section', type: 'text', required: true },
     { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
     { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
-    { name: 'professor_id', label: 'Professor', type: 'select', options: professorOptions },
+    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
+    {
+      name: 'eligible_professor_ids',
+      label: 'Eligible Professors (Ctrl+Click for multiple)',
+      type: 'multiselect',
+      options: eligibleProfessorOptions,
+    },
     { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
     { name: 'notes', label: 'Notes', type: 'textarea' },
   ]
@@ -521,7 +622,7 @@ export default function CourseOfferings() {
         onSubmit={handleSubmit}
         isLoading={isLoading || isMutating}
         error={formError}
-        onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+        onValueChange={handleFormValueChange}
       />
 
       <BulkEditModal

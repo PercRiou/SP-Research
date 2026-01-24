@@ -261,6 +261,35 @@ function FieldControl({
     )
   }
 
+  if (field.type === 'multiselect') {
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500">*</span>}
+        </label>
+        <select
+          name={field.name}
+          multiple
+          value={Array.isArray(value) ? value.map(String) : []}
+          onChange={(e) => {
+            const selected = Array.from(e.target.selectedOptions).map((o) => o.value)
+            onChange(selected)
+          }}
+          required={field.required}
+          disabled={disabled}
+          className={baseClasses}
+        >
+          {field.options?.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    )
+  }
+
   if (field.type === 'checkbox') {
     const inputId = `chk-${field.name}`
     return (

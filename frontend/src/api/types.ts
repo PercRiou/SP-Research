@@ -103,6 +103,7 @@ export interface CourseOffering {
   offering_id?: number
   course_id: number
   professor_id?: number | null
+  eligible_professor_ids?: number[] | null
   is_professor_locked?: boolean
   department_id?: string
   academic_year: number
@@ -227,6 +228,7 @@ export interface CreateCurriculumRequest {
 export interface CreateCourseOfferingRequest {
   course_id: number
   professor_id?: number | null
+  eligible_professor_ids?: number[] | null
   academic_year: number
   semester: number
   section_id: string
