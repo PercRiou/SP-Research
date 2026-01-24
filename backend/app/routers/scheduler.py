@@ -564,6 +564,9 @@ def trigger_solver_run(
     lp_random_seed: Optional[str] = Query(None),
     # Tiny objective tie-break coefficient (must be > 0 to enable tie-breaking).
     lp_tiebreak_eps: Optional[float] = Query(None, gt=0.0, le=0.01),
+    # LP-only: force relaxation mode (useful for diagnostics / "always produce something").
+    # Default False to keep strict behavior.
+    relax_hard_constraints: bool = Query(False),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ):
@@ -682,6 +685,7 @@ def trigger_solver_run(
         asp_freq: float | None,
         lp_seed: int | None,
         lp_eps: float | None,
+        lp_relax: bool,
     ) -> None:
         bg_db = None
         try:
@@ -727,6 +731,7 @@ def trigger_solver_run(
                         **os.environ.copy(),
                         **({"LP_RANDOM_SEED": str(int(lp_seed))} if lp_seed is not None else {}),
                         **({"LP_TIEBREAK_EPS": str(float(lp_eps))} if lp_eps is not None else {}),
+                        **({"LP_RELAX_HARD_CONSTRAINTS": "1"} if bool(lp_relax) else {}),
                     },
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -884,6 +889,7 @@ def trigger_solver_run(
             asp_freq_float,
             lp_seed_int,
             lp_eps_float,
+            bool(relax_hard_constraints),
         )
         db.refresh(solver_run)
         return solver_run

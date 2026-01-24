@@ -40,6 +40,10 @@ def run_lp_solver_from_db(
     relax_hard_constraints: bool = False,
     lp_random_seed: int | None = None,
     lp_tiebreak_eps: float | None = None,
+    enforce_lecture_pair_same_room_time: bool | None = None,
+    enforce_lecture_day_patterns: bool | None = None,
+    enforce_6unit_lect_lab_pairing: bool | None = None,
+    _attempt_history: list[str] | None = None,
 ) -> models.SolverRun:
     import sys
     import time as _time
@@ -82,6 +86,36 @@ def run_lp_solver_from_db(
 
     strict_mw_tth_pairing = (os.getenv("LP_STRICT_MW_TTH_PAIRING", "0") or "").strip().lower() in {"1", "true", "yes"}
 
+    # Extra coupling constraint for 2-meeting lectures:
+    # enforce same room + same time block across the paired lecture meetings.
+    # This is NOT part of the paper's hard constraints; it improves schedule consistency but
+    # can make some real datasets infeasible. We allow disabling via env var or auto-retry.
+    if enforce_lecture_pair_same_room_time is None:
+        enforce_lecture_pair_same_room_time = (os.getenv("LP_LECTURE_PAIR_SAME_ROOM_TIME", "1") or "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+        }
+
+    # Lecture day-pattern constraints (MW/TTh/FriSat style patterns).
+    # These are schedule-shaping guidelines rather than thesis hard constraints; some datasets
+    # become infeasible under strict patterns, so allow disabling via env var or auto-retry.
+    if enforce_lecture_day_patterns is None:
+        enforce_lecture_day_patterns = (os.getenv("LP_ENFORCE_LECTURE_DAY_PATTERNS", "1") or "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+        }
+
+    # 6-unit course policy: enforce pairing between the 3h lecture block and 3h lab block.
+    # This is a domain policy (not a paper hard constraint) and can make some datasets infeasible.
+    if enforce_6unit_lect_lab_pairing is None:
+        enforce_6unit_lect_lab_pairing = (os.getenv("LP_ENFORCE_6UNIT_LECT_LAB_PAIRING", "1") or "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+        }
+
     # 3-hour lecture policy:
     # - split (default): prefer 2×1.5h meetings (classic meeting pattern)
     # - block: prefer a single 3.0h meeting when the grid supports it
@@ -122,6 +156,27 @@ def run_lp_solver_from_db(
 
     # Additional objective terms for soft preferences not modeled as per-assignment penalties.
     lecture_pattern_terms: list = []
+
+    if _attempt_history is None:
+        _attempt_history = []
+
+    def _attempt_label() -> str:
+        try:
+            return (
+                f"relax={int(bool(relax_hard_constraints))}, auto_relax={int(bool(auto_relax_on_infeasible))}, "
+                f"pair={int(bool(enforce_lecture_pair_same_room_time))}, daypat={int(bool(enforce_lecture_day_patterns))}, "
+                f"pair6={int(bool(enforce_6unit_lect_lab_pairing))}, 3h={str(lp_3h_policy)}, "
+                f"seed={seed_val if seed_val is not None else 'none'}, eps={eps_val if eps_val is not None else 'none'}"
+            )
+        except Exception:
+            return "(attempt config unavailable)"
+
+    try:
+        cur = _attempt_label()
+        if not _attempt_history or _attempt_history[-1] != cur:
+            _attempt_history.append(cur)
+    except Exception:
+        pass
 
     # Stage tracing (to stderr so lp_worker can capture it)
     _stage_times: dict[str, float] = {}
@@ -656,8 +711,45 @@ def run_lp_solver_from_db(
         db.refresh(solver_run)
         return solver_run
 
-    adjacent_pairs = _build_adjacent_timeslot_pairs(timeslots)
-    triplets = _build_consecutive_triplets(timeslots)
+    # Consecutive constraints (HC7-HC9) are defined over a canonical "base-slot" grid.
+    # The DB timeslot set can include many overlapping/mixed-duration options; building
+    # adjacency/triplets over *all* timeslots creates spurious consecutive chains and can
+    # make otherwise-feasible instances infeasible.
+    #
+    # We therefore:
+    # 1) pick base-slot timeslots (duration == base_slot_hours)
+    # 2) build adjacency/triplets only on that base grid
+    # 3) count occupancy on those base slots by mapping each chosen timeslot to the set
+    #    of base slots it overlaps.
+    base_timeslots = [ts for ts in timeslots if _dur_matches(ts, float(base_slot_hours))]
+    adjacent_pairs = _build_adjacent_timeslot_pairs(base_timeslots)
+    triplets = _build_consecutive_triplets(base_timeslots)
+
+    def _times_overlap_local(a_start: dt_time, a_end: dt_time, b_start: dt_time, b_end: dt_time) -> bool:
+        return not (a_end <= b_start or b_end <= a_start)
+
+    # Map every timeslot_id (any duration) to the base-slot ids it overlaps (same day).
+    base_by_day: dict[str, list[models.Timeslot]] = {}
+    for bts in base_timeslots:
+        base_by_day.setdefault(str(bts.day_of_week), []).append(bts)
+    for day, day_ts in base_by_day.items():
+        base_by_day[day] = sorted(day_ts, key=lambda t: (t.start_time, t.end_time, int(t.timeslot_id)))
+
+    base_overlaps: dict[int, list[int]] = {}
+    for ts in timeslots:
+        day = str(ts.day_of_week)
+        lst = base_by_day.get(day) or []
+        if not lst:
+            continue
+        overl: list[int] = []
+        for bts in lst:
+            if _times_overlap_local(ts.start_time, ts.end_time, bts.start_time, bts.end_time):
+                overl.append(int(bts.timeslot_id))
+        # Fallback: if no base slot overlaps (should be rare), treat the slot as its own unit
+        # so we don't accidentally drop it from consecutive reasoning.
+        if not overl:
+            overl = [int(ts.timeslot_id)]
+        base_overlaps[int(ts.timeslot_id)] = overl
     adjacent_nexts_pre: dict[int, list[int]] = {}
     for a, b in adjacent_pairs:
         adjacent_nexts_pre.setdefault(int(a), []).append(int(b))
@@ -1307,6 +1399,12 @@ def run_lp_solver_from_db(
     y_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
     z_lab_by_section_ts: dict[tuple[str, int], list[lp.LpVariable]] = {}
 
+    # Occupancy on the canonical base-slot grid (used for consecutive constraints).
+    occ_by_prof_base: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    occ_by_section_base: dict[tuple[str, int], list[lp.LpVariable]] = {}
+    occ_lab_by_prof_base: dict[tuple[int, int], list[lp.LpVariable]] = {}
+    occ_lab_by_section_base: dict[tuple[str, int], list[lp.LpVariable]] = {}
+
     meeting_needs_consecutive_double: dict[tuple[int, str], bool] = {}
     for mk in meeting_keys:
         req_h = float(meeting_required_hours.get(mk, 0.0) or 0.0)
@@ -1369,6 +1467,17 @@ def run_lp_solver_from_db(
                 if section_id:
                     x_lab_by_section_ts.setdefault((section_id, int(timeslot_id)), []).append(var)
 
+            # Base-slot occupancy mapping
+            for btid in base_overlaps.get(int(timeslot_id), [int(timeslot_id)]):
+                if prof_id:
+                    occ_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                    if base_type == "lab":
+                        occ_lab_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                if section_id:
+                    occ_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+                    if base_type == "lab":
+                        occ_lab_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+
     _y_var_counter = 0
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk
@@ -1395,6 +1504,18 @@ def run_lp_solver_from_db(
                 y_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
                 y_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
                 y_by_section_ts_primary.setdefault((section_id, int(ts1_id)), []).append(var)
+
+            # Base-slot occupancy mapping (both slots)
+            for btid in base_overlaps.get(int(ts1_id), [int(ts1_id)]):
+                if prof_id:
+                    occ_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                if section_id:
+                    occ_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+            for btid in base_overlaps.get(int(ts2_id), [int(ts2_id)]):
+                if prof_id:
+                    occ_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                if section_id:
+                    occ_by_section_base.setdefault((section_id, int(btid)), []).append(var)
 
     _z_var_counter = 0
     for mk in meeting_keys:
@@ -1449,6 +1570,27 @@ def run_lp_solver_from_db(
                         z_lab_by_section_ts.setdefault((section_id, int(ts1_id)), []).append(var)
                         z_lab_by_section_ts.setdefault((section_id, int(ts2_id)), []).append(var)
 
+                # Base-slot occupancy mapping (both slots)
+                base_type = _base_mtype(mtype)
+                for btid in base_overlaps.get(int(ts1_id), [int(ts1_id)]):
+                    if prof_id:
+                        occ_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                        if base_type == "lab":
+                            occ_lab_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                    if section_id:
+                        occ_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+                        if base_type == "lab":
+                            occ_lab_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+                for btid in base_overlaps.get(int(ts2_id), [int(ts2_id)]):
+                    if prof_id:
+                        occ_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                        if base_type == "lab":
+                            occ_lab_by_prof_base.setdefault((prof_id, int(btid)), []).append(var)
+                    if section_id:
+                        occ_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+                        if base_type == "lab":
+                            occ_lab_by_section_base.setdefault((section_id, int(btid)), []).append(var)
+
     for mk in meeting_keys:
         vars_for_meeting = (meeting_x_vars.get(mk, []) or []) + (meeting_y_vars.get(mk, []) or []) + (meeting_z_vars.get(mk, []) or [])
         if not vars_for_meeting:
@@ -1470,243 +1612,253 @@ def run_lp_solver_from_db(
             return solver_run
         model += lp.lpSum(vars_for_meeting) == 1
 
-    # ------------------------------------------------------------------
-    # 4-unit course policy: 6 contact-hours/week as 2x 3-hour blocks
-    # Enforce day-pairing between the 3h lecture block and 3h lab block.
-    #
-    # Interpretation:
-    # - For pay_units==6 with lecture_hours==3 and lab_hours==3, we schedule:
-    #   - one 3-hour lecture block (consecutive double-slot)
-    #   - one 3-hour lab block (consecutive double-slot)
-    # - The two blocks must be on paired days (MW / TTh / FriSat) and share the same start time.
-    pair_other_day = {
-        "Monday": "Wednesday",
-        "Wednesday": "Monday",
-        "Tuesday": "Thursday",
-        "Thursday": "Tuesday",
-        "Friday": "Saturday",
-        "Saturday": "Friday",
-    }
-    if strict_mw_tth_pairing:
-        # Strict mode: disallow Fri/Sat pairing for paired-day policies.
+    if bool(enforce_6unit_lect_lab_pairing):
+        # ------------------------------------------------------------------
+        # 4-unit course policy: 6 contact-hours/week as 2x 3-hour blocks
+        # Enforce day-pairing between the 3h lecture block and 3h lab block.
+        #
+        # Interpretation:
+        # - For pay_units==6 with lecture_hours==3 and lab_hours==3, we schedule:
+        #   - one 3-hour lecture block (consecutive double-slot)
+        #   - one 3-hour lab block (consecutive double-slot)
+        # - The two blocks must be on paired days (MW / TTh / FriSat) and share the same start time.
         pair_other_day = {
             "Monday": "Wednesday",
             "Wednesday": "Monday",
             "Tuesday": "Thursday",
             "Thursday": "Tuesday",
+            "Friday": "Saturday",
+            "Saturday": "Friday",
         }
-    ts_info: dict[int, tuple[str, dt_time]] = {}
-    for ts in timeslots:
-        try:
-            ts_info[int(ts.timeslot_id)] = (str(ts.day_of_week), ts.start_time)
-        except Exception:
-            continue
-
-    _policy_counter = 0
-    for off in offerings:
-        _policy_counter += 1
-        if _tick_every("policy_constraints", _policy_counter, every=200):
-            return solver_run
-        course = off.course
-        if not course:
-            continue
-        try:
-            pay_units = int(getattr(course, "pay_units", 0) or 0)
-        except Exception:
-            pay_units = 0
-        if pay_units != 6:
-            continue
-        if int(getattr(course, "lecture_hours", 0) or 0) != 3 or int(getattr(course, "lab_hours", 0) or 0) != 3:
-            continue
-        mk_lect = (int(off.offering_id), "lecture")
-        mk_lab = (int(off.offering_id), "lab")
-
-        lect_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lecture"]
-        lab_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lab"]
-        if not lect_items or not lab_items:
-            continue
-
-        # lecture -> compatible lab
-        for (off_id, _mtype, _rid, lect_ts1, _lect_ts2), v_lect in lect_items:
-            info = ts_info.get(int(lect_ts1))
-            if not info:
-                model += v_lect == 0
+        if strict_mw_tth_pairing:
+            # Strict mode: disallow Fri/Sat pairing for paired-day policies.
+            pair_other_day = {
+                "Monday": "Wednesday",
+                "Wednesday": "Monday",
+                "Tuesday": "Thursday",
+                "Thursday": "Tuesday",
+            }
+        ts_info: dict[int, tuple[str, dt_time]] = {}
+        for ts in timeslots:
+            try:
+                ts_info[int(ts.timeslot_id)] = (str(ts.day_of_week), ts.start_time)
+            except Exception:
                 continue
-            day, slot_start = info
-            other = pair_other_day.get(day)
-            if not other:
-                model += v_lect == 0
+
+        _policy_counter = 0
+        for off in offerings:
+            _policy_counter += 1
+            if _tick_every("policy_constraints", _policy_counter, every=200):
+                return solver_run
+            course = off.course
+            if not course:
                 continue
-            compat = [
-                v_lab
-                for (oid2, _m2, _rid2, lab_ts1, _lab_ts2), v_lab in lab_items
-                if ts_info.get(int(lab_ts1)) == (other, slot_start)
-            ]
-            if relax_hard_constraints:
-                s = lp.LpVariable(f"slack_4unit_lect_to_lab_{int(off.offering_id)}_{int(lect_ts1)}", lowBound=0)
-                relax_terms.append(int(RELAX_PENALTY) * s)
-                model += lp.lpSum(compat) + s >= v_lect
-            else:
-                model += lp.lpSum(compat) >= v_lect
-
-        # lab -> compatible lecture
-        for (off_id, _mtype, _rid, lab_ts1, _lab_ts2), v_lab in lab_items:
-            info = ts_info.get(int(lab_ts1))
-            if not info:
-                model += v_lab == 0
+            try:
+                pay_units = int(getattr(course, "pay_units", 0) or 0)
+            except Exception:
+                pay_units = 0
+            if pay_units != 6:
                 continue
-            day, slot_start = info
-            other = pair_other_day.get(day)
-            if not other:
-                model += v_lab == 0
+            if int(getattr(course, "lecture_hours", 0) or 0) != 3 or int(getattr(course, "lab_hours", 0) or 0) != 3:
                 continue
-            compat = [
-                v_lect
-                for (oid2, _m2, _rid2, lect_ts1, _lect_ts2), v_lect in lect_items
-                if ts_info.get(int(lect_ts1)) == (other, slot_start)
-            ]
-            if relax_hard_constraints:
-                s = lp.LpVariable(f"slack_4unit_lab_to_lect_{int(off.offering_id)}_{int(lab_ts1)}", lowBound=0)
-                relax_terms.append(int(RELAX_PENALTY) * s)
-                model += lp.lpSum(compat) + s >= v_lab
-            else:
-                model += lp.lpSum(compat) >= v_lab
+            mk_lect = (int(off.offering_id), "lecture")
+            mk_lab = (int(off.offering_id), "lab")
 
-    # ------------------------------------------------------------------
-    # Lecture day-pattern constraints (split lectures)
-    #
-    # Goal:
-    # - Preserve classic 2-day pairings for 2-meeting lectures (MW/TTh/FriSat) AND keep
-    #   same time block + same room across the two lecture meetings.
-    # - Enable 3-day patterns for 3-meeting lectures, including M/T/W for 5-unit splits.
-    #
-    # This replaces the old y-pair model for multi-meeting lectures.
-    # ------------------------------------------------------------------
-    lecture_mks_by_off: dict[int, list[tuple[int, str]]] = {}
-    for mk in meeting_keys:
-        if _base_mtype(mk[1]) != "lecture":
-            continue
-        lecture_mks_by_off.setdefault(int(mk[0]), []).append(mk)
+            lect_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lecture"]
+            lab_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lab"]
+            if not lect_items or not lab_items:
+                continue
 
-    # Precompute per-(offering, mk) assignment variables grouped by day/room/timeblock.
-    # Only uses x-variables (lectures are always single-slot here).
-    for off_id, lect_mks in lecture_mks_by_off.items():
-        lect_mks = sorted(lect_mks, key=lambda x: str(x[1]))
-        n = len(lect_mks)
-        patterns = lecture_day_patterns_for_count(n)
-        if strict_mw_tth_pairing and int(n) == 2 and patterns:
-            patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh"}}
-        if not patterns:
-            continue
-        # Pattern selection variables (exactly one)
-        pat_vars: dict[str, lp.LpVariable] = {}
-        for pname in patterns.keys():
-            sym = str(pname).replace("-", "_")
-            pat_vars[pname] = lp.LpVariable(f"lectpat_{off_id}_{sym}", cat=lp.LpBinary)
-        model += lp.lpSum(list(pat_vars.values())) == 1
+            # lecture -> compatible lab
+            for (off_id, _mtype, _rid, lect_ts1, _lect_ts2), v_lect in lect_items:
+                info = ts_info.get(int(lect_ts1))
+                if not info:
+                    model += v_lect == 0
+                    continue
+                day, slot_start = info
+                other = pair_other_day.get(day)
+                if not other:
+                    model += v_lect == 0
+                    continue
+                compat = [
+                    v_lab
+                    for (oid2, _m2, _rid2, lab_ts1, _lab_ts2), v_lab in lab_items
+                    if ts_info.get(int(lab_ts1)) == (other, slot_start)
+                ]
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_4unit_lect_to_lab_{int(off.offering_id)}_{int(lect_ts1)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(compat) + s >= v_lect
+                else:
+                    model += lp.lpSum(compat) >= v_lect
 
-        # Soft priority: prefer patterns that avoid Saturday (and, optionally, avoid Fri/Sat for 2-day pairings).
-        # This nudges the solver toward classic/weekday patterns when multiple are feasible.
-        try:
-            PAT_PENALTY_INCLUDE_SATURDAY = int(os.getenv("LP_LECTURE_PATTERN_PENALTY_INCLUDE_SATURDAY", "2") or 2)
-        except Exception:
-            PAT_PENALTY_INCLUDE_SATURDAY = 2
-        try:
-            PAT_PENALTY_FRI_SAT = int(os.getenv("LP_LECTURE_PATTERN_PENALTY_FRI_SAT", "2") or 2)
-        except Exception:
-            PAT_PENALTY_FRI_SAT = 2
+            # lab -> compatible lecture
+            for (off_id, _mtype, _rid, lab_ts1, _lab_ts2), v_lab in lab_items:
+                info = ts_info.get(int(lab_ts1))
+                if not info:
+                    model += v_lab == 0
+                    continue
+                day, slot_start = info
+                other = pair_other_day.get(day)
+                if not other:
+                    model += v_lab == 0
+                    continue
+                compat = [
+                    v_lect
+                    for (oid2, _m2, _rid2, lect_ts1, _lect_ts2), v_lect in lect_items
+                    if ts_info.get(int(lect_ts1)) == (other, slot_start)
+                ]
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_4unit_lab_to_lect_{int(off.offering_id)}_{int(lab_ts1)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(compat) + s >= v_lab
+                else:
+                    model += lp.lpSum(compat) >= v_lab
 
-        if PAT_PENALTY_INCLUDE_SATURDAY > 0 or PAT_PENALTY_FRI_SAT > 0:
-            for pname, days in patterns.items():
-                p = 0
-                if PAT_PENALTY_INCLUDE_SATURDAY > 0 and "Saturday" in set(days or set()):
-                    p += int(PAT_PENALTY_INCLUDE_SATURDAY)
-                if PAT_PENALTY_FRI_SAT > 0 and str(pname) == "FriSat":
-                    p += int(PAT_PENALTY_FRI_SAT)
-                if p > 0:
-                    lecture_pattern_terms.append(int(p) * pat_vars[pname])
+    if bool(enforce_lecture_day_patterns):
+        # ------------------------------------------------------------------
+        # Lecture day-pattern constraints (split lectures)
+        #
+        # Goal:
+        # - Preserve classic 2-day pairings for 2-meeting lectures (MW/TTh/FriSat) AND keep
+        #   same time block + same room across the two lecture meetings.
+        # - Enable 3-day patterns for 3-meeting lectures, including M/T/W for 5-unit splits.
+        #
+        # This replaces the old y-pair model for multi-meeting lectures.
+        # ------------------------------------------------------------------
+        lecture_mks_by_off: dict[int, list[tuple[int, str]]] = {}
+        for mk in meeting_keys:
+            if _base_mtype(mk[1]) != "lecture":
+                continue
+            lecture_mks_by_off.setdefault(int(mk[0]), []).append(mk)
 
-        # Enforce: each lecture meeting's chosen day must be within selected pattern.
-        # sum_bad <= 1 - pat_var, where sum_bad is the sum of x vars that are outside the pattern.
-        for mk in lect_mks:
-            off_id_mk, mtype_label = mk
-            for pname, days in patterns.items():
-                bad_vars: list[lp.LpVariable] = []
-                for (o, mt, room_id, ts_id), var in x.items():
-                    if int(o) != int(off_id_mk) or str(mt) != str(mtype_label):
-                        continue
-                    ts = timeslot_by_id.get(int(ts_id))
-                    if not ts:
-                        continue
-                    if str(ts.day_of_week) not in days:
-                        bad_vars.append(var)
-                if bad_vars:
-                    # Keep lecture day-patterns hard (no relaxation) to preserve pairing guidelines.
-                    model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname]
+        # Precompute per-(offering, mk) assignment variables grouped by day/room/timeblock.
+        # Only uses x-variables (lectures are always single-slot here).
+        for off_id, lect_mks in lecture_mks_by_off.items():
+            lect_mks = sorted(lect_mks, key=lambda x: str(x[1]))
+            n = len(lect_mks)
+            patterns = lecture_day_patterns_for_count(n)
+            if strict_mw_tth_pairing and int(n) == 2 and patterns:
+                patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh"}}
+            if not patterns:
+                continue
+            # Pattern selection variables (exactly one)
+            pat_vars: dict[str, lp.LpVariable] = {}
+            for pname in patterns.keys():
+                sym = str(pname).replace("-", "_")
+                pat_vars[pname] = lp.LpVariable(f"lectpat_{off_id}_{sym}", cat=lp.LpBinary)
+            model += lp.lpSum(list(pat_vars.values())) == 1
 
-        # Enforce distinct days across the lecture meetings (so MW means one on M and one on W).
-        days_union: set[str] = set()
-        for ds in patterns.values():
-            days_union.update(ds)
-        for day in sorted(days_union):
-            vars_on_day: list[lp.LpVariable] = []
+            # Soft priority: prefer patterns that avoid Saturday (and, optionally, avoid Fri/Sat for 2-day pairings).
+            # This nudges the solver toward classic/weekday patterns when multiple are feasible.
+            try:
+                PAT_PENALTY_INCLUDE_SATURDAY = int(os.getenv("LP_LECTURE_PATTERN_PENALTY_INCLUDE_SATURDAY", "2") or 2)
+            except Exception:
+                PAT_PENALTY_INCLUDE_SATURDAY = 2
+            try:
+                PAT_PENALTY_FRI_SAT = int(os.getenv("LP_LECTURE_PATTERN_PENALTY_FRI_SAT", "2") or 2)
+            except Exception:
+                PAT_PENALTY_FRI_SAT = 2
+
+            if PAT_PENALTY_INCLUDE_SATURDAY > 0 or PAT_PENALTY_FRI_SAT > 0:
+                for pname, days in patterns.items():
+                    p = 0
+                    if PAT_PENALTY_INCLUDE_SATURDAY > 0 and "Saturday" in set(days or set()):
+                        p += int(PAT_PENALTY_INCLUDE_SATURDAY)
+                    if PAT_PENALTY_FRI_SAT > 0 and str(pname) == "FriSat":
+                        p += int(PAT_PENALTY_FRI_SAT)
+                    if p > 0:
+                        lecture_pattern_terms.append(int(p) * pat_vars[pname])
+
+            # Enforce: each lecture meeting's chosen day must be within selected pattern.
+            # sum_bad <= 1 - pat_var, where sum_bad is the sum of x vars that are outside the pattern.
             for mk in lect_mks:
                 off_id_mk, mtype_label = mk
-                for (o, mt, room_id, ts_id), var in x.items():
-                    if int(o) != int(off_id_mk) or str(mt) != str(mtype_label):
+                for pname, days in patterns.items():
+                    bad_vars: list[lp.LpVariable] = []
+                    for (o, mt, room_id, ts_id), var in x.items():
+                        if int(o) != int(off_id_mk) or str(mt) != str(mtype_label):
+                            continue
+                        ts = timeslot_by_id.get(int(ts_id))
+                        if not ts:
+                            continue
+                        if str(ts.day_of_week) not in days:
+                            bad_vars.append(var)
+                    if bad_vars:
+                        # Keep lecture day-patterns hard (no relaxation) to preserve pairing guidelines.
+                        model += lp.lpSum(bad_vars) <= 1 - pat_vars[pname]
+
+            # Enforce distinct days across the lecture meetings (so MW means one on M and one on W).
+            days_union: set[str] = set()
+            for ds in patterns.values():
+                days_union.update(ds)
+            for day in sorted(days_union):
+                vars_on_day: list[lp.LpVariable] = []
+                for mk in lect_mks:
+                    off_id_mk, mtype_label = mk
+                    for (o, mt, room_id, ts_id), var in x.items():
+                        if int(o) != int(off_id_mk) or str(mt) != str(mtype_label):
+                            continue
+                        ts = timeslot_by_id.get(int(ts_id))
+                        if not ts:
+                            continue
+                        if str(ts.day_of_week) == day:
+                            vars_on_day.append(var)
+                if vars_on_day:
+                    # Keep distinct-day enforcement hard.
+                    model += lp.lpSum(vars_on_day) <= 1
+
+            # For 2-meeting lectures, optionally force same room and same time block (classic pairing).
+            if n == 2 and bool(enforce_lecture_pair_same_room_time):
+                mk1, mk2 = lect_mks[0], lect_mks[1]
+
+                # Same room: for each room_id, usage must match across the two lecture meetings.
+                room_ids = {int(r.room_id) for r in rooms}
+                for rid in sorted(room_ids):
+                    v1 = [
+                        var
+                        for (o, mt, room_id, _ts), var in x.items()
+                        if int(o) == off_id and str(mt) == str(mk1[1]) and int(room_id) == rid
+                    ]
+                    v2 = [
+                        var
+                        for (o, mt, room_id, _ts), var in x.items()
+                        if int(o) == off_id and str(mt) == str(mk2[1]) and int(room_id) == rid
+                    ]
+                    if v1 or v2:
+                        # Keep same-room pairing hard.
+                        model += lp.lpSum(v1) == lp.lpSum(v2)
+
+                # Same time block: match (start_time,end_time) across the two meetings.
+                # Use all time blocks present in either meeting's candidate set.
+                blocks: set[tuple[str, str]] = set()
+                for (o, mt, _rid, ts_id), _var in x.items():
+                    if int(o) != off_id:
+                        continue
+                    if str(mt) not in (str(mk1[1]), str(mk2[1])):
                         continue
                     ts = timeslot_by_id.get(int(ts_id))
                     if not ts:
                         continue
-                    if str(ts.day_of_week) == day:
-                        vars_on_day.append(var)
-            if vars_on_day:
-                # Keep distinct-day enforcement hard.
-                model += lp.lpSum(vars_on_day) <= 1
+                    blocks.add((str(ts.start_time), str(ts.end_time)))
 
-        # For 2-meeting lectures, additionally force same room and same time block (classic pairing).
-        if n == 2:
-            mk1, mk2 = lect_mks[0], lect_mks[1]
-
-            # Same room: for each room_id, usage must match across the two lecture meetings.
-            room_ids = {int(r.room_id) for r in rooms}
-            for rid in sorted(room_ids):
-                v1 = [var for (o, mt, room_id, _ts), var in x.items() if int(o) == off_id and str(mt) == str(mk1[1]) and int(room_id) == rid]
-                v2 = [var for (o, mt, room_id, _ts), var in x.items() if int(o) == off_id and str(mt) == str(mk2[1]) and int(room_id) == rid]
-                if v1 or v2:
-                    # Keep same-room pairing hard.
-                    model += lp.lpSum(v1) == lp.lpSum(v2)
-
-            # Same time block: match (start_time,end_time) across the two meetings.
-            # Use all time blocks present in either meeting's candidate set.
-            blocks: set[tuple[str, str]] = set()
-            for (o, mt, _rid, ts_id), _var in x.items():
-                if int(o) != off_id:
-                    continue
-                if str(mt) not in (str(mk1[1]), str(mk2[1])):
-                    continue
-                ts = timeslot_by_id.get(int(ts_id))
-                if not ts:
-                    continue
-                blocks.add((str(ts.start_time), str(ts.end_time)))
-
-            for (st, et) in sorted(blocks):
-                v1 = []
-                v2 = []
-                for (o, mt, _rid, ts_id), var in x.items():
-                    if int(o) != off_id:
-                        continue
-                    if str(mt) == str(mk1[1]):
-                        ts = timeslot_by_id.get(int(ts_id))
-                        if ts and str(ts.start_time) == st and str(ts.end_time) == et:
-                            v1.append(var)
-                    elif str(mt) == str(mk2[1]):
-                        ts = timeslot_by_id.get(int(ts_id))
-                        if ts and str(ts.start_time) == st and str(ts.end_time) == et:
-                            v2.append(var)
-                if v1 or v2:
-                    # Keep same-time-block pairing hard.
-                    model += lp.lpSum(v1) == lp.lpSum(v2)
+                for (st, et) in sorted(blocks):
+                    v1 = []
+                    v2 = []
+                    for (o, mt, _rid, ts_id), var in x.items():
+                        if int(o) != off_id:
+                            continue
+                        if str(mt) == str(mk1[1]):
+                            ts = timeslot_by_id.get(int(ts_id))
+                            if ts and str(ts.start_time) == st and str(ts.end_time) == et:
+                                v1.append(var)
+                        elif str(mt) == str(mk2[1]):
+                            ts = timeslot_by_id.get(int(ts_id))
+                            if ts and str(ts.start_time) == st and str(ts.end_time) == et:
+                                v2.append(var)
+                    if v1 or v2:
+                        # Keep same-time-block pairing hard.
+                        model += lp.lpSum(v1) == lp.lpSum(v2)
 
     for room in rooms:
         rid = int(room.room_id)
@@ -1739,82 +1891,89 @@ def run_lp_solver_from_db(
                 model += lp.lpSum(vars_for_prof_overlap) <= 1
 
     sections = {str(s) for s in meeting_section.values() if str(s).strip()}
-    # HC18 removed: do not enforce section overlap constraints.
+    # HC18: Prevent section overlap (students can't attend two classes at once).
+    # Enforce both:
+    # 1) same-timeslot: no more than one meeting in a section per timeslot
+    # 2) overlapping-timeslots: also forbid overlaps for mixed-duration grids
+    for section_id in sorted(sections):
+        sid = str(section_id)
+        for ts in timeslots:
+            tid = int(ts.timeslot_id)
+            vars_for_section_ts = (x_by_section_ts.get((sid, tid), []) or [])
+            vars_for_section_ts += (y_by_section_ts.get((sid, tid), []) or [])
+            vars_for_section_ts += (z_by_section_ts.get((sid, tid), []) or [])
+            if vars_for_section_ts:
+                model += lp.lpSum(vars_for_section_ts) <= 1
 
-    # HC7: No 3 consecutive classes for professors
-    # Softened (slack) to avoid infeasibility. Count slot-uses (not meetings) to match ASP behavior:
-    # A 2-slot lab spanning T1-T2 contributes to both T1 and T2 counts
+        for t1_id, t2_id in overlap_pairs:
+            vars_for_section_overlap = (x_by_section_ts.get((sid, int(t1_id)), []) or []) + (x_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_overlap += (y_by_section_ts.get((sid, int(t1_id)), []) or []) + (y_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_overlap += (z_by_section_ts.get((sid, int(t1_id)), []) or []) + (z_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_section_overlap = _dedupe_vars(vars_for_section_overlap)
+            if vars_for_section_overlap:
+                model += lp.lpSum(vars_for_section_overlap) <= 1
+
+    # HC7: No 3 consecutive classes for professors (paper hard)
+    # Count BASE-slot occupancy (matches ASP assign/4 semantics for multi-slot meetings).
     for prof_id in prof_ids:
         for t1_id, t2_id, t3_id in triplets:
-            vars_for_prof_triplet = (x_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
-            vars_for_prof_triplet += (x_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
-            vars_for_prof_triplet += (x_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
-            vars_for_prof_triplet += (y_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
-            vars_for_prof_triplet += (y_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
-            vars_for_prof_triplet += (y_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
-            vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
-            vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
-            vars_for_prof_triplet += (z_by_prof_ts.get((prof_id, int(t3_id)), []) or [])
+            vars_for_prof_triplet = (occ_by_prof_base.get((prof_id, int(t1_id)), []) or [])
+            vars_for_prof_triplet += (occ_by_prof_base.get((prof_id, int(t2_id)), []) or [])
+            vars_for_prof_triplet += (occ_by_prof_base.get((prof_id, int(t3_id)), []) or [])
+            vars_for_prof_triplet = _dedupe_vars(vars_for_prof_triplet)
             if vars_for_prof_triplet:
-                s = lp.LpVariable(f"slack_hc7_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
-                relax_terms.append(int(RELAX_PENALTY) * s)
-                model += lp.lpSum(vars_for_prof_triplet) <= 2 + s
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc7_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_prof_triplet) <= 2 + s
+                else:
+                    model += lp.lpSum(vars_for_prof_triplet) <= 2
 
-    # HC8: No 3 consecutive classes for sections (kept hard)
-    # Count meetings (PRIMARY/start slot) rather than slot-occupancy.
-    # Otherwise a 2-slot block (e.g., 3h lab) would count as 2 within a 3-slot window,
-    # effectively forcing an empty slot next to every 3h block.
+    # HC8: No 3 consecutive classes for sections (paper hard)
+    # Count BASE-slot occupancy (matches ASP assign/4 semantics).
     for section_id in sections:
+        sid = str(section_id)
         for t1_id, t2_id, t3_id in triplets:
-            sid = str(section_id)
-            vars_for_section_triplet = (x_by_section_ts_primary.get((sid, int(t1_id)), []) or [])
-            vars_for_section_triplet += (x_by_section_ts_primary.get((sid, int(t2_id)), []) or [])
-            vars_for_section_triplet += (x_by_section_ts_primary.get((sid, int(t3_id)), []) or [])
-            vars_for_section_triplet += (y_by_section_ts_primary.get((sid, int(t1_id)), []) or [])
-            vars_for_section_triplet += (y_by_section_ts_primary.get((sid, int(t2_id)), []) or [])
-            vars_for_section_triplet += (y_by_section_ts_primary.get((sid, int(t3_id)), []) or [])
-            vars_for_section_triplet += (z_by_section_ts_primary.get((sid, int(t1_id)), []) or [])
-            vars_for_section_triplet += (z_by_section_ts_primary.get((sid, int(t2_id)), []) or [])
-            vars_for_section_triplet += (z_by_section_ts_primary.get((sid, int(t3_id)), []) or [])
+            vars_for_section_triplet = (occ_by_section_base.get((sid, int(t1_id)), []) or [])
+            vars_for_section_triplet += (occ_by_section_base.get((sid, int(t2_id)), []) or [])
+            vars_for_section_triplet += (occ_by_section_base.get((sid, int(t3_id)), []) or [])
+            vars_for_section_triplet = _dedupe_vars(vars_for_section_triplet)
             if vars_for_section_triplet:
-                model += lp.lpSum(vars_for_section_triplet) <= 2
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc8_sect_{sid}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_section_triplet) <= 2 + s
+                else:
+                    model += lp.lpSum(vars_for_section_triplet) <= 2
 
-    # HC9: No 2 consecutive labs for professors (soft constraint with penalty)
-    # This is soft by default because with many labs per professor, strict enforcement
-    # can cause global infeasibility. The penalty discourages violations.
+    # HC9: No 2 consecutive labs for professors (paper hard)
     for prof_id in prof_ids:
         for t1_id, t2_id in adjacent_pairs:
-            vars_for_lab_pair = (x_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
-            vars_for_lab_pair += (x_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
-            vars_for_lab_pair += (y_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
-            vars_for_lab_pair += (y_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
-            vars_for_lab_pair += (z_lab_by_prof_ts.get((prof_id, int(t1_id)), []) or [])
-            vars_for_lab_pair += (z_lab_by_prof_ts.get((prof_id, int(t2_id)), []) or [])
+            vars_for_lab_pair = (occ_lab_by_prof_base.get((prof_id, int(t1_id)), []) or [])
+            vars_for_lab_pair += (occ_lab_by_prof_base.get((prof_id, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
-                # Always soft: use slack with HC9_SOFT_PENALTY
-                s = lp.LpVariable(f"slack_hc9_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
-                relax_terms.append(int(HC9_SOFT_PENALTY) * s)
-                model += lp.lpSum(vars_for_lab_pair) <= 1 + s
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc9_prof_{prof_id}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_lab_pair) <= 1 + s
+                else:
+                    model += lp.lpSum(vars_for_lab_pair) <= 1
 
-    # HC9: No 2 consecutive labs for sections (soft constraint with penalty)
-    # This is soft by default because sections with many labs (e.g., 5-6 labs)
-    # cannot always avoid consecutive labs. The penalty discourages violations.
+    # HC9: No 2 consecutive labs for sections (paper hard)
     for section_id in sections:
+        sid = str(section_id)
         for t1_id, t2_id in adjacent_pairs:
-            sid = str(section_id)
-            vars_for_lab_pair = (x_lab_by_section_ts.get((sid, int(t1_id)), []) or [])
-            vars_for_lab_pair += (x_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_lab_pair += (y_lab_by_section_ts.get((sid, int(t1_id)), []) or [])
-            vars_for_lab_pair += (y_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
-            vars_for_lab_pair += (z_lab_by_section_ts.get((sid, int(t1_id)), []) or [])
-            vars_for_lab_pair += (z_lab_by_section_ts.get((sid, int(t2_id)), []) or [])
+            vars_for_lab_pair = (occ_lab_by_section_base.get((sid, int(t1_id)), []) or [])
+            vars_for_lab_pair += (occ_lab_by_section_base.get((sid, int(t2_id)), []) or [])
             vars_for_lab_pair = _dedupe_vars(vars_for_lab_pair)
             if vars_for_lab_pair:
-                # Always soft: use slack with HC9_SOFT_PENALTY
-                s = lp.LpVariable(f"slack_hc9_sect_{sid}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
-                relax_terms.append(int(HC9_SOFT_PENALTY) * s)
-                model += lp.lpSum(vars_for_lab_pair) <= 1 + s
+                if relax_hard_constraints:
+                    s = lp.LpVariable(f"slack_hc9_sect_{sid}_{int(t1_id)}_{int(t2_id)}", lowBound=0)
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vars_for_lab_pair) <= 1 + s
+                else:
+                    model += lp.lpSum(vars_for_lab_pair) <= 1
 
     # ------------------------------------------------------------------
     # Soft preference: discourage very late classes for first-year students.
@@ -2139,6 +2298,74 @@ def run_lp_solver_from_db(
         ok = True
 
     if not ok:
+        # First retry: disable the extra lecture-pair coupling (same room + same time block).
+        # This increases flexibility without relaxing the thesis hard constraints.
+        if (not relax_hard_constraints) and bool(enforce_lecture_pair_same_room_time):
+            remaining2 = max(1, int(deadline_solve - _time.time()))
+            print(
+                f"[LP solver] Strict model infeasible (status={status_name}); retrying with LP_LECTURE_PAIR_SAME_ROOM_TIME=0 (timeLimit={remaining2}s).",
+                file=sys.stderr,
+            )
+            return run_lp_solver_from_db(
+                db,
+                academic_year=academic_year,
+                semester=semester,
+                solver_run=solver_run,
+                time_limit_seconds=int(remaining2),
+                relax_hard_constraints=False,
+                lp_random_seed=lp_random_seed,
+                lp_tiebreak_eps=lp_tiebreak_eps,
+                enforce_lecture_pair_same_room_time=False,
+                enforce_lecture_day_patterns=enforce_lecture_day_patterns,
+                enforce_6unit_lect_lab_pairing=enforce_6unit_lect_lab_pairing,
+                _attempt_history=_attempt_history,
+            )
+
+        # Second retry: disable lecture day-pattern constraints (MW/TTh/FriSat style).
+        # This is a schedule-shaping guideline; disabling it can restore feasibility.
+        if (not relax_hard_constraints) and bool(enforce_lecture_day_patterns):
+            remaining2 = max(1, int(deadline_solve - _time.time()))
+            print(
+                f"[LP solver] Strict model infeasible (status={status_name}); retrying with LP_ENFORCE_LECTURE_DAY_PATTERNS=0 (timeLimit={remaining2}s).",
+                file=sys.stderr,
+            )
+            return run_lp_solver_from_db(
+                db,
+                academic_year=academic_year,
+                semester=semester,
+                solver_run=solver_run,
+                time_limit_seconds=int(remaining2),
+                relax_hard_constraints=False,
+                lp_random_seed=lp_random_seed,
+                lp_tiebreak_eps=lp_tiebreak_eps,
+                enforce_lecture_pair_same_room_time=enforce_lecture_pair_same_room_time,
+                enforce_lecture_day_patterns=False,
+                enforce_6unit_lect_lab_pairing=enforce_6unit_lect_lab_pairing,
+                _attempt_history=_attempt_history,
+            )
+
+        # Third retry: disable the 6-unit lecture/lab pairing policy.
+        if (not relax_hard_constraints) and bool(enforce_6unit_lect_lab_pairing):
+            remaining2 = max(1, int(deadline_solve - _time.time()))
+            print(
+                f"[LP solver] Strict model infeasible (status={status_name}); retrying with LP_ENFORCE_6UNIT_LECT_LAB_PAIRING=0 (timeLimit={remaining2}s).",
+                file=sys.stderr,
+            )
+            return run_lp_solver_from_db(
+                db,
+                academic_year=academic_year,
+                semester=semester,
+                solver_run=solver_run,
+                time_limit_seconds=int(remaining2),
+                relax_hard_constraints=False,
+                lp_random_seed=lp_random_seed,
+                lp_tiebreak_eps=lp_tiebreak_eps,
+                enforce_lecture_pair_same_room_time=enforce_lecture_pair_same_room_time,
+                enforce_lecture_day_patterns=enforce_lecture_day_patterns,
+                enforce_6unit_lect_lab_pairing=False,
+                _attempt_history=_attempt_history,
+            )
+
         # Optional auto-fallback: retry with relaxation to produce a usable schedule.
         if (not relax_hard_constraints) and auto_relax_on_infeasible:
             remaining2 = max(1, int(deadline_solve - _time.time()))
@@ -2153,7 +2380,20 @@ def run_lp_solver_from_db(
                 solver_run=solver_run,
                 time_limit_seconds=int(remaining2),
                 relax_hard_constraints=True,
+                lp_random_seed=lp_random_seed,
+                lp_tiebreak_eps=lp_tiebreak_eps,
+                enforce_lecture_pair_same_room_time=enforce_lecture_pair_same_room_time,
+                enforce_lecture_day_patterns=enforce_lecture_day_patterns,
+                enforce_6unit_lect_lab_pairing=enforce_6unit_lect_lab_pairing,
+                _attempt_history=_attempt_history,
             )
+
+        attempt_lines = ""
+        try:
+            if _attempt_history:
+                attempt_lines = "\n\nAttempt path (outer → inner):\n" + "\n".join(f"- {x}" for x in _attempt_history)
+        except Exception:
+            attempt_lines = ""
 
         solver_run.status = "failed"
         solver_run.error_message = (
@@ -2165,6 +2405,7 @@ def run_lp_solver_from_db(
             + _constrained_meetings_summary(limit=10)
             + "\n\n"
             + _diagnose_infeasibility(limit=10)
+            + attempt_lines
         )
         db.commit()
         db.refresh(solver_run)

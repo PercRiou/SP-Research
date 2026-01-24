@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 13,
+    "academic_year": 2025,
+    "semester": 1,
+    "solver_type": "lp",
+    "status": "failed",
+    "total_violations": 0,
+    "total_penalty_points": 0,
+    "error_message": "No feasible schedule found (status=Infeasible).\nAll meetings had at least one option, so infeasibility is caused by global conflicts.\nCommon hard-constraint causes include: HC2 (prof overlap), HC3 (room overlap), HC7/HC8 (no 3 consecutive), HC9 (no consecutive labs), HC15 (locked room/timeslot), HC16 (course timeslot), HC4 (capacity), HC5 (lab room).\nMost constrained meetings (fewest options):\n- GESC112-CPE – Chemistry for Engineers Laboratory (Section CPE1) [lab] – Faculty OJEDA: 272 option(s)\n- QCPA212 – Fundamentals of Electrical Circuits Laboratory (Section CPE2) [lab] – Faculty CASIMIRO: 272 option(s)\n- QCPP330 – Data Structures and Algorithm Analysis (Section CPE2) [lab] – Faculty SOBREVILLA: 272 option(s)\n- QECC101-CPE – CAD 1: Fundamentals of CAD (Section CPE2) [lab] – Faculty CASIMIRO: 272 option(s)\n- Track A – Professional Elective 1 (Section CPE3) [lab] – Faculty LABRADOR: 272 option(s)\n- QCCP220 – CAD 2: Computer Engineering Drafting and Design (Section CPE3) [lab] – Faculty Sunshine: 272 option(s)\n- QCPP412 – Logic Circuits and Design Laboratory (Section CPE3) [lab] – Faculty NOCHE: 272 option(s)\n- Track B – Professional Elective 1 (Section CPE3) [lab] – Faculty SOBREVILLA: 272 option(s)\n- Track A3 – Professional Elective 3 (Section CPE4) [lab] – Faculty LABRADOR: 272 option(s)\n- QCPP522 – Embedded Systems Laboratory (Section CPE4) [lab] – Faculty CLAVERIA: 272 option(s)\n\nInfeasibility diagnostics (heuristics):\n- meetings=95, total_candidate_pairs=56273, avg_options_per_meeting=592.3\n- lecture_meetings=69, lab_meetings=26, required_occupied_slots_min(lecture=1,lab=2)=121\n- total_room_timeslot_capacity=3887 (=rooms*timeslots)\n- lab_rooms=8, lab_2slot_block_capacity_total=1568 (=lab_rooms*sum_floor(chain/2))\n- forced_timeslot_meetings=0, forced_single_pair_meetings=0\n- locked_timeslot_meetings=0, locked_room_meetings=0\n- HC7/HC8 theoretical weekly capacity (no 3 consecutive)=169\n- HC9 theoretical weekly lab capacity (no consecutive labs)=159\nTimeslot chains by day (for consecutive constraints):\n- Friday: timeslots=21, HC7max=21, HC9labmax=20, Lab2SlotBlocksMax=21\n- Monday: timeslots=32, HC7max=32, HC9labmax=30, Lab2SlotBlocksMax=39\n- Saturday: timeslots=20, HC7max=20, HC9labmax=19, Lab2SlotBlocksMax=19\n- Thursday: timeslots=32, HC7max=32, HC9labmax=30, Lab2SlotBlocksMax=39\n- Tuesday: timeslots=32, HC7max=32, HC9labmax=30, Lab2SlotBlocksMax=39\n- Wednesday: timeslots=32, HC7max=32, HC9labmax=30, Lab2SlotBlocksMax=39",
+    "run_timestamp": "2026-01-24 07:12:06",
+    "solver_time_seconds": null
+  },
+  "counts": {
+    "timeslots_blocked": 18,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 55,
+    "has_professor": 55,
+    "professor_locked": 21,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 0,
+    "locked_lab_room": 0,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

@@ -317,5 +317,20 @@ def add_hard_constraints(model, x, courses, professors, rooms, timeslots):
                              for r in rooms) <= 1,
                     f"HC18_section_{section}_time_{t['id']}"
                 )
+
+            # Also forbid overlaps across different (but overlapping) timeslot IDs
+            # (important when the grid contains mixed durations).
+            for t1_id, t2_id in conflicting_timeslots:
+                model += (
+                    lp.lpSum(x[(c['id'], p['id'], r['id'], t1_id)]
+                             for c in section_courses
+                             for p in professors
+                             for r in rooms) +
+                    lp.lpSum(x[(c['id'], p['id'], r['id'], t2_id)]
+                             for c in section_courses
+                             for p in professors
+                             for r in rooms) <= 1,
+                    f"HC18_section_{section}_overlap_{t1_id}_{t2_id}"
+                )
     
     print(f"✓ Hard constraints added (total: {len(model.constraints)})")
