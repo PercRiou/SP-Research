@@ -680,6 +680,22 @@ def run_lp_solver_from_db(
 
         lab_hours_val = float(getattr(course, "lab_hours", 0) or 0)
         if lab_hours_val > 0:
+            # If an offering has both lecture and lab components, they must share the same
+            # laboratory room. If both are explicitly locked to different rooms, we can
+            # fail early with a clear error.
+            if lecture_parts:
+                lect_locked = getattr(off, "locked_lecture_room_id", None)
+                lab_locked = getattr(off, "locked_lab_room_id", None)
+                if lect_locked and lab_locked and int(lect_locked) != int(lab_locked):
+                    solver_run.status = "failed"
+                    solver_run.error_message = (
+                        "Conflicting locked rooms for offering with both lecture and lab. "
+                        f"locked_lecture_room_id={int(lect_locked)} != locked_lab_room_id={int(lab_locked)} "
+                        f"(offering_id={int(off.offering_id)})."
+                    )
+                    db.commit()
+                    db.refresh(solver_run)
+                    return solver_run
             lab_parts = _split_lab_hours_for_grid(lab_hours_val)
             for i, dur_h in enumerate(lab_parts, start=1):
                 mk = (off.offering_id, f"lab_{i}" if len(lab_parts) > 1 else "lab")
@@ -1093,6 +1109,8 @@ def run_lp_solver_from_db(
         if not off or not off.course:
             continue
 
+        has_lab_component = float(getattr(off.course, "lab_hours", 0) or 0) > 0
+
         prof_id = meeting_professor[mk]
         required_hours = float(meeting_required_hours.get(mk, 0.0) or 0.0)
         expected_students = int(getattr(off, "expected_student_count", 0) or 0)
@@ -1185,6 +1203,10 @@ def run_lp_solver_from_db(
         for room in rooms:
             if locked_room_id and room.room_id != int(locked_room_id):
                 continue
+            # If a course offering has a lab component, ALL of its meetings (lecture and lab)
+            # must be scheduled in a laboratory room, unless explicitly locked otherwise.
+            if _base_mtype(meeting_type) == "lecture" and has_lab_component and not bool(room.is_lab) and not locked_room_id:
+                continue
             # Lab meetings normally require lab-capable rooms (HC5). However, if the offering
             # explicitly locks its lab to a specific room, allow that room even if it is not
             # marked as lab-capable in the DB.
@@ -1230,11 +1252,12 @@ def run_lp_solver_from_db(
         if not room_candidates:
             max_lecture_cap = max((int(r.capacity or 0) for r in rooms if not bool(r.is_lab)), default=0)
             max_lab_cap = max((int(r.capacity or 0) for r in rooms if bool(r.is_lab)), default=0)
-            max_cap = max_lab_cap if meeting_type == "lab" else max_lecture_cap
+            requires_lab_room = bool(meeting_type == "lab" or (meeting_type == "lecture" and has_lab_component))
+            max_cap = max_lab_cap if requires_lab_room else max_lecture_cap
             solver_run.status = "failed"
             solver_run.error_message = (
                 f"No compatible rooms for {_fmt_meeting_name(off, meeting_type)}.\n"
-                f"Details: expected_students={expected_students}, requires_lab_room={meeting_type == 'lab'}, max_compatible_room_capacity={max_cap}."
+                f"Details: expected_students={expected_students}, requires_lab_room={requires_lab_room}, max_compatible_room_capacity={max_cap}."
             )
             db.commit()
             db.refresh(solver_run)
@@ -1611,6 +1634,47 @@ def run_lp_solver_from_db(
             db.refresh(solver_run)
             return solver_run
         model += lp.lpSum(vars_for_meeting) == 1
+
+    # ------------------------------------------------------------------
+    # Lab-course room consistency:
+    # If a course offering has both lecture and lab components, enforce that ALL lecture
+    # meetings and ALL lab meetings use the same room (a laboratory room, by candidates).
+    # ------------------------------------------------------------------
+    meeting_room_vars: dict[tuple[int, str], dict[int, list[lp.LpVariable]]] = {}
+
+    for (off_id, mtype, room_id, _timeslot_id), var in x.items():
+        meeting_room_vars.setdefault((int(off_id), str(mtype)), {}).setdefault(int(room_id), []).append(var)
+    for (off_id, mtype, room_id, _t1, _t2), var in y.items():
+        meeting_room_vars.setdefault((int(off_id), str(mtype)), {}).setdefault(int(room_id), []).append(var)
+    for (off_id, mtype, room_id, _t1, _t2), var in z.items():
+        meeting_room_vars.setdefault((int(off_id), str(mtype)), {}).setdefault(int(room_id), []).append(var)
+
+    room_ids_all = [int(r.room_id) for r in rooms]
+    _room_link_counter = 0
+    for off in offerings:
+        _room_link_counter += 1
+        if _tick_every("lab_course_room_link", _room_link_counter, every=200):
+            return solver_run
+        course = off.course
+        if not course:
+            continue
+        has_lab_component = float(getattr(course, "lab_hours", 0) or 0) > 0
+        if not has_lab_component:
+            continue
+
+        off_id = int(off.offering_id)
+        lect_mks = [mk for mk in meeting_keys if int(mk[0]) == off_id and _base_mtype(mk[1]) == "lecture"]
+        lab_mks = [mk for mk in meeting_keys if int(mk[0]) == off_id and _base_mtype(mk[1]) == "lab"]
+        if not lect_mks or not lab_mks:
+            continue
+
+        anchor_mk = lab_mks[0]
+        to_link = list(lect_mks) + list(lab_mks[1:])
+        for mk in to_link:
+            for rid in room_ids_all:
+                lhs = lp.lpSum(meeting_room_vars.get(mk, {}).get(int(rid), []) or [])
+                rhs = lp.lpSum(meeting_room_vars.get(anchor_mk, {}).get(int(rid), []) or [])
+                model += lhs == rhs
 
     if bool(enforce_6unit_lect_lab_pairing):
         # ------------------------------------------------------------------
