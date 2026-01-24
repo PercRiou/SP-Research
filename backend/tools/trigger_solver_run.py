@@ -21,6 +21,11 @@ def main() -> int:
     parser.add_argument("--semester", type=int, required=True)
     parser.add_argument("--solver", default="lp", choices=["lp", "asp"])
     parser.add_argument("--time-limit-seconds", type=int, default=600)
+    parser.add_argument(
+        "--relax-hard-constraints",
+        action="store_true",
+        help="LP only: allow slack/relaxation mode (passed as relax_hard_constraints=1).",
+    )
     args = parser.parse_args()
 
     qs = urllib.parse.urlencode(
@@ -29,6 +34,7 @@ def main() -> int:
             "semester": args.semester,
             "solver_type": args.solver,
             "time_limit_seconds": args.time_limit_seconds,
+            **({"relax_hard_constraints": "1"} if (args.solver == "lp" and args.relax_hard_constraints) else {}),
         }
     )
     url = f"{args.base_url.rstrip('/')}/api/scheduler/runs?{qs}"
