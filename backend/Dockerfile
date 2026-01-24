@@ -17,6 +17,7 @@ COPY cpe_ece_department/ ./cpe_ece_department/
 WORKDIR /app/backend
 
 # Make entrypoint script executable
+RUN sed -i 's/\r$//' docker-entrypoint.sh
 RUN chmod +x docker-entrypoint.sh
 
 EXPOSE 8000
