@@ -799,6 +799,26 @@ def run_asp_solver_from_db(
                     facts.append(f"locked_ts({off.offering_id},{mtype},{int(off.locked_lecture_timeslot_id)}).")
 
         if lab_hours > 0:
+            # If an offering has both lecture and lab components, they must share the same
+            # laboratory room. If both are explicitly locked to different rooms, fail early.
+            if lecture_parts:
+                lect_locked = getattr(off, "locked_lecture_room_id", None)
+                lab_locked = getattr(off, "locked_lab_room_id", None)
+                if lect_locked and lab_locked and int(lect_locked) != int(lab_locked):
+                    solver_run.status = "failed"
+                    solver_run.error_message = (
+                        "Conflicting locked rooms for offering with both lecture and lab. "
+                        f"locked_lecture_room_id={int(lect_locked)} != locked_lab_room_id={int(lab_locked)} "
+                        f"(offering_id={int(off.offering_id)})."
+                    )
+                    db.commit()
+                    db.refresh(solver_run)
+                    return solver_run
+
+            # Mark offerings that have both lecture and lab components.
+            if lecture_parts:
+                facts.append(f"lab_course({int(off.offering_id)}).")
+
             meeting_keys.append((off.offering_id, "lab"))
             facts.append(f"meeting({off.offering_id},lab,{prof_key},{students},{section_key},0).")
 
@@ -994,8 +1014,13 @@ def run_asp_solver_from_db(
             allowed_rooms = course_room_map[cr_key_any]
 
         candidate_rooms = []
+        has_lab_component = int(getattr(off.course, "lab_hours", 0) or 0) > 0
         for r in rooms:
             if locked_room and r.room_id != int(locked_room):
+                continue
+            # If an offering has a lab component, lectures must also be held in a lab room,
+            # unless the lecture room is explicitly locked.
+            if base_m == "lecture" and has_lab_component and not bool(r.is_lab) and not locked_room:
                 continue
             # Lab meetings normally require lab-capable rooms (HC5). However, if the
             # offering explicitly locks the lab to a specific room, allow that room
@@ -1435,6 +1460,9 @@ def run_asp_solver_from_db(
 
             "pair_possible(O,M) :- cand_lect_pair(O,M,_,_,_).",
             "1 { choose_room(O,M,R) : cand_room(O,M,R) } 1 :- meeting(O,M,_,_,_,_).",
+            # If an offering has both lecture and lab components, force all lecture meetings
+            # to use the same room as the lab meeting.
+            ":- lab_course(O), lecture_type(M), choose_room(O,M,R1), choose_room(O,lab,R2), R1 != R2.",
             "has_allowed_room(O,M) :- allowed_room(O,M,_).",
             ":- choose_room(O,M,R), has_allowed_room(O,M), not allowed_room(O,M,R).",
             "has_room_pref(O,M) :- room_pref(O,M,_).",
