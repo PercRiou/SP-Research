@@ -273,25 +273,18 @@ def run_lp_solver_from_db(
                 db.refresh(solver_run)
                 return solver_run
 
-            off_dept = getattr(off, "department_id", None)
-            if off_dept is not None:
-                candidates = [p for p in all_professors if str(p.department_id) == str(off_dept)]
+            eligible_ids = list(getattr(off, "eligible_professor_ids", []) or [])
+            if eligible_ids:
+                eligible_set = set(int(x) for x in eligible_ids)
+                candidates = [p for p in all_professors if int(p.professor_id) in eligible_set]
             else:
-                course_depts = (
-                    db.query(models.CourseDepartment)
-                    .filter(models.CourseDepartment.course_id == off.course_id)
-                    .all()
-                )
-                allowed_dept_ids = {cd.department_id for cd in course_depts}
-                if allowed_dept_ids:
-                    candidates = [p for p in all_professors if p.department_id in allowed_dept_ids]
-                else:
-                    candidates = list(all_professors)
+                # If no mastery list is configured, fall back to allowing any professor.
+                candidates = list(all_professors)
 
             if not candidates:
                 solver_run.status = "failed"
                 solver_run.error_message = (
-                    f"{_fmt_meeting_name(off, 'lecture')}: no eligible professors found (mastery mismatch / no matching departments)."
+                    f"{_fmt_meeting_name(off, 'lecture')}: no eligible professors found (eligible_professor_ids is empty or invalid)."
                 )
                 db.commit()
                 db.refresh(solver_run)

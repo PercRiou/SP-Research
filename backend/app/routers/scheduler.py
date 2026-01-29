@@ -241,53 +241,27 @@ def _query_offerings_for_term(db: Session, *, academic_year: int, semester: int)
 
 
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
-    """Validate that professor assignment and department mapping are consistent for each offering.
+    """Validate HC10 mastery for offerings.
 
-        Refined mastery rule:
-        - If offering.department_id is set, professor.department_id must match it OR be included in the
-            course's mapped departments (course_departments) to support shared/general courses.
-        - If offering.department_id is missing, fall back to checking course_departments.
+    Rule: if an offering has professor_id assigned, they must be included in offering.eligible_professor_ids.
+    Professor department is ignored.
     """
     if not offerings:
         return []
 
     errors: list[str] = []
     for off in offerings:
-        # Load related entities (relationships exist on the ORM model)
-        prof = off.professor
-        course = off.course
-        if not prof or not course:
+        if off.professor_id is None:
             continue
-
-        off_dept = getattr(off, "department_id", None)
-        if off_dept is not None:
-            if str(prof.department_id) == str(off_dept):
-                continue
-
-            course_depts = db.query(models.CourseDepartment).filter(models.CourseDepartment.course_id == off.course_id).all()
-            course_dept_ids = {cd.department_id for cd in course_depts}
-            if course_dept_ids and prof.department_id in course_dept_ids:
-                continue
-
-            if course_dept_ids:
-                errors.append(
-                    f"offering_id={off.offering_id}: professor_id={prof.professor_id} department_id={prof.department_id} "
-                    f"not eligible for offering.department_id={off_dept} (course_departments={sorted(course_dept_ids)})"
-                )
-            else:
-                errors.append(
-                    f"offering_id={off.offering_id}: professor_id={prof.professor_id} department_id={prof.department_id} "
-                    f"does not match offering.department_id={off_dept}"
-                )
-            continue
-
-        # Fallback only when offering.department_id is missing.
-        course_depts = db.query(models.CourseDepartment).filter(models.CourseDepartment.course_id == off.course_id).all()
-        course_dept_ids = {cd.department_id for cd in course_depts}
-        if course_dept_ids and prof.department_id not in course_dept_ids:
+        eligible_ids = list(getattr(off, "eligible_professor_ids", []) or [])
+        if not eligible_ids:
             errors.append(
-                f"offering_id={off.offering_id}: professor_id={prof.professor_id} department_id={prof.department_id} "
-                f"not in course_departments={sorted(course_dept_ids)}"
+                f"offering_id={off.offering_id}: professor_id={off.professor_id} but eligible_professor_ids is empty"
+            )
+            continue
+        if int(off.professor_id) not in set(int(x) for x in eligible_ids):
+            errors.append(
+                f"offering_id={off.offering_id}: professor_id={off.professor_id} not in eligible_professor_ids={sorted(set(int(x) for x in eligible_ids))}"
             )
 
     return errors

@@ -333,6 +333,7 @@ class CourseDepartmentResponse(CourseDepartmentBase):
 class CourseOfferingBase(BaseModel):
     course_id: int
     professor_id: Optional[int] = None
+    eligible_professor_ids: Optional[List[int]] = None
     is_professor_locked: bool = True
     locked_lecture_room_id: Optional[int] = None
     locked_lecture_timeslot_id: Optional[int] = None
@@ -354,6 +355,7 @@ class CourseOfferingCreate(CourseOfferingBase):
 class CourseOfferingUpdate(BaseModel):
     course_id: Optional[int] = None
     professor_id: Optional[int] = None
+    eligible_professor_ids: Optional[List[int]] = None
     is_professor_locked: Optional[bool] = None
     locked_lecture_room_id: Optional[int] = None
     locked_lecture_timeslot_id: Optional[int] = None

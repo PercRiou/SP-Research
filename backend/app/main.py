@@ -387,6 +387,59 @@ def _ensure_schema_on_startup() -> None:
             db.commit()
             logger.info("Applied schema patch: created course_rooms table")
 
+        # Create course_offering_professors table if missing (introduced 2026-01 updates).
+        # Provides explicit eligible-professor lists per offering (used by HC10).
+        offering_profs_exists = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'course_offering_professors'
+                """
+            )
+        ).scalar_one()
+
+        if int(offering_profs_exists or 0) == 0:
+            db.execute(
+                text(
+                    """
+                    CREATE TABLE course_offering_professors (
+                      offering_professor_id INT AUTO_INCREMENT PRIMARY KEY,
+                      offering_id INT NOT NULL,
+                      professor_id INT NOT NULL,
+                      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                      CONSTRAINT fk_offering_prof_offering
+                        FOREIGN KEY (offering_id) REFERENCES course_offerings(offering_id) ON DELETE CASCADE,
+                      CONSTRAINT fk_offering_prof_professor
+                        FOREIGN KEY (professor_id) REFERENCES professors(professor_id) ON DELETE RESTRICT,
+                      UNIQUE KEY unique_offering_professor (offering_id, professor_id),
+                      INDEX idx_offering (offering_id),
+                      INDEX idx_professor (professor_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """
+                )
+            )
+            db.commit()
+            logger.info("Applied schema patch: created course_offering_professors table")
+
+        # Backfill eligible-professor rows from existing fixed assignments.
+        # This prevents existing offerings from showing HC10 violations after the feature is introduced.
+        try:
+            db.execute(
+                text(
+                    """
+                    INSERT IGNORE INTO course_offering_professors (offering_id, professor_id)
+                    SELECT co.offering_id, co.professor_id
+                    FROM course_offerings co
+                    WHERE co.professor_id IS NOT NULL
+                    """
+                )
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+
     except Exception as exc:
         db.rollback()
         logger.warning("Schema patch skipped/failed: %s", exc)

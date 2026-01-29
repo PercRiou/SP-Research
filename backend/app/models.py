@@ -302,7 +302,17 @@ class CourseOffering(Base):
     course = relationship("Course", back_populates="course_offerings")
     professor = relationship("Professor", back_populates="course_offerings")
     department = relationship("Department", back_populates="course_offerings")
+    offering_professors = relationship("CourseOfferingProfessor", back_populates="offering", cascade="all, delete-orphan")
     generated_schedules = relationship("GeneratedSchedule", back_populates="offering", cascade="all, delete-orphan")
+
+    @property
+    def eligible_professor_ids(self) -> List[int]:
+        try:
+            ids = [int(x.professor_id) for x in (self.offering_professors or []) if x.professor_id is not None]
+        except Exception:
+            ids = []
+        ids.sort()
+        return ids
     
     __table_args__ = (
         UniqueConstraint('course_id', 'academic_year', 'semester', 'section_id', name='unique_offering'),
@@ -310,6 +320,27 @@ class CourseOffering(Base):
         Index('idx_professor', 'professor_id'),
         Index('idx_course', 'course_id'),
         Index('idx_department', 'department_id'),
+    )
+
+
+# ============================================================================
+# 11. COURSE_OFFERING_PROFESSORS (eligible professors per offering)
+# ============================================================================
+class CourseOfferingProfessor(Base):
+    __tablename__ = "course_offering_professors"
+
+    offering_professor_id = Column(Integer, primary_key=True)
+    offering_id = Column(Integer, ForeignKey("course_offerings.offering_id", ondelete="CASCADE"), nullable=False)
+    professor_id = Column(Integer, ForeignKey("professors.professor_id", ondelete="RESTRICT"), nullable=False)
+    created_at = Column(DateTime, default=func.now())
+
+    offering = relationship("CourseOffering", back_populates="offering_professors")
+    professor = relationship("Professor")
+
+    __table_args__ = (
+        UniqueConstraint('offering_id', 'professor_id', name='unique_offering_professor'),
+        Index('idx_offering', 'offering_id'),
+        Index('idx_professor', 'professor_id'),
     )
 
 

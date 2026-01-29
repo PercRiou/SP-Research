@@ -300,6 +300,47 @@ def run_asp_solver_from_db(
     except Exception:
         hc18_soft_penalty = 800
 
+    # ------------------------------------------------------------------
+    # HC19: Avoid 6 consecutive hours for a section (3h + 3h back-to-back).
+    # This targets student schedules: forbid/penalize two consecutive sessions
+    # that each span 180 minutes, regardless of meeting type (lecture/lab).
+    #
+    # Default behavior: SOFT (penalize) to avoid infeasibility.
+    # - Set ASP_HC19_ENABLED=0 to disable.
+    # - Set ASP_HC19_HARD=1 to enforce as a hard constraint.
+    # - Set ASP_HC19_SOFT_PENALTY to adjust the penalty (default 600).
+    # If a ViolationRule row exists with rule_code="HC19", its enabled/type/penalty
+    # are used unless overridden by env vars.
+    # ------------------------------------------------------------------
+    hc19_enabled = os.getenv("ASP_HC19_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+    _hc19_env_hard = os.getenv("ASP_HC19_HARD", "").strip().lower()
+    if _hc19_env_hard:
+        hc19_is_hard = _hc19_env_hard in {"1", "true", "yes"}
+        hc19_rule = None
+    else:
+        try:
+            hc19_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC19").first()
+        except Exception:
+            hc19_rule = None
+        hc19_is_hard = bool(_rule_is_hard(hc19_rule) is True)
+
+    if hc19_rule is not None:
+        try:
+            if hasattr(hc19_rule, "enabled") and bool(getattr(hc19_rule, "enabled")) is False:
+                hc19_enabled = False
+        except Exception:
+            pass
+
+    try:
+        _hc19_env_pen = os.getenv("ASP_HC19_SOFT_PENALTY", "").strip()
+        if _hc19_env_pen:
+            hc19_soft_penalty = int(_hc19_env_pen)
+        else:
+            db_pen = _rule_penalty(hc19_rule)
+            hc19_soft_penalty = int(db_pen) if isinstance(db_pen, int) and db_pen > 0 else int(os.getenv("LP_HC19_SOFT_PENALTY", "600") or 600)
+    except Exception:
+        hc19_soft_penalty = 600
+
     # Wall-clock cap for the entire run (including preprocessing before invoking clingo).
     # This prevents "time limit exceeded" cases where clingo respects --time-limit but
     # the Python-side model construction takes longer than expected.
@@ -1576,6 +1617,10 @@ def run_asp_solver_from_db(
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
 
+            # Session duration in minutes (single-slot or 2-slot consecutive block).
+            "sess_dur(O,M,D) :- sess(O,M,T,T,_), ts(T,_,_,_,D).",
+            "sess_dur(O,M,D1+D2) :- sess(O,M,T1,T2,_), T1 != T2, ts(T1,_,_,_,D1), ts(T2,_,_,_,D2).",
+
             # ------------------------------------------------------------
             # HC9: No two consecutive laboratory classes (professor + section)
             # Default behavior: SOFT (penalize) to avoid global infeasibility.
@@ -1595,6 +1640,26 @@ def run_asp_solver_from_db(
                         f":~ hc9_sect_violation(S,D,TE1,TS2). [{int(hc9_soft_penalty)}@1,S,D,TE1,TS2]",
                     ]
                     if int(hc9_soft_penalty) > 0
+                    else []
+                )
+            ),
+
+            # ------------------------------------------------------------
+            # HC19: Avoid 6 consecutive hours for sections (3h + 3h back-to-back)
+            # Detect two consecutive sessions for the same section where each session
+            # spans exactly 180 minutes.
+            # ------------------------------------------------------------
+            "hc19_sect_violation(S,D,TE1,TS2) :- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, sess(O1,M1,_,TE1,_), sess(O2,M2,TS2,_,_), ts(TS2,D,_,_,_), ts(TE1,D,_,_,_), adj(TE1,TS2), sess_dur(O1,M1,180), sess_dur(O2,M2,180).",
+            *(
+                [
+                    ":- hc19_sect_violation(S,D,TE1,TS2).",
+                ]
+                if hc19_enabled and hc19_is_hard
+                else (
+                    [
+                        f":~ hc19_sect_violation(S,D,TE1,TS2). [{int(hc19_soft_penalty)}@1,S,D,TE1,TS2]",
+                    ]
+                    if hc19_enabled and (not hc19_is_hard) and int(hc19_soft_penalty) > 0
                     else []
                 )
             ),

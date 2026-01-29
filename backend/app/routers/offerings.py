@@ -12,6 +12,39 @@ from app import models, schemas
 router = APIRouter()
 
 
+def _normalize_professor_ids(value: object | None) -> list[int]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple, set)):
+        raw = list(value)
+    else:
+        raw = [value]
+    out: list[int] = []
+    for v in raw:
+        if v is None or v == "":
+            continue
+        try:
+            out.append(int(v))
+        except Exception:
+            continue
+    # de-dupe, stable
+    seen: set[int] = set()
+    uniq: list[int] = []
+    for x in out:
+        if x in seen:
+            continue
+        seen.add(x)
+        uniq.append(x)
+    return uniq
+
+
+def _set_offering_eligible_professors(db: Session, *, offering_id: int, professor_ids: list[int]) -> None:
+    # Replace the mapping (simple + deterministic).
+    db.query(models.CourseOfferingProfessor).filter(models.CourseOfferingProfessor.offering_id == int(offering_id)).delete()
+    for pid in professor_ids:
+        db.add(models.CourseOfferingProfessor(offering_id=int(offering_id), professor_id=int(pid)))
+
+
 def _normalize_section_id(section_id: str | None) -> str:
     return str(section_id or "").strip().upper()
 
@@ -282,6 +315,41 @@ def create_course_offering(
                 detail=f"Professor with id {offering.professor_id} not found"
             )
 
+    eligible_ids = _normalize_professor_ids(getattr(offering, "eligible_professor_ids", None))
+    # Backward compatible default: if a professor is assigned but no eligible list is provided, include them.
+    if offering.professor_id is not None and not eligible_ids:
+        eligible_ids = [int(offering.professor_id)]
+
+    # Validate eligible professor ids exist
+    if eligible_ids:
+        found = {
+            int(x)
+            for (x,) in (
+                db.query(models.Professor.professor_id)
+                .filter(models.Professor.professor_id.in_([int(p) for p in eligible_ids]))
+                .all()
+            )
+        }
+        missing = [int(p) for p in eligible_ids if int(p) not in found]
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid eligible_professor_ids (not found): {missing}",
+            )
+
+    # Enforce: if professor is assigned, they must be in the eligible list
+    if offering.professor_id is not None:
+        if not eligible_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="eligible_professor_ids is required when professor_id is set",
+            )
+        if int(offering.professor_id) not in set(int(x) for x in eligible_ids):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Assigned professor_id must be included in eligible_professor_ids",
+            )
+
     department_id = offering.department_id
     if not department_id:
         department_id = _pick_default_department_id(db, course_id=offering.course_id)
@@ -293,36 +361,8 @@ def create_course_offering(
             detail=f"Department with id {department_id} not found",
         )
 
-    # Enforce refined mastery (HC10 heuristic) only when HC10 is enabled+hard.
-    # If HC10 is soft (preference) or disabled, allow cross-department teaching.
-    try:
-        hc10_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC10").first()
-        hc10_enabled = hc10_rule is None or bool(getattr(hc10_rule, "enabled", True))
-        hc10_is_hard = hc10_rule is None or str(getattr(hc10_rule, "constraint_type", "hard") or "hard").strip().lower() == "hard"
-    except Exception:
-        hc10_enabled = True
-        hc10_is_hard = True
-
-    if hc10_enabled and hc10_is_hard:
-        # - If professor is assigned, they must match offering.department_id OR be eligible via course_departments
-        #   (shared/general courses).
-        if professor is not None and str(professor.department_id) != str(department_id):
-            course_depts = (
-                db.query(models.CourseDepartment)
-                .filter(models.CourseDepartment.course_id == offering.course_id)
-                .all()
-            )
-            course_dept_ids = {cd.department_id for cd in course_depts}
-            if course_dept_ids and professor.department_id in course_dept_ids:
-                pass
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Professor {offering.professor_id} department ({professor.department_id}) is not eligible for "
-                        f"offering department ({department_id})."
-                    ),
-                )
+    # NOTE: HC10 (Professor Mastery) is now based on offering.eligible_professor_ids and does NOT
+    # consider professor.department_id.
     
     # Check for duplicate
     normalized_section_id = _normalize_section_id(getattr(offering, "section_id", None))
@@ -355,10 +395,15 @@ def create_course_offering(
         )
     
     payload = offering.dict()
+    payload.pop("eligible_professor_ids", None)
     payload["department_id"] = str(department_id)
     payload["section_id"] = normalized_section_id
     db_offering = models.CourseOffering(**payload)
     db.add(db_offering)
+    db.commit()
+    db.refresh(db_offering)
+
+    _set_offering_eligible_professors(db, offering_id=int(db_offering.offering_id), professor_ids=eligible_ids)
     db.commit()
     db.refresh(db_offering)
 
@@ -383,6 +428,9 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
         )
     
     update_data = offering.dict(exclude_unset=True)
+
+    eligible_ids_raw = update_data.pop("eligible_professor_ids", None) if "eligible_professor_ids" in update_data else None
+    eligible_ids = _normalize_professor_ids(eligible_ids_raw) if eligible_ids_raw is not None else None
 
     if "section_id" in update_data:
         update_data["section_id"] = _normalize_section_id(update_data.get("section_id"))
@@ -430,6 +478,24 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 detail=f"Professor with id {update_data['professor_id']} not found"
             )
 
+    # Validate eligible professor ids (if provided)
+    if eligible_ids is not None:
+        if eligible_ids:
+            found = {
+                int(x)
+                for (x,) in (
+                    db.query(models.Professor.professor_id)
+                    .filter(models.Professor.professor_id.in_([int(p) for p in eligible_ids]))
+                    .all()
+                )
+            }
+            missing = [int(p) for p in eligible_ids if int(p) not in found]
+            if missing:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid eligible_professor_ids (not found): {missing}",
+                )
+
     # Enforce required professor_id when locking is enabled
     if "is_professor_locked" in update_data:
         new_locked = bool(update_data["is_professor_locked"])
@@ -439,38 +505,8 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="professor_id is required when is_professor_locked is true",
             )
-    # Enforce department-centric mastery when course/department/professor change only when HC10 is enabled+hard.
-    try:
-        hc10_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC10").first()
-        hc10_enabled = hc10_rule is None or bool(getattr(hc10_rule, "enabled", True))
-        hc10_is_hard = hc10_rule is None or str(getattr(hc10_rule, "constraint_type", "hard") or "hard").strip().lower() == "hard"
-    except Exception:
-        hc10_enabled = True
-        hc10_is_hard = True
-
-    if hc10_enabled and hc10_is_hard:
-        if any(k in update_data for k in ("course_id", "department_id", "professor_id")):
-            prof_id = update_data.get("professor_id", db_offering.professor_id)
-            dept_id = update_data.get("department_id", db_offering.department_id)
-            if prof_id is not None and dept_id is not None:
-                prof = db.query(models.Professor).filter(models.Professor.professor_id == int(prof_id)).first()
-                if prof and str(prof.department_id) != str(dept_id):
-                    course_id_for_check = int(update_data.get("course_id", db_offering.course_id))
-                    course_depts = (
-                        db.query(models.CourseDepartment)
-                        .filter(models.CourseDepartment.course_id == course_id_for_check)
-                        .all()
-                    )
-                    course_dept_ids = {cd.department_id for cd in course_depts}
-                    if course_dept_ids and prof.department_id in course_dept_ids:
-                        pass
-                    else:
-                        raise HTTPException(
-                            status_code=status.HTTP_400_BAD_REQUEST,
-                            detail=(
-                                f"Professor {prof_id} department ({prof.department_id}) is not eligible for offering department ({dept_id})."
-                            ),
-                        )
+    # NOTE: HC10 (Professor Mastery) is now based on offering.eligible_professor_ids and does NOT
+    # consider professor.department_id.
 
     # Uniqueness check if identity fields change
     next_academic_year = update_data.get("academic_year", db_offering.academic_year)
@@ -504,12 +540,36 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 ),
             )
 
+    # Enforce: if professor is/will be assigned, they must be in the eligible list (authoritative mastery list).
+    next_prof_id = update_data.get("professor_id", db_offering.professor_id)
+    next_eligible_ids = (
+        eligible_ids
+        if eligible_ids is not None
+        else list(getattr(db_offering, "eligible_professor_ids", []) or [])
+    )
+    if next_prof_id is not None:
+        if not next_eligible_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="eligible_professor_ids is required when professor_id is set",
+            )
+        if int(next_prof_id) not in set(int(x) for x in next_eligible_ids):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Assigned professor_id must be included in eligible_professor_ids",
+            )
+
     for field, value in update_data.items():
         setattr(db_offering, field, value)
     
     db.add(db_offering)
     db.commit()
     db.refresh(db_offering)
+
+    if eligible_ids is not None:
+        _set_offering_eligible_professors(db, offering_id=int(db_offering.offering_id), professor_ids=eligible_ids)
+        db.commit()
+        db.refresh(db_offering)
     
     return db_offering
 

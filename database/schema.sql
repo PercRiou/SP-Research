@@ -205,6 +205,21 @@ CREATE TABLE IF NOT EXISTS course_offerings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
+-- 11. COURSE_OFFERING_PROFESSORS (eligible professors per offering)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS course_offering_professors (
+  offering_professor_id INT AUTO_INCREMENT PRIMARY KEY,
+  offering_id INT NOT NULL,
+  professor_id INT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (offering_id) REFERENCES course_offerings(offering_id) ON DELETE CASCADE,
+  FOREIGN KEY (professor_id) REFERENCES professors(professor_id) ON DELETE RESTRICT,
+  UNIQUE KEY unique_offering_professor (offering_id, professor_id),
+  INDEX idx_offering (offering_id),
+  INDEX idx_professor (professor_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
 -- 12. COURSE_TIMESLOTS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS course_timeslots (
