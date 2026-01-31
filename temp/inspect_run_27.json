@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 27,
+    "academic_year": 2025,
+    "semester": 1,
+    "solver_type": "lp",
+    "status": "failed",
+    "total_violations": 65,
+    "total_penalty_points": 875,
+    "error_message": "Invalid schedule: 3 hard constraint violation(s) detected. Schedules were discarded.\nTop hard violations:\n- HC7 Professor Consecutive Limit: 3\n  • GEAL101-ECE – Engineering Data Analysis (Section ECE2) [lecture] – Faculty NOCHE @ D313 (D313), cap=60 / Monday 15:00-16:30\n  • QCPP530 – Computer Architecture and Organization (Section CPE4) [lecture] – Faculty NOCHE @ CHLAB2 (CHLAB2), cap=40, lab / Monday 16:30-19:30",
+    "run_timestamp": "2026-01-31 10:03:39",
+    "solver_time_seconds": "544.41"
+  },
+  "counts": {
+    "timeslots_blocked": 20,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 55,
+    "has_professor": 55,
+    "professor_locked": 21,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 0,
+    "locked_lab_room": 0,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

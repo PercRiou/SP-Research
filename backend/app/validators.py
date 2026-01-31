@@ -582,6 +582,14 @@ class ScheduleValidator:
         if not meeting_type:
             return True, "OK", None
 
+        mt_raw = str(meeting_type)
+        mt = mt_raw.strip().lower()
+        # Accept solver/internal labels like 'lecture_1' by normalizing to base type.
+        if mt.startswith("lecture"):
+            meeting_type = "lecture"
+        elif mt.startswith("lab"):
+            meeting_type = "lab"
+
         if not meeting_pattern:
             offering = self.db.query(CourseOffering).filter(CourseOffering.offering_id == offering_id).first()
             if not offering:
@@ -887,11 +895,10 @@ class ScheduleValidator:
                     "message": msg,
                 })
 
-        # HC7/HC8: meeting-based consecutive pattern checks (not timeslot-occupancy).
-        # Back-to-back is allowed, but we disallow:
-        # - 3 consecutive lectures
-        # - lecture + lecture + lab consecutive
-        # HC9: lab + lab consecutive (professor + section)
+        # HC7/HC8/HC20/HC9: meeting-based consecutive checks (not timeslot-occupancy).
+        # - HC7/HC8: ANY three consecutive meetings are disallowed (e.g., L-L-L, L-L-Lab, L-Lab-L, etc.)
+        # - HC20: Two consecutive 3-hour meetings are disallowed (section)
+        # - HC9: lab + lab consecutive (professor + section)
 
         def _append_for_scheds(rule_code: str, message: str, scheds: list[GeneratedSchedule]) -> None:
             for s in scheds:
@@ -908,6 +915,31 @@ class ScheduleValidator:
             if mt == "lab":
                 return "lab"
             return mt or "unknown"
+
+        def _minutes_of(t: object) -> int:
+            """Best-effort minutes-from-midnight for time-like objects."""
+            try:
+                # datetime.time
+                return int(getattr(t, "hour")) * 60 + int(getattr(t, "minute"))
+            except Exception:
+                pass
+
+            s = str(t or "").strip()
+            if not s:
+                return 0
+            parts = s.split(":")
+            try:
+                hh = int(parts[0])
+                mm = int(parts[1]) if len(parts) > 1 else 0
+                return hh * 60 + mm
+            except Exception:
+                return 0
+
+        def _duration_minutes(s: GeneratedSchedule) -> int:
+            try:
+                return _minutes_of(s.end_time) - _minutes_of(s.start_time)
+            except Exception:
+                return 0
 
         by_prof_day: dict[tuple[int, str], list[GeneratedSchedule]] = {}
         by_section_day: dict[tuple[str, str], list[GeneratedSchedule]] = {}
@@ -929,11 +961,7 @@ class ScheduleValidator:
                 c = items_sorted[i + 2]
                 if not (a.end_time == b.start_time and b.end_time == c.start_time):
                     continue
-                ka, kb, kc = _kind(a), _kind(b), _kind(c)
-                if ka == "lecture" and kb == "lecture" and kc == "lecture":
-                    _append_for_scheds("HC7", f"Professor has 3 consecutive lectures on {day}", [a, b, c])
-                elif ka == "lecture" and kb == "lecture" and kc == "lab":
-                    _append_for_scheds("HC7", f"Professor has lecture-lecture-lab consecutive on {day}", [a, b, c])
+                _append_for_scheds("HC7", f"Professor has 3 consecutive classes on {day}", [a, b, c])
 
         # HC8 patterns for sections
         for (section, day), items in by_section_day.items():
@@ -944,11 +972,18 @@ class ScheduleValidator:
                 c = items_sorted[i + 2]
                 if not (a.end_time == b.start_time and b.end_time == c.start_time):
                     continue
-                ka, kb, kc = _kind(a), _kind(b), _kind(c)
-                if ka == "lecture" and kb == "lecture" and kc == "lecture":
-                    _append_for_scheds("HC8", f"Section has 3 consecutive lectures on {day}", [a, b, c])
-                elif ka == "lecture" and kb == "lecture" and kc == "lab":
-                    _append_for_scheds("HC8", f"Section has lecture-lecture-lab consecutive on {day}", [a, b, c])
+                _append_for_scheds("HC8", f"Section has 3 consecutive classes on {day}", [a, b, c])
+
+        # HC20: two consecutive 3-hour classes (sections)
+        for (section, day), items in by_section_day.items():
+            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+            for i in range(len(items_sorted) - 1):
+                a = items_sorted[i]
+                b = items_sorted[i + 1]
+                if not (a.end_time == b.start_time):
+                    continue
+                if _duration_minutes(a) == 180 and _duration_minutes(b) == 180:
+                    _append_for_scheds("HC20", f"Section has two consecutive 3-hour classes on {day}", [a, b])
 
         # HC9: consecutive labs
         def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:

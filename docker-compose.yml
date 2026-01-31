@@ -40,6 +40,10 @@ services:
       ASP_HC7_HARD: ${ASP_HC7_HARD:-1}
       # Ensure there is no "soft" fallback penalty path.
       ASP_HC7_SOFT_PENALTY: ${ASP_HC7_SOFT_PENALTY:-0}
+      # LP: first-year students should not have classes starting from 18:00 onwards.
+      # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
+      LP_FIRST_YEAR_LATE_HARD: "1"
+      LP_FIRST_YEAR_LATE_CUTOFF: "18:00"
     ports:
       - "8000:8000"
     volumes:
