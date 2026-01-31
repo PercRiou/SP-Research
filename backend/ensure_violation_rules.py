@@ -30,6 +30,7 @@ REQUIRED_RULES = [
     {"rule_code": "HC7", "rule_name": "Professor Consecutive Limit", "constraint_type": "hard", "penalty_points": 40, "description": "Professors must not exceed allowed consecutive classes."},
     {"rule_code": "HC8", "rule_name": "No Three Consecutive (Section)", "constraint_type": "hard", "penalty_points": 40, "description": "Three consecutive class schedules are not allowed."},
     {"rule_code": "HC9", "rule_name": "No Two Consecutive Labs", "constraint_type": "hard", "penalty_points": 35, "description": "Two consecutive laboratory classes are not allowed."},
+    {"rule_code": "HC20", "rule_name": "No Two Consecutive 3-Hour Classes", "constraint_type": "hard", "penalty_points": 35, "description": "Two consecutive 3-hour classes are not allowed (section)."},
     {"rule_code": "HC10", "rule_name": "Professor Mastery", "constraint_type": "soft", "penalty_points": 0, "description": "Cross-department teaching is allowed; department mismatch is treated as a preference/warning."},
     {"rule_code": "HC11", "rule_name": "Multiple Sections for Oversize", "constraint_type": "hard", "penalty_points": 30, "description": "Courses exceeding room capacity must have two or more sections."},
     {"rule_code": "HC12", "rule_name": "No Activity Period Classes", "constraint_type": "hard", "penalty_points": 40, "description": "Classes are not allowed during activity periods."},
