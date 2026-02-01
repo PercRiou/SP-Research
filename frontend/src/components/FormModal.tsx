@@ -8,7 +8,7 @@ export interface FormField {
   placeholder?: string
   required?: boolean
   disabled?: boolean
-  options?: { value: string | number; label: string }[]
+  options?: { value: string | number; label: string; group?: string }[]
   defaultValue?: any
   min?: number
   max?: number
@@ -68,7 +68,11 @@ export default function FormModal({
             <FormField
               key={field.name}
               field={field}
-              value={values[field.name] ?? field.defaultValue ?? ''}
+              value={
+                field.type === 'multiselect'
+                  ? values[field.name] ?? field.defaultValue ?? []
+                  : values[field.name] ?? field.defaultValue ?? ''
+              }
               onChange={(value) => onValueChange(field.name, value)}
             />
           ))}
@@ -107,6 +111,110 @@ function FormField({ field, value, onChange }: FormFieldProps) {
   const baseClasses =
     'w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500'
 
+  const normalizedMultiValue = (v: any): string[] => {
+    if (Array.isArray(v)) return v.map(String)
+    if (v == null || v === '') return []
+    return [String(v)]
+  }
+
+  const renderMultiSelectOptions = () => {
+    const opts = field.options || []
+    const hasGroups = opts.some((o) => Boolean(o.group && String(o.group).trim()))
+    const selected = new Set(normalizedMultiValue(value))
+
+    const toggle = (v: string) => {
+      const next = new Set(normalizedMultiValue(value))
+      if (next.has(v)) next.delete(v)
+      else next.add(v)
+      onChange(Array.from(next))
+    }
+
+    if (!hasGroups) {
+      return (
+        <div className="max-h-40 overflow-y-auto p-2 space-y-1">
+          {opts.length === 0 ? (
+            <div className="text-sm text-gray-500 px-2 py-1">No options</div>
+          ) : (
+            opts.map((opt) => {
+              const v = String(opt.value)
+              const checked = selected.has(v)
+              const id = `ms-${field.name}-${v}`
+              return (
+                <label
+                  key={v}
+                  htmlFor={id}
+                  className={
+                    field.disabled
+                      ? 'flex items-center gap-2 px-2 py-1 rounded opacity-60 cursor-not-allowed'
+                      : 'flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50'
+                  }
+                >
+                  <input
+                    id={id}
+                    type="checkbox"
+                    checked={checked}
+                    disabled={field.disabled}
+                    onChange={() => toggle(v)}
+                    className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                  />
+                  <span className="text-sm text-gray-700">{opt.label}</span>
+                </label>
+              )
+            })
+          )}
+        </div>
+      )
+    }
+
+    const groups = new Map<string, typeof opts>()
+    for (const opt of opts) {
+      const g = String(opt.group || 'Other').trim() || 'Other'
+      if (!groups.has(g)) groups.set(g, [])
+      groups.get(g)!.push(opt)
+    }
+
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))
+
+    return (
+      <div className="max-h-48 overflow-y-auto p-2 space-y-2">
+        {groupLabels.map((g) => {
+          const items = groups.get(g) || []
+          return (
+            <div key={g} className="space-y-1">
+              <div className="px-2 pt-1 text-xs font-semibold text-gray-500">{g}</div>
+              {items.map((opt) => {
+                const v = String(opt.value)
+                const checked = selected.has(v)
+                const id = `ms-${field.name}-${g}-${v}`
+                return (
+                  <label
+                    key={v}
+                    htmlFor={id}
+                    className={
+                      field.disabled
+                        ? 'flex items-center gap-2 px-2 py-1 rounded opacity-60 cursor-not-allowed'
+                        : 'flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50'
+                    }
+                  >
+                    <input
+                      id={id}
+                      type="checkbox"
+                      checked={checked}
+                      disabled={field.disabled}
+                      onChange={() => toggle(v)}
+                      className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                    />
+                    <span className="text-sm text-gray-700">{opt.label}</span>
+                  </label>
+                )
+              })}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div>
       <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -141,24 +249,9 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           ))}
         </select>
       ) : field.type === 'multiselect' ? (
-        <select
-          name={field.name}
-          multiple
-          value={Array.isArray(value) ? value.map(String) : []}
-          onChange={(e) => {
-            const selected = Array.from(e.target.selectedOptions).map((o) => o.value)
-            onChange(selected)
-          }}
-          required={field.required}
-          disabled={field.disabled}
-          className={baseClasses}
-        >
-          {field.options?.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+          {renderMultiSelectOptions()}
+        </div>
       ) : field.type === 'checkbox' ? (
         <input
           type="checkbox"

@@ -69,21 +69,31 @@ export default function CourseOfferings() {
     return [{ value: '', label: 'Unassigned' } as any].concat(
       list.map((p) => ({ value: p.id, label: p.professor_name }))
     )
-  }, [professors])
+  }, [professors, departments])
 
   const eligibleProfessorOptions = useMemo(() => {
+    const deptLabelById = Object.fromEntries(
+      (departments || []).map((d: any) => [String(d.id), `${d.department_code} - ${d.department_name}`])
+    ) as Record<string, string>
+
     const seen = new Set<string>()
     const list = [...(professors || [])]
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
-        const key = name.toLowerCase()
+        // De-dupe by department + name so the same last name across depts remains distinct.
+        const key = `${String((p as any).department_id || '').trim().toLowerCase()}::${name.toLowerCase()}`
         if (seen.has(key)) return false
         seen.add(key)
         return true
       })
     list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
-    return list.map((p) => ({ value: p.id, label: p.professor_name }))
+
+    return list.map((p: any) => {
+      const deptId = String(p.department_id || '').trim()
+      const group = deptLabelById[deptId] || (deptId ? deptId : 'Unknown Department')
+      return { value: p.id, label: p.professor_name, group }
+    })
   }, [professors])
 
   const allOfferings = useMemo(() => {
@@ -438,7 +448,7 @@ export default function CourseOfferings() {
         { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
         {
           name: 'eligible_professor_ids',
-          label: 'Eligible Professors (Ctrl+Click for multiple)',
+          label: 'Eligible Professors',
           type: 'multiselect',
           options: eligibleProfessorOptions,
         },
@@ -465,7 +475,7 @@ export default function CourseOfferings() {
         { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
         {
           name: 'eligible_professor_ids',
-          label: 'Eligible Professors (Ctrl+Click for multiple)',
+          label: 'Eligible Professors',
           type: 'multiselect',
           options: eligibleProfessorOptions,
         },
@@ -494,7 +504,7 @@ export default function CourseOfferings() {
     { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
     {
       name: 'eligible_professor_ids',
-      label: 'Eligible Professors (Ctrl+Click for multiple)',
+      label: 'Eligible Professors',
       type: 'multiselect',
       options: eligibleProfessorOptions,
     },
