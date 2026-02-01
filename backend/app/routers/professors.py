@@ -31,6 +31,22 @@ def list_professors(
     professors = query.offset(skip).limit(limit).all()
     return professors
 
+
+@router.get("/timeslot-constraints", response_model=List[schemas.ProfessorTimeslotResponse])
+def list_professor_timeslot_constraints(
+    department_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """List professor-timeslot constraints across all professors.
+
+    Used by the frontend to display existing constraint data even before a specific professor is selected.
+    Optionally filter by department_id.
+    """
+    query = db.query(models.ProfessorTimeslot)
+    if department_id:
+        query = query.join(models.Professor).filter(models.Professor.department_id == department_id)
+    return query.all()
+
 @router.get("/{professor_id}", response_model=schemas.ProfessorResponse)
 def get_professor(professor_id: int, db: Session = Depends(get_db)):
     """Get a specific professor"""

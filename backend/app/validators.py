@@ -13,6 +13,7 @@ from app.models import (
     Professor,
     ProfessorTimeslot,
     Timeslot,
+    Course,
     CourseOffering,
     CourseOfferingProfessor,
     CourseTimeslot,
@@ -107,7 +108,8 @@ class ScheduleValidator:
             return False, "Invalid offering or room", "HC1"
         
         if offering.expected_student_count and offering.expected_student_count > room.capacity:
-            return False, f"Expected {offering.expected_student_count} students, room capacity is {room.capacity}", "HC4"
+            course_code = offering.course.course_code if offering.course else "Unknown"
+            return False, f"Expected {offering.expected_student_count} students for course {course_code}, room {room.room_name} capacity is {room.capacity}", "HC4"
         
         return True, "OK", None
     
@@ -138,7 +140,9 @@ class ScheduleValidator:
         
         for schedule in query.all():
             if self._times_overlap(start_time, end_time, schedule.start_time, schedule.end_time):
-                return False, f"Room conflict at {day_of_week} {start_time}-{end_time}", "HC3"
+                room = self.db.query(Room).filter(Room.room_id == room_id).first()
+                r_name = room.room_name if room else "Unknown"
+                return False, f"Room {r_name} conflict at {day_of_week} {start_time}-{end_time}", "HC3"
         
         return True, "OK", None
     
@@ -171,7 +175,9 @@ class ScheduleValidator:
         
         for schedule in conflicting.all():
             if self._times_overlap(start_time, end_time, schedule.start_time, schedule.end_time):
-                return False, f"Professor conflict at {day_of_week} {start_time}-{end_time}", "HC2"
+                prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+                p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+                return False, f"Professor {p_name} conflict at {day_of_week} {start_time}-{end_time}", "HC2"
         
         return True, "OK", None
 
@@ -293,10 +299,14 @@ class ScheduleValidator:
         fixed_ids = {r.timeslot_id for r in rows if r.constraint_type == "fixed"}
 
         if timeslot_id in forbidden_ids:
-            return False, "Professor has forbidden timeslot", "HC13"
+            prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+            p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+            return False, f"Professor {p_name} has forbidden timeslot", "HC13"
 
         if fixed_ids and timeslot_id not in fixed_ids:
-            return False, "Professor scheduled outside fixed timeslot availability", "HC13"
+            prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+            p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+            return False, f"Professor {p_name} scheduled outside fixed timeslot availability", "HC13"
 
         return True, "OK", None
 
@@ -312,7 +322,9 @@ class ScheduleValidator:
 
         preferred_ids = {p.timeslot_id for p in preferred}
         if timeslot_id not in preferred_ids:
-            return False, "Professor scheduled outside preferred timeslot", "SC1"
+            prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+            p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+            return False, f"Professor {p_name} scheduled outside preferred timeslot", "SC1"
 
         return True, "OK", None
     
@@ -345,7 +357,9 @@ class ScheduleValidator:
         if timeslot_id in required_ids:
             return True, "Required slot", None
 
-        return False, f"Course {course_id} must be scheduled in a required timeslot for {meeting_type}", "HC16"
+        course = self.db.query(Course).filter(Course.course_id == course_id).first()
+        c_code = course.course_code if course else str(course_id)
+        return False, f"Course {c_code} must be scheduled in a required timeslot for {meeting_type}", "HC16"
 
     def check_room_type(
         self,
@@ -375,7 +389,7 @@ class ScheduleValidator:
                 if offering and int(getattr(offering, "locked_lab_room_id", 0) or 0) == int(room_id):
                     return True, "OK", None
 
-            return False, "Lab meeting scheduled in non-lab room", "HC5"
+            return False, f"Lab meeting scheduled in non-lab room {room.room_name}", "HC5"
 
         return True, "OK", None
 
@@ -459,9 +473,10 @@ class ScheduleValidator:
             )
 
         if int(prof.professor_id) not in set(int(x) for x in eligible_ids):
+            c_code = offering.course.course_code if offering.course else "Unknown"
             return (
                 False,
-                f"Assigned professor_id={int(prof.professor_id)} is not listed as eligible for offering_id={int(offering.offering_id)}",
+                f"Assigned Professor {prof.first_name} {prof.last_name} is not listed as eligible for offering {c_code}",
                 "HC10",
             )
 
@@ -493,13 +508,17 @@ class ScheduleValidator:
             locked_ts_id = None
 
         if locked_room_id is not None and int(room_id) != int(locked_room_id):
-            checks.append((False, f"Offering is locked to room_id={locked_room_id} for {meeting_type}", "HC15"))
+            c_code = offering.course.course_code if offering.course else "Unknown"
+            room = self.db.query(Room).filter(Room.room_id == locked_room_id).first()
+            r_name = room.room_name if room else str(locked_room_id)
+            checks.append((False, f"Offering {c_code} is locked to room {r_name} for {meeting_type}", "HC15"))
 
         if locked_ts_id is not None:
+            c_code = offering.course.course_code if offering.course else "Unknown"
             if timeslot_id is None:
-                checks.append((False, f"Offering is locked to timeslot_id={locked_ts_id} for {meeting_type} but no timeslot_id was provided", "HC15"))
+                checks.append((False, f"Offering {c_code} is locked to timeslot_id={locked_ts_id} for {meeting_type} but no timeslot_id was provided", "HC15"))
             elif int(timeslot_id) != int(locked_ts_id):
-                checks.append((False, f"Offering is locked to timeslot_id={locked_ts_id} for {meeting_type}", "HC15"))
+                checks.append((False, f"Offering {c_code} is locked to timeslot_id={locked_ts_id} for {meeting_type}", "HC15"))
 
         if not checks:
             return [(True, "OK", None)]
@@ -622,7 +641,7 @@ class ScheduleValidator:
             return True, "OK", None
 
         if start_time < cust.work_start_time or end_time > cust.work_end_time:
-            return False, "Scheduled time outside custodian work hours", "SC3"
+            return False, f"Scheduled time outside custodian work hours for room {room.room_name}", "SC3"
 
         return True, "OK", None
     
@@ -961,7 +980,9 @@ class ScheduleValidator:
                 c = items_sorted[i + 2]
                 if not (a.end_time == b.start_time and b.end_time == c.start_time):
                     continue
-                _append_for_scheds("HC7", f"Professor has 3 consecutive classes on {day}", [a, b, c])
+                prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
+                p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+                _append_for_scheds("HC7", f"Professor {p_name} has 3 consecutive classes on {day}", [a, b, c])
 
         # HC8 patterns for sections
         for (section, day), items in by_section_day.items():
@@ -972,7 +993,7 @@ class ScheduleValidator:
                 c = items_sorted[i + 2]
                 if not (a.end_time == b.start_time and b.end_time == c.start_time):
                     continue
-                _append_for_scheds("HC8", f"Section has 3 consecutive classes on {day}", [a, b, c])
+                _append_for_scheds("HC8", f"Section {section} has 3 consecutive classes on {day}", [a, b, c])
 
         # HC20: two consecutive 3-hour classes (sections)
         for (section, day), items in by_section_day.items():
@@ -983,19 +1004,18 @@ class ScheduleValidator:
                 if not (a.end_time == b.start_time):
                     continue
                 if _duration_minutes(a) == 180 and _duration_minutes(b) == 180:
-                    _append_for_scheds("HC20", f"Section has two consecutive 3-hour classes on {day}", [a, b])
+                    _append_for_scheds("HC20", f"Section {section} has two consecutive 3-hour classes on {day}", [a, b])
 
         # HC9: consecutive labs
-        def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:
-            _append_for_scheds("HC9", f"Two consecutive lab classes for {group_key}={group_val} on {day}", [a, b])
-
         for (prof_id, day), items in by_prof_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
             for i in range(len(items_sorted) - 1):
                 a = items_sorted[i]
                 b = items_sorted[i + 1]
                 if a.end_time == b.start_time and _kind(a) == "lab" and _kind(b) == "lab":
-                    _add_consecutive_lab_violations("professor_id", str(prof_id), day, a, b)
+                    prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
+                    p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+                    _append_for_scheds("HC9", f"Two consecutive lab classes for Professor {p_name} on {day}", [a, b])
 
         for (section, day), items in by_section_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
@@ -1003,7 +1023,7 @@ class ScheduleValidator:
                 a = items_sorted[i]
                 b = items_sorted[i + 1]
                 if a.end_time == b.start_time and _kind(a) == "lab" and _kind(b) == "lab":
-                    _add_consecutive_lab_violations("section_id", str(section), day, a, b)
+                    _append_for_scheds("HC9", f"Two consecutive lab classes for Section {section} on {day}", [a, b])
 
         # SC2: professor should not exceed max teaching pay units (within this upload)
         # Reuse the same logic as validate_run_constraints by aggregating by professor across offerings.
@@ -1025,13 +1045,14 @@ class ScheduleValidator:
                 continue
             max_units = int(getattr(prof, "max_teaching_units", 0) or 0)
             if max_units and total_units > max_units:
+                p_name = f"{prof.first_name} {prof.last_name}"
                 for s in schedules:
                     off = offering_by_id.get(s.offering_id)
                     if off and off.professor_id == prof_id:
                         results.append({
                             "schedule_id": s.schedule_id,
                             "rule_code": "SC2",
-                            "message": f"Professor total teaching pay units {total_units} exceeds {max_units}",
+                            "message": f"Professor {p_name} total teaching pay units {total_units} exceeds {max_units}",
                         })
 
         return results
@@ -1166,11 +1187,13 @@ class ScheduleValidator:
                 c = items_sorted[i + 2]
                 if not (a.end_time == b.start_time and b.end_time == c.start_time):
                     continue
+                prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
+                p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
                 ka, kb, kc = _kind(a), _kind(b), _kind(c)
                 if ka == "lecture" and kb == "lecture" and kc == "lecture":
-                    _append_for_scheds("HC7", f"Professor has 3 consecutive lectures on {day}", [a, b, c])
+                    _append_for_scheds("HC7", f"Professor {p_name} has 3 consecutive lectures on {day}", [a, b, c])
                 elif ka == "lecture" and kb == "lecture" and kc == "lab":
-                    _append_for_scheds("HC7", f"Professor has lecture-lecture-lab consecutive on {day}", [a, b, c])
+                    _append_for_scheds("HC7", f"Professor {p_name} has lecture-lecture-lab consecutive on {day}", [a, b, c])
 
         # Section consecutive patterns (HC8)
         for (section, day), items in by_section_day.items():

@@ -53,13 +53,20 @@ export default function ProfessorTimeslots() {
 
   useEffect(() => {
     if (!selectedProfessorId) {
-      setRows([])
       setPendingByTimeslotId({})
+      void loadAllConstraints(selectedDepartmentId ? String(selectedDepartmentId) : undefined)
       return
     }
     void loadProfessorConstraints(Number(selectedProfessorId))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfessorId])
+
+  useEffect(() => {
+    // Keep the summary table in sync when filtering by department and no professor is selected.
+    if (selectedProfessorId) return
+    void loadAllConstraints(selectedDepartmentId ? String(selectedDepartmentId) : undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDepartmentId])
 
   useEffect(() => {
     const handleMouseUp = () => {
@@ -219,6 +226,23 @@ export default function ProfessorTimeslots() {
     if (!selectedProfessorId) return
     const desired = nextTypeFromBrush(brush)
     setPendingByTimeslotId((prev) => ({ ...prev, [timeslotId]: desired }))
+  }
+
+  const clearTimeslot = async (timeslotId: number) => {
+    if (!selectedProfessorId) return
+
+    // If the user is in the middle of a paint gesture, cancel it.
+    setIsPainting(false)
+
+    // Remove any pending paint for this cell so it doesn't get committed later.
+    setPendingByTimeslotId((prev) => {
+      if (!(timeslotId in prev)) return prev
+      const next = { ...prev }
+      delete next[timeslotId]
+      return next
+    })
+
+    await commitChanges({ [timeslotId]: null })
   }
 
   const commitChanges = async (desiredByTimeslotId: Record<number, ConstraintType | null>) => {
@@ -403,6 +427,21 @@ export default function ProfessorTimeslots() {
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load professor timeslot constraints'
       setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const loadAllConstraints = async (departmentId?: string) => {
+    try {
+      setIsLoading(true)
+      setError('')
+      const data = await professorAPI.listTimeslotConstraints(departmentId)
+      setRows(normalizeList(data) as ProfessorTimeslotRow[])
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load professor timeslot constraints'
+      setError(message)
+      setRows([])
     } finally {
       setIsLoading(false)
     }
@@ -613,7 +652,21 @@ export default function ProfessorTimeslots() {
     }
   }
 
+  const profNameById = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const p of professors || []) {
+      map.set(Number(p.id), String(p.professor_name || '').trim() || `#${String(p.id)}`)
+    }
+    return map
+  }, [professors])
+
   const columns: Column<ProfessorTimeslotRow>[] = [
+    {
+      header: 'Professor',
+      key: 'professor_id',
+      width: '260px',
+      render: (v) => profNameById.get(Number(v)) ?? `#${String(v)}`,
+    },
     {
       header: 'Timeslot',
       key: 'timeslot_id',
@@ -860,13 +913,20 @@ export default function ProfessorTimeslots() {
                               <button
                                 type="button"
                                 disabled={isLoading}
-                                onMouseDown={() => {
+                                onMouseDown={(e) => {
+                                  // If this is part of a double-click, let onDoubleClick handle it.
+                                  if (e.detail > 1) return
                                   setIsPainting(true)
                                   queuePaint(ts.id)
                                 }}
                                 onMouseEnter={() => {
                                   if (!isPainting) return
                                   queuePaint(ts.id)
+                                }}
+                                onDoubleClick={(e) => {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  void clearTimeslot(ts.id)
                                 }}
                                 className={
                                   'w-full h-10 rounded-md border font-medium select-none ' +
