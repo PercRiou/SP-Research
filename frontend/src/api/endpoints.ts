@@ -172,6 +172,18 @@ export const professorAPI = {
       created_at: r.created_at,
     }))
   },
+  listTimeslotConstraints: async (departmentId?: string) => {
+    const { data } = await axiosInstance.get(`/professors/timeslot-constraints`, {
+      params: departmentId ? { department_id: departmentId } : undefined,
+    })
+    return (data || []).map((r: any) => ({
+      id: r.professor_timeslot_id,
+      professor_id: r.professor_id,
+      timeslot_id: r.timeslot_id,
+      constraint_type: r.constraint_type,
+      created_at: r.created_at,
+    }))
+  },
   addTimeslotConstraint: async (professorId: number, payload: any) => {
     const { data } = await axiosInstance.post(`/professors/${professorId}/timeslots`, payload)
     return data
