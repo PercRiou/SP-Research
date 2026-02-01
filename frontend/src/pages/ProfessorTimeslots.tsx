@@ -166,6 +166,29 @@ export default function ProfessorTimeslots() {
     return list
   }, [timeslots, days])
 
+  const parseStartMinutes = (t: string): number => {
+    const raw = String(t || '').trim()
+    // Accept HH:MM or HH:MM:SS
+    const [hhRaw, mmRaw] = raw.split(':')
+    const hh = Number(hhRaw)
+    const mm = Number(mmRaw)
+    if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 0
+    return hh * 60 + mm
+  }
+
+  const groupedGridRows = useMemo(() => {
+    const am: typeof gridRows = []
+    const pm: typeof gridRows = []
+
+    for (const r of gridRows) {
+      const minutes = parseStartMinutes(r.start_time)
+      if (minutes < 12 * 60) am.push(r)
+      else pm.push(r)
+    }
+
+    return { am, pm }
+  }, [gridRows])
+
   const effectiveConstraintForTimeslotId = (timeslotId: number): ConstraintType | null => {
     const pending = pendingByTimeslotId[timeslotId]
     if (pending !== undefined) return pending
@@ -801,51 +824,66 @@ export default function ProfessorTimeslots() {
                 </tr>
               </thead>
               <tbody>
-                {gridRows.map((gr) => (
-                  <tr key={gr.key} className="border-b border-gray-100">
-                    <td className="sticky left-0 z-10 bg-white px-3 py-2 border-r border-gray-200 whitespace-nowrap text-gray-700">
-                      {gr.label}
-                    </td>
-                    {days.map((d) => {
-                      const ts = gr.byDay[d]
-                      if (!ts) {
-                        return (
-                          <td key={d} className="px-2 py-2 text-center">
-                            <div className="h-10" />
-                          </td>
-                        )
-                      }
-
-                      const current = effectiveConstraintForTimeslotId(ts.id)
-                      const cls = paintClassFor(current)
-
-                      return (
-                        <td key={d} className="px-2 py-2 text-center">
-                          <button
-                            type="button"
-                            disabled={isLoading}
-                            onMouseDown={() => {
-                              setIsPainting(true)
-                              queuePaint(ts.id)
-                            }}
-                            onMouseEnter={() => {
-                              if (!isPainting) return
-                              queuePaint(ts.id)
-                            }}
-                            className={
-                              'w-full h-10 rounded-md border font-medium select-none ' +
-                              cls +
-                              ' ' +
-                              (isPainting ? '' : 'hover:brightness-95')
-                            }
-                            aria-label={`${d} ${gr.label} ${current ?? 'unset'}`}
-                          >
-                            {current ? brushLabel(current) : ''}
-                          </button>
+                {([
+                  { key: 'am', label: 'AM', rows: groupedGridRows.am },
+                  { key: 'pm', label: 'PM', rows: groupedGridRows.pm },
+                ] as const).map((section) => (
+                  <>
+                    <tr key={`hdr_${section.key}`} className="bg-gray-50">
+                      <td
+                        colSpan={1 + days.length}
+                        className="sticky left-0 z-10 bg-gray-50 px-3 py-2 border-y border-gray-200 text-gray-800 font-semibold"
+                      >
+                        {section.label}
+                      </td>
+                    </tr>
+                    {section.rows.map((gr) => (
+                      <tr key={gr.key} className="border-b border-gray-100">
+                        <td className="sticky left-0 z-10 bg-white px-3 py-2 border-r border-gray-200 whitespace-nowrap text-gray-700">
+                          {gr.label}
                         </td>
-                      )
-                    })}
-                  </tr>
+                        {days.map((d) => {
+                          const ts = gr.byDay[d]
+                          if (!ts) {
+                            return (
+                              <td key={d} className="px-2 py-2 text-center">
+                                <div className="h-10" />
+                              </td>
+                            )
+                          }
+
+                          const current = effectiveConstraintForTimeslotId(ts.id)
+                          const cls = paintClassFor(current)
+
+                          return (
+                            <td key={d} className="px-2 py-2 text-center">
+                              <button
+                                type="button"
+                                disabled={isLoading}
+                                onMouseDown={() => {
+                                  setIsPainting(true)
+                                  queuePaint(ts.id)
+                                }}
+                                onMouseEnter={() => {
+                                  if (!isPainting) return
+                                  queuePaint(ts.id)
+                                }}
+                                className={
+                                  'w-full h-10 rounded-md border font-medium select-none ' +
+                                  cls +
+                                  ' ' +
+                                  (isPainting ? '' : 'hover:brightness-95')
+                                }
+                                aria-label={`${d} ${gr.label} ${current ?? 'unset'}`}
+                              >
+                                {current ? brushLabel(current) : ''}
+                              </button>
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </>
                 ))}
               </tbody>
             </table>
