@@ -5,11 +5,14 @@ import BulkEditModal from '../components/BulkEditModal'
 import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
 
+type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
+type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
+
 type ProfessorTimeslotRow = {
   id: number
   professor_id: number
   timeslot_id: number
-  constraint_type: 'fixed' | 'preferred' | 'forbidden'
+  constraint_type: ConstraintType
   created_at: string
 }
 
@@ -33,6 +36,10 @@ export default function ProfessorTimeslots() {
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
 
+  const [brush, setBrush] = useState<BrushType>('preferred')
+  const [isPainting, setIsPainting] = useState(false)
+  const [pendingByTimeslotId, setPendingByTimeslotId] = useState<Record<number, ConstraintType | null>>({})
+
   const normalizeList = (data: any): any[] => {
     if (!data) return []
     if (Array.isArray(data)) return data
@@ -47,11 +54,23 @@ export default function ProfessorTimeslots() {
   useEffect(() => {
     if (!selectedProfessorId) {
       setRows([])
+      setPendingByTimeslotId({})
       return
     }
     void loadProfessorConstraints(Number(selectedProfessorId))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedProfessorId])
+
+  useEffect(() => {
+    const handleMouseUp = () => {
+      if (!isPainting) return
+      setIsPainting(false)
+      void commitPendingChanges()
+    }
+
+    window.addEventListener('mouseup', handleMouseUp)
+    return () => window.removeEventListener('mouseup', handleMouseUp)
+  }, [isPainting])
 
   const loadLookups = async () => {
     try {
@@ -79,12 +98,179 @@ export default function ProfessorTimeslots() {
     return Object.fromEntries((timeslots || []).map((t) => [t.id, t])) as Record<number, Timeslot>
   }, [timeslots])
 
+  const rowByTimeslotId = useMemo(() => {
+    const map = new Map<number, ProfessorTimeslotRow>()
+    for (const r of rows || []) {
+      map.set(Number(r.timeslot_id), r)
+    }
+    return map
+  }, [rows])
+
   const durationSortKey = (hours: number | null | undefined): number => {
     if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
     const preferred = [1.5, 3, 2, 1]
     const idx = preferred.findIndex((x) => Math.abs(x - Number(hours)) <= 0.01)
     if (idx >= 0) return idx
     return 100 + Number(hours)
+  }
+
+  const days = useMemo(() => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const, [])
+
+  const gridRows = useMemo(() => {
+    type GridRow = {
+      key: string
+      label: string
+      start_time: string
+      end_time: string
+      durationHours: number | null
+      byDay: Partial<Record<(typeof days)[number], Timeslot>>
+    }
+
+    const byKey = new Map<string, GridRow>()
+    for (const ts of timeslots || []) {
+      if ((ts as any).is_blocked) continue
+      const dur = Number((ts as any).duration_hours)
+      const durationHours = Number.isFinite(dur) ? dur : null
+      const timeKey = `${ts.start_time}__${ts.end_time}__${durationHours === null ? 'unknown' : String(durationHours)}`
+      if (!byKey.has(timeKey)) {
+        const durLabel = durationHours === null ? '' : `${durationHours}h `
+        byKey.set(timeKey, {
+          key: timeKey,
+          label: `${durLabel}${ts.start_time}-${ts.end_time}`,
+          start_time: ts.start_time,
+          end_time: ts.end_time,
+          durationHours,
+          byDay: {},
+        })
+      }
+      const row = byKey.get(timeKey)!
+      const day = ts.day_of_week as (typeof days)[number]
+      if ((days as readonly string[]).includes(day)) {
+        row.byDay[day] = ts
+      }
+    }
+
+    const list = Array.from(byKey.values())
+    list.sort((a, b) => {
+      const ka = durationSortKey(a.durationHours)
+      const kb = durationSortKey(b.durationHours)
+      if (ka !== kb) return ka - kb
+
+      const sa = String(a.start_time)
+      const sb = String(b.start_time)
+      const sc = sa.localeCompare(sb)
+      if (sc !== 0) return sc
+      return String(a.end_time).localeCompare(String(b.end_time))
+    })
+
+    return list
+  }, [timeslots, days])
+
+  const effectiveConstraintForTimeslotId = (timeslotId: number): ConstraintType | null => {
+    const pending = pendingByTimeslotId[timeslotId]
+    if (pending !== undefined) return pending
+    const existing = rowByTimeslotId.get(timeslotId)
+    return existing ? existing.constraint_type : null
+  }
+
+  const paintClassFor = (t: ConstraintType | null): string => {
+    if (t === 'forbidden') return 'bg-red-100 border-red-300 text-red-800'
+    if (t === 'fixed') return 'bg-blue-100 border-blue-300 text-blue-800'
+    if (t === 'preferred') return 'bg-green-100 border-green-300 text-green-800'
+    return 'bg-white border-gray-200 text-gray-700'
+  }
+
+  const brushLabel = (b: BrushType): string => {
+    if (b === 'clear') return 'Clear'
+    if (b === 'fixed') return 'Fixed'
+    if (b === 'forbidden') return 'Forbidden'
+    return 'Preferred'
+  }
+
+  const nextTypeFromBrush = (b: BrushType): ConstraintType | null => {
+    if (b === 'clear') return null
+    return b
+  }
+
+  const queuePaint = (timeslotId: number) => {
+    if (!selectedProfessorId) return
+    const desired = nextTypeFromBrush(brush)
+    setPendingByTimeslotId((prev) => ({ ...prev, [timeslotId]: desired }))
+  }
+
+  const commitChanges = async (desiredByTimeslotId: Record<number, ConstraintType | null>) => {
+    if (!selectedProfessorId) return
+    const professorId = Number(selectedProfessorId)
+    const entries = Object.entries(desiredByTimeslotId)
+      .map(([k, v]) => [Number(k), v] as const)
+      .filter(([k]) => Number.isFinite(k))
+
+    if (entries.length === 0) return
+
+    try {
+      setIsLoading(true)
+      setError('')
+
+      await Promise.all(
+        entries.map(async ([timeslotId, desiredType]) => {
+          const existing = rowByTimeslotId.get(timeslotId)
+
+          if (desiredType === null) {
+            if (!existing) return
+            await professorAPI.removeTimeslotConstraint(professorId, timeslotId)
+            return
+          }
+
+          if (!existing) {
+            await professorAPI.addTimeslotConstraint(professorId, {
+              timeslot_id: timeslotId,
+              constraint_type: desiredType,
+            })
+            return
+          }
+
+          if (existing.constraint_type === desiredType) return
+          await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
+        })
+      )
+
+      await loadProfessorConstraints(professorId)
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to save timeslot preferences'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const commitPendingChanges = async () => {
+    const snapshot = pendingByTimeslotId
+    if (!snapshot || Object.keys(snapshot).length === 0) return
+    setPendingByTimeslotId({})
+    await commitChanges(snapshot)
+  }
+
+  const applyQuickAction = async (action: 'clear_all' | 'forbid_friday' | 'forbid_saturday') => {
+    if (!selectedProfessorId) {
+      setError('Select a professor first')
+      return
+    }
+
+    if (action === 'clear_all') {
+      const desired: Record<number, ConstraintType | null> = {}
+      for (const r of rows || []) desired[Number(r.timeslot_id)] = null
+      await commitChanges(desired)
+      return
+    }
+
+    const day = action === 'forbid_friday' ? 'Friday' : 'Saturday'
+    const desired: Record<number, ConstraintType | null> = {}
+    for (const ts of timeslots || []) {
+      if ((ts as any).is_blocked) continue
+      if (ts.day_of_week !== day) continue
+      desired[Number(ts.id)] = 'forbidden'
+    }
+    await commitChanges(desired)
   }
 
   const pairedTimeslotOptions = useMemo(() => {
@@ -283,7 +469,7 @@ export default function ProfessorTimeslots() {
           if (!existing) return
 
           const nextTimeslotId = Number(r.timeslot_id)
-          const nextType = r.constraint_type as 'fixed' | 'preferred' | 'forbidden'
+          const nextType = r.constraint_type as ConstraintType
 
           if (nextTimeslotId !== existing.timeslot_id) {
             await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
@@ -535,6 +721,153 @@ export default function ProfessorTimeslots() {
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-xl font-bold">🗓️ Preference Heatmap</h3>
+            <div className="text-sm text-gray-600">
+              Choose a brush, then click-and-drag over cells.
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 items-center">
+            <div className="text-sm font-medium text-gray-700">Brush:</div>
+            {(['preferred', 'fixed', 'forbidden', 'clear'] as const).map((b) => (
+              <button
+                key={b}
+                type="button"
+                disabled={!selectedProfessorId || isLoading}
+                onClick={() => setBrush(b)}
+                className={
+                  'px-3 py-1.5 rounded-lg border text-sm font-medium ' +
+                  (brush === b
+                    ? 'bg-gray-900 text-white border-gray-900'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50')
+                }
+              >
+                {brushLabel(b)}
+              </button>
+            ))}
+
+            <div className="w-px h-6 bg-gray-200 mx-1" />
+
+            <div className="text-sm font-medium text-gray-700">Quick actions:</div>
+            <button
+              type="button"
+              disabled={!selectedProfessorId || isLoading}
+              onClick={() => void applyQuickAction('clear_all')}
+              className="px-3 py-1.5 rounded-lg border text-sm font-medium bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+            >
+              Clear All
+            </button>
+            <button
+              type="button"
+              disabled={!selectedProfessorId || isLoading}
+              onClick={() => void applyQuickAction('forbid_friday')}
+              className="px-3 py-1.5 rounded-lg border text-sm font-medium bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+            >
+              Forbid Friday
+            </button>
+            <button
+              type="button"
+              disabled={!selectedProfessorId || isLoading}
+              onClick={() => void applyQuickAction('forbid_saturday')}
+              className="px-3 py-1.5 rounded-lg border text-sm font-medium bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+            >
+              Forbid Saturday
+            </button>
+          </div>
+        </div>
+
+        {!selectedProfessorId ? (
+          <div className="mt-4 text-sm text-gray-600">Select a professor to edit their timeslot constraints.</div>
+        ) : (
+          <div className="mt-4 overflow-auto border border-gray-200 rounded-lg">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="sticky left-0 z-10 bg-gray-50 text-left px-3 py-2 border-b border-gray-200 whitespace-nowrap">
+                    Time
+                  </th>
+                  {days.map((d) => (
+                    <th key={d} className="text-center px-2 py-2 border-b border-gray-200 whitespace-nowrap">
+                      {d}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {gridRows.map((gr) => (
+                  <tr key={gr.key} className="border-b border-gray-100">
+                    <td className="sticky left-0 z-10 bg-white px-3 py-2 border-r border-gray-200 whitespace-nowrap text-gray-700">
+                      {gr.label}
+                    </td>
+                    {days.map((d) => {
+                      const ts = gr.byDay[d]
+                      if (!ts) {
+                        return (
+                          <td key={d} className="px-2 py-2 text-center">
+                            <div className="h-10" />
+                          </td>
+                        )
+                      }
+
+                      const current = effectiveConstraintForTimeslotId(ts.id)
+                      const cls = paintClassFor(current)
+
+                      return (
+                        <td key={d} className="px-2 py-2 text-center">
+                          <button
+                            type="button"
+                            disabled={isLoading}
+                            onMouseDown={() => {
+                              setIsPainting(true)
+                              queuePaint(ts.id)
+                            }}
+                            onMouseEnter={() => {
+                              if (!isPainting) return
+                              queuePaint(ts.id)
+                            }}
+                            className={
+                              'w-full h-10 rounded-md border font-medium select-none ' +
+                              cls +
+                              ' ' +
+                              (isPainting ? '' : 'hover:brightness-95')
+                            }
+                            aria-label={`${d} ${gr.label} ${current ?? 'unset'}`}
+                          >
+                            {current ? brushLabel(current) : ''}
+                          </button>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap gap-2 text-xs text-gray-700">
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded border border-gray-200 bg-white" />
+            Unset
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded border border-green-300 bg-green-100" />
+            Preferred
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded border border-blue-300 bg-blue-100" />
+            Fixed
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-4 h-4 rounded border border-red-300 bg-red-100" />
+            Forbidden
           </div>
         </div>
       </div>
