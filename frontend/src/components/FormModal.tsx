@@ -4,11 +4,11 @@ import { X } from 'lucide-react'
 export interface FormField {
   name: string
   label: string
-  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea'
+  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles'
   placeholder?: string
   required?: boolean
   disabled?: boolean
-  options?: { value: string | number; label: string; group?: string }[]
+  options?: { value: string | number; label: string; group?: string; subtext?: string; icon?: string }[]
   defaultValue?: any
   min?: number
   max?: number
@@ -222,7 +222,34 @@ function FormField({ field, value, onChange }: FormFieldProps) {
         {field.required && <span className="text-red-500">*</span>}
       </label>
 
-      {field.type === 'textarea' ? (
+      {field.type === 'tiles' ? (
+        <div className={field.disabled ? 'grid grid-cols-2 gap-2 opacity-60' : 'grid grid-cols-2 gap-2'}>
+          {(field.options || []).map((opt) => {
+            const selected = String(value) === String(opt.value)
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                onClick={() => onChange(opt.value)}
+                disabled={field.disabled}
+                className={
+                  selected
+                    ? 'text-left p-3 border-2 border-blue-500 bg-blue-50 rounded-lg'
+                    : 'text-left p-3 border border-gray-300 bg-white rounded-lg hover:bg-gray-50'
+                }
+              >
+                {opt.icon ? (
+                  <div className="text-2xl leading-none font-mono text-gray-800 whitespace-pre select-none">
+                    {opt.icon}
+                  </div>
+                ) : null}
+                <div className="font-semibold text-gray-900">{opt.label}</div>
+                {opt.subtext ? <div className="text-xs text-gray-600 mt-1">{opt.subtext}</div> : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : field.type === 'textarea' ? (
         <textarea
           name={field.name}
           value={value}
