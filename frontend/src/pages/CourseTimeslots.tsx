@@ -13,6 +13,8 @@ type CourseTimeslotRow = {
   created_at: string
 }
 
+type PatternKey = 'standard' | 'three' | 'paired' | 'block'
+
 export default function CourseTimeslots() {
   const [courses, setCourses] = useState<Course[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
@@ -124,8 +126,19 @@ export default function CourseTimeslots() {
       // matter when the course is actually offered in the selected term.
       const data = await offeringAPI.list(0, 20000, { academic_year: ay, semester: sem })
       const items = normalizeList(data)
+
+      // If there are no offerings for the selected term, don't hide all courses.
+      // (An empty Set would filter out everything and make the Course dropdown look broken.)
+      if (items.length === 0) {
+        setTermOfferings([])
+        setTermOfferingCourseIds(null)
+        return
+      }
+
       setTermOfferings(items)
-      setTermOfferingCourseIds(new Set(items.map((o: any) => Number(o?.course_id)).filter((x: any) => Number.isFinite(x))))
+      setTermOfferingCourseIds(
+        new Set(items.map((o: any) => Number(o?.course_id)).filter((x: any) => Number.isFinite(x)))
+      )
     } catch {
       // Don't block the page; fall back to showing all courses.
       setTermOfferings([])
@@ -277,7 +290,13 @@ export default function CourseTimeslots() {
     return Object.fromEntries((timeslots || []).map((t) => [t.id, t])) as Record<number, Timeslot>
   }, [timeslots])
 
-  const pairedTimeslotOptions = useMemo(() => {
+  const pairedTimeslotOptions = useMemo((): Array<{
+    value: string
+    label: string
+    timeslotIds: [number, number]
+    durationHours: number | null
+    daysKey: string
+  }> => {
     type PairSpec = { a: Timeslot['day_of_week']; b: Timeslot['day_of_week'] }
     const pairSpecs: PairSpec[] = [
       { a: 'Monday', b: 'Wednesday' },
@@ -292,7 +311,13 @@ export default function CourseTimeslots() {
       byTime.get(timeKey)!.set(ts.day_of_week, ts)
     }
 
-    const options: Array<{ value: string; label: string; timeslotIds: [number, number]; durationHours: number | null }> = []
+    const options: Array<{
+      value: string
+      label: string
+      timeslotIds: [number, number]
+      durationHours: number | null
+      daysKey: string
+    }> = []
     for (const [timeKey, byDay] of byTime.entries()) {
       for (const spec of pairSpecs) {
         const a = byDay.get(spec.a)
@@ -300,11 +325,13 @@ export default function CourseTimeslots() {
         if (!a || !b) continue
         const durA = Number((a as any).duration_hours)
         const value = `${spec.a}__${spec.b}__${timeKey}`
+        const daysKey = `${spec.a}__${spec.b}`
         options.push({
           value,
           label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
           timeslotIds: [a.id, b.id],
           durationHours: Number.isFinite(durA) ? durA : null,
+          daysKey,
         })
       }
     }
@@ -322,13 +349,191 @@ export default function CourseTimeslots() {
         value: o.value,
         label: `${durLabel}${o.label}`,
         timeslotIds: o.timeslotIds,
+        durationHours: o.durationHours,
+        daysKey: o.daysKey,
       }
     })
   }, [timeslots])
 
-  const pairedTimeslotIdsByKey = useMemo(() => {
-    return new Map(pairedTimeslotOptions.map((o) => [o.value, o.timeslotIds] as const))
+  const mwfTimeslotOptions = useMemo(() => {
+    type TripleSpec = { days: [Timeslot['day_of_week'], Timeslot['day_of_week'], Timeslot['day_of_week']] }
+    const triple: TripleSpec = { days: ['Monday', 'Wednesday', 'Friday'] }
+
+    const byTime = new Map<string, Map<Timeslot['day_of_week'], Timeslot>>()
+    for (const ts of timeslots || []) {
+      const timeKey = `${ts.start_time}__${ts.end_time}`
+      if (!byTime.has(timeKey)) byTime.set(timeKey, new Map())
+      byTime.get(timeKey)!.set(ts.day_of_week, ts)
+    }
+
+    const options: Array<{ value: string; label: string; timeslotIds: [number, number, number]; durationHours: number | null }> = []
+    for (const [timeKey, byDay] of byTime.entries()) {
+      const a = byDay.get(triple.days[0])
+      const b = byDay.get(triple.days[1])
+      const c = byDay.get(triple.days[2])
+      if (!a || !b || !c) continue
+      const dur = Number((a as any).duration_hours)
+      const durHours = Number.isFinite(dur) ? dur : null
+      const value = `MWF__${timeKey}`
+      options.push({
+        value,
+        label: `Mon/Wed/Fri ${a.start_time}-${a.end_time}`,
+        timeslotIds: [a.id, b.id, c.id],
+        durationHours: durHours,
+      })
+    }
+
+    options.sort((x, y) => {
+      const kx = durationSortKey(x.durationHours)
+      const ky = durationSortKey(y.durationHours)
+      if (kx !== ky) return kx - ky
+      return x.label.localeCompare(y.label)
+    })
+
+    return options.map((o) => {
+      const durLabel = o.durationHours !== null ? `${o.durationHours}h ` : ''
+      return { value: o.value, label: `${durLabel}${o.label}`, timeslotIds: o.timeslotIds, durationHours: o.durationHours }
+    })
+  }, [timeslots])
+
+  const mwfTimeslotIdsByKey = useMemo(() => {
+    return new Map(mwfTimeslotOptions.map((o) => [o.value, o.timeslotIds] as const))
+  }, [mwfTimeslotOptions])
+
+  const single2hTimeslotOptions = useMemo(() => {
+    const list = (timeslots || [])
+      .filter((t) => {
+        const dur = Number((t as any).duration_hours)
+        return Number.isFinite(dur) && Math.abs(dur - 2) <= 0.01
+      })
+      .slice()
+
+    list.sort((a, b) => {
+      const la = `${a.day_of_week} ${a.start_time}-${a.end_time}`
+      const lb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
+      return la.localeCompare(lb)
+    })
+
+    return list.map((t) => ({
+      value: t.id,
+      label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+    }))
+  }, [timeslots])
+
+  const paired15hOptions = useMemo(() => {
+    // Any paired days that are 1.5h (e.g., Tue/Thu, Mon/Wed, Fri/Sat depending on configured timeslots).
+    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(o.durationHours - 1.5) <= 0.01)
   }, [pairedTimeslotOptions])
+
+  const paired15hTimeslotIdsByKey = useMemo(() => {
+    return new Map(paired15hOptions.map((o) => [o.value, o.timeslotIds] as const))
+  }, [paired15hOptions])
+
+  const blockTimeslotOptions = useMemo(() => {
+    // 3-hour blocks.
+    const list = (timeslots || [])
+      .filter((t) => {
+        const dur = Number((t as any).duration_hours)
+        return Number.isFinite(dur) && Math.abs(dur - 3) <= 0.01
+      })
+      .slice()
+
+    list.sort((a, b) => {
+      const la = `${a.day_of_week} ${a.start_time}-${a.end_time}`
+      const lb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
+      return la.localeCompare(lb)
+    })
+
+    return list.map((t) => ({
+      value: t.id,
+      label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+    }))
+  }, [timeslots])
+
+  const normalizedRequiredHoursForModal = useMemo(() => {
+    // Used to drive pattern messaging/availability inside the modal.
+    const mt = String(formValues.meeting_type || 'lecture')
+    if (!selectedCourse) return 0
+    if (mt === 'lab') return Number(selectedCourse.lab_hours || 0) || 0
+    return Number(effectiveLectureHours) || 0
+  }, [formValues.meeting_type, selectedCourse, effectiveLectureHours])
+
+  const isApprox = (a: number, b: number) => Math.abs(Number(a) - Number(b)) <= 0.01
+
+  const supportedPatterns = useMemo(() => {
+    const req = Number(normalizedRequiredHoursForModal) || 0
+    const set = new Set<PatternKey>()
+    set.add('standard')
+
+    // Only offer explicit patterns when they match the course hours.
+    const has15Paired = paired15hOptions.length > 0
+    const has3Block = blockTimeslotOptions.length > 0
+    const has2Single = single2hTimeslotOptions.length > 0
+
+    // 3.0h lecture is commonly either 1.5+1.5 (paired) or 1+1+1 (three meetings).
+    if (isApprox(req, 3)) {
+      if (has15Paired) set.add('paired')
+
+      const target = req / 3
+      const hasThree = mwfTimeslotOptions.some((o) => o.durationHours !== null && isApprox(o.durationHours, target))
+      if (hasThree) set.add('three')
+
+      // Some datasets also encode a 3h single block.
+      if (has3Block) set.add('block')
+    }
+
+    // 5.0h lecture split: 1.5 + 1.5 + 2.0 (three meetings mixed).
+    if (isApprox(req, 5)) {
+      if (has15Paired && has2Single) set.add('three')
+    }
+
+    // Labs are typically single-block based.
+    if (String(formValues.meeting_type || 'lecture') === 'lab') {
+      if (has3Block) set.add('block')
+    }
+
+    return set
+  }, [normalizedRequiredHoursForModal, paired15hOptions.length, blockTimeslotOptions.length, single2hTimeslotOptions.length, mwfTimeslotOptions, formValues.meeting_type])
+
+  const patternTileOptions = useMemo(() => {
+    const req = Number(normalizedRequiredHoursForModal) || 0
+
+    const threeExample = isApprox(req, 5)
+      ? 'e.g., 1.5h + 1.5h + 2h'
+      : isApprox(req, 3)
+        ? 'e.g., 1h + 1h + 1h'
+        : 'based on this course'
+
+    const pairedExample = isApprox(req, 3) ? 'e.g., 1.5h + 1.5h' : 'based on this course'
+    const blockExample = isApprox(req, 3) ? 'e.g., 3h block' : 'based on this course'
+
+    return [
+      {
+        value: 'standard',
+        label: 'Standard (Auto-Assign)',
+        subtext: 'No fixed days/time; solver chooses (best default)',
+        icon: '▮─▮─▮\n▮──▮',
+      },
+      {
+        value: 'three',
+        label: 'Three Meetings / Week',
+        subtext: threeExample,
+        icon: '▮─▮─▮',
+      },
+      {
+        value: 'paired',
+        label: 'Paired Days',
+        subtext: pairedExample,
+        icon: '▮──▮',
+      },
+      {
+        value: 'block',
+        label: 'Once a Week',
+        subtext: blockExample,
+        icon: '▮──────▮',
+      },
+    ].filter((o) => supportedPatterns.has(o.value as PatternKey))
+  }, [normalizedRequiredHoursForModal, supportedPatterns])
 
   const timeslotOptions = useMemo(() => {
     const list = [...(timeslots || [])]
@@ -382,9 +587,10 @@ export default function CourseTimeslots() {
 
     const defaultMeetingType = (meetingTypeOptionsForSelectedCourse[0]?.value || 'lecture') as 'lecture' | 'lab'
     setFormValues({
-      entry_mode: 'single',
+      pattern: 'standard' as PatternKey,
       timeslot_id: '',
-      paired_timeslot_key: '',
+      pattern_timeslot_key: '',
+      extra_timeslot_id: '',
       meeting_type: defaultMeetingType,
       is_required: true,
     })
@@ -510,59 +716,74 @@ export default function CourseTimeslots() {
           throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / Sem ${semester}. Create an offering first.`)
         }
 
-        const mode = String(values.entry_mode || 'single')
+        const pattern = String(values.pattern || 'standard') as PatternKey
 
         const meetingType = String(values.meeting_type || 'lecture') as 'lecture' | 'lab'
         const isRequired = Boolean(values.is_required)
 
-        const validateRequiredTimeslot = (timeslotId: number) => {
-          if (!isRequired) return
+        const getDurationHours = (timeslotId: number): number | null => {
           const ts = timeslotsById[Number(timeslotId)]
-          if (!ts) return
-
+          if (!ts) return null
           const dur = Number((ts as any).duration_hours)
-          if (!Number.isFinite(dur) || dur <= 0) return
+          if (!Number.isFinite(dur) || dur <= 0) return null
+          return dur
+        }
 
-          if (meetingType === 'lab') {
-            const labH = Number(selectedCourse?.lab_hours || 0)
-            if (labH > 0 && Math.abs(dur - labH) > 0.01) {
-              throw new Error(`Lab requires ${labH}h, but selected timeslot is ${dur}h.`)
-            }
-            return
-          }
-
-          // Lecture
-          if (lectureNeedsDouble) {
-            if (baseSlotHours && Math.abs(dur - baseSlotHours) > 0.01) {
-              throw new Error(
-                `Lecture is ${effectiveLectureHours}h and uses consecutive base slots. Select a base-slot start time (${baseSlotHours}h timeslot).`
-              )
-            }
-          } else {
-            const req = Number(effectiveLectureHours)
-            if (req > 0 && Math.abs(dur - req) > 0.01) {
-              throw new Error(`Lecture requires ${req}h, but selected timeslot is ${dur}h.`)
-            }
+        const assertDuration = (timeslotId: number, expected: number, label: string) => {
+          if (!isRequired) return
+          const dur = getDurationHours(timeslotId)
+          if (dur === null) return
+          if (Math.abs(dur - expected) > 0.01) {
+            throw new Error(`${label} requires ${expected}h, but selected timeslot is ${dur}h.`)
           }
         }
 
-        if (mode === 'paired') {
-          const key = String(values.paired_timeslot_key || '')
-          const pair = pairedTimeslotIdsByKey.get(key)
-          if (!pair) {
-            throw new Error('Select a paired days timeslot')
+        const lectureReq = Number(effectiveLectureHours) || 0
+        const labReq = Number(selectedCourse?.lab_hours || 0) || 0
+
+        // "Standard" means: no explicit restriction saved (solver can auto-assign).
+        if (pattern === 'standard') {
+          setShowModal(false)
+          return
+        }
+
+        const basePayload = {
+          meeting_type: meetingType,
+          is_required: isRequired,
+        }
+
+        if (!supportedPatterns.has(pattern)) {
+          throw new Error('Selected pattern does not match this course. Choose a different pattern.')
+        }
+
+        if (meetingType === 'lab') {
+          // Labs are single-block based.
+          if (pattern !== 'block') throw new Error('Lab timeslots must use a single block pattern.')
+          const payload = {
+            timeslot_id: Number(values.timeslot_id),
+            ...basePayload,
           }
+          if (!Number.isFinite(payload.timeslot_id) || payload.timeslot_id <= 0) throw new Error('Select a lab timeslot')
+          if (labReq > 0) assertDuration(payload.timeslot_id, labReq, 'Lab')
+          const created = await courseAPI.addTimeslotRequirement(Number(selectedCourseId), payload)
+          setRows([...rows, created as any])
+          setShowModal(false)
+          return
+        }
 
-          validateRequiredTimeslot(pair[0])
-          validateRequiredTimeslot(pair[1])
+        // Lecture patterns
+        if (pattern === 'paired') {
+          const key = String(values.pattern_timeslot_key || '')
+          const pair = paired15hTimeslotIdsByKey.get(key)
+          if (!pair) throw new Error('Select a paired-days timeslot')
 
-          const basePayload = {
-            meeting_type: meetingType,
-            is_required: isRequired,
+          if (lectureReq > 0) {
+            assertDuration(pair[0], lectureReq / 2, 'Lecture session')
+            assertDuration(pair[1], lectureReq / 2, 'Lecture session')
           }
 
           const created = await Promise.all(
-            pair.map((timeslotId) =>
+            pair.map((timeslotId: number) =>
               courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
                 timeslot_id: timeslotId,
                 ...basePayload,
@@ -570,13 +791,61 @@ export default function CourseTimeslots() {
             )
           )
           setRows([...rows, ...(created as any[])])
+        } else if (pattern === 'three') {
+          // Two supported lecture splits:
+          // - 3.0h lecture: 1h + 1h + 1h (same time, 3 days)
+          // - 5.0h lecture: 1.5h + 1.5h + 2.0h (paired + one extra)
+          if (isApprox(lectureReq, 5)) {
+            const key = String(values.pattern_timeslot_key || '')
+            const pair = paired15hTimeslotIdsByKey.get(key)
+            if (!pair) throw new Error('Select a paired-days 1.5h timeslot')
+
+            const extraId = Number(values.extra_timeslot_id)
+            if (!Number.isFinite(extraId) || extraId <= 0) throw new Error('Select an additional 2h timeslot')
+
+            assertDuration(pair[0], 1.5, 'Lecture session')
+            assertDuration(pair[1], 1.5, 'Lecture session')
+            assertDuration(extraId, 2, 'Lecture session')
+
+            const created = await Promise.all(
+              [pair[0], pair[1], extraId].map((timeslotId: number) =>
+                courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+                  timeslot_id: timeslotId,
+                  ...basePayload,
+                })
+              )
+            )
+            setRows([...rows, ...(created as any[])])
+          } else {
+            const key = String(values.pattern_timeslot_key || '')
+            const triple = mwfTimeslotIdsByKey.get(key)
+            if (!triple) throw new Error('Select a 3-meetings/week timeslot')
+
+            if (lectureReq > 0) {
+              const per = lectureReq / 3
+              assertDuration(triple[0], per, 'Lecture session')
+              assertDuration(triple[1], per, 'Lecture session')
+              assertDuration(triple[2], per, 'Lecture session')
+            }
+
+            const created = await Promise.all(
+              triple.map((timeslotId: number) =>
+                courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+                  timeslot_id: timeslotId,
+                  ...basePayload,
+                })
+              )
+            )
+            setRows([...rows, ...(created as any[])])
+          }
         } else {
+          // Once-a-week block
           const payload = {
             timeslot_id: Number(values.timeslot_id),
-            meeting_type: meetingType,
-            is_required: isRequired,
+            ...basePayload,
           }
-          validateRequiredTimeslot(payload.timeslot_id)
+          if (!Number.isFinite(payload.timeslot_id) || payload.timeslot_id <= 0) throw new Error('Select a 3-hour block timeslot')
+          if (lectureReq > 0) assertDuration(payload.timeslot_id, lectureReq, 'Lecture')
           const created = await courseAPI.addTimeslotRequirement(Number(selectedCourseId), payload)
           setRows([...rows, created as any])
         }
@@ -618,36 +887,73 @@ export default function CourseTimeslots() {
     ? [{ name: 'is_required', label: 'Required', type: 'checkbox' }]
     : [
         {
-          name: 'entry_mode',
-          label: 'Entry Mode',
-          type: 'select',
+          name: 'pattern',
+          label: 'Preferred Pattern',
+          type: 'tiles',
           required: true,
-          options: [
-            { value: 'single', label: 'Single Timeslot' },
-            { value: 'paired', label: 'Paired Days' },
-          ],
+          options: patternTileOptions,
         },
-        ...(String(formValues.entry_mode || 'single') === 'paired'
-          ? [
+        ...(String(formValues.pattern || 'standard') === 'three' && isApprox(Number(normalizedRequiredHoursForModal) || 0, 5)
+          ? ([
               {
-                name: 'paired_timeslot_key',
-                label: 'Paired Days Timeslot',
+                name: 'pattern_timeslot_key',
+                label: 'Paired Days Timeslot (1.5h)',
                 type: 'select',
                 required: true,
-                options: pairedTimeslotOptions.map((o) => ({ value: o.value, label: o.label })),
+                options: paired15hOptions.map((o) => ({ value: o.value, label: o.label })),
               } as FormField,
-            ]
-          : ([
-              { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
-            ] as FormField[])),
+              {
+                name: 'extra_timeslot_id',
+                label: 'Additional Timeslot (2h)',
+                type: 'select',
+                required: true,
+                options: single2hTimeslotOptions,
+              } as FormField,
+            ] as FormField[])
+          : String(formValues.pattern || 'standard') === 'three'
+            ? ([
+                {
+                  name: 'pattern_timeslot_key',
+                  label: 'Timeslot (3 meetings/week)',
+                  type: 'select',
+                  required: true,
+                  options: mwfTimeslotOptions
+                    .filter((o) => {
+                      const req = Number(normalizedRequiredHoursForModal) || 0
+                      if (!isApprox(req, 3)) return true
+                      const per = req / 3
+                      return o.durationHours !== null && isApprox(o.durationHours, per)
+                    })
+                    .map((o) => ({ value: o.value, label: o.label })),
+                } as FormField,
+              ] as FormField[])
+            : String(formValues.pattern || 'standard') === 'paired'
+              ? ([
+                  {
+                    name: 'pattern_timeslot_key',
+                    label: 'Timeslot (Paired Days)',
+                    type: 'select',
+                    required: true,
+                    options: paired15hOptions.map((o) => ({ value: o.value, label: o.label })),
+                  } as FormField,
+                ] as FormField[])
+              : String(formValues.pattern || 'standard') === 'block'
+                ? ([
+                    {
+                      name: 'timeslot_id',
+                      label: 'Timeslot (block)',
+                      type: 'select',
+                      required: true,
+                      options: blockTimeslotOptions,
+                    } as FormField,
+                  ] as FormField[])
+                : ([] as FormField[])),
         {
           name: 'meeting_type',
           label: 'Meeting Type',
           type: 'select',
           required: true,
-          options: [
-            ...meetingTypeOptionsForSelectedCourse,
-          ],
+          options: [...meetingTypeOptionsForSelectedCourse],
           disabled: meetingTypeOptionsForSelectedCourse.length <= 1,
         },
         { name: 'is_required', label: 'Required', type: 'checkbox' },
@@ -833,7 +1139,34 @@ export default function CourseTimeslots() {
         onSubmit={handleSubmit}
         isLoading={isLoading}
         error={formError}
-        onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+        onValueChange={(name, value) =>
+          setFormValues((prev) => {
+            if (name === 'pattern') {
+              // Switching patterns invalidates dependent selections.
+              return {
+                ...prev,
+                pattern: value,
+                timeslot_id: '',
+                pattern_timeslot_key: '',
+                extra_timeslot_id: '',
+              }
+            }
+
+            if (name === 'meeting_type') {
+              // Meeting type changes required-hours logic; clear dependent fields.
+              return {
+                ...prev,
+                meeting_type: value,
+                pattern: 'standard',
+                timeslot_id: '',
+                pattern_timeslot_key: '',
+                extra_timeslot_id: '',
+              }
+            }
+
+            return { ...prev, [name]: value }
+          })
+        }
       />
 
       <BulkEditModal
