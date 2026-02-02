@@ -1,10 +1,11 @@
 import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
+import TimeSuggestionInput from './TimeSuggestionInput'
 
 export interface FormField {
   name: string
   label: string
-  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles'
+  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles' | 'time'
   placeholder?: string
   required?: boolean
   disabled?: boolean
@@ -222,7 +223,14 @@ function FormField({ field, value, onChange }: FormFieldProps) {
         {field.required && <span className="text-red-500">*</span>}
       </label>
 
-      {field.type === 'tiles' ? (
+      {field.type === 'time' ? (
+        <TimeSuggestionInput
+          value={String(value ?? '')}
+          onChange={onChange}
+          placeholder={field.placeholder}
+          disabled={field.disabled}
+        />
+      ) : field.type === 'tiles' ? (
         <div className={field.disabled ? 'grid grid-cols-2 gap-2 opacity-60' : 'grid grid-cols-2 gap-2'}>
           {(field.options || []).map((opt) => {
             const selected = String(value) === String(opt.value)

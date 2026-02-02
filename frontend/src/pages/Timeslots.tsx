@@ -4,12 +4,15 @@ import { Timeslot } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import TimeslotBulkAddModal from '../components/TimeslotBulkAddModal'
 
 export default function Timeslots() {
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
+  const [showBulkAddModal, setShowBulkAddModal] = useState(false)
+  const [showBlocked, setShowBlocked] = useState(true)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
@@ -34,7 +37,7 @@ export default function Timeslots() {
   }
 
   const groupedTimeslots = useMemo(() => {
-    const items = [...(timeslots || [])]
+    const items = [...(timeslots || [])].filter((t) => (showBlocked ? true : !t.is_blocked))
 
     // Sort within a bucket for stable display.
     items.sort((a, b) => {
@@ -79,16 +82,16 @@ export default function Timeslots() {
     })
 
     return buckets
-  }, [timeslots])
+  }, [timeslots, showBlocked])
 
   useEffect(() => {
     loadTimeslots()
   }, [])
 
-  const loadTimeslots = async () => {
+  const loadTimeslots = async (silent = false) => {
     try {
-      setIsLoading(true)
-      setError('')
+      if (!silent) setIsLoading(true)
+      if (!silent) setError('')
       // The backend endpoint is paginated (skip/limit). With mixed-duration timeslots,
       // the total count can easily exceed 100, so fetch all pages.
       const pageSize = 250
@@ -104,27 +107,28 @@ export default function Timeslots() {
         skip += pageSize
       }
 
-      // Timeslots that are "deleted" are soft-deleted by setting is_blocked=true.
-      // Hide them from the main table to match user expectations.
-      setTimeslots(rows.filter((t: Timeslot) => !t.is_blocked))
+      setTimeslots(rows)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load timeslots'
       setError(message)
     } finally {
-      setIsLoading(false)
+      if (!silent) setIsLoading(false)
     }
+  }
+
+  const simplifyTimeslotCreateError = (msg: string): string => {
+    const raw = String(msg || '')
+    if (raw.startsWith('Timeslot already exists')) return 'Timeslot already exists'
+
+    // Strip noisy enum/time suffixes sometimes returned by the backend.
+    // e.g. "Timeslot already exists for DayOfWeek.MONDAY 20:00:00-21:00:00"
+    return raw.replace(/\s+for\s+DayOf(?:The)?Week\.[A-Z_]+\s+\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\s*$/i, '')
   }
 
   const handleAdd = () => {
     setEditingId(null)
-    setFormValues({
-      day_of_week: 'Monday',
-      start_time: '08:00',
-      end_time: '09:30',
-      is_blocked: false,
-    })
     setFormError('')
-    setShowModal(true)
+    setShowBulkAddModal(true)
   }
 
   const handleEdit = (timeslot: Timeslot) => {
@@ -172,6 +176,47 @@ export default function Timeslots() {
     }
   }
 
+  const handleBulkAddSubmit = async (input: { days: Timeslot['day_of_week'][]; ranges: Array<{ start_time: string; end_time: string }>; is_blocked: boolean }) => {
+    const planned = input.days.flatMap((day) =>
+      input.ranges.map((r) => ({
+        day_of_week: day,
+        start_time: r.start_time,
+        end_time: r.end_time,
+        is_blocked: input.is_blocked,
+      }))
+    )
+
+    setIsLoading(true)
+    try {
+      const results = await Promise.allSettled(planned.map((p) => timeslotAPI.create(p)))
+      const created: Timeslot[] = []
+      const failures: string[] = []
+
+      for (let i = 0; i < results.length; i++) {
+        const res = results[i]
+        const p = planned[i]
+        if (res.status === 'fulfilled') {
+          created.push(res.value as any)
+        } else {
+          const msg = (res.reason as any)?.response?.data?.detail || (res.reason as any)?.message || 'Failed'
+          failures.push(`${p.day_of_week} ${p.start_time} - ${p.end_time}: ${simplifyTimeslotCreateError(msg)}`)
+        }
+      }
+
+      if (created.length > 0) {
+        setTimeslots((prev) => prev.concat(created))
+      }
+
+      // Keep UI consistent even on partial failures (e.g., duplicates that already exist).
+      // Run silently to avoid extra spinners.
+      void loadTimeslots(true)
+
+      return { created, failures }
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const openBulkEdit = async (ids: Array<number | string>) => {
     setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
     setBulkError('')
@@ -209,7 +254,7 @@ export default function Timeslots() {
         )
       )
       const updatedById = new Map(updated.map((u: any) => [u.id, u]))
-      setTimeslots((prev) => prev.map((t) => updatedById.get(t.id) ?? t).filter((t) => !t.is_blocked))
+      setTimeslots((prev) => prev.map((t) => updatedById.get(t.id) ?? t))
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to bulk edit timeslots'
@@ -254,14 +299,14 @@ export default function Timeslots() {
     {
       name: 'start_time',
       label: 'Start Time',
-      type: 'text',
+      type: 'time',
       placeholder: 'HH:MM',
       required: true,
     },
     {
       name: 'end_time',
       label: 'End Time',
-      type: 'text',
+      type: 'time',
       placeholder: 'HH:MM',
       required: true,
     },
@@ -283,9 +328,21 @@ export default function Timeslots() {
       <div className="card">
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-2xl font-bold">⏰ Timeslots</h2>
-          <button onClick={handleAdd} className="btn btn-primary">
-            Add New
-          </button>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-sm text-gray-700 select-none">
+              <input
+                type="checkbox"
+                checked={showBlocked}
+                onChange={(e) => setShowBlocked(e.target.checked)}
+                className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              />
+              Show blocked
+            </label>
+
+            <button onClick={handleAdd} className="btn btn-primary">
+              Add New
+            </button>
+          </div>
         </div>
         <div className="text-sm text-gray-600">Organized by duration (hours)</div>
       </div>
@@ -316,6 +373,13 @@ export default function Timeslots() {
         onValueChange={(name, value) =>
           setFormValues({ ...formValues, [name]: value })
         }
+      />
+
+      <TimeslotBulkAddModal
+        title="Add Timeslots"
+        isOpen={showBulkAddModal}
+        onClose={() => setShowBulkAddModal(false)}
+        onSubmit={handleBulkAddSubmit}
       />
 
       <BulkEditModal
