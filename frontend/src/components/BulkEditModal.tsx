@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import type { FormField } from './FormModal'
+import TimeSuggestionInput from './TimeSuggestionInput'
 
 export interface BulkEditRow {
   id: string | number
@@ -336,6 +337,23 @@ function FieldControl({
           required={field.required}
           disabled={disabled}
           className={`${baseClasses} min-h-24 resize-none`}
+        />
+      </div>
+    )
+  }
+
+  if (field.type === 'time') {
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500">*</span>}
+        </label>
+        <TimeSuggestionInput
+          value={String(value ?? '')}
+          onChange={onChange}
+          placeholder={field.placeholder}
+          disabled={disabled}
         />
       </div>
     )
