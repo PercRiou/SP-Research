@@ -1388,49 +1388,6 @@ def run_asp_solver_from_db(
                         facts.append(f"cand_lab2_time({off_id},{int(t1)},{int(t2)}).")
                         lab2_starts_by_off.setdefault(int(off_id), set()).add(int(t1))
 
-    # For pay_units=6 offerings with 3h lecture + 3h lab, precompute allowed lecture<->lab paired-day
-    # combinations for 3-hour blocks.
-    ts_by_id: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
-    for off in offerings:
-        if not off or not off.course:
-            continue
-        try:
-            pay_units = int(getattr(off.course, "pay_units", 0) or 0)
-        except Exception:
-            pay_units = 0
-        if pay_units != 6:
-            continue
-        if int(getattr(off.course, "lecture_hours", 0) or 0) != 3 or int(getattr(off.course, "lab_hours", 0) or 0) != 3:
-            continue
-
-        off_id = int(off.offering_id)
-        lect_starts = lect2_starts_by_off.get(off_id) or set()
-        lab_starts = lab2_starts_by_off.get(off_id) or set()
-        if not lect_starts or not lab_starts:
-            continue
-
-        for tl in lect_starts:
-            tsl = ts_by_id.get(int(tl))
-            if not tsl:
-                continue
-            start_day = str(tsl.day_of_week)
-            other_day = pair_start_to_other_day.get(start_day)
-            if not other_day:
-                continue
-            patt = pair_pattern_by_start_day.get(start_day)
-            if not patt:
-                continue
-
-            for tb in lab_starts:
-                tsb = ts_by_id.get(int(tb))
-                if not tsb:
-                    continue
-                if str(tsb.day_of_week) != str(other_day):
-                    continue
-                if tsb.start_time != tsl.start_time:
-                    continue
-                facts.append(f'cand_6u_pair({off_id},{int(tl)},{int(tb)},"{patt}").')
-
     # Basic program size stats for diagnostics (especially timeouts).
     cand_time_count = sum(1 for f in facts if f.startswith("cand_time("))
     cand_room_count = sum(1 for f in facts if f.startswith("cand_room("))
@@ -1446,10 +1403,24 @@ def run_asp_solver_from_db(
     # - For 2 lecture meetings: enforce MW/TTh/FriSat and keep same (start,end) + room to match classic pairing.
     # - For 3 lecture meetings: allow MTW (and a couple common alternatives), but do not require same time block.
     lecture_count_by_off: dict[int, int] = {}
+    lab_count_by_off: dict[int, int] = {}
+    lab_type_labels: set[str] = set()
+
     for oid, mt in meeting_keys:
-        if _base_mtype(mt) != "lecture":
-            continue
-        lecture_count_by_off[int(oid)] = lecture_count_by_off.get(int(oid), 0) + 1
+        base = _base_mtype(mt)
+        if base == "lecture":
+            lecture_count_by_off[int(oid)] = lecture_count_by_off.get(int(oid), 0) + 1
+        elif base == "lab":
+            lab_count_by_off[int(oid)] = lab_count_by_off.get(int(oid), 0) + 1
+            lab_type_labels.add(mt)
+
+    # Detect Mixed Single Pair (1 Lect + 1 Lab)
+    mixed_single_facts: list[str] = []
+    for oid in set(list(lecture_count_by_off.keys()) + list(lab_count_by_off.keys())):
+        lc = lecture_count_by_off.get(oid, 0)
+        bc = lab_count_by_off.get(oid, 0)
+        if lc == 1 and bc == 1:
+            mixed_single_facts.append(f"mixed_single_pair({oid}).")
 
     pattern_facts: list[str] = []
     for n in (2, 3):
@@ -1468,37 +1439,24 @@ def run_asp_solver_from_db(
     program = "\n".join(
         facts
         + [f"lecture_type({mt})." for mt in sorted(lecture_type_labels)]
+        + [f"lab_type({mt})." for mt in sorted(lab_type_labels)]
         + pattern_facts
         + lect_count_facts
+        + mixed_single_facts
         + [
             # ------------------------------------------------------------
-            # 5-unit policy: 1.5 + 1.5 + 2 with day pairing
-            # - two 90-minute lecture meetings on paired days (MW or TTh)
-            # - one 120-minute lecture meeting on the remaining day (F or Sat)
+            # 5-unit policy: 1.5 + 1.5 + 2 logic REMOVED to align with generic N-meeting logic.
+            # We now rely on generic lect_count(O,N) rules to enforce patterns and "same room".
+            # The strictly alternating patterns (MWF/TThSat) are no longer enforced or available.
             # ------------------------------------------------------------
-            "is90(O,M) :- five_unit(O), lecture_type(M), meeting(O,M,_,_,_,_), lect_req(O,M,90).",
-            "is120(O,M) :- five_unit(O), lecture_type(M), meeting(O,M,_,_,_,_), lect_req(O,M,120).",
-            ":- five_unit(O), 2 != #count { M : is90(O,M) }.",
-            ":- five_unit(O), 1 != #count { M : is120(O,M) }.",
-
-            # For five_unit, only allow patterns that include a paired-day component.
-            ":- five_unit(O), use_pat(O,P), P != mwf, P != tthsat, P != wfs.",
-
-            # Paired 90-min meetings must be on the paired days.
-            ":- five_unit(O), use_pat(O,mwf), is90(O,M), lect_day(O,M,D), D != \"Monday\", D != \"Wednesday\".",
-            ":- five_unit(O), use_pat(O,tthsat), is90(O,M), lect_day(O,M,D), D != \"Tuesday\", D != \"Thursday\".",
-            ":- five_unit(O), use_pat(O,wfs), is90(O,M), lect_day(O,M,D), D != \"Wednesday\", D != \"Friday\".",
-
-            # The 120-min meeting must be on the remaining day.
-            ":- five_unit(O), use_pat(O,mwf), is120(O,M), lect_day(O,M,D), D != \"Friday\".",
-            ":- five_unit(O), use_pat(O,tthsat), is120(O,M), lect_day(O,M,D), D != \"Saturday\".",
-            ":- five_unit(O), use_pat(O,wfs), is120(O,M), lect_day(O,M,D), D != \"Saturday\".",
-
-            # The paired 90-min meetings share the same room and exact time block.
-            ":- five_unit(O), is90(O,M1), is90(O,M2), M1 < M2, assign(O,M1,_,R1), assign(O,M2,_,R2), R1 != R2.",
-            ":- five_unit(O), is90(O,M1), is90(O,M2), M1 < M2, assign(O,M1,T1,_), assign(O,M2,T2,_), ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
-            ":- five_unit(O), is90(O,M1), is90(O,M2), M1 < M2, assign(O,M1,T1,_), assign(O,M2,T2,_), ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2.",
-
+            # "is90(O,M) :- five_unit(O), lecture_type(M), meeting(O,M,_,_,_,_), lect_req(O,M,90).",
+            # "is120(O,M) :- five_unit(O), lecture_type(M), meeting(O,M,_,_,_,_), lect_req(O,M,120).",
+            # ":- five_unit(O), 2 != #count { M : is90(O,M) }.",
+            # ":- five_unit(O), 1 != #count { M : is120(O,M) }.",
+            #
+            # ":- five_unit(O), use_pat(O,P), P != mwf, P != tthsat, P != wfs.",
+            # ... (rest of specific 5-unit logic commented out to allow generic behavior)
+ 
             "pair_possible(O,M) :- cand_lect_pair(O,M,_,_,_).",
             "1 { choose_room(O,M,R) : cand_room(O,M,R) } 1 :- meeting(O,M,_,_,_,_).",
             # If an offering has both lecture and lab components, force all lecture meetings
@@ -1525,13 +1483,24 @@ def run_asp_solver_from_db(
             "assign(O,lab,T2,R) :- choose_room(O,lab,R), choose_lab2_time(O,T1,T2).",
 
             # ------------------------------------------------------------
-            # 6-unit policy: 3h lecture block + 3h lab block (paired days + same start time)
-            # This is now SOFT to avoid infeasibility when day pairing isn't possible.
+            # Generalized Lecture-Lab Pairing for Linked Courses
+            # (1 Lecture + 1 Lab) -> Paired Days, Same Start Time
             # ------------------------------------------------------------
-            ":- six_unit(O), meeting(O,lab,_,_,_,_), lab_slots(O,2), not choose_lab2_time(O,_,_).",
-            # Soft: prefer day pairing, but allow violations if no valid pairs exist
-            "six_unit_day_pair_ok(O) :- six_unit(O), choose_lect2_time(O,_,TL,_), choose_lab2_time(O,TB,_), cand_6u_pair(O,TL,TB,_).",
-            ":~ six_unit(O), not six_unit_day_pair_ok(O). [300@1,O]",
+            'valid_pair("Monday", "Wednesday").',
+            'valid_pair("Wednesday", "Monday").',
+            'valid_pair("Tuesday", "Thursday").',
+            'valid_pair("Thursday", "Tuesday").',
+            'valid_pair("Friday", "Saturday").',
+            'valid_pair("Saturday", "Friday").',
+
+            "single_lab_assign(O,T,D,ST) :- mixed_single_pair(O), lab_type(M), assign(O,M,T,_), ts(T,D,ST,_,_).",
+            "single_lect_assign(O,T,D,ST) :- mixed_single_pair(O), lecture_type(M), assign(O,M,T,_), ts(T,D,ST,_,_).",
+
+            # Constraint: If mixed_single_pair(O), start times must match
+            ":- mixed_single_pair(O), single_lect_assign(O,TL,DL,ST1), single_lab_assign(O,TB,DB,ST2), ST1 != ST2.",
+            
+            # Constraint: If mixed_single_pair(O), days must be paired
+            ":- mixed_single_pair(O), single_lect_assign(O,TL,DL,ST1), single_lab_assign(O,TB,DB,ST2), not valid_pair(DL, DB).",
 
             # ------------------------------------------------------------
             # Lecture day patterns for split lectures
@@ -1542,13 +1511,22 @@ def run_asp_solver_from_db(
             ":- use_pat(O,P), lect_day(O,M,D), not pat_day(P,D).",
             # Split lecture meetings must be on distinct days.
             ":- use_pat(O,_), lect_day(O,M1,D), lect_day(O,M2,D), M1 != M2.",
-            # For 2-meeting split lectures: prefer same room and same time block (SOFT).
-            # Hard same-room can cause infeasibility if room availability differs by day.
-            ":~ lect_count(O,2), assign(O,M1,_,R1), assign(O,M2,_,R2), lecture_type(M1), lecture_type(M2), M1 != M2, R1 != R2. [100@1,O,M1,M2]",
-            # Soft same start time
-            ":~ lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2. [200@1,O,M1,M2]",
-            # Soft same end time
-            ":~ lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 != M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2. [200@1,O,M1,M2]",
+
+            # ------------------------------------------------------------
+            # Split Lecture Consistency Rules
+            # ------------------------------------------------------------
+            
+            # 1. SAME ROOM for ALL splits (N >= 2).
+            # All meetings of a split lecture must use the same room.
+            ":- lect_count(O,N), N >= 2, assign(O,M1,_,R1), assign(O,M2,_,R2), lecture_type(M1), lecture_type(M2), M1 < M2, R1 != R2.",
+
+            # 2. SAME START TIME for 2-meeting splits (Classic MW/TTh/FriSat).
+            # This ensures standard pairings are aligned.
+            ":- lect_count(O,2), assign(O,M1,T1,_), assign(O,M2,T2,_), lecture_type(M1), lecture_type(M2), M1 < M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
+            
+            # 3. For 3+ meetings (N >= 3), we DO NOT enforce same start time.
+            # This allows consecutive 3-day splits (MTW etc.) to drift in time if needed.
+
 
             # Conflicts: room/professor/section overlap constraints
             # ------------------------------------------------------------
