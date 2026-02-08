@@ -52,6 +52,14 @@ export default function BulkEditModal({
   const [bulkEnabled, setBulkEnabled] = useState<Record<string, boolean>>({})
   const [bulkValues, setBulkValues] = useState<Record<string, any>>({})
 
+  const normalizeSharingMode = (v: any) => (String(v || 'single') === 'shared' ? 'shared' : 'single')
+  const fieldsForMode = (mode: string) =>
+    fields.filter((f) => {
+      if (f.name === 'department_ids') return mode === 'shared'
+      if (f.name === 'department_id') return mode !== 'shared'
+      return true
+    })
+
   useEffect(() => {
     setValuesById(initialValuesById)
   }, [initialValuesById])
@@ -83,12 +91,12 @@ export default function BulkEditModal({
     }))
   }
 
-  const anyBulkEnabled = Object.values(bulkEnabled).some(Boolean)
+  const anyBulkEnabled = fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode)).some((f) => Boolean(bulkEnabled[f.name]))
 
   const applyBulkToAll = () => {
     if (rows.length === 0) return
     const overrides: Record<string, any> = {}
-    for (const f of fields) {
+    for (const f of fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode))) {
       if (!bulkEnabled[f.name]) continue
       overrides[f.name] = bulkValues[f.name]
     }
@@ -100,6 +108,8 @@ export default function BulkEditModal({
       return next
     })
   }
+
+  const bulkMode = normalizeSharingMode(bulkValues.sharing_mode)
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -133,7 +143,7 @@ export default function BulkEditModal({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {fields.map((field) => {
+                {fieldsForMode(bulkMode).map((field) => {
                   const enabled = Boolean(bulkEnabled[field.name])
                   return (
                     <div key={field.name} className="flex gap-3 items-start">
@@ -156,6 +166,7 @@ export default function BulkEditModal({
                           value={bulkValues[field.name]}
                           onChange={(v) => setBulkValues((prev) => ({ ...prev, [field.name]: v }))}
                           disabled={!enabled || isLoading}
+                          idPrefix="bulk"
                         />
                       </div>
                     </div>
@@ -176,13 +187,16 @@ export default function BulkEditModal({
                   </div>
 
                   <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {fields.map((field) => (
+                    {fieldsForMode(
+                      normalizeSharingMode((valuesById[row.id] ?? {})?.sharing_mode ?? (row as any)?.sharing_mode)
+                    ).map((field) => (
                       <FieldControl
                         key={field.name}
                         field={field}
                         value={(valuesById[row.id] ?? {})[field.name]}
                         onChange={(v) => setValue(row.id, field.name, v)}
                         disabled={isLoading}
+                        idPrefix={`row-${String(row.id)}`}
                       />
                     ))}
                   </div>
@@ -210,11 +224,13 @@ function FieldControl({
   value,
   onChange,
   disabled = false,
+  idPrefix,
 }: {
   field: FormField
   value: any
   onChange: (v: any) => void
   disabled?: boolean
+  idPrefix?: string
 }) {
   const baseClasses =
     'w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -400,9 +416,13 @@ function FieldControl({
   }
 
   if (field.type === 'checkbox') {
-    const inputId = `chk-${field.name}`
+    const inputId = `${idPrefix || 'chk'}-${field.name}`
     return (
-      <div className="flex items-center gap-2">
+      <div>
+        <label htmlFor={inputId} className="block text-sm font-medium text-gray-700 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500">*</span>}
+        </label>
         <input
           id={inputId}
           type="checkbox"
@@ -411,7 +431,6 @@ function FieldControl({
           disabled={disabled}
           className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
         />
-        <label htmlFor={inputId} className="text-sm font-medium text-gray-700">{field.label}</label>
       </div>
     )
   }

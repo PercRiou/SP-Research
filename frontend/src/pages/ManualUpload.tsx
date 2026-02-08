@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { uploadAPI, violationAPI } from '../api/endpoints'
+import { formatPhilippineDateTime } from '../utils/philippineTime'
 import { useUIStore } from '../store'
 
 export default function ManualUpload() {
@@ -252,15 +253,17 @@ export default function ManualUpload() {
 													className={`border-t hover:bg-gray-50 cursor-pointer ${isSelected ? 'bg-gray-50' : ''}`}
 													onClick={() => setSelectedUploadId(u.upload_id)}
 												>
-											<td className="px-3 py-2">{u.upload_id}</td>
-											<td className="px-3 py-2">{u.filename}</td>
-											<td className="px-3 py-2">{u.uploaded_by || '-'}</td>
-											<td className="px-3 py-2">{typeof u.academic_year === 'number' ? `${u.academic_year}-${u.academic_year + 1}` : (u.academic_year || '-') }</td>
-											<td className="px-3 py-2">{u.semester}</td>
-											<td className="px-3 py-2">{u.validation_status || '-'}</td>
+												<td className="px-3 py-2">{u.upload_id}</td>
+												<td className="px-3 py-2">{u.filename}</td>
+												<td className="px-3 py-2">{u.uploaded_by || '-'}</td>
+												<td className="px-3 py-2">
+													{typeof u.academic_year === 'number' ? `${u.academic_year}-${u.academic_year + 1}` : (u.academic_year || '-')}
+												</td>
+												<td className="px-3 py-2">{u.semester}</td>
+												<td className="px-3 py-2">{u.validation_status || '-'}</td>
 												<td className="px-3 py-2">{m.points.toLocaleString()}</td>
 												<td className="px-3 py-2">{m.csr.toFixed(2)}%</td>
-											<td className="px-3 py-2">{new Date(u.upload_timestamp).toLocaleString()}</td>
+												<td className="px-3 py-2">{formatPhilippineDateTime(u.upload_timestamp)}</td>
 											</tr>
 										)
 									})()

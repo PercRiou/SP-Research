@@ -4,6 +4,7 @@ import { Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import { formatPhilippineDate } from '../utils/philippineTime'
 
 export default function Departments() {
   const [departments, setDepartments] = useState<Department[]>([])
@@ -146,7 +147,7 @@ export default function Departments() {
     {
       header: 'Created',
       key: 'created_at',
-      render: (value) => new Date(value as string).toLocaleDateString(),
+      render: (value) => formatPhilippineDate(value as string),
     },
   ]
 

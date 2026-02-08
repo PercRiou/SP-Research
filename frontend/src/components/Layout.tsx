@@ -114,7 +114,7 @@ export default function Layout() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-full text-sm font-medium border border-blue-100">
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-                v1.0.0
+                est. 2026 v1.0
               </div>
               <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 font-bold border border-gray-300">
                 A
