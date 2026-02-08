@@ -649,6 +649,42 @@ class ScheduleValidator:
     def _times_overlap(start1: time, end1: time, start2: time, end2: time) -> bool:
         """Check if two time ranges overlap"""
         return not (end1 <= start2 or end2 <= start1)
+
+    def check_first_year_late_rule(self, offering_id: int, start_time: time) -> Tuple[bool, str, str | None]:
+        """SC4: First-year courses should not start at or after 18:00 (default cutoff).
+        
+        This rule is configurable via ViolationRule SC4.
+        """
+        rule = self._get_rule("SC4")
+        if rule and hasattr(rule, "enabled") and not rule.enabled:
+            return True, "OK", None
+        
+        # Determine cutoff
+        cutoff_str = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
+        try:
+            hh, mm = map(int, cutoff_str.split(":"))
+            cutoff = time(hh, mm)
+        except Exception:
+            cutoff = time(18, 0)
+        
+        if start_time < cutoff:
+            return True, "OK", None
+
+        # Check year level
+        offering = self.db.query(CourseOffering).filter(CourseOffering.offering_id == offering_id).first()
+        if not offering or not offering.course:
+            return True, "OK", None
+        
+        try:
+            yl = int(offering.course.year_level or 0)
+        except Exception:
+            return True, "OK", None
+        
+        if yl == 1:
+            msg = f"First-year course {offering.course.course_code} starts at {start_time} (>= {cutoff})"
+            return False, msg, "SC4"
+            
+        return True, "OK", None
     
     def validate_schedule_entry(
         self,
@@ -727,6 +763,22 @@ class ScheduleValidator:
         valid, msg, code = self.check_custodian_availability(room_id, start_time, end_time)
         if not valid:
             results["warnings"].append({"rule_code": code, "message": msg})
+
+        # SC4: First-year late timeslot
+        valid, msg, code = self.check_first_year_late_rule(offering_id, start_time)
+        if not valid:
+            rule = self._get_rule("SC4")
+            if rule:
+                is_hard = (str(rule.constraint_type or "").strip().lower() == "hard")
+            else:
+                # Match LP solver default: HARD unless disabled via env
+                is_hard = (os.getenv("LP_FIRST_YEAR_LATE_HARD", "1") or "1").strip().lower() not in {"0", "false", "no"}
+
+            if is_hard:
+                results["violations"].append({"rule_code": code, "message": msg})
+                results["is_valid"] = False
+            else:
+                results["warnings"].append({"rule_code": code, "message": msg})
 
         # Get offering to get professor
         offering = self.db.query(CourseOffering).filter(

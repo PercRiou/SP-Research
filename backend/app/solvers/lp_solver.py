@@ -1730,14 +1730,14 @@ def run_lp_solver_from_db(
 
     if bool(enforce_6unit_lect_lab_pairing):
         # ------------------------------------------------------------------
-        # 4-unit course policy: 6 contact-hours/week as 2x 3-hour blocks
-        # Enforce day-pairing between the 3h lecture block and 3h lab block.
+        # Generalized Lecture-Lab Pairing Policy
+        # Replaces the old 6-unit-specific policy.
         #
-        # Interpretation:
-        # - For pay_units==6 with lecture_hours==3 and lab_hours==3, we schedule:
-        #   - one 3-hour lecture block (consecutive double-slot)
-        #   - one 3-hour lab block (consecutive double-slot)
-        # - The two blocks must be on paired days (MW / TTh / FriSat) and share the same start time.
+        # Rule: If a course has exactly 1 Lecture meeting and 1 Lab meeting,
+        # they must be scheduled on paired days (MW / TTh / FriSat) and
+        # share the same start time (implied "paired" slots).
+        # This prevents the solver from separating the components arbitrarily.
+        # ------------------------------------------------------------------
         pair_other_day = {
             "Monday": "Wednesday",
             "Wednesday": "Monday",
@@ -1761,32 +1761,61 @@ def run_lp_solver_from_db(
             except Exception:
                 continue
 
+        # Precompute variable lookups for performance
+        x_by_mk: dict[tuple[int, str], list[tuple[int, lp.LpVariable]]] = {}
+        for (oid, mt, _rid, tid), var in x.items():
+            x_by_mk.setdefault((int(oid), str(mt)), []).append((int(tid), var))
+
+        z_by_mk: dict[tuple[int, str], list[tuple[int, lp.LpVariable]]] = {}
+        for (oid, mt, _rid, t1, _t2), var in z.items():
+            z_by_mk.setdefault((int(oid), str(mt)), []).append((int(t1), var))
+
         _policy_counter = 0
         for off in offerings:
             _policy_counter += 1
             if _tick_every("policy_constraints", _policy_counter, every=200):
                 return solver_run
-            course = off.course
-            if not course:
+            
+            # Identify single-lecture + single-lab courses
+            lect_mks = [mk for mk in meeting_keys if int(mk[0]) == off.offering_id and _base_mtype(mk[1]) == "lecture"]
+            lab_mks = [mk for mk in meeting_keys if int(mk[0]) == off.offering_id and _base_mtype(mk[1]) == "lab"]
+            
+            if len(lect_mks) != 1 or len(lab_mks) != 1:
                 continue
-            try:
-                pay_units = int(getattr(course, "pay_units", 0) or 0)
-            except Exception:
-                pay_units = 0
-            if pay_units != 6:
-                continue
-            if int(getattr(course, "lecture_hours", 0) or 0) != 3 or int(getattr(course, "lab_hours", 0) or 0) != 3:
-                continue
-            mk_lect = (int(off.offering_id), "lecture")
-            mk_lab = (int(off.offering_id), "lab")
 
-            lect_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lecture"]
-            lab_items = [(k, v) for k, v in z.items() if int(k[0]) == int(off.offering_id) and str(k[1]) == "lab"]
-            if not lect_items or not lab_items:
+            mk_lect = lect_mks[0]
+            mk_lab = lab_mks[0]
+            
+            # Gather all variables (x and z) for lecture and lab
+            # We care about the "Start Time" of the assignment.
+            # For x: start time is ts_id.
+            # For z: start time is ts1_id.
+            
+            lect_params = (x_by_mk.get((int(off.offering_id), str(mk_lect[1])), []) + 
+                           z_by_mk.get((int(off.offering_id), str(mk_lect[1])), []))
+            
+            lab_params = (x_by_mk.get((int(off.offering_id), str(mk_lab[1])), []) + 
+                          z_by_mk.get((int(off.offering_id), str(mk_lab[1])), []))
+            
+            if not lect_params or not lab_params:
                 continue
+
+            # Optimization: Index Lab variables by (day, start_time) for O(1) lookup
+            lab_vars_by_time: dict[tuple[str, dt_time], list[lp.LpVariable]] = {}
+            for tid, v in lab_params:
+                info = ts_info.get(tid)
+                if info:
+                    lab_vars_by_time.setdefault(info, []).append(v)
+
+            # Optimization: Index Lecture variables by (day, start_time)
+            lect_vars_by_time: dict[tuple[str, dt_time], list[lp.LpVariable]] = {}
+            for tid, v in lect_params:
+                info = ts_info.get(tid)
+                if info:
+                    lect_vars_by_time.setdefault(info, []).append(v)
 
             # lecture -> compatible lab
-            for (off_id, _mtype, _rid, lect_ts1, _lect_ts2), v_lect in lect_items:
+            for lect_ts1, v_lect in lect_params:
                 info = ts_info.get(int(lect_ts1))
                 if not info:
                     model += v_lect == 0
@@ -1796,20 +1825,19 @@ def run_lp_solver_from_db(
                 if not other:
                     model += v_lect == 0
                     continue
-                compat = [
-                    v_lab
-                    for (oid2, _m2, _rid2, lab_ts1, _lab_ts2), v_lab in lab_items
-                    if ts_info.get(int(lab_ts1)) == (other, slot_start)
-                ]
+                
+                # Use indexed lookup
+                compat = lab_vars_by_time.get((other, slot_start), [])
+                
                 if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_4unit_lect_to_lab_{int(off.offering_id)}_{int(lect_ts1)}", lowBound=0)
+                    s = lp.LpVariable(f"slack_pair_lect_to_lab_{int(off.offering_id)}_{int(lect_ts1)}", lowBound=0)
                     relax_terms.append(int(RELAX_PENALTY) * s)
                     model += lp.lpSum(compat) + s >= v_lect
                 else:
                     model += lp.lpSum(compat) >= v_lect
 
             # lab -> compatible lecture
-            for (off_id, _mtype, _rid, lab_ts1, _lab_ts2), v_lab in lab_items:
+            for lab_ts1, v_lab in lab_params:
                 info = ts_info.get(int(lab_ts1))
                 if not info:
                     model += v_lab == 0
@@ -1819,13 +1847,12 @@ def run_lp_solver_from_db(
                 if not other:
                     model += v_lab == 0
                     continue
-                compat = [
-                    v_lect
-                    for (oid2, _m2, _rid2, lect_ts1, _lect_ts2), v_lect in lect_items
-                    if ts_info.get(int(lect_ts1)) == (other, slot_start)
-                ]
+
+                # Use indexed lookup
+                compat = lect_vars_by_time.get((other, slot_start), [])
+
                 if relax_hard_constraints:
-                    s = lp.LpVariable(f"slack_4unit_lab_to_lect_{int(off.offering_id)}_{int(lab_ts1)}", lowBound=0)
+                    s = lp.LpVariable(f"slack_pair_lab_to_lect_{int(off.offering_id)}_{int(lab_ts1)}", lowBound=0)
                     relax_terms.append(int(RELAX_PENALTY) * s)
                     model += lp.lpSum(compat) + s >= v_lab
                 else:
@@ -1854,8 +1881,20 @@ def run_lp_solver_from_db(
             lect_mks = sorted(lect_mks, key=lambda x: str(x[1]))
             n = len(lect_mks)
             patterns = lecture_day_patterns_for_count(n)
-            if strict_mw_tth_pairing and int(n) == 2 and patterns:
-                patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh"}}
+
+            # Enforce strict day pairing (MW/TTh/FriSat) for all 2-meeting lectures.
+            # This ensures that split lectures always follow a standard pattern.
+            if int(n) == 2 and patterns:
+                if strict_mw_tth_pairing:
+                     # Global strict mode overrides everything to just MW/TTh (no weekends)
+                     patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh"}}
+                else:
+                    # Default: Ensure we use the standard set {MW, TTh, FriSat}
+                    patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh", "FriSat"}}
+            
+            if not patterns:
+                continue
+            
             if not patterns:
                 continue
             # Pattern selection variables (exactly one)
@@ -1924,57 +1963,64 @@ def run_lp_solver_from_db(
                     # Keep distinct-day enforcement hard.
                     model += lp.lpSum(vars_on_day) <= 1
 
-            # For 2-meeting lectures, optionally force same room and same time block (classic pairing).
-            if n == 2 and bool(enforce_lecture_pair_same_room_time):
-                mk1, mk2 = lect_mks[0], lect_mks[1]
+            # For 2-meeting lectures (classic pair), force same room and same start time.
+            # For 3+ meetings (e.g. 3-day split), we enforce same room but allow different start times (requested flexibility).
+            if n >= 2 and bool(enforce_lecture_pair_same_room_time):
+                # Chain constraint: meeting[i] must match meeting[i+1]
+                for i in range(n - 1):
+                    mk1 = lect_mks[i]
+                    mk2 = lect_mks[i+1]
 
-                # Same room: for each room_id, usage must match across the two lecture meetings.
-                room_ids = {int(r.room_id) for r in rooms}
-                for rid in sorted(room_ids):
-                    v1 = [
-                        var
-                        for (o, mt, room_id, _ts), var in x.items()
-                        if int(o) == off_id and str(mt) == str(mk1[1]) and int(room_id) == rid
-                    ]
-                    v2 = [
-                        var
-                        for (o, mt, room_id, _ts), var in x.items()
-                        if int(o) == off_id and str(mt) == str(mk2[1]) and int(room_id) == rid
-                    ]
-                    if v1 or v2:
-                        # Keep same-room pairing hard.
-                        model += lp.lpSum(v1) == lp.lpSum(v2)
+                    # Same room: for each room_id, usage must match across the two lecture meetings.
+                    room_ids = {int(r.room_id) for r in rooms}
+                    for rid in sorted(room_ids):
+                        v1 = [
+                            var
+                            for (o, mt, room_id, _ts), var in x.items()
+                            if int(o) == off_id and str(mt) == str(mk1[1]) and int(room_id) == rid
+                        ]
+                        v2 = [
+                            var
+                            for (o, mt, room_id, _ts), var in x.items()
+                            if int(o) == off_id and str(mt) == str(mk2[1]) and int(room_id) == rid
+                        ]
+                        if v1 or v2:
+                            # Keep same-room pairing hard.
+                            model += lp.lpSum(v1) == lp.lpSum(v2)
 
-                # Same time block: match (start_time,end_time) across the two meetings.
-                # Use all time blocks present in either meeting's candidate set.
-                blocks: set[tuple[str, str]] = set()
-                for (o, mt, _rid, ts_id), _var in x.items():
-                    if int(o) != off_id:
-                        continue
-                    if str(mt) not in (str(mk1[1]), str(mk2[1])):
-                        continue
-                    ts = timeslot_by_id.get(int(ts_id))
-                    if not ts:
-                        continue
-                    blocks.add((str(ts.start_time), str(ts.end_time)))
-
-                for (st, et) in sorted(blocks):
-                    v1 = []
-                    v2 = []
-                    for (o, mt, _rid, ts_id), var in x.items():
-                        if int(o) != off_id:
-                            continue
-                        if str(mt) == str(mk1[1]):
+                    # Same start time: match start_time across both meetings.
+                    # Only enforce this for 2-meeting splits (classic pairing).
+                    # 3-meeting splits are allowed to have different times.
+                    if n == 2:
+                        start_times: set[str] = set()
+                        for (o, mt, _rid, ts_id), _var in x.items():
+                            if int(o) != off_id:
+                                continue
+                            if str(mt) not in (str(mk1[1]), str(mk2[1])):
+                                continue
                             ts = timeslot_by_id.get(int(ts_id))
-                            if ts and str(ts.start_time) == st and str(ts.end_time) == et:
-                                v1.append(var)
-                        elif str(mt) == str(mk2[1]):
-                            ts = timeslot_by_id.get(int(ts_id))
-                            if ts and str(ts.start_time) == st and str(ts.end_time) == et:
-                                v2.append(var)
-                    if v1 or v2:
-                        # Keep same-time-block pairing hard.
-                        model += lp.lpSum(v1) == lp.lpSum(v2)
+                            if not ts:
+                                continue
+                            start_times.add(str(ts.start_time))
+
+                        for st in sorted(start_times):
+                            v1 = []
+                            v2 = []
+                            for (o, mt, _rid, ts_id), var in x.items():
+                                if int(o) != off_id:
+                                    continue
+                                ts = timeslot_by_id.get(int(ts_id))
+                                if not ts or str(ts.start_time) != st:
+                                    continue
+                                
+                                if str(mt) == str(mk1[1]):
+                                    v1.append(var)
+                                elif str(mt) == str(mk2[1]):
+                                    v2.append(var)
+                            
+                            if v1 or v2:
+                                # Keep same-start-time pairing hard.
+                                model += lp.lpSum(v1) == lp.lpSum(v2)
 
     for room in rooms:
         rid = int(room.room_id)

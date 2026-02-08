@@ -1,138 +1,114 @@
 {
   "summary": {
-    "total_labs": 31,
-    "total_lectures": 27,
-    "total_offerings": 58
+    "total_labs": 26,
+    "total_lectures": 29,
+    "total_offerings": 55
   },
   "sections_by_lab_count": [
     {
-      "section_id": "CPE3A",
-      "lab_count": 6,
-      "labs": "CPEPE1Y3S1, OCPP350, OCCP220, OCPP340, QCPP412, OCPP411"
-    },
-    {
-      "section_id": "ECE3A",
+      "section_id": "CPE4",
       "lab_count": 5,
-      "labs": "QECE001, QECP222, QECP412, QECP310, QECP132"
+      "labs": "Track B3, QCCP460, QCPP522, QCPP530, Track A3"
     },
     {
-      "section_id": "CPE4A",
+      "section_id": "ECE3",
+      "lab_count": 5,
+      "labs": "QECE001, QECP132, QECP222, QECP310, QECP412"
+    },
+    {
+      "section_id": "CPE3",
       "lab_count": 4,
-      "labs": "CPEPE3Y4S1, QCCP460, QCPP530, QCPP522"
+      "labs": "QCCP220, QCPP412, Track B, Track A"
     },
     {
-      "section_id": "ECE4A",
-      "lab_count": 4,
-      "labs": "QECP432, QECE003, QECP442, QECC040"
-    },
-    {
-      "section_id": "A",
+      "section_id": "CPE2",
       "lab_count": 3,
-      "labs": "QECC101, QCPP630, QCPA212"
+      "labs": "QCPA212, QCPP330, QECC101-CPE"
     },
     {
-      "section_id": "ECE2A",
+      "section_id": "ECE2",
       "lab_count": 3,
-      "labs": "QECA010, QECA312, QECP112"
+      "labs": "QECP112, QECA312, QECA010"
     },
     {
-      "section_id": "ECE1A",
+      "section_id": "ECE4",
+      "lab_count": 3,
+      "labs": "QECE003, QECP442, QECC040"
+    },
+    {
+      "section_id": "ECE1",
       "lab_count": 2,
-      "labs": "GESC112, QECC101"
+      "labs": "QECC101-ECE, GESC112-ECE"
     },
     {
-      "section_id": "ECE1A1",
-      "lab_count": 2,
-      "labs": "QECC101, GESC112"
-    },
-    {
-      "section_id": "CPE1A",
+      "section_id": "CPE1",
       "lab_count": 1,
-      "labs": "GESC112"
-    },
-    {
-      "section_id": "CPE2A",
-      "lab_count": 1,
-      "labs": "QCPP323"
+      "labs": "GESC112-CPE"
     }
   ],
   "professors_by_lab_count": [
     {
-      "professor": "OJEDA, Faculty",
-      "professor_id": 1,
-      "lab_count": 5,
-      "sections": "CPE1A, ECE1A, ECE1A1, ECE4A",
-      "labs": "QECC101, QECC040, GESC112, GESC112, GESC112"
-    },
-    {
-      "professor": "PAJE, Faculty",
-      "professor_id": 9,
-      "lab_count": 5,
-      "sections": "A, CPE3A, CPE4A",
-      "labs": "QCPP412, OCPP340, CPEPE3Y4S1, QCPP630, QECC101"
+      "professor": "LABRADOR, Faculty",
+      "professor_id": 5,
+      "lab_count": 6,
+      "sections": "CPE3, CPE4, ECE2, ECE3, ECE4",
+      "labs": "Track A3, QECE003, QECE001, QECA010, QECP222, Track A"
     },
     {
       "professor": "CASIMIRO, Faculty",
-      "professor_id": 3,
-      "lab_count": 4,
-      "sections": "ECE1A1, ECE2A, ECE3A",
-      "labs": "QECP112, QECA312, QECP132, QECC101"
+      "professor_id": 6,
+      "lab_count": 6,
+      "sections": "CPE2, ECE1, ECE2, ECE3",
+      "labs": "QCPA212, QECA312, QECP132, QECC101-CPE, QECC101-ECE, QECP112"
     },
     {
-      "professor": "SOBREVILLA, Faculty",
+      "professor": "OJEDA, Faculty",
       "professor_id": 14,
-      "lab_count": 4,
-      "sections": "CPE3A, CPE4A",
-      "labs": "OCCP220, OCPP350, QCPP522, QCCP460"
+      "lab_count": 3,
+      "sections": "CPE1, ECE1, ECE4",
+      "labs": "GESC112-ECE, QECC040, GESC112-CPE"
     },
     {
       "professor": "CLAVERIA, Faculty",
-      "professor_id": 18,
-      "lab_count": 4,
-      "sections": "A, CPE3A, CPE4A",
-      "labs": "QCPA212, OCPP411, CPEPE1Y3S1, QCPP530"
+      "professor_id": 17,
+      "lab_count": 3,
+      "sections": "CPE4",
+      "labs": "QCPP522, QCCP460, Track B3"
     },
     {
       "professor": "DY, Faculty",
       "professor_id": 4,
       "lab_count": 2,
-      "sections": "ECE3A, ECE4A",
-      "labs": "QECP412, QECP442"
-    },
-    {
-      "professor": "LABRADOR, Faculty",
-      "professor_id": 6,
-      "lab_count": 2,
-      "sections": "ECE3A, ECE4A",
-      "labs": "QECP222, QECE003"
-    },
-    {
-      "professor": "SORIANO, Faculty",
-      "professor_id": 8,
-      "lab_count": 2,
-      "sections": "ECE3A, ECE4A",
-      "labs": "QECP310, QECP432"
+      "sections": "ECE3, ECE4",
+      "labs": "QECP442, QECP412"
     },
     {
       "professor": "NOCHE, Faculty",
-      "professor_id": 5,
-      "lab_count": 1,
-      "sections": "ECE2A",
-      "labs": "QECA010"
+      "professor_id": 15,
+      "lab_count": 2,
+      "sections": "CPE3, CPE4",
+      "labs": "QCPP530, QCPP412"
     },
     {
-      "professor": "MERCADO, Faculty",
-      "professor_id": 7,
-      "lab_count": 1,
-      "sections": "ECE3A",
-      "labs": "QECE001"
+      "professor": "SOBREVILLA, Faculty",
+      "professor_id": 18,
+      "lab_count": 2,
+      "sections": "CPE2, CPE3",
+      "labs": "QCPP330, Track B"
     },
     {
-      "professor": "Gio, Faculty",
-      "professor_id": 19,
+      "professor": "Sunshine, Faculty",
+      "professor_id": 1,
       "lab_count": 1,
-      "sections": "CPE2A",
-      "labs": "QCPP323"
+      "sections": "CPE3",
+      "labs": "QCCP220"
+    },
+    {
+      "professor": "SORIANO, Faculty",
+      "professor_id": 3,
+      "lab_count": 1,
+      "sections": "ECE3",
+      "labs": "QECP310"
     }
   ]
 }

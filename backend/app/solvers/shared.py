@@ -356,10 +356,6 @@ def lecture_day_patterns_for_count(n: int) -> dict[str, set[str]]:
             "TWTh": {"Tuesday", "Wednesday", "Thursday"},
             "WThF": {"Wednesday", "Thursday", "Friday"},
             "ThFS": {"Thursday", "Friday", "Saturday"},
-            # Alternating / Split
-            "MWF": {"Monday", "Wednesday", "Friday"},
-            "WFS": {"Wednesday", "Friday", "Saturday"},
-            "TThSat": {"Tuesday", "Thursday", "Saturday"},
         }
 
     return {}
