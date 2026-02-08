@@ -4,6 +4,7 @@ import { Custodian, Department, Room } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import { formatPhilippineDate } from '../utils/philippineTime'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([])
@@ -155,19 +156,47 @@ export default function Rooms() {
       setIsLoading(true)
       setBulkError('')
 
-      const updated = await Promise.all(
-        updatedRows.map((r) =>
-          roomAPI.update(Number(r.id), {
-            room_code: r.room_code,
+      const currentDeptMap = roomDeptIdsMap
+
+      const results = await Promise.all(
+        updatedRows.map(async (r) => {
+          const id = Number(r.id)
+
+          const updatedRoom = await roomAPI.update(id, {
             capacity: Number(r.capacity),
             is_lab: Boolean(r.is_lab),
             custodian_id: r.custodian_id ? Number(r.custodian_id) : undefined,
           })
-        )
+
+          const sharingMode = String(r.sharing_mode || 'single')
+          const desiredDeptIds =
+            sharingMode === 'shared'
+              ? (Array.isArray(r.department_ids) ? (r.department_ids as any[]).map(String).filter(Boolean) : [])
+              : (r.department_id ? [String(r.department_id)] : [])
+
+          const currentDeptIds = (currentDeptMap[id] || []).map(String)
+          const toAdd = desiredDeptIds.filter((d) => !currentDeptIds.includes(d))
+          const toRemove = currentDeptIds.filter((d) => !desiredDeptIds.includes(d))
+
+          await Promise.all([
+            ...toRemove.map((deptId) => roomAPI.unassignFromDepartment(id, deptId)),
+            ...toAdd.map((deptId, idx) =>
+              roomAPI.assignToDepartment(id, deptId, desiredDeptIds.length === 1 || idx === 0)
+            ),
+          ])
+
+          return { id, updatedRoom, desiredDeptIds }
+        })
       )
 
-      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
+      const updatedById = new Map(results.map((x) => [x.updatedRoom.id, x.updatedRoom]))
       setRooms((prev) => prev.map((r) => updatedById.get(r.id) ?? r))
+
+      setRoomDeptIdsMap((prev) => {
+        const next = { ...prev }
+        for (const r of results) next[r.id] = r.desiredDeptIds
+        return next
+      })
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to bulk edit rooms'
@@ -296,7 +325,7 @@ export default function Rooms() {
     {
       header: 'Created',
       key: 'created_at',
-      render: (value) => new Date(value as string).toLocaleDateString(),
+      render: (value) => formatPhilippineDate(value as string),
     },
   ]
 
@@ -321,41 +350,38 @@ export default function Rooms() {
     return ids.has('CPE') && ids.has('ECE')
   }, [departments])
 
-  const formFields: FormField[] = [
+  const baseFields: FormField[] = [
     {
       name: 'room_code',
       label: 'Room Code',
       type: 'text',
       placeholder: 'e.g., A101',
       required: true,
-      disabled: Boolean(editingId),
     },
     {
       name: 'sharing_mode',
       label: 'Usage',
       type: 'select',
+      defaultValue: 'single',
       options: [
         { value: 'single', label: 'Single department' },
         { value: 'shared', label: 'Shared (multiple departments)' },
       ],
     },
-    ...(String(formValues.sharing_mode || 'single') === 'shared'
-      ? [
-          {
-            name: 'department_ids',
-            label: hasCpeEce ? 'Shared With (Departments) (tip: select CPE + ECE)' : 'Shared With (Departments)',
-            type: 'multiselect' as const,
-            options: departmentOptions,
-          },
-        ]
-      : [
-          {
-            name: 'department_id',
-            label: 'Department',
-            type: 'select' as const,
-            options: departmentOptions,
-          },
-        ]),
+    {
+      name: 'department_ids',
+      label: hasCpeEce ? 'Shared With (Departments) (tip: select CPE + ECE)' : 'Shared With (Departments)',
+      type: 'multiselect' as const,
+      options: departmentOptions,
+      defaultValue: [],
+    },
+    {
+      name: 'department_id',
+      label: 'Department',
+      type: 'select' as const,
+      options: departmentOptions,
+      defaultValue: '',
+    },
     {
       name: 'capacity',
       label: 'Capacity',
@@ -375,9 +401,29 @@ export default function Rooms() {
     },
   ]
 
-  const bulkFields: FormField[] = formFields.filter(
-    (f) => !['department_ids', 'department_id', 'sharing_mode'].includes(f.name)
-  )
+  const formMode = String(formValues.sharing_mode || 'single')
+  const formFields: FormField[] = baseFields
+    .map((f) => (f.name === 'room_code' ? { ...f, disabled: Boolean(editingId) } : f))
+    .filter((f) => {
+      if (f.name === 'department_ids') return formMode === 'shared'
+      if (f.name === 'department_id') return formMode !== 'shared'
+      return true
+    })
+
+  const bulkFieldsUnordered: FormField[] = baseFields
+    // In bulk edit, allow changing fields like `is_lab` without forcing users
+    // to fill required identifiers like room code.
+    .map((f) => (f.name === 'room_code' ? { ...f, required: false, disabled: false } : f))
+
+  // Arrange fields so the 2-column BulkEditModal grid reads as clear pairs.
+  // Row 1: Room Code | Capacity
+  // Row 2: Is Lab    | Custodian
+  // Row 3: Usage     | Department / Shared With
+  const bulkFieldOrder = ['room_code', 'capacity', 'is_lab', 'custodian_id', 'sharing_mode', 'department_id', 'department_ids']
+  const bulkFields: FormField[] = [
+    ...bulkFieldOrder.map((name) => bulkFieldsUnordered.find((f) => f.name === name)).filter(Boolean),
+    ...bulkFieldsUnordered.filter((f) => !bulkFieldOrder.includes(f.name)),
+  ] as FormField[]
 
   const departmentsById = useMemo(() => {
     return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
@@ -600,7 +646,18 @@ export default function Rooms() {
         title={bulkIds.length > 0 ? `Bulk Edit Rooms (${bulkIds.length})` : 'Bulk Edit Rooms'}
         isOpen={bulkShowModal}
         fields={bulkFields}
-        rows={rooms.filter((r) => bulkIds.includes(r.id)) as any}
+        rows={rooms
+          .filter((r) => bulkIds.includes(r.id))
+          .map((room) => {
+            const deptIds = (roomDeptIdsMap[room.id] || []).map(String)
+            const isShared = deptIds.length > 1
+            return {
+              ...room,
+              sharing_mode: isShared ? 'shared' : 'single',
+              department_id: !isShared && deptIds.length === 1 ? String(deptIds[0]) : '',
+              department_ids: deptIds,
+            }
+          }) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading}

@@ -4,6 +4,7 @@ import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, scheduler
 import { Play, Trash2, TrendingDown } from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
+import { formatPhilippineDate } from '../utils/philippineTime'
 
 type RunScheduleRow = {
   schedule_id: number
@@ -44,8 +45,6 @@ export default function Scheduler() {
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
   const [schedulesError, setSchedulesError] = useState<string | null>(null)
-
-  const [actionScope, setActionScope] = useState<'run' | 'term' | 'all'>('run')
 
   // Violations modal state
   const [showViolationsModal, setShowViolationsModal] = useState(false)
@@ -331,60 +330,16 @@ export default function Scheduler() {
     }
   }
 
-  const bulkDeleteGenerated = async () => {
+  const downloadExcel = async () => {
     try {
-      if (!selectedRun && actionScope === 'run') {
+      const params: any = {}
+
+      if (!selectedRun) {
         addNotification('error', 'Select a run first.')
         return
       }
-      const params: any = {}
-      let label = 'all generated schedules'
-      if (actionScope === 'run') {
-        params.solver_run_id = selectedRun
-        label = `generated schedules for Run #${selectedRun}`
-      } else if (actionScope === 'term') {
-        // Use the currently selected AY/Sem controls on this page.
-        params.academic_year = academicYear
-        params.semester = semester
-        label = `generated schedules for AY ${academicYear}-${academicYear + 1} / Sem ${semester}`
-      }
 
-      if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
-
-      setSchedulesLoading(true)
-      const res = await scheduleAPI.deleteGenerated(params)
-      addNotification('success', `Deleted ${res?.deleted ?? 0} generated schedule(s).`)
-
-      if (selectedRun) {
-        await loadRunSchedules(selectedRun)
-      }
-    } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
-      addNotification('error', message)
-    } finally {
-      setSchedulesLoading(false)
-    }
-  }
-
-  const downloadExcel = async () => {
-    try {
-      const selected = runs.find((r) => r.id === selectedRun) || currentRun
-      const params: any = {}
-
-      if (actionScope === 'run') {
-        if (!selectedRun) {
-          addNotification('error', 'Select a run first.')
-          return
-        }
-        params.solver_run_id = selectedRun
-      } else if (actionScope === 'term') {
-        if (!selected) {
-          addNotification('error', 'Select a run first to infer term.')
-          return
-        }
-        params.academic_year = selected.academic_year
-        params.semester = selected.semester
-      }
+      params.solver_run_id = selectedRun
 
       setSchedulesLoading(true)
       const { blob, filename } = await scheduleAPI.exportExcel(params)
@@ -631,7 +586,7 @@ export default function Scheduler() {
                         {run.solver_time_seconds?.toFixed(2) || '-'}
                       </td>
                       <td className="px-4 py-2 text-sm text-gray-600">
-                        {new Date(run.created_at).toLocaleDateString()}
+                        {formatPhilippineDate(run.created_at)}
                       </td>
                       <td className="px-4 py-2">
                         <button
@@ -659,17 +614,7 @@ export default function Scheduler() {
           <div className="mt-8">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
               <h3 className="text-lg font-semibold">Generated Schedules (Run #{selectedRun})</h3>
-              <div className="flex items-center gap-2">
-                <label className="text-sm text-gray-700">Scope:</label>
-                <select
-                  value={actionScope}
-                  onChange={(e) => setActionScope(e.target.value as any)}
-                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                >
-                  <option value="run">This Run</option>
-                  <option value="term">This Term (AY/Sem)</option>
-                  <option value="all">All</option>
-                </select>
+              <div className="self-end">
                 <button
                   type="button"
                   onClick={() => void downloadExcel()}
@@ -677,15 +622,6 @@ export default function Scheduler() {
                   className="btn btn-secondary"
                 >
                   Download Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void bulkDeleteGenerated()}
-                  disabled={schedulesLoading}
-                  className="btn btn-secondary text-red-600 hover:bg-red-50"
-                  title="Bulk delete generated schedules"
-                >
-                  Bulk Delete Generated
                 </button>
               </div>
             </div>

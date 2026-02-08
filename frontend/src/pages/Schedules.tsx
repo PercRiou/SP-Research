@@ -570,6 +570,9 @@ export default function Schedules() {
 											dayEvents.map((ev) => {
 												const top = (ev.startMin - timeBounds.startMin) * PX_PER_MINUTE
 												const height = Math.max(18, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
+												const showSectionLine = height >= 62
+												const showRoomAndTypeLine = height >= 34
+												const showProfessorOwnLine = height >= 48
 												const cols = Math.max(1, ev.cols || 1)
 												const col = Math.max(0, ev.col || 0)
 												const widthPct = 100 / cols
@@ -577,6 +580,8 @@ export default function Schedules() {
 												const gapPx = 4
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
 												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
+												const roomAndType = `${ev.item.room} • ${String(ev.item.meeting_type || '').toLowerCase()}`
+												const compactLine = ev.item.professor ? `${roomAndType} • ${ev.item.professor}` : roomAndType
 												return (
 													<div
 														key={ev.id}
@@ -596,19 +601,27 @@ export default function Schedules() {
 																{normalizeTime(ev.item.start_time)}-{normalizeTime(ev.item.end_time)}
 															</div>
 														</div>
-														{ev.item.section ? (
-															<div className="text-[11px] text-gray-700 truncate" title={`Section ${ev.item.section}`}>
+														{showSectionLine && ev.item.section ? (
+															<div className="text-[11px] text-gray-700 truncate leading-tight" title={`Section ${ev.item.section}`}>
 																Section {ev.item.section}
 															</div>
 														) : null}
-														<div className="text-[11px] text-gray-700 truncate" title={ev.item.room}>
-															<span className="font-medium">{ev.item.room}</span>
-															<span className="text-gray-400"> • </span>
-															<span className="capitalize">{ev.item.meeting_type}</span>
-														</div>
-														<div className="text-[11px] text-gray-600 truncate" title={ev.item.professor}>
-															{ev.item.professor}
-														</div>
+														{showRoomAndTypeLine ? (
+															<div className="text-[11px] text-gray-700 truncate leading-tight" title={roomAndType}>
+																<span className="font-medium">{ev.item.room}</span>
+																<span className="text-gray-400"> • </span>
+																<span className="capitalize">{ev.item.meeting_type}</span>
+															</div>
+														) : (
+															<div className="text-[11px] text-gray-700 truncate leading-tight" title={compactLine}>
+																{compactLine}
+															</div>
+														)}
+														{showProfessorOwnLine ? (
+															<div className="text-[11px] text-gray-600 truncate leading-tight" title={ev.item.professor}>
+																{ev.item.professor}
+															</div>
+														) : null}
 													</div>
 												)
 											})

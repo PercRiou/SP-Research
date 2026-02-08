@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { SolverRun, SolverStatistics } from '../api/types'
 import { schedulerAPI } from '../api/endpoints'
 import { CheckCircle, AlertCircle, Clock, Zap } from 'lucide-react'
+import { formatPhilippineDateTime } from '../utils/philippineTime'
 
 interface Props {
   run: SolverRun
@@ -139,13 +140,13 @@ export default function SolverProgress({ run }: Props) {
         <div>
           <p className="text-gray-600 text-sm">Created</p>
           <p className="font-medium">
-            {new Date(run.created_at).toLocaleString()}
+            {formatPhilippineDateTime(run.created_at)}
           </p>
         </div>
         <div>
           <p className="text-gray-600 text-sm">Last Updated</p>
           <p className="font-medium">
-            {new Date(run.updated_at).toLocaleString()}
+            {formatPhilippineDateTime(run.updated_at)}
           </p>
         </div>
       </div>

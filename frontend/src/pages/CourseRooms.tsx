@@ -5,6 +5,12 @@ import { Course, Room, Department, CourseOffering } from '../api/types'
 
 type MeetingType = 'lecture' | 'lab' | 'any'
 
+const roomMatchesMeetingType = (room: Room, meetingType: MeetingType) => {
+  if (meetingType === 'any') return true
+  const isLab = Boolean((room as any)?.is_lab)
+  return meetingType === 'lab' ? isLab : !isLab
+}
+
 export default function CourseRooms() {
   // Lookup data
   const [courses, setCourses] = useState<Course[]>([])
@@ -397,8 +403,21 @@ export default function CourseRooms() {
         .filter((a) => a.meeting_type === addMeetingType || a.meeting_type === 'any' || addMeetingType === 'any')
         .map((a) => a.room_id)
     )
-    return rooms.filter((r) => !assignedRoomIds.has(r.id))
+    return rooms
+      .filter((r) => !assignedRoomIds.has(r.id))
+      .filter((r) => roomMatchesMeetingType(r, addMeetingType))
   }, [rooms, assignments, addMeetingType])
+
+  useEffect(() => {
+    // If the user switches meeting type, ensure previously selected rooms still match.
+    if (addMeetingType === 'any') return
+    setAddRoomIds((prev) =>
+      prev.filter((roomId) => {
+        const room = roomsById[roomId]
+        return room ? roomMatchesMeetingType(room, addMeetingType) : false
+      })
+    )
+  }, [addMeetingType, roomsById])
 
 
   return (
@@ -823,7 +842,7 @@ export default function CourseRooms() {
             <div className="p-5 border-b border-gray-200 flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-bold text-gray-900">Add Room Assignments</h3>
-                <p className="text-sm text-gray-500">Select rooms for 1<span className="font-medium text-gray-900">{selectedCourse.course_code}</span></p>
+                <p className="text-sm text-gray-500">Select rooms for <span className="font-medium text-gray-900">{selectedCourse.course_code}</span></p>
               </div>
               <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
                 <X size={20} />
