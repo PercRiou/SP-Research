@@ -391,7 +391,7 @@ export default function Scheduler() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 {/* Additional comments can be added here */}
-                School Year (Start Year)
+                Academic Year (Start Year)
               </label>
               <div className="flex items-center gap-2">
                 <input

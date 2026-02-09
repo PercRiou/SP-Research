@@ -1,16 +1,10 @@
-import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom'
+import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useUIStore } from '../store'
-import { Menu, X, LogOut, LayoutDashboard, Building2, Users, BookOpen, Calendar, Clock, FileText, Settings, Shield, AlertTriangle } from 'lucide-react'
+import { Menu, X, LayoutDashboard, Building2, Users, BookOpen, Calendar, Clock, FileText, Settings, Shield, AlertTriangle } from 'lucide-react'
 
 export default function Layout() {
-  const navigate = useNavigate()
   const location = useLocation()
   const { sidebarOpen, toggleSidebar } = useUIStore()
-
-  const handleLogout = () => {
-    localStorage.removeItem('auth_token')
-    navigate('/login')
-  }
 
   const NavItem = ({ to, icon: Icon, label }: { to: string; icon: any; label: string }) => {
     const isActive = location.pathname === to
@@ -57,7 +51,7 @@ export default function Layout() {
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar">
+        <nav className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
           <ul className="space-y-1">
             <NavItem to="/" icon={LayoutDashboard} label="Dashboard" />
 
@@ -82,16 +76,6 @@ export default function Layout() {
             <NavItem to="/manual-upload" icon={FileText} label="Manual Upload" />
           </ul>
         </nav>
-
-        <div className="p-4 border-t border-gray-800">
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-4 py-2.5 text-red-400 hover:bg-red-900/20 hover:text-red-300 rounded-lg transition-colors"
-          >
-            <LogOut size={18} />
-            <span className="font-medium">Sign Out</span>
-          </button>
-        </div>
       </aside>
 
       {/* Main Content */}
