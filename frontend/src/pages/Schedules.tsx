@@ -75,6 +75,15 @@ export default function Schedules() {
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 
+	const handleRunChange = (nextRunId: string) => {
+		setSelectedRunId(nextRunId)
+		const runId = Number(nextRunId)
+		if (Number.isFinite(runId) && runId > 0) {
+			setExportScope(`run:${runId}`)
+			setDeleteScope(`run:${runId}`)
+		}
+	}
+
 	const [departmentsById, setDepartmentsById] = useState<Record<string, any>>({})
 	const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
 	const [roomsById, setRoomsById] = useState<Record<number, any>>({})
@@ -237,14 +246,6 @@ export default function Schedules() {
 		setDeleteScope(`run:${latestRunnableRun.id}`)
 		setExportScope(`run:${latestRunnableRun.id}`)
 	}, [latestRunnableRun?.id, selectedRunId])
-
-	useEffect(() => {
-		// Keep the delete dropdown aligned with what the user is viewing.
-		const runId = Number(selectedRunId)
-		if (Number.isFinite(runId) && runId > 0) {
-			setDeleteScope(`run:${runId}`)
-		}
-	}, [selectedRunId])
 
 	const filteredRawSchedules = useMemo(() => {
 		const runId = Number(selectedRunId)
@@ -943,7 +944,7 @@ export default function Schedules() {
 							<label className="text-sm text-gray-700 whitespace-nowrap">Run:</label>
 							<select
 								value={selectedRunId}
-								onChange={(e) => setSelectedRunId(e.target.value)}
+								onChange={(e) => handleRunChange(e.target.value)}
 								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
 								{runOptions.map((r: any) => (
@@ -965,13 +966,13 @@ export default function Schedules() {
 							Refresh
 						</button>
 
-						{/* Expand/collapse helpers */}
-						<div className="inline-flex items-center gap-2">
+						{/* Expand/collapse helpers (applies to the sections below) */}
+						<div className="flex items-center gap-2 ml-auto">
 							<button
 								type="button"
 								onClick={() => setAllGroupsExpanded(true)}
 								disabled={isLoading || grouped.length === 0}
-								className="btn btn-secondary"
+								className="btn btn-sm bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
 								title="Expand all groups"
 							>
 								Expand All
@@ -980,7 +981,7 @@ export default function Schedules() {
 								type="button"
 								onClick={() => setAllGroupsExpanded(false)}
 								disabled={isLoading || grouped.length === 0}
-								className="btn btn-secondary"
+								className="btn btn-sm bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
 								title="Collapse all groups"
 							>
 								Collapse All
@@ -1069,6 +1070,7 @@ export default function Schedules() {
 								Bulk Delete
 							</button>
 						</div>
+
 					</div>
 				</div>
 			</div>

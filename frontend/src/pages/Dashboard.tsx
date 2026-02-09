@@ -195,7 +195,7 @@ export default function Dashboard() {
                     <p className="text-gray-500 text-sm mb-2">{item.desc}</p>
                     <Link
                       to={item.link}
-                      className="text-sm text-blue-600 font-medium hover:text-blue-700 flex items-center gap-1"
+                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
                     >
                       Go to {item.title} <ArrowRight size={14} />
                     </Link>
