@@ -6,6 +6,8 @@ Based on paper Section 3.4.9: Soft Constraint Equations
 """
 
 import pulp as lp
+import os
+from constraint_helpers import time_str_to_minutes
 
 
 def add_soft_constraints(model, x, courses, professors, rooms, timeslots):
@@ -80,7 +82,47 @@ def add_soft_constraints(model, x, courses, professors, rooms, timeslots):
     
     # Combine all soft constraint penalties into objective
     # We're now MINIMIZING violations instead of maximizing assignments
-    total_soft_penalty = sc1_penalty + sc2_penalty + sc3_penalty
+    # SC4: Avoid 1st-year classes at/after a cutoff time
+    # This is a web-app LP rule; implemented here as a prototype soft penalty.
+    # Defaults mirror the backend:
+    # - LP_FIRST_YEAR_LATE_CUTOFF=18:00
+    # - LP_FIRST_YEAR_LATE_PENALTY=50
+    try:
+        cutoff_raw = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
+    except Exception:
+        cutoff_raw = "18:00"
+    cutoff_min = time_str_to_minutes(cutoff_raw)
+
+    try:
+        sc4_weight = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
+    except Exception:
+        sc4_weight = 50
+
+    sc4_penalty = 0
+    if cutoff_min is not None and sc4_weight > 0:
+        for c in courses:
+            # Only apply if the dataset provides a year indicator.
+            # Accepted keys: year_level, year, is_first_year
+            yl = c.get("year_level", c.get("year", None))
+            is_first_year = bool(c.get("is_first_year", False))
+            try:
+                if yl is not None:
+                    is_first_year = is_first_year or (int(yl) == 1)
+            except Exception:
+                pass
+            if not is_first_year:
+                continue
+
+            for p in professors:
+                for r in rooms:
+                    for t in timeslots:
+                        st_min = time_str_to_minutes(t.get("start_time"))
+                        if st_min is None:
+                            continue
+                        if st_min >= int(cutoff_min):
+                            sc4_penalty += int(sc4_weight) * x[(c['id'], p['id'], r['id'], t['id'])]
+
+    total_soft_penalty = sc1_penalty + sc2_penalty + sc3_penalty + sc4_penalty
     
     return total_soft_penalty
 

@@ -3,6 +3,21 @@ Helper Functions for Constraints
 Reusable logic to check timeslot overlaps, durations, etc.
 """
 
+
+def time_str_to_minutes(v):
+    """Convert 'HH:MM' to minutes since midnight.
+
+    Returns None if parsing fails.
+    """
+    try:
+        s = str(v or "").strip()
+        if not s or ":" not in s:
+            return None
+        hh, mm = s.split(":", 1)
+        return int(hh) * 60 + int(mm)
+    except Exception:
+        return None
+
 def check_overlap(t1, t2):
     """
     Check if two timeslots overlap in time.
@@ -17,15 +32,12 @@ def check_overlap(t1, t2):
     if t1['day'] != t2['day']:
         return False
     
-    # Convert times to comparable format (HH:MM as integers)
-    def time_to_minutes(time_str):
-        h, m = map(int, time_str.split(':'))
-        return h * 60 + m
-    
-    t1_start = time_to_minutes(t1['start_time'])
-    t1_end = time_to_minutes(t1['end_time'])
-    t2_start = time_to_minutes(t2['start_time'])
-    t2_end = time_to_minutes(t2['end_time'])
+    t1_start = time_str_to_minutes(t1['start_time'])
+    t1_end = time_str_to_minutes(t1['end_time'])
+    t2_start = time_str_to_minutes(t2['start_time'])
+    t2_end = time_str_to_minutes(t2['end_time'])
+    if t1_start is None or t1_end is None or t2_start is None or t2_end is None:
+        return False
     
     # Check overlap: if one starts before the other ends
     return t1_start < t2_end and t2_start < t1_end
@@ -49,13 +61,26 @@ def check_consecutive(t1, t2):
 
 def get_timeslot_duration_minutes(timeslot):
     """Get duration of a timeslot in minutes."""
-    def time_to_minutes(time_str):
-        h, m = map(int, time_str.split(':'))
-        return h * 60 + m
-    
-    start = time_to_minutes(timeslot['start_time'])
-    end = time_to_minutes(timeslot['end_time'])
+    start = time_str_to_minutes(timeslot['start_time'])
+    end = time_str_to_minutes(timeslot['end_time'])
+    if start is None or end is None:
+        return 0
     return end - start
+
+
+def is_three_hour_course(course):
+    """Return True if a course dict represents a 3-hour meeting.
+
+    Accepts either hours (3) or minutes (180) for duration.
+    """
+    d = course.get('meeting_duration')
+    if d is None:
+        d = course.get('duration')
+    try:
+        d = float(d)
+    except Exception:
+        return False
+    return abs(d - 3.0) < 1e-6 or abs(d - 180.0) < 1e-6
 
 
 def find_conflicting_timeslots(timeslots):
