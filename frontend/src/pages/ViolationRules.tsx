@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
@@ -24,6 +24,34 @@ export default function ViolationRules() {
   useEffect(() => {
     void loadRules()
   }, [])
+
+  const sortedRules = useMemo(() => {
+    const normCode = (code: unknown) => String(code || '').trim().toUpperCase()
+    const parse = (code: string) => {
+      const m = code.match(/^(HC|SC)(\d+)$/)
+      if (!m) return null
+      return { num: Number(m[2]) }
+    }
+    const typeRank = (t: unknown) => (String(t || '').trim().toLowerCase() === 'hard' ? 0 : 1)
+
+    return [...rules].sort((a, b) => {
+      const ta = typeRank(a.constraint_type)
+      const tb = typeRank(b.constraint_type)
+      if (ta !== tb) return ta - tb
+
+      const ca = normCode(a.rule_code)
+      const cb = normCode(b.rule_code)
+      const pa = parse(ca)
+      const pb = parse(cb)
+      if (pa && pb) {
+        if (pa.num !== pb.num) return pa.num - pb.num
+      }
+      const codeCmp = ca.localeCompare(cb)
+      if (codeCmp !== 0) return codeCmp
+
+      return String(a.rule_name || '').localeCompare(String(b.rule_name || ''))
+    })
+  }, [rules])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -266,7 +294,7 @@ export default function ViolationRules() {
 
       <DataTable
         title="⚖️ Violation Rules"
-        data={rules}
+        data={sortedRules}
         columns={columns}
         onAdd={handleAdd}
         onEdit={handleEdit}
@@ -292,7 +320,7 @@ export default function ViolationRules() {
         title={bulkIds.length > 0 ? `Bulk Edit Rules (${bulkIds.length})` : 'Bulk Edit Rules'}
         isOpen={bulkShowModal}
         fields={fields}
-        rows={rules.filter((r) => bulkIds.includes(r.id)) as any}
+        rows={sortedRules.filter((r) => bulkIds.includes(r.id)) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading}

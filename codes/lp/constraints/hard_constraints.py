@@ -6,10 +6,11 @@ Based on paper Section 3.4.8: Hard Constraint Equations
 """
 
 import pulp as lp
+import os
 from constraint_helpers import (
-    check_overlap, check_consecutive, find_conflicting_timeslots,
+    find_conflicting_timeslots,
     find_consecutive_pairs, find_triple_consecutive,
-    check_room_capacity, check_room_type
+    check_room_capacity, check_room_type, get_timeslot_duration_minutes, is_three_hour_course
 )
 
 
@@ -269,15 +270,6 @@ def add_hard_constraints(model, x, courses, professors, rooms, timeslots):
         'FriSat': ['Friday', 'Saturday'],
     }
     
-    # Group timeslots by (start_time, end_time) and day pattern
-    time_to_pattern_slots = {}
-    for t in timeslots:
-        day = t.get('day_of_week', t.get('day', ''))
-        start = t.get('start_time', '')
-        end = t.get('end_time', '')
-        key = (start, end)
-        time_to_pattern_slots.setdefault(key, {}).setdefault(day, []).append(t['id'])
-    
     # For courses that should follow day pairings, encourage paired assignments
     # This is enforced as a soft preference through the day_pairing attribute
     for c in courses:
@@ -332,5 +324,64 @@ def add_hard_constraints(model, x, courses, professors, rooms, timeslots):
                              for r in rooms) <= 1,
                     f"HC18_section_{section}_overlap_{t1_id}_{t2_id}"
                 )
+
+    # HC19: Rest Required (No Back-to-Back Classes)
+    # NOTE: In the web app seeds this is a "soft" rule by default, but this prototype
+    # LP models it as an optional hard constraint behind an env flag.
+    enable_hc19 = (os.getenv("LP_ENABLE_HC19", "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"}
+    if enable_hc19:
+        print("Adding HC19: No back-to-back classes (enabled via LP_ENABLE_HC19)...")
+        consecutive_pairs = find_consecutive_pairs(timeslots)
+
+        # Apply to professors
+        for p in professors:
+            for t1_id, t2_id in consecutive_pairs:
+                model += (
+                    lp.lpSum(x[(c['id'], p['id'], r['id'], t1_id)] for c in courses for r in rooms)
+                    + lp.lpSum(x[(c['id'], p['id'], r['id'], t2_id)] for c in courses for r in rooms)
+                    <= 1,
+                    f"HC19_prof_{p['id']}_consec_{t1_id}_{t2_id}",
+                )
+
+        # Apply to sections (if section info exists)
+        for section, section_courses in section_to_courses.items():
+            if len(section_courses) <= 1:
+                continue
+            for t1_id, t2_id in consecutive_pairs:
+                model += (
+                    lp.lpSum(x[(c['id'], p['id'], r['id'], t1_id)] for c in section_courses for p in professors for r in rooms)
+                    + lp.lpSum(x[(c['id'], p['id'], r['id'], t2_id)] for c in section_courses for p in professors for r in rooms)
+                    <= 1,
+                    f"HC19_section_{section}_consec_{t1_id}_{t2_id}",
+                )
+
+    # HC20: No two consecutive 3-hour classes for sections
+    # Interpreted as: within a section, do not place two 3-hour meetings back-to-back.
+    # This is only enforceable when the timeslot grid contains 3-hour consecutive blocks.
+    print("Adding HC20: No two consecutive 3-hour classes (section)...")
+    consecutive_pairs = find_consecutive_pairs(timeslots)
+    ts_by_id = {t["id"]: t for t in timeslots}
+
+    for section, section_courses in section_to_courses.items():
+        three_hour_courses = [c for c in section_courses if is_three_hour_course(c)]
+        if not three_hour_courses:
+            continue
+        for t1_id, t2_id in consecutive_pairs:
+            t1 = ts_by_id.get(t1_id)
+            t2 = ts_by_id.get(t2_id)
+            if not t1 or not t2:
+                continue
+            try:
+                if get_timeslot_duration_minutes(t1) != 180 or get_timeslot_duration_minutes(t2) != 180:
+                    continue
+            except Exception:
+                continue
+
+            model += (
+                lp.lpSum(x[(c['id'], p['id'], r['id'], t1_id)] for c in three_hour_courses for p in professors for r in rooms)
+                + lp.lpSum(x[(c['id'], p['id'], r['id'], t2_id)] for c in three_hour_courses for p in professors for r in rooms)
+                <= 1,
+                f"HC20_section_{section}_3h_consec_{t1_id}_{t2_id}",
+            )
     
     print(f"✓ Hard constraints added (total: {len(model.constraints)})")
