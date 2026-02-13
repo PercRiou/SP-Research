@@ -5814,15 +5814,15 @@
       "constraint_type": "soft",
       "enabled": true,
       "penalty_points": 0,
-      "description": "Cross-department teaching is allowed; department mismatch is treated as a preference/warning."
+      "description": "Professors must only teach courses included in their mastery. Cross-department teaching is allowed; department mismatch is treated as a preference/warning."
     },
     {
       "rule_code": "HC11",
-      "rule_name": "Multiple Sections for Oversize",
+      "rule_name": "No Three Consecutive Three-hour Classes",
       "constraint_type": "hard",
       "enabled": true,
-      "penalty_points": 30,
-      "description": "Courses exceeding room capacity must have two or more sections."
+      "penalty_points": 35,
+      "description": "Two consecutive three-hour classes are not allowed."
     },
     {
       "rule_code": "HC12",
@@ -6021,8 +6021,8 @@
       "rule_name": "Avoid 1st-year classes at/after 18:00",
       "constraint_type": "soft",
       "enabled": true,
-      "penalty_points": 50,
-      "description": "LP preference: penalize first-year schedules starting at/after 18:00. Tune via LP_FIRST_YEAR_LATE_CUTOFF / LP_FIRST_YEAR_LATE_PENALTY."
+      "penalty_points": 20,
+      "description": "First-year classes may be avoided from being scheduled at or after 18:00 (6:00pm)."
     },
     {
       "rule_code": "SR001",
