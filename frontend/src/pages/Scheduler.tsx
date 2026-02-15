@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
 import { Play, Trash2, TrendingDown } from 'lucide-react'
@@ -36,6 +37,7 @@ type CollapsedRunScheduleRow = Omit<EnrichedRunScheduleRow, 'day_of_week'> & {
 }
 
 export default function Scheduler() {
+  const navigate = useNavigate()
   const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
   const [semester, setSemester] = useState(1)
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
@@ -453,7 +455,7 @@ export default function Scheduler() {
                 className="w-full btn btn-primary flex items-center justify-center gap-2"
               >
                 <Play size={18} />
-                {isLoading ? 'Starting...' : 'Trigger Solver'}
+                {isLoading ? 'Starting...' : 'Generate'}
               </button>
             </div>
           </div>
@@ -614,7 +616,15 @@ export default function Scheduler() {
           <div className="mt-8">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
               <h3 className="text-lg font-semibold">Generated Schedules (Run #{selectedRun})</h3>
-              <div className="self-end">
+              <div className="self-end flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/schedules?runId=${selectedRun}`)}
+                  disabled={schedulesLoading}
+                  className="btn btn-secondary"
+                >
+                  View Schedule
+                </button>
                 <button
                   type="button"
                   onClick={() => void downloadExcel()}
@@ -653,7 +663,7 @@ export default function Scheduler() {
 
                   const deptLabel = department
                     ? `${department.department_code} - ${department.department_name}`
-                    : 'Unknown Department'
+                    : 'Unknown Program'
 
                   return {
                     ...s,
@@ -696,7 +706,7 @@ export default function Scheduler() {
 
                 const groups = new Map<string, { department: string; year_level: number | null; items: CollapsedRunScheduleRow[] }>()
                 for (const row of collapsed) {
-                  const dept = row.department || 'Unknown Department'
+                  const dept = row.department || 'Unknown Program'
                   const year = row.year_level ?? null
                   const key = `${dept}||${year ?? 'NA'}`
                   if (!groups.has(key)) groups.set(key, { department: dept, year_level: year, items: [] })

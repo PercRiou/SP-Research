@@ -158,7 +158,7 @@ export default function Professors() {
       key: 'professor_name',
     },
     {
-      header: 'Department',
+      header: 'Program',
       key: 'department_id',
       render: (value) => {
         const dept = departments.find((d) => d.id === value)
@@ -193,7 +193,7 @@ export default function Professors() {
     },
     {
       name: 'department_id',
-      label: 'Department',
+      label: 'Program',
       type: 'select',
       options: departments.map((d) => ({
         value: d.id,

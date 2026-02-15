@@ -194,7 +194,7 @@ export default function Custodians() {
       width: '200px',
     },
     {
-      header: 'Department',
+      header: 'Program',
       key: 'department_id',
       render: (v) => {
         const dep = v ? departmentsById[String(v)] : null
@@ -216,7 +216,7 @@ export default function Custodians() {
     { name: 'employee_id', label: 'Employee ID', type: 'text', required: true },
     { name: 'first_name', label: 'First Name', type: 'text', required: true },
     { name: 'last_name', label: 'Last Name', type: 'text', required: true },
-    { name: 'department_id', label: 'Department', type: 'select', options: departmentOptions },
+    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions },
     { name: 'work_start_time', label: 'Work Start Time (HH:MM:SS)', type: 'text', required: true },
     { name: 'work_end_time', label: 'Work End Time (HH:MM:SS)', type: 'text', required: true },
     { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true },

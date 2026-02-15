@@ -572,7 +572,7 @@ export default function Courses() {
   const baseFields: FormField[] = [
     { name: 'course_code', label: 'Course Code', type: 'text', placeholder: 'e.g., CS101', required: true },
     { name: 'course_name', label: 'Course Name', type: 'text', placeholder: 'e.g., Introduction to Programming', required: true },
-    { name: 'department_id', label: 'Department', type: 'select', options: departmentOptions },
+    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions },
     { name: 'year_level', label: 'Year Level', type: 'number', required: true, min: 1, step: 1 },
     { name: 'units', label: 'Units', type: 'number', required: true, min: 0, step: 1 },
     { name: 'pay_units', label: 'Pay Units', type: 'number', required: false, min: 0, step: 1 },

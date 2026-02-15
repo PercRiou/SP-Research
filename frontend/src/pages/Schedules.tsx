@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { RefreshCw, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
@@ -63,6 +64,7 @@ type RawSchedule = {
 }
 
 export default function Schedules() {
+	const [searchParams] = useSearchParams()
 	const [rawSchedules, setRawSchedules] = useState<RawSchedule[]>([])
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState('')
@@ -191,6 +193,27 @@ export default function Schedules() {
 		return (runOptions || [])[0] || null
 	}, [runOptions])
 
+	const runIdFromUrl = useMemo(() => {
+		const raw = searchParams.get('runId')
+		if (!raw) return null
+		const n = Number(raw)
+		if (!Number.isFinite(n) || n <= 0) return null
+		return n
+	}, [searchParams])
+
+	useEffect(() => {
+		// If the user navigates here from Solver preview, prefer that runId.
+		// Only apply it once and only if it's a valid option in this page.
+		if (selectedRunId) return
+		if (!runIdFromUrl) return
+		if (!runOptions || runOptions.length === 0) return
+		const exists = runOptions.some((r: any) => Number(r?.id) === runIdFromUrl)
+		if (!exists) return
+		setSelectedRunId(String(runIdFromUrl))
+		setDeleteScope(`run:${runIdFromUrl}`)
+		setExportScope(`run:${runIdFromUrl}`)
+	}, [runIdFromUrl, runOptions, selectedRunId])
+
 	const exportFilteredRawSchedules = useMemo(() => {
 		if (exportScope === 'all') return rawSchedules
 		if (exportScope === 'manual') {
@@ -265,7 +288,7 @@ export default function Schedules() {
 
 			const deptLabel = department
 				? `${department.department_code} - ${department.department_name}`
-				: 'Unknown Department'
+				: 'Unknown Program'
 
 			const yearLevel = course?.year_level ?? null
 			// Prefer snapshot fields so historical runs don't change when offerings/courses are edited.

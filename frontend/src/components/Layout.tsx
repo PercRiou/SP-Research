@@ -56,7 +56,7 @@ export default function Layout() {
             <NavItem to="/" icon={LayoutDashboard} label="Dashboard" />
 
             <NavHeader label="Master Data" />
-            <NavItem to="/departments" icon={Building2} label="Departments" />
+            <NavItem to="/departments" icon={Building2} label="Programs" />
             <NavItem to="/professors" icon={Users} label="Professors" />
             <NavItem to="/rooms" icon={Settings} label="Rooms" />
             <NavItem to="/courses" icon={BookOpen} label="Courses" />
@@ -70,7 +70,7 @@ export default function Layout() {
             <NavItem to="/course-rooms" icon={Building2} label="Course Rooms" />
             <NavItem to="/violation-rules" icon={AlertTriangle} label="Violation Rules" />
 
-            <NavHeader label="Scheduling" />
+            <NavHeader label="Scheduling Tools" />
             <NavItem to="/scheduler" icon={Calendar} label="Solver" />
             <NavItem to="/schedules" icon={LayoutDashboard} label="View Schedules" />
             <NavItem to="/manual-upload" icon={FileText} label="Manual Upload" />
