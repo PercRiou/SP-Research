@@ -163,7 +163,7 @@ export default function CourseTimeslots() {
       }
       setDepartmentCourseIds(ids)
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to load department courses'
+      const message = err.response?.data?.detail || 'Failed to load program courses'
       setError(message)
       setDepartmentCourseIds(null)
     } finally {
@@ -601,6 +601,8 @@ export default function CourseTimeslots() {
   const handleEdit = (row: CourseTimeslotRow) => {
     setEditingId(row.id)
     setFormValues({
+      timeslot_id: row.timeslot_id,
+      meeting_type: row.meeting_type,
       is_required: row.is_required,
     })
     setFormError('')
@@ -704,13 +706,33 @@ export default function CourseTimeslots() {
         const existing = rows.find((r) => r.id === editingId)
         if (!existing) throw new Error('Selected row not found')
 
-        const updated = await courseAPI.updateTimeslotRequirement(
-          Number(selectedCourseId),
-          existing.timeslot_id,
-          existing.meeting_type,
-          { is_required: Boolean(values.is_required) }
-        )
-        setRows(rows.map((r) => (r.id === editingId ? (updated as any) : r)))
+        const nextTimeslotId = Number(values.timeslot_id ?? existing.timeslot_id)
+        const nextMeetingType = (values.meeting_type ?? existing.meeting_type) as 'lecture' | 'lab'
+        const nextRequired = Boolean(values.is_required)
+
+        if (!Number.isFinite(nextTimeslotId) || nextTimeslotId <= 0) {
+          throw new Error('Select a timeslot')
+        }
+
+        if (nextTimeslotId !== existing.timeslot_id || nextMeetingType !== existing.meeting_type) {
+          await courseAPI.removeTimeslotRequirement(Number(selectedCourseId), existing.timeslot_id, existing.meeting_type)
+          await courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+            timeslot_id: nextTimeslotId,
+            meeting_type: nextMeetingType,
+            is_required: nextRequired,
+          })
+
+          const refreshed = await courseAPI.getTimeslotRequirements(Number(selectedCourseId))
+          setRows(normalizeList(refreshed) as CourseTimeslotRow[])
+        } else {
+          const updated = await courseAPI.updateTimeslotRequirement(
+            Number(selectedCourseId),
+            existing.timeslot_id,
+            existing.meeting_type,
+            { is_required: nextRequired }
+          )
+          setRows(rows.map((r) => (r.id === editingId ? (updated as any) : r)))
+        }
       } else {
         if (termOfferingsForSelectedCourse.length === 0) {
           throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / Sem ${semester}. Create an offering first.`)
@@ -884,7 +906,20 @@ export default function CourseTimeslots() {
   ]
 
   const fields: FormField[] = editingId
-    ? [{ name: 'is_required', label: 'Required', type: 'checkbox' }]
+    ? ([
+        { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+        {
+          name: 'meeting_type',
+          label: 'Meeting Type',
+          type: 'select',
+          required: true,
+          options: [
+            { value: 'lecture', label: 'Lecture' },
+            { value: 'lab', label: 'Lab' },
+          ],
+        },
+        { name: 'is_required', label: 'Required', type: 'checkbox' },
+      ] as FormField[])
     : [
         {
           name: 'pattern',
@@ -984,7 +1019,7 @@ export default function CourseTimeslots() {
         <h2 className="text-2xl font-bold mb-4">📌 Course Timeslot Requirements</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Department</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Program</label>
             <select
               value={selectedDepartmentId}
               onChange={(e) => {
@@ -994,7 +1029,7 @@ export default function CourseTimeslots() {
               }}
               className="w-full px-4 py-2 border border-gray-300 rounded-lg"
             >
-              <option value="">All Departments</option>
+              <option value="">All Programs</option>
               {departmentsSorted.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.department_code} - {d.department_name}
@@ -1141,7 +1176,7 @@ export default function CourseTimeslots() {
         error={formError}
         onValueChange={(name, value) =>
           setFormValues((prev) => {
-            if (name === 'pattern') {
+            if (name === 'pattern' && !editingId) {
               // Switching patterns invalidates dependent selections.
               return {
                 ...prev,
@@ -1152,7 +1187,7 @@ export default function CourseTimeslots() {
               }
             }
 
-            if (name === 'meeting_type') {
+            if (name === 'meeting_type' && !editingId) {
               // Meeting type changes required-hours logic; clear dependent fields.
               return {
                 ...prev,

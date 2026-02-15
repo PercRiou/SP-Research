@@ -91,7 +91,7 @@ export default function CourseOfferings() {
 
     return list.map((p: any) => {
       const deptId = String(p.department_id || '').trim()
-      const group = deptLabelById[deptId] || (deptId ? deptId : 'Unknown Department')
+      const group = deptLabelById[deptId] || (deptId ? deptId : 'Unknown Program')
       return { value: p.id, label: p.professor_name, group }
     })
   }, [professors])
@@ -237,7 +237,7 @@ export default function CourseOfferings() {
           const departmentId = deptRaw === '' || deptRaw == null ? null : String(deptRaw)
 
           if (!departmentId) {
-            throw new Error('Department is required')
+            throw new Error('Program is required')
           }
 
           if (isLocked && !professorId) {
@@ -430,7 +430,7 @@ export default function CourseOfferings() {
   const fields: FormField[] = editingId
     ? [
         { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-        { name: 'department_id', label: 'Department', type: 'select', required: true, options: departmentOptions },
+			{ name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions },
         { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
         {
           name: 'semester',
@@ -457,7 +457,7 @@ export default function CourseOfferings() {
       ]
     : [
         { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-        { name: 'department_id', label: 'Department', type: 'select', required: true, options: departmentOptions },
+			{ name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions },
         { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
         {
           name: 'semester',
@@ -486,7 +486,7 @@ export default function CourseOfferings() {
 
   const bulkFields: FormField[] = [
     { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-    { name: 'department_id', label: 'Department', type: 'select', required: true, options: departmentOptions },
+		{ name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions },
     { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
     {
       name: 'semester',

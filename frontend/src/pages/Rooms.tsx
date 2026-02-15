@@ -278,7 +278,7 @@ export default function Rooms() {
       key: 'room_code',
     },
     {
-      header: 'Departments',
+      header: 'Programs',
       key: 'id',
       render: (_value, row) => {
         const deptIds = roomDeptIdsMap[row.id] || []
@@ -364,20 +364,20 @@ export default function Rooms() {
       type: 'select',
       defaultValue: 'single',
       options: [
-        { value: 'single', label: 'Single department' },
-        { value: 'shared', label: 'Shared (multiple departments)' },
+        { value: 'single', label: 'Single program' },
+        { value: 'shared', label: 'Shared (multiple programs)' },
       ],
     },
     {
       name: 'department_ids',
-      label: hasCpeEce ? 'Shared With (Departments) (tip: select CPE + ECE)' : 'Shared With (Departments)',
+      label: hasCpeEce ? 'Shared With (Programs) (tip: select CPE + ECE)' : 'Shared With (Programs)',
       type: 'multiselect' as const,
       options: departmentOptions,
       defaultValue: [],
     },
     {
       name: 'department_id',
-      label: 'Department',
+      label: 'Program',
       type: 'select' as const,
       options: departmentOptions,
       defaultValue: '',
@@ -470,7 +470,7 @@ export default function Rooms() {
         if (key === unassignedKey) label = 'Unassigned Rooms'
         else {
           const dept = departmentsById[key]
-          label = dept ? `${dept.department_code} - ${dept.department_name}` : `Department #${key}`
+          label = dept ? `${dept.department_code} - ${dept.department_name}` : `Program #${key}`
         }
         const sorted = [...items].sort((a, b) => a.room_code.localeCompare(b.room_code))
         return { key, label, items: sorted }
@@ -513,7 +513,7 @@ export default function Rooms() {
 
         {sharedRooms.length > 0 && (
           <div className="mb-8">
-            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Rooms (Multiple Departments)</h3>
+            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Rooms (Multiple Programs)</h3>
             <DataTable
               title={undefined}
               data={sharedRooms}

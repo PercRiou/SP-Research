@@ -30,7 +30,7 @@ export default function Departments() {
       const response = await departmentAPI.list(0, 100)
       setDepartments(response.items || response || [])
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to load departments'
+      const message = err.response?.data?.detail || 'Failed to load programs'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -63,7 +63,7 @@ export default function Departments() {
       await departmentAPI.delete(String(id))
       setDepartments(departments.filter((d) => d.id !== String(id)))
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to delete department'
+      const message = err.response?.data?.detail || 'Failed to delete program'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -83,7 +83,7 @@ export default function Departments() {
       }
       setShowModal(false)
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to save department'
+      const message = err.response?.data?.detail || 'Failed to save program'
       setFormError(message)
     } finally {
       setIsLoading(false)
@@ -104,7 +104,7 @@ export default function Departments() {
       await Promise.all(normalized.map((id) => departmentAPI.delete(id)))
       setDepartments((prev) => prev.filter((d) => !normalized.includes(String(d.id))))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete departments'
+      const message = err?.response?.data?.detail || 'Failed to bulk delete programs'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -128,7 +128,7 @@ export default function Departments() {
       setDepartments((prev) => prev.map((d) => updatedById.get(String(d.id)) ?? d))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit departments'
+      const message = err?.response?.data?.detail || 'Failed to bulk edit programs'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -154,14 +154,14 @@ export default function Departments() {
   const fields: FormField[] = [
     {
       name: 'department_code',
-      label: 'Department Code',
+      label: 'Program Code',
       type: 'text',
       placeholder: 'e.g., CS',
       required: true,
     },
     {
       name: 'department_name',
-      label: 'Department Name',
+      label: 'Program Name',
       type: 'text',
       placeholder: 'e.g., Computer Science',
       required: true,
@@ -177,7 +177,7 @@ export default function Departments() {
       )}
 
       <DataTable
-        title="📍 Departments"
+        title="📍 Programs"
         data={departments}
         columns={columns}
         onAdd={handleAdd}
@@ -189,7 +189,7 @@ export default function Departments() {
       />
 
       <FormModal
-        title={editingId ? 'Edit Department' : 'Add Department'}
+        title={editingId ? 'Edit Program' : 'Add Program'}
         isOpen={showModal}
         fields={fields}
         values={formValues}
@@ -203,7 +203,7 @@ export default function Departments() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Departments (${bulkIds.length})` : 'Bulk Edit Departments'}
+        title={bulkIds.length > 0 ? `Bulk Edit Programs (${bulkIds.length})` : 'Bulk Edit Programs'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={departments.filter((d) => bulkIds.includes(String(d.id))) as any}

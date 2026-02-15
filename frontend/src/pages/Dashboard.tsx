@@ -115,7 +115,7 @@ export default function Dashboard() {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
-          title="Departments"
+          title="Programs"
           value={stats.departments}
           icon={LayoutDashboard}
           colorClass="text-blue-600"
@@ -158,7 +158,7 @@ export default function Dashboard() {
                 {
                   step: 1,
                   title: 'Master Data Setup',
-                  desc: 'Define Departments, Professors, Rooms, and Courses.',
+                  desc: 'Define Programs, Professors, Rooms, and Courses.',
                   link: '/departments',
                 },
                 {

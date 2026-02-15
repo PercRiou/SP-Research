@@ -474,14 +474,16 @@ export default function ProfessorTimeslots() {
   }
 
   const handleDelete = async (id: number) => {
-    if (!selectedProfessorId) return
     const row = rows.find((r) => r.id === id)
     if (!row) return
+
+    const professorId = selectedProfessorId ? Number(selectedProfessorId) : Number(row.professor_id)
+    if (!Number.isFinite(professorId)) return
 
     try {
       setIsLoading(true)
       setError('')
-      await professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), row.timeslot_id)
+      await professorAPI.removeTimeslotConstraint(professorId, row.timeslot_id)
       setRows(rows.filter((r) => r.id !== id))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete constraint'
@@ -498,7 +500,6 @@ export default function ProfessorTimeslots() {
   }
 
   const handleBulkDelete = async (ids: Array<number | string>) => {
-    if (!selectedProfessorId) return
     try {
       setIsLoading(true)
       setError('')
@@ -506,8 +507,12 @@ export default function ProfessorTimeslots() {
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
       const targets = rows.filter((r) => normalized.includes(r.id))
 
+      const selectedPid = selectedProfessorId ? Number(selectedProfessorId) : null
       await Promise.all(
-        targets.map((r) => professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), r.timeslot_id))
+        targets.map((r) => {
+          const professorId = selectedPid ?? Number(r.professor_id)
+          return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id)
+        })
       )
       setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
     } catch (err: any) {
@@ -765,7 +770,7 @@ export default function ProfessorTimeslots() {
         <h2 className="text-2xl font-bold mb-4">🧑‍🏫 Professor Timeslot Constraints</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Department</label>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Program</label>
             <select
               value={selectedDepartmentId}
               onChange={(e) => {
@@ -774,7 +779,7 @@ export default function ProfessorTimeslots() {
               }}
               className="w-full px-4 py-2 border border-gray-300 rounded-lg"
             >
-              <option value="">All Departments</option>
+              <option value="">All Programs</option>
               {departmentsSorted.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.department_code} - {d.department_name}
