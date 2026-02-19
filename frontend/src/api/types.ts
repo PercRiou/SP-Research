@@ -271,6 +271,7 @@ export interface SolverStatistics {
   total_schedules: number
   total_violations: number
   total_penalty_points: number
+  max_penalty_points?: number
   solver_time_seconds?: number
   hard_violations: number
   soft_violations: number

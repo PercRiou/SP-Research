@@ -1533,7 +1533,17 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
 
     schedule_ids = [s.schedule_id for s in schedules]
     if not schedule_ids:
-        return {"solver_run_id": solver_run_id, "violations": [], "summary": {}}
+        return {
+            "solver_run_id": solver_run_id,
+            "total_violations": 0,
+            "overall_total_penalty_points": 0,
+            "overall_max_penalty_points": 0,
+            "violations": [],
+            "summary": [],
+            "respected_hc": [],
+            "respected_sc": [],
+            "course_reports": [],
+        }
 
     # Get all violations for these schedules
     violations = (
@@ -1595,6 +1605,11 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     except Exception:
         solver_type = ""
 
+    sc4_active = False
+    sc4_display_name: str | None = None
+    sc4_display_type: str | None = None
+    sc4_display_penalty: int | None = None
+
     if solver_type in {"lp", "asp"}:
         try:
             raw_cutoff = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
@@ -1632,6 +1647,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             penalty_points = 50
 
         if (sc4_type_for_gate == "hard") or (int(penalty_points) > 0):
+            sc4_active = True
             synthetic_code = "SC4"
             try:
                 synthetic_name = str(getattr(sc4_rule, "rule_name", "") or "").strip() or f"Avoid 1st-year classes at/after {cutoff.strftime('%H:%M')}"
@@ -1642,6 +1658,10 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 synthetic_type = str(getattr(sc4_rule, "constraint_type", "soft") or "soft") if sc4_rule is not None else "soft"
             except Exception:
                 synthetic_type = "soft"
+
+            sc4_display_name = synthetic_name
+            sc4_display_type = synthetic_type
+            sc4_display_penalty = int(penalty_points)
             fy_late_count = 0
 
             for s in schedules:
@@ -1686,11 +1706,208 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     "count": int(fy_late_count),
                 }
 
+    # ------------------------------------------------------------------
+    # Respected constraints (HC/SC)
+    # "Respected" here means: enabled HC*/SC* rule with zero detected
+    # violations in the entire solver run.
+    # ------------------------------------------------------------------
+
+    def _rule_sort_key(code: str) -> tuple[int, int, str]:
+        c = (code or "").strip().upper()
+        prefix_rank = 0 if c.startswith("HC") else 1
+        num = 10**9
+        try:
+            if len(c) >= 3:
+                num = int("".join(ch for ch in c[2:] if ch.isdigit()) or num)
+        except Exception:
+            num = 10**9
+        return (prefix_rank, num, c)
+
+    violated_codes: set[str] = set()
+    for item in violation_list:
+        try:
+            code = str(item.get("rule_code") or "").strip().upper()
+        except Exception:
+            code = ""
+        if code:
+            violated_codes.add(code)
+
+    enabled_thesis_rules: list = []
+    try:
+        all_rules = db.query(models.ViolationRule).all()
+        for r in all_rules:
+            try:
+                if hasattr(r, "enabled") and bool(getattr(r, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
+            try:
+                rc = str(getattr(r, "rule_code", "") or "").strip().upper()
+            except Exception:
+                rc = ""
+            if not rc:
+                continue
+            if not (rc.startswith("HC") or rc.startswith("SC")):
+                continue
+            enabled_thesis_rules.append(r)
+    except Exception:
+        enabled_thesis_rules = []
+
+    # Include synthetic SC4 in the rule universe when active (even if respected).
+    if sc4_active and "SC4" not in {str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules}:
+        class _Synthetic:
+            rule_code = "SC4"
+            rule_name = sc4_display_name or "SC4"
+            constraint_type = sc4_display_type or "soft"
+            penalty_points = int(sc4_display_penalty or 0)
+            enabled = True
+
+        enabled_thesis_rules.append(_Synthetic())
+
+    respected_hc: list[dict] = []
+    respected_sc: list[dict] = []
+    seen_codes: set[str] = set()
+
+    for r in enabled_thesis_rules:
+        try:
+            rc = str(getattr(r, "rule_code", "") or "").strip().upper()
+        except Exception:
+            continue
+        if not rc or rc in seen_codes:
+            continue
+        seen_codes.add(rc)
+        if rc in violated_codes:
+            continue
+
+        item = {
+            "rule_code": rc,
+            "rule_name": str(getattr(r, "rule_name", "") or "").strip() or rc,
+            "constraint_type": str(getattr(r, "constraint_type", "") or "").strip().lower() or "soft",
+            "penalty_points": int(getattr(r, "penalty_points", 0) or 0),
+        }
+        if rc.startswith("HC"):
+            respected_hc.append(item)
+        else:
+            respected_sc.append(item)
+
+    respected_hc.sort(key=lambda x: _rule_sort_key(str(x.get("rule_code") or "")))
+    respected_sc.sort(key=lambda x: _rule_sort_key(str(x.get("rule_code") or "")))
+
+    # ------------------------------------------------------------------
+    # Per-course/per-schedule report (similar to violations view)
+    # ------------------------------------------------------------------
+    enabled_codes_hc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("HC")]
+    enabled_codes_sc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("SC")]
+    enabled_codes_hc = sorted({c for c in enabled_codes_hc if c}, key=_rule_sort_key)
+    enabled_codes_sc = sorted({c for c in enabled_codes_sc if c}, key=_rule_sort_key)
+
+    rule_meta: dict[str, dict] = {}
+    for r in enabled_thesis_rules:
+        try:
+            rc = str(getattr(r, "rule_code", "") or "").strip().upper()
+        except Exception:
+            continue
+        if not rc:
+            continue
+        if rc in rule_meta:
+            continue
+        rule_meta[rc] = {
+            "rule_code": rc,
+            "rule_name": str(getattr(r, "rule_name", "") or "").strip() or rc,
+            "constraint_type": str(getattr(r, "constraint_type", "") or "").strip().lower() or "soft",
+            "penalty_points": int(getattr(r, "penalty_points", 0) or 0),
+        }
+
+    max_penalty_points_per_schedule = sum(int(m.get("penalty_points") or 0) for m in rule_meta.values())
+
+    overall_total_penalty_points = 0
+    for v in violation_list:
+        try:
+            overall_total_penalty_points += int(v.get("penalty_points") or 0)
+        except Exception:
+            pass
+
+    overall_max_penalty_points = int(len(schedules)) * int(max_penalty_points_per_schedule)
+
+    per_schedule_violated: dict[int, list[dict]] = {}
+    for item in violation_list:
+        try:
+            sid = int(item.get("schedule_id"))
+        except Exception:
+            continue
+        per_schedule_violated.setdefault(sid, []).append(item)
+
+    course_reports: list[dict] = []
+    for s in schedules:
+        sid = int(s.schedule_id)
+        violated_items = per_schedule_violated.get(sid, [])
+        violated_codes = []
+        total_penalty_points = 0
+        for v in violated_items:
+            try:
+                code = str(v.get("rule_code") or "").strip().upper()
+            except Exception:
+                code = ""
+            if code:
+                violated_codes.append(code)
+            try:
+                total_penalty_points += int(v.get("penalty_points") or 0)
+            except Exception:
+                pass
+
+        violated_set = {c for c in violated_codes if c}
+        violated_hc = sorted([c for c in violated_set if c.startswith("HC")], key=_rule_sort_key)
+        violated_sc = sorted([c for c in violated_set if c.startswith("SC")], key=_rule_sort_key)
+        respected_hc_codes = [c for c in enabled_codes_hc if c not in violated_set]
+        respected_sc_codes = [c for c in enabled_codes_sc if c not in violated_set]
+
+        # Compute per-schedule compliance percentage using the same point-metric spirit as CSR.
+        # If max points is 0 (e.g., rules not configured), avoid division by zero.
+        if int(max_penalty_points_per_schedule) > 0:
+            compliance_pct = (float(max_penalty_points_per_schedule - total_penalty_points) / float(max_penalty_points_per_schedule)) * 100.0
+        else:
+            compliance_pct = 100.0 if int(total_penalty_points) <= 0 else 0.0
+
+        off = getattr(s, "offering", None)
+        course = getattr(off, "course", None) if off is not None else None
+        course_code = (getattr(course, "course_code", None) or "Unknown") if course is not None else "Unknown"
+
+        course_reports.append(
+            {
+                "schedule_id": sid,
+                "course_code": course_code,
+                "day_of_week": getattr(s, "day_of_week", None),
+                "start_time": str(getattr(s, "start_time", None)) if getattr(s, "start_time", None) else None,
+                "end_time": str(getattr(s, "end_time", None)) if getattr(s, "end_time", None) else None,
+                "meeting_type": getattr(s, "meeting_type", None),
+                "violated_hc": violated_hc,
+                "violated_sc": violated_sc,
+                "respected_hc": respected_hc_codes,
+                "respected_sc": respected_sc_codes,
+                "total_penalty_points": int(total_penalty_points),
+                "max_penalty_points": int(max_penalty_points_per_schedule),
+                "compliance_percentage": float(round(compliance_pct, 2)),
+            }
+        )
+
+    course_reports.sort(key=lambda r: (
+        str(r.get("course_code") or ""),
+        str(r.get("day_of_week") or ""),
+        str(r.get("start_time") or ""),
+        str(r.get("meeting_type") or ""),
+        int(r.get("schedule_id") or 0),
+    ))
+
     return {
         "solver_run_id": solver_run_id,
         "total_violations": len(violation_list),
+        "overall_total_penalty_points": int(overall_total_penalty_points),
+        "overall_max_penalty_points": int(overall_max_penalty_points),
         "violations": violation_list,
         "summary": list(summary.values()),
+        "respected_hc": respected_hc,
+        "respected_sc": respected_sc,
+        "course_reports": course_reports,
     }
 
 

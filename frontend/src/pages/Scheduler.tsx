@@ -790,15 +790,116 @@ export default function Scheduler() {
             <div className="p-4 overflow-y-auto flex-1">
               {violationsLoading ? (
                 <div className="text-center py-8 text-gray-500">Loading violations...</div>
-              ) : !violationsData?.violations?.length ? (
-                <div className="text-center py-8 text-gray-500">No violations found.</div>
               ) : (
                 <>
+                  {(!violationsData || !Array.isArray(violationsData?.violations)) && (
+                    <div className="text-center py-8 text-gray-500">No data.</div>
+                  )}
+
+                  {/* Overall points */}
+                  <div className="mb-6">
+                    <h4 className="font-semibold mb-3">Overall Points</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
+                        <div className="text-sm text-gray-700">Maximum Points</div>
+                        <div className="text-lg font-bold">
+                          {Number(violationsData?.overall_max_penalty_points ?? 0) || 0}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
+                        <div className="text-sm text-gray-700">Penalty Points</div>
+                        <div className="text-lg font-bold">
+                          {Number(violationsData?.overall_total_penalty_points ?? 0) || 0}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Per-course view */}
+                  <div className="mb-6">
+                    <div className="flex items-center justify-between mb-3">
+                      <h4 className="font-semibold">By Course</h4>
+                      <div className="text-xs text-gray-500">
+                        {Array.isArray(violationsData?.course_reports)
+                          ? `${violationsData.course_reports.length} entries`
+                          : 'Not available'}
+                      </div>
+                    </div>
+
+                    {Array.isArray(violationsData?.course_reports) ? (
+                      <div className="overflow-x-auto border rounded-lg">
+                        <table className="w-full text-sm">
+                          <thead className="bg-gray-100">
+                            <tr>
+                              <th className="px-3 py-2 text-left">Course</th>
+                              <th className="px-3 py-2 text-left">Day</th>
+                              <th className="px-3 py-2 text-left">Time</th>
+                              <th className="px-3 py-2 text-left">Type</th>
+                              <th className="px-3 py-2 text-left">Violated HC</th>
+                              <th className="px-3 py-2 text-left">Violated SC</th>
+                              <th className="px-3 py-2 text-left">Respected HC</th>
+                              <th className="px-3 py-2 text-left">Respected SC</th>
+                              <th className="px-3 py-2 text-left">Points</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {violationsData.course_reports.map((r: any) => {
+                              const vHC = Array.isArray(r?.violated_hc) ? r.violated_hc : []
+                              const vSC = Array.isArray(r?.violated_sc) ? r.violated_sc : []
+                              const sHC = Array.isArray(r?.respected_hc) ? r.respected_hc : []
+                              const sSC = Array.isArray(r?.respected_sc) ? r.respected_sc : []
+                              const points = Number(r?.total_penalty_points ?? 0)
+                              const maxPoints = Number(r?.max_penalty_points ?? 0)
+                              const compliance = Number(r?.compliance_percentage ?? 0)
+
+                              const join = (arr: any[]) => arr.map(String).join(', ')
+
+                              return (
+                                <tr key={String(r?.schedule_id || '')} className="border-t hover:bg-gray-50">
+                                  <td className="px-3 py-2 font-mono">{String(r?.course_code || '')}</td>
+                                  <td className="px-3 py-2">{String(r?.day_of_week || '')}</td>
+                                  <td className="px-3 py-2 font-mono text-xs">
+                                    {String(r?.start_time || '').slice(0, 5)} - {String(r?.end_time || '').slice(0, 5)}
+                                  </td>
+                                  <td className="px-3 py-2">{String(r?.meeting_type || '-')}</td>
+                                  <td className="px-3 py-2 font-mono text-xs text-red-700" title={join(vHC)}>
+                                    {vHC.length ? join(vHC) : '-'}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-xs text-yellow-800" title={join(vSC)}>
+                                    {vSC.length ? join(vSC) : '-'}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sHC)}>
+                                    {sHC.length ? join(sHC) : '-'}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sSC)}>
+                                    {sSC.length ? join(sSC) : '-'}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <div className="font-semibold">{isNaN(points) ? 0 : points}</div>
+                                    <div className="text-xs text-gray-500">
+                                      max {isNaN(maxPoints) ? 0 : maxPoints} • {isNaN(compliance) ? 0 : compliance}%
+                                    </div>
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="text-sm text-gray-500">Backend didn&apos;t return per-course constraint report.</div>
+                    )}
+                  </div>
+
+                  {!violationsData?.violations?.length ? (
+                    <div className="text-center py-4 text-gray-500">No violations found.</div>
+                  ) : (
+                    <>
                   {/* Summary by rule */}
                   <div className="mb-6">
                     <h4 className="font-semibold mb-3">Summary by Constraint</h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {violationsData.summary?.map((s: any) => (
+                      {(Array.isArray(violationsData?.summary) ? violationsData.summary : []).map((s: any) => (
                         <div
                           key={s.rule_code}
                           className={`p-3 rounded-lg border ${
@@ -874,6 +975,8 @@ export default function Scheduler() {
                       </table>
                     </div>
                   </div>
+                    </>
+                  )}
                 </>
               )}
             </div>

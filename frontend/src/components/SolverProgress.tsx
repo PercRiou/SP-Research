@@ -32,7 +32,9 @@ export default function SolverProgress({ run }: Props) {
       }
     }
 
-    if (isCompleted) loadStats()
+    if (isCompleted) {
+      loadStats()
+    }
 
     return () => {
       mounted = false
@@ -98,7 +100,7 @@ export default function SolverProgress({ run }: Props) {
 
       {/* Results */}
       {isCompleted && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div className="bg-white rounded-lg p-4 border border-gray-200">
             <p className="text-gray-600 text-sm font-medium mb-2">Total Time</p>
             <p className="text-2xl font-bold text-blue-600">
@@ -116,11 +118,18 @@ export default function SolverProgress({ run }: Props) {
           </div>
 
           <div className="bg-white rounded-lg p-4 border border-gray-200">
-            <p className="text-gray-600 text-sm font-medium mb-2">Total Penalty</p>
+            <p className="text-gray-600 text-sm font-medium mb-2">Penalty Points</p>
             <p className={`text-2xl font-bold ${
               (stats?.total_penalty_points || run.total_penalty_points || 0) === 0 ? 'text-green-600' : 'text-red-600'
             }`}>
               {stats?.total_penalty_points ?? run.total_penalty_points ?? 0}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-lg p-4 border border-gray-200">
+            <p className="text-gray-600 text-sm font-medium mb-2">Maximum Points</p>
+            <p className="text-2xl font-bold text-gray-800">
+              {stats?.max_penalty_points ?? 0}
             </p>
           </div>
 
