@@ -50,6 +50,7 @@ export default function Scheduler() {
 
   // Violations modal state
   const [showViolationsModal, setShowViolationsModal] = useState(false)
+  const [violationsModalMode, setViolationsModalMode] = useState<'violations' | 'penalty'>('violations')
   const [violationsData, setViolationsData] = useState<any>(null)
   const [violationsLoading, setViolationsLoading] = useState(false)
 
@@ -300,9 +301,14 @@ export default function Scheduler() {
     }
   }
 
-  const handleShowViolations = async (runId: number, e?: React.MouseEvent) => {
+  const handleShowViolations = async (
+    runId: number,
+    e?: React.MouseEvent,
+    mode: 'violations' | 'penalty' = 'violations'
+  ) => {
     if (e) e.stopPropagation()
     try {
+      setViolationsModalMode(mode)
       setViolationsLoading(true)
       const data = await schedulerAPI.getViolations(runId)
       setViolationsData(data)
@@ -571,7 +577,7 @@ export default function Scheduler() {
                       <td className="px-4 py-2">
                         {run.total_violations ? (
                           <button
-                            onClick={(e) => handleShowViolations(run.id, e)}
+                            onClick={(e) => handleShowViolations(run.id, e, 'violations')}
                             className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
                             title="Click to view violations"
                           >
@@ -582,7 +588,19 @@ export default function Scheduler() {
                         )}
                       </td>
                       <td className="px-4 py-2">
-                        {run.total_penalty_points || '-'}
+                        {(() => {
+                          const points = Number((run as any)?.total_penalty_points)
+                          if (!Number.isFinite(points) || points <= 0) return '-'
+                          return (
+                            <button
+                              onClick={(e) => handleShowViolations(run.id, e, 'penalty')}
+                              className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                              title="Click to view penalty points breakdown"
+                            >
+                              {points}
+                            </button>
+                          )
+                        })()}
                       </td>
                       <td className="px-4 py-2">
                         {run.solver_time_seconds?.toFixed(2) || '-'}
@@ -777,7 +795,7 @@ export default function Scheduler() {
           <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[80vh] flex flex-col">
             <div className="flex items-center justify-between p-4 border-b">
               <h3 className="text-lg font-semibold">
-                🚨 Violations for Run #{violationsData?.solver_run_id}
+                {violationsModalMode === 'penalty' ? '📉 Penalty Points' : '🚨 Violations'} for Run #{violationsData?.solver_run_id}
               </h3>
               <button
                 onClick={() => setShowViolationsModal(false)}
@@ -789,109 +807,111 @@ export default function Scheduler() {
 
             <div className="p-4 overflow-y-auto flex-1">
               {violationsLoading ? (
-                <div className="text-center py-8 text-gray-500">Loading violations...</div>
+                <div className="text-center py-8 text-gray-500">Loading details...</div>
               ) : (
                 <>
                   {(!violationsData || !Array.isArray(violationsData?.violations)) && (
                     <div className="text-center py-8 text-gray-500">No data.</div>
                   )}
 
-                  {/* Overall points */}
-                  <div className="mb-6">
-                    <h4 className="font-semibold mb-3">Overall Points</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
-                        <div className="text-sm text-gray-700">Maximum Points</div>
-                        <div className="text-lg font-bold">
-                          {Number(violationsData?.overall_max_penalty_points ?? 0) || 0}
+                  {violationsModalMode === 'penalty' && (
+                    <div className="mb-6">
+                      <h4 className="font-semibold mb-3">Overall Points</h4>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
+                          <div className="text-sm text-gray-700">Maximum Points</div>
+                          <div className="text-lg font-bold">
+                            {Number(violationsData?.overall_max_penalty_points ?? 0) || 0}
+                          </div>
                         </div>
-                      </div>
-                      <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
-                        <div className="text-sm text-gray-700">Penalty Points</div>
-                        <div className="text-lg font-bold">
-                          {Number(violationsData?.overall_total_penalty_points ?? 0) || 0}
+                        <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
+                          <div className="text-sm text-gray-700">Penalty Points</div>
+                          <div className="text-lg font-bold">
+                            {Number(violationsData?.overall_total_penalty_points ?? 0) || 0}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Per-course view */}
-                  <div className="mb-6">
-                    <div className="flex items-center justify-between mb-3">
-                      <h4 className="font-semibold">By Course</h4>
-                      <div className="text-xs text-gray-500">
-                        {Array.isArray(violationsData?.course_reports)
-                          ? `${violationsData.course_reports.length} entries`
-                          : 'Not available'}
+                  {violationsModalMode === 'penalty' && (
+                    <div className="mb-6">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="font-semibold">By Course</h4>
+                        <div className="text-xs text-gray-500">
+                          {Array.isArray(violationsData?.course_reports)
+                            ? `${violationsData.course_reports.length} entries`
+                            : 'Not available'}
+                        </div>
                       </div>
+
+                      {Array.isArray(violationsData?.course_reports) ? (
+                        <div className="overflow-x-auto border rounded-lg">
+                          <table className="w-full text-sm">
+                            <thead className="bg-gray-100">
+                              <tr>
+                                <th className="px-3 py-2 text-left">Course</th>
+                                <th className="px-3 py-2 text-left">Day</th>
+                                <th className="px-3 py-2 text-left">Time</th>
+                                <th className="px-3 py-2 text-left">Type</th>
+                                <th className="px-3 py-2 text-left">Violated HC</th>
+                                <th className="px-3 py-2 text-left">Violated SC</th>
+                                <th className="px-3 py-2 text-left">Respected HC</th>
+                                <th className="px-3 py-2 text-left">Respected SC</th>
+                                <th className="px-3 py-2 text-left">Points</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {violationsData.course_reports.map((r: any) => {
+                                const vHC = Array.isArray(r?.violated_hc) ? r.violated_hc : []
+                                const vSC = Array.isArray(r?.violated_sc) ? r.violated_sc : []
+                                const sHC = Array.isArray(r?.respected_hc) ? r.respected_hc : []
+                                const sSC = Array.isArray(r?.respected_sc) ? r.respected_sc : []
+                                const points = Number(r?.total_penalty_points ?? 0)
+                                const maxPoints = Number(r?.max_penalty_points ?? 0)
+                                const compliance = Number(r?.compliance_percentage ?? 0)
+
+                                const join = (arr: any[]) => arr.map(String).join(', ')
+
+                                return (
+                                  <tr key={String(r?.schedule_id || '')} className="border-t hover:bg-gray-50">
+                                    <td className="px-3 py-2 font-mono">{String(r?.course_code || '')}</td>
+                                    <td className="px-3 py-2">{String(r?.day_of_week || '')}</td>
+                                    <td className="px-3 py-2 font-mono text-xs">
+                                      {String(r?.start_time || '').slice(0, 5)} - {String(r?.end_time || '').slice(0, 5)}
+                                    </td>
+                                    <td className="px-3 py-2">{String(r?.meeting_type || '-')}</td>
+                                    <td className="px-3 py-2 font-mono text-xs text-red-700" title={join(vHC)}>
+                                      {vHC.length ? join(vHC) : '-'}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono text-xs text-yellow-800" title={join(vSC)}>
+                                      {vSC.length ? join(vSC) : '-'}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sHC)}>
+                                      {sHC.length ? join(sHC) : '-'}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sSC)}>
+                                      {sSC.length ? join(sSC) : '-'}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <div className="font-semibold">{isNaN(points) ? 0 : points}</div>
+                                      <div className="text-xs text-gray-500">
+                                        max {isNaN(maxPoints) ? 0 : maxPoints} • {isNaN(compliance) ? 0 : compliance}%
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="text-sm text-gray-500">Backend didn&apos;t return per-course constraint report.</div>
+                      )}
                     </div>
+                  )}
 
-                    {Array.isArray(violationsData?.course_reports) ? (
-                      <div className="overflow-x-auto border rounded-lg">
-                        <table className="w-full text-sm">
-                          <thead className="bg-gray-100">
-                            <tr>
-                              <th className="px-3 py-2 text-left">Course</th>
-                              <th className="px-3 py-2 text-left">Day</th>
-                              <th className="px-3 py-2 text-left">Time</th>
-                              <th className="px-3 py-2 text-left">Type</th>
-                              <th className="px-3 py-2 text-left">Violated HC</th>
-                              <th className="px-3 py-2 text-left">Violated SC</th>
-                              <th className="px-3 py-2 text-left">Respected HC</th>
-                              <th className="px-3 py-2 text-left">Respected SC</th>
-                              <th className="px-3 py-2 text-left">Points</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {violationsData.course_reports.map((r: any) => {
-                              const vHC = Array.isArray(r?.violated_hc) ? r.violated_hc : []
-                              const vSC = Array.isArray(r?.violated_sc) ? r.violated_sc : []
-                              const sHC = Array.isArray(r?.respected_hc) ? r.respected_hc : []
-                              const sSC = Array.isArray(r?.respected_sc) ? r.respected_sc : []
-                              const points = Number(r?.total_penalty_points ?? 0)
-                              const maxPoints = Number(r?.max_penalty_points ?? 0)
-                              const compliance = Number(r?.compliance_percentage ?? 0)
-
-                              const join = (arr: any[]) => arr.map(String).join(', ')
-
-                              return (
-                                <tr key={String(r?.schedule_id || '')} className="border-t hover:bg-gray-50">
-                                  <td className="px-3 py-2 font-mono">{String(r?.course_code || '')}</td>
-                                  <td className="px-3 py-2">{String(r?.day_of_week || '')}</td>
-                                  <td className="px-3 py-2 font-mono text-xs">
-                                    {String(r?.start_time || '').slice(0, 5)} - {String(r?.end_time || '').slice(0, 5)}
-                                  </td>
-                                  <td className="px-3 py-2">{String(r?.meeting_type || '-')}</td>
-                                  <td className="px-3 py-2 font-mono text-xs text-red-700" title={join(vHC)}>
-                                    {vHC.length ? join(vHC) : '-'}
-                                  </td>
-                                  <td className="px-3 py-2 font-mono text-xs text-yellow-800" title={join(vSC)}>
-                                    {vSC.length ? join(vSC) : '-'}
-                                  </td>
-                                  <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sHC)}>
-                                    {sHC.length ? join(sHC) : '-'}
-                                  </td>
-                                  <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sSC)}>
-                                    {sSC.length ? join(sSC) : '-'}
-                                  </td>
-                                  <td className="px-3 py-2">
-                                    <div className="font-semibold">{isNaN(points) ? 0 : points}</div>
-                                    <div className="text-xs text-gray-500">
-                                      max {isNaN(maxPoints) ? 0 : maxPoints} • {isNaN(compliance) ? 0 : compliance}%
-                                    </div>
-                                  </td>
-                                </tr>
-                              )
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <div className="text-sm text-gray-500">Backend didn&apos;t return per-course constraint report.</div>
-                    )}
-                  </div>
-
-                  {!violationsData?.violations?.length ? (
+                  {violationsModalMode === 'violations' && (!violationsData?.violations?.length ? (
                     <div className="text-center py-4 text-gray-500">No violations found.</div>
                   ) : (
                     <>
@@ -976,7 +996,7 @@ export default function Scheduler() {
                     </div>
                   </div>
                     </>
-                  )}
+                  ))}
                 </>
               )}
             </div>
