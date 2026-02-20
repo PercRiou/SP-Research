@@ -401,15 +401,34 @@ def run_asp_solver_from_db(
         return solver_run
 
     def _abort_if_cancelled() -> bool:
+        """Return True if this run should stop (cancelled/failed/completed).
+
+        IMPORTANT: Use a *fresh* DB session for the status check.
+        The main solver session can be inside a long-lived transaction; under MySQL's
+        default REPEATABLE READ isolation, it may not observe the user's cancellation
+        update until the transaction ends.
+        """
         try:
-            fresh = db.query(models.SolverRun.status).filter(models.SolverRun.solver_run_id == solver_run.solver_run_id).first()
-            if not fresh:
-                return False
-            if fresh[0] != "running":
-                return True
+            from app.database import SessionLocal as _SessionLocal
+
+            s = _SessionLocal()
+            try:
+                fresh = (
+                    s.query(models.SolverRun.status)
+                    .filter(models.SolverRun.solver_run_id == solver_run.solver_run_id)
+                    .first()
+                )
+                if not fresh:
+                    return False
+                return str(fresh[0]) != "running"
+            finally:
+                try:
+                    s.close()
+                except Exception:
+                    pass
         except Exception:
+            # If we can't check status, do not spuriously abort.
             return False
-        return False
 
     # Prefer the clingo CLI. Do not require Python bindings.
     # (In some environments the clingo binary exists without the `clingo` Python module.)
@@ -1932,6 +1951,9 @@ def run_asp_solver_from_db(
     clingo_result: str = ""
     attempt_used: str = attempt_specs[0][0] if attempt_specs else "(unknown)"
 
+    class _AspUserCancelled(Exception):
+        pass
+
     def _run_clingo(program_str: str) -> _subprocess.CompletedProcess:
         remaining = _seconds_left()
         if remaining <= 0:
@@ -1986,13 +2008,101 @@ def run_asp_solver_from_db(
             "-",
         ]
         cmd = ([clingo_exe] + base_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + base_args)
-        return _subprocess.run(
-            cmd,
-            input=program_str,
-            text=True,
-            capture_output=True,
-            timeout=float(clingo_limit) + 5.0,
-        )
+
+        # Run clingo in a cancellable way.
+        # We cannot rely on subprocess.run() here because it blocks until completion
+        # and prevents us from reacting to user cancellation.
+        import tempfile as _tempfile
+
+        poll_s = 0.5
+        try:
+            raw_poll = (os.getenv("ASP_CANCEL_POLL_INTERVAL_SECONDS", "") or "").strip()
+            if raw_poll:
+                poll_s = max(0.1, float(raw_poll))
+        except Exception:
+            poll_s = 0.5
+
+        def _terminate_process(proc: _subprocess.Popen) -> None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=3.0)
+                return
+            except Exception:
+                pass
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=3.0)
+            except Exception:
+                pass
+
+        with _tempfile.TemporaryDirectory(prefix="asp_clingo_") as tmpdir:
+            out_path = os.path.join(tmpdir, "stdout.json")
+            err_path = os.path.join(tmpdir, "stderr.txt")
+
+            with open(out_path, "w", encoding="utf-8") as out_f, open(
+                err_path, "w", encoding="utf-8"
+            ) as err_f:
+                proc = _subprocess.Popen(
+                    cmd,
+                    stdin=_subprocess.PIPE,
+                    stdout=out_f,
+                    stderr=err_f,
+                    text=True,
+                )
+                try:
+                    if proc.stdin is not None:
+                        proc.stdin.write(program_str)
+                        proc.stdin.close()
+
+                    while True:
+                        # User cancellation takes precedence.
+                        if _abort_if_cancelled():
+                            _terminate_process(proc)
+                            raise _AspUserCancelled()
+
+                        remaining_now = _seconds_left()
+                        if remaining_now <= 0:
+                            _terminate_process(proc)
+                            raise _subprocess.TimeoutExpired(cmd=cmd, timeout=float(time_limit_seconds))
+
+                        try:
+                            proc.wait(timeout=min(float(poll_s), float(max(0.1, remaining_now))))
+                            break
+                        except _subprocess.TimeoutExpired:
+                            continue
+                finally:
+                    # Ensure the process isn't left running if we error mid-loop.
+                    if proc.poll() is None:
+                        _terminate_process(proc)
+
+            try:
+                stdout_text = ""
+                stderr_text = ""
+                try:
+                    with open(out_path, "r", encoding="utf-8", errors="replace") as f:
+                        stdout_text = f.read()
+                except Exception:
+                    stdout_text = ""
+                try:
+                    with open(err_path, "r", encoding="utf-8", errors="replace") as f:
+                        stderr_text = f.read()
+                except Exception:
+                    stderr_text = ""
+
+                return _subprocess.CompletedProcess(
+                    args=cmd,
+                    returncode=proc.returncode,
+                    stdout=stdout_text,
+                    stderr=stderr_text,
+                )
+            except Exception:
+                return _subprocess.CompletedProcess(args=cmd, returncode=proc.returncode, stdout="", stderr="")
 
     completed = None
     last_stdout = ""
@@ -2032,6 +2142,17 @@ def run_asp_solver_from_db(
             # If UNSAT, try next relaxation (if any). Otherwise stop here.
             if (last_clingo_result or "").upper() != "UNSATISFIABLE":
                 break
+    except _AspUserCancelled:
+        # User cancelled the run; do not overwrite their status/message.
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        try:
+            db.refresh(solver_run)
+        except Exception:
+            pass
+        return solver_run
     except _subprocess.TimeoutExpired:
         solver_run.status = "failed"
         solver_run.error_message = (
@@ -2870,6 +2991,18 @@ def run_asp_solver_from_db(
         solver_run.total_penalty_points = total_penalty
         db.commit()
         db.refresh(solver_run)
+        return solver_run
+
+    # Do not overwrite a user-cancelled run as completed.
+    if _abort_if_cancelled():
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        try:
+            db.refresh(solver_run)
+        except Exception:
+            pass
         return solver_run
 
     solver_run.status = "completed"
