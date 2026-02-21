@@ -113,12 +113,19 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
         course_rooms = _require_list(snapshot, "course_rooms")
         course_timeslots = _require_list(snapshot, "course_timeslots")
         course_offerings = _require_list(snapshot, "course_offerings")
+        course_offering_professors = (
+            _require_list(snapshot, "course_offering_professors") if "course_offering_professors" in snapshot else []
+        )
         violation_rules = _require_list(snapshot, "violation_rules")
     except Exception as e:
         return [str(e)], {}, {}
 
     for k in required_keys:
         counts[k] = len(snapshot.get(k) or [])
+
+    # Optional arrays
+    if "course_offering_professors" in snapshot:
+        counts["course_offering_professors"] = len(snapshot.get("course_offering_professors") or [])
 
     # Build lookup sets
     dept_ids = {str(d.get("department_id")) for d in departments if d.get("department_id") is not None}
@@ -180,6 +187,22 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
     )
     dup_counts["course_offerings"] = len(dup)
 
+    if course_offering_professors:
+        _, dup = _dedupe(
+            course_offering_professors,
+            lambda cop: (
+                str(cop.get("course_code")),
+                int(cop.get("academic_year") or 0),
+                int(cop.get("semester") or 0),
+                str(cop.get("section_id")),
+                str(cop.get("department_id")),
+                str(cop.get("professor_employee_id")),
+            ),
+        )
+        dup_counts["course_offering_professors"] = len(dup)
+    else:
+        dup_counts["course_offering_professors"] = 0
+
     _, dup = _dedupe(violation_rules, lambda r: str(r.get("rule_code")))
     dup_counts["violation_rules"] = len(dup)
 
@@ -234,6 +257,30 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
             if ts is not None:
                 _expect(_ts_key(ts) in ts_keys, f"course_offerings references missing {k}={ts}")
 
+    offering_keys = {
+        (
+            str(o.get("course_code")),
+            int(o.get("academic_year") or 0),
+            int(o.get("semester") or 0),
+            str(o.get("section_id")),
+            str(o.get("department_id")),
+        )
+        for o in course_offerings
+        if o.get("course_code")
+    }
+
+    for cop in course_offering_professors:
+        ok = (
+            str(cop.get("course_code")),
+            int(cop.get("academic_year") or 0),
+            int(cop.get("semester") or 0),
+            str(cop.get("section_id")),
+            str(cop.get("department_id")),
+        )
+        _expect(ok in offering_keys, f"course_offering_professors references missing offering key={ok}")
+        pe = str(cop.get("professor_employee_id"))
+        _expect(pe in prof_emp_ids, f"course_offering_professors references missing professor_employee_id={pe}")
+
     # Completeness: every course has at least one department mapping
     mapped_courses = {str(cd.get("course_code")) for cd in course_departments if cd.get("course_code")}
     missing_map = sorted(cc for cc in course_codes if cc not in mapped_courses)
@@ -277,6 +324,19 @@ def dedupe_snapshot(snapshot: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
             str(o.get("department_id")),
         ),
     )
+
+    if "course_offering_professors" in cleaned:
+        do_list(
+            "course_offering_professors",
+            lambda cop: (
+                str(cop.get("course_code")),
+                int(cop.get("academic_year") or 0),
+                int(cop.get("semester") or 0),
+                str(cop.get("section_id")),
+                str(cop.get("department_id")),
+                str(cop.get("professor_employee_id")),
+            ),
+        )
     do_list("violation_rules", lambda r: str(r.get("rule_code")))
 
     return cleaned, removed
