@@ -1444,7 +1444,7 @@
       "room_code": "D313",
       "room_name": "D313",
       "capacity": 60,
-      "is_lab": false,
+      "is_lab": true,
       "custodian_employee_id": null,
       "notes": null
     },
@@ -4673,7 +4673,7 @@
     },
     {
       "course_code": "QECP010",
-      "room_code": "D414",
+      "room_code": "D316",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
