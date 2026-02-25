@@ -103,6 +103,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
             "course_rooms": [],
             "course_timeslots": [],
             "course_offerings": [],
+            "course_offering_professors": [],
             "violation_rules": [],
         }
 
@@ -451,6 +452,28 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                 }
             )
 
+        # Eligible professors per offering (course_offering_professors)
+        offering_by_id = {int(o.offering_id): o for o in offerings if o.offering_id is not None}
+        cop_rows = (
+            db.query(models.CourseOfferingProfessor)
+            .order_by(models.CourseOfferingProfessor.offering_id.asc(), models.CourseOfferingProfessor.professor_id.asc())
+            .all()
+        )
+        for cop in cop_rows:
+            off = offering_by_id.get(int(cop.offering_id)) if cop.offering_id is not None else None
+            if off is None:
+                continue
+            payload["course_offering_professors"].append(
+                {
+                    "course_code": _course_code_for(int(off.course_id), str(off.department_id)),
+                    "academic_year": int(off.academic_year),
+                    "semester": int(off.semester),
+                    "section_id": off.section_id,
+                    "department_id": off.department_id,
+                    "professor_employee_id": professor_emp_by_id.get(int(cop.professor_id)) if cop.professor_id else None,
+                }
+            )
+
         rules = db.query(models.ViolationRule).order_by(models.ViolationRule.rule_code.asc()).all()
         for r in rules:
             payload["violation_rules"].append(
@@ -494,6 +517,7 @@ def _purge_seeded_tables(db) -> None:
     db.query(models.CourseTimeslot).delete(synchronize_session=False)
     db.query(models.ProfessorTimeslot).delete(synchronize_session=False)
     db.query(models.CourseRoom).delete(synchronize_session=False)
+    db.query(models.CourseOfferingProfessor).delete(synchronize_session=False)
 
     db.query(models.CourseOffering).delete(synchronize_session=False)
     db.query(models.CourseDepartment).delete(synchronize_session=False)
@@ -539,6 +563,37 @@ def _ensure_seed_schema(db) -> None:
         db.execute(text("ALTER TABLE courses ADD COLUMN pay_units INT NULL"))
         # Backfill pay_units when missing.
         db.execute(text("UPDATE courses SET pay_units = units WHERE pay_units IS NULL"))
+        db.commit()
+
+    # Ensure course_offering_professors table exists (introduced 2026-01 updates).
+    cop_exists = db.execute(
+        text(
+            """
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'course_offering_professors'
+            """
+        )
+    ).scalar_one()
+    if int(cop_exists or 0) == 0:
+        db.execute(
+            text(
+                """
+                CREATE TABLE course_offering_professors (
+                  offering_professor_id INT AUTO_INCREMENT PRIMARY KEY,
+                  offering_id INT NOT NULL,
+                  professor_id INT NOT NULL,
+                  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                  FOREIGN KEY (offering_id) REFERENCES course_offerings(offering_id) ON DELETE CASCADE,
+                  FOREIGN KEY (professor_id) REFERENCES professors(professor_id) ON DELETE RESTRICT,
+                  UNIQUE KEY unique_offering_professor (offering_id, professor_id),
+                  INDEX idx_offering (offering_id),
+                  INDEX idx_professor (professor_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+        )
         db.commit()
 
 
@@ -856,6 +911,38 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
                     notes=o.get("notes"),
                 )
             )
+
+        db.flush()
+
+        # 14) Eligible professors per offering (course_offering_professors)
+        # Clear & re-add for deterministic idempotence.
+        db.query(models.CourseOfferingProfessor).delete(synchronize_session=False)
+        db.flush()
+
+        course_code_by_id: dict[int, str] = {int(c.course_id): str(c.course_code) for c in course_by_code.values() if c.course_id is not None}
+
+        offering_by_key: dict[tuple[str, int, int, str, str], models.CourseOffering] = {}
+        for off in db.query(models.CourseOffering).all():
+            cc = course_code_by_id.get(int(off.course_id))
+            if not cc:
+                continue
+            offering_by_key[(cc, int(off.academic_year), int(off.semester), str(off.section_id), str(off.department_id))] = off
+
+        for cop in snapshot.get("course_offering_professors", []) or []:
+            cc = str(cop.get("course_code") or "").strip()
+            dept_id = str(cop.get("department_id") or "").strip()
+            section_id = str(cop.get("section_id") or "").strip()
+            ay = int(cop.get("academic_year") or 0)
+            sem = int(cop.get("semester") or 0)
+            prof_emp = cop.get("professor_employee_id")
+            if not (cc and dept_id and section_id and ay and sem and prof_emp):
+                continue
+
+            off = offering_by_key.get((cc, ay, sem, section_id, dept_id))
+            prof = prof_by_emp.get(str(prof_emp))
+            if off is None or prof is None:
+                continue
+            db.add(models.CourseOfferingProfessor(offering_id=int(off.offering_id), professor_id=int(prof.professor_id)))
 
         db.commit()
     except Exception:
