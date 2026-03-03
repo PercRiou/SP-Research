@@ -1230,6 +1230,170 @@ class ScheduleValidator:
                 by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
             by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
 
+        # SC5: Professor gap preference (triple-based, duration-aware)
+        # Desired behavior: allow a break slot (class–free–class), but avoid long idle gaps.
+        # We emit a violation only when the middle (idle) timeslot in a consecutive triplet
+        # exceeds SC5_MAX_GAP_MINUTES (default 90).
+        sc5_rule = self._get_rule("SC5")
+        sc5_enabled = True
+        try:
+            if sc5_rule is not None and hasattr(sc5_rule, "enabled") and bool(getattr(sc5_rule, "enabled")) is False:
+                sc5_enabled = False
+        except Exception:
+            sc5_enabled = True
+
+        try:
+            sc5_max_gap_min = int((os.getenv("SC5_MAX_GAP_MINUTES", "90") or "90").strip())
+            sc5_max_gap_min = max(0, sc5_max_gap_min)
+        except Exception:
+            sc5_max_gap_min = 90
+
+        if sc5_enabled:
+            # Keep SC5 semantics aligned with the solvers (same consecutive-triplet logic).
+            try:
+                from app.solvers.shared import _build_consecutive_triplets
+            except Exception:
+                _build_consecutive_triplets = None
+
+            prof_cache: Dict[int, Professor] = {}
+            try:
+                prof_ids = {int(pid) for (pid, _day) in by_prof_day.keys()}
+                if prof_ids:
+                    profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids)).all()
+                    prof_cache = {int(p.professor_id): p for p in profs if p is not None and getattr(p, "professor_id", None) is not None}
+            except Exception:
+                prof_cache = {}
+
+            def _fmt(t: time | None) -> str:
+                if t is None:
+                    return "?"
+                try:
+                    return t.strftime("%H:%M")
+                except Exception:
+                    return str(t)
+
+            # Load available (non-blocked) timeslots to detect consecutive triplets.
+            timeslots = self.db.query(Timeslot).filter(Timeslot.is_blocked == False).all()  # noqa: E712
+            ts_by_id: Dict[int, Timeslot] = {int(t.timeslot_id): t for t in timeslots if t is not None and getattr(t, "timeslot_id", None) is not None}
+
+            triplets_by_day: Dict[str, List[Tuple[int, int, int]]] = {}
+            if _build_consecutive_triplets is not None and timeslots:
+                for t1, t2, t3 in _build_consecutive_triplets(timeslots):
+                    ts1 = ts_by_id.get(int(t1))
+                    if not ts1:
+                        continue
+                    triplets_by_day.setdefault(str(ts1.day_of_week), []).append((int(t1), int(t2), int(t3)))
+
+            # Build occupancy by (prof, day, timeslot_id). For schedules spanning multiple
+            # consecutive timeslots (e.g., 2-slot labs/lectures persisted as one row), we
+            # mark occupancy on each covered timeslot id.
+            start_map: Dict[Tuple[str, time], List[Timeslot]] = {}
+            for t in timeslots:
+                start_map.setdefault((str(t.day_of_week), t.start_time), []).append(t)
+            for k in list(start_map.keys()):
+                start_map[k] = sorted(start_map[k], key=lambda x: (x.end_time, x.timeslot_id))
+
+            occ: set[Tuple[int, str, int]] = set()
+            occ_to_sched: Dict[Tuple[int, str, int], int] = {}
+
+            for (prof_id, day), items in by_prof_day.items():
+                for s in items:
+                    ts1_id = getattr(s, "timeslot_id", None)
+                    if ts1_id is None:
+                        continue
+                    try:
+                        ts1_id_i = int(ts1_id)
+                    except Exception:
+                        continue
+
+                    occ.add((int(prof_id), str(day), ts1_id_i))
+                    occ_to_sched.setdefault((int(prof_id), str(day), ts1_id_i), int(s.schedule_id))
+
+                    ts1 = ts_by_id.get(ts1_id_i)
+                    if not ts1:
+                        continue
+
+                    # If the persisted schedule spans beyond the base timeslot, try to
+                    # walk forward across consecutive timeslots until reaching end_time.
+                    if ts1.start_time == s.start_time and ts1.end_time == s.end_time:
+                        continue
+
+                    cur_end = ts1.end_time
+                    steps = 0
+                    while cur_end < s.end_time and steps < 10:
+                        steps += 1
+                        cands = start_map.get((str(day), cur_end)) or []
+                        if not cands:
+                            break
+
+                        next_ts = next((c for c in cands if c.end_time == s.end_time), None)
+                        if next_ts is None:
+                            # Prefer a candidate that stays within the schedule window.
+                            within = [c for c in cands if c.end_time <= s.end_time and c.end_time > cur_end]
+                            if within:
+                                next_ts = sorted(within, key=lambda x: (x.end_time, x.timeslot_id))[0]
+                            else:
+                                after = [c for c in cands if c.end_time > cur_end]
+                                if after:
+                                    next_ts = sorted(after, key=lambda x: (x.end_time, x.timeslot_id))[0]
+
+                        if next_ts is None:
+                            break
+
+                        next_id = int(next_ts.timeslot_id)
+                        occ.add((int(prof_id), str(day), next_id))
+                        occ_to_sched.setdefault((int(prof_id), str(day), next_id), int(s.schedule_id))
+                        cur_end = next_ts.end_time
+
+            def _ts_minutes(ts: Timeslot) -> int:
+                try:
+                    return int(ts.start_time.hour) * 60 + int(ts.start_time.minute), int(ts.end_time.hour) * 60 + int(ts.end_time.minute)
+                except Exception:
+                    return (0, 0)
+
+            # Emit SC5 violations (class–free–class with an overly long middle slot).
+            for (prof_id, day) in by_prof_day.keys():
+                for t1, t2, t3 in triplets_by_day.get(str(day), []):
+                    if (int(prof_id), str(day), int(t1)) not in occ:
+                        continue
+                    if (int(prof_id), str(day), int(t3)) not in occ:
+                        continue
+
+                    # Middle slot must be FREE.
+                    if (int(prof_id), str(day), int(t2)) in occ:
+                        continue
+
+                    sched_id = occ_to_sched.get((int(prof_id), str(day), int(t1))) or occ_to_sched.get((int(prof_id), str(day), int(t3)))
+                    if sched_id is None:
+                        continue
+
+                    prof = prof_cache.get(int(prof_id))
+                    p_name = f"{prof.first_name} {prof.last_name}" if prof else str(prof_id)
+                    ts1 = ts_by_id.get(int(t1))
+                    ts2 = ts_by_id.get(int(t2))
+                    ts3 = ts_by_id.get(int(t3))
+                    if not ts1 or not ts2 or not ts3:
+                        continue
+
+                    st2, et2 = _ts_minutes(ts2)
+                    gap2 = int(max(0, et2 - st2))
+                    if gap2 <= int(sc5_max_gap_min):
+                        continue
+                    excess = int(gap2) - int(sc5_max_gap_min)
+
+                    results.append(
+                        {
+                            "schedule_id": int(sched_id),
+                            "rule_code": "SC5",
+                            "message": (
+                                f"Professor {p_name} has a long gap on {day} between consecutive classes: "
+                                f"occupied {_fmt(ts1.start_time)}-{_fmt(ts1.end_time)}, "
+                                f"idle {_fmt(ts2.start_time)}-{_fmt(ts2.end_time)} ({int(gap2)} min; max {int(sc5_max_gap_min)} min, excess {int(excess)} min), "
+                                f"occupied {_fmt(ts3.start_time)}-{_fmt(ts3.end_time)}"
+                            ),
+                        }
+                    )
+
         # Professor consecutive patterns (HC7)
         for (prof_id, day), items in by_prof_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))

@@ -42,9 +42,9 @@ def run_asp_solver_from_db(
     import shutil as _shutil
     import os
 
-    # Optimization priority for SC1–SC4.
+    # Optimization priority for SC1–SC5.
     # Higher priority values are minimized first (lexicographic optimization).
-    # This makes SC1–SC4 "nearly hard": clingo will avoid violating them unless
+    # This makes SC1–SC5 "nearly hard": clingo will avoid violating them unless
     # required to keep the instance feasible.
     try:
         sc_primary_priority = int(os.getenv("ASP_SC_PRIMARY_PRIORITY", "50") or 50)
@@ -196,13 +196,22 @@ def run_asp_solver_from_db(
     apply_sc4 = bool(sc4_enabled and (sc4_is_hard or sc4_penalty > 0))
 
     # ------------------------------------------------------------------
-    # SC1/SC2/SC3: Prefer to avoid these violations as much as possible.
+    # SC1/SC2/SC3/SC5: Prefer to avoid these violations as much as possible.
     # We treat them as the solver's primary soft constraints by assigning them
     # a much higher optimization priority than other soft preferences.
     # ------------------------------------------------------------------
     sc1_enabled, sc1_is_hard, sc1_penalty = _rule_cfg("SC1", default_enabled=True, default_penalty=10)
     sc2_enabled, sc2_is_hard, sc2_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
     sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+    sc5_enabled, sc5_is_hard, sc5_penalty = _rule_cfg("SC5", default_enabled=True, default_penalty=10)
+
+    # SC5 threshold for the middle (idle) slot in a class–free–class triplet.
+    # Policy: allow 0–90 minute breaks; penalize only when the gap-slot duration exceeds this.
+    try:
+        sc5_max_gap_minutes = int((os.getenv("SC5_MAX_GAP_MINUTES", "90") or "90").strip())
+        sc5_max_gap_minutes = max(0, sc5_max_gap_minutes)
+    except Exception:
+        sc5_max_gap_minutes = 90
 
     # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
     # cannot be "optimized away" by changing times/rooms.
@@ -219,6 +228,7 @@ def run_asp_solver_from_db(
     apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
     apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
+    apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
 
     # ------------------------------------------------------------------
     # HC7/HC8: No three consecutive classes for professors/sections.
@@ -1719,6 +1729,26 @@ def run_asp_solver_from_db(
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
 
+            # ------------------------------------------------------------
+            # SC5: Professor Gap Preference (triple-based, duration-aware)
+            #
+            # Desired behavior: allow a break slot (class–free–class), but avoid long idle gaps.
+            # We detect the pattern:
+            #   occupied at t1
+            #   NOT occupied at t2
+            #   occupied at t3
+            # across consecutive timeslots on the same day.
+            #
+            # No penalty if duration(t2) <= SC5_MAX_GAP_MINUTES (default 90).
+            # Otherwise penalize the *excess* minutes.
+            # ------------------------------------------------------------
+            # Professor occupancy is defined on timeslot IDs. For multi-slot sessions,
+            # we mark occupancy on both endpoints (start + end timeslot IDs).
+            "prof_occ(P,D,T) :- meeting(O,M,P,_,_,_), sess(O,M,T,T,_), ts(T,D,_,_,_).",
+            "prof_occ(P,D,TS) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,_), TS != TE, ts(TS,D,_,_,_).",
+            "prof_occ(P,D,TE) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,_), TS != TE, ts(TE,D,_,_,_).",
+            f"sc5_violation(P,D,T1,T2,T3,EX) :- triple(T1,T2,T3), ts(T1,D,_,_,_), ts(T2,D,_,_,DUR2), ts(T3,D,_,_,_), prof_occ(P,D,T1), not prof_occ(P,D,T2), prof_occ(P,D,T3), DUR2 > {int(sc5_max_gap_minutes)}, EX = DUR2 - {int(sc5_max_gap_minutes)}.",
+
             # Session duration in minutes (single-slot or 2-slot consecutive block).
             "sess_dur(O,M,D) :- sess(O,M,T,T,_), ts(T,_,_,_,D).",
             "sess_dur(O,M,D1+D2) :- sess(O,M,T1,T2,_), T1 != T2, ts(T1,_,_,_,D1), ts(T2,_,_,_,D2).",
@@ -1867,6 +1897,17 @@ def run_asp_solver_from_db(
                 else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
                       if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
                       else [])
+            ),
+
+            # SC5: professor gap (penalize long break slots in class–free–class triplets)
+            *(
+                [":- sc5_violation(P,D,_,_,_,_)."]
+                if apply_sc5 and sc5_is_hard
+                else (
+                    [f":~ sc5_violation(P,D,T1,T2,T3,EX), W = EX * {int(sc5_penalty)}. [W@{int(sc_primary_priority)},P,D,T1,T2,T3]"]
+                    if apply_sc5 and (not sc5_is_hard) and int(sc5_penalty) > 0
+                    else []
+                )
             ),
             "#show assign/4.",
         ]
