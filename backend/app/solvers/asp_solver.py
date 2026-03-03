@@ -205,6 +205,14 @@ def run_asp_solver_from_db(
     sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
     sc5_enabled, sc5_is_hard, sc5_penalty = _rule_cfg("SC5", default_enabled=True, default_penalty=10)
 
+    # SC5 threshold for the middle (idle) slot in a class–free–class triplet.
+    # Policy: allow 0–90 minute breaks; penalize only when the gap-slot duration exceeds this.
+    try:
+        sc5_max_gap_minutes = int((os.getenv("SC5_MAX_GAP_MINUTES", "90") or "90").strip())
+        sc5_max_gap_minutes = max(0, sc5_max_gap_minutes)
+    except Exception:
+        sc5_max_gap_minutes = 90
+
     # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
     # cannot be "optimized away" by changing times/rooms.
     #
@@ -1722,27 +1730,24 @@ def run_asp_solver_from_db(
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
 
             # ------------------------------------------------------------
-            # SC5: Professor Gap Preference (30–90 minutes between consecutive classes)
+            # SC5: Professor Gap Preference (triple-based, duration-aware)
             #
-            # Gap definition: time between the end of one class and the start of the next
-            # class for the same professor on the same day.
+            # Desired behavior: allow a break slot (class–free–class), but avoid long idle gaps.
+            # We detect the pattern:
+            #   occupied at t1
+            #   NOT occupied at t2
+            #   occupied at t3
+            # across consecutive timeslots on the same day.
             #
-            # Measurement: 30-minute blocks.
-            # - 1 block = 30 minutes
-            # - 3 blocks = 90 minutes
-            #
-            # Policy:
-            # - "Too short" gaps are discouraged: gap < 30 minutes (absolute minimum).
-            # - "Too long" gaps are discouraged: gap > 90 minutes.
-            # - Gaps in [30, 90] minutes inclusive are considered good (no penalty).
+            # No penalty if duration(t2) <= SC5_MAX_GAP_MINUTES (default 90).
+            # Otherwise penalize the *excess* minutes.
             # ------------------------------------------------------------
-            "sc5_event(P,D,O,M,ST,ET) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,_), ts(TS,D,ST,_,_), ts(TE,D,_,ET,_).",
-            "sc5_between(P,D,O1,M1,O2,M2) :- sc5_event(P,D,O1,M1,_,ET1), sc5_event(P,D,O2,M2,ST2,_), sc5_event(P,D,_,_,ST3,_), ET1 <= ST3, ST3 < ST2.",
-            "sc5_next(P,D,O1,M1,O2,M2) :- sc5_event(P,D,O1,M1,_,ET1), sc5_event(P,D,O2,M2,ST2,_), ET1 <= ST2, not sc5_between(P,D,O1,M1,O2,M2).",
-            "sc5_gap_min(P,D,O1,M1,O2,M2,G) :- sc5_next(P,D,O1,M1,O2,M2), sc5_event(P,D,O1,M1,_,ET1), sc5_event(P,D,O2,M2,ST2,_), G = ST2 - ET1.",
-            "sc5_gap_blocks(P,D,O1,M1,O2,M2,B) :- sc5_gap_min(P,D,O1,M1,O2,M2,G), B = G / 30.",
-            "sc5_violation(P,D,O1,M1,O2,M2,B) :- sc5_gap_min(P,D,O1,M1,O2,M2,G), sc5_gap_blocks(P,D,O1,M1,O2,M2,B), G < 30.",
-            "sc5_violation(P,D,O1,M1,O2,M2,B) :- sc5_gap_min(P,D,O1,M1,O2,M2,G), sc5_gap_blocks(P,D,O1,M1,O2,M2,B), G > 90.",
+            # Professor occupancy is defined on timeslot IDs. For multi-slot sessions,
+            # we mark occupancy on both endpoints (start + end timeslot IDs).
+            "prof_occ(P,D,T) :- meeting(O,M,P,_,_,_), sess(O,M,T,T,_), ts(T,D,_,_,_).",
+            "prof_occ(P,D,TS) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,_), TS != TE, ts(TS,D,_,_,_).",
+            "prof_occ(P,D,TE) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,_), TS != TE, ts(TE,D,_,_,_).",
+            f"sc5_violation(P,D,T1,T2,T3,EX) :- triple(T1,T2,T3), ts(T1,D,_,_,_), ts(T2,D,_,_,DUR2), ts(T3,D,_,_,_), prof_occ(P,D,T1), not prof_occ(P,D,T2), prof_occ(P,D,T3), DUR2 > {int(sc5_max_gap_minutes)}, EX = DUR2 - {int(sc5_max_gap_minutes)}.",
 
             # Session duration in minutes (single-slot or 2-slot consecutive block).
             "sess_dur(O,M,D) :- sess(O,M,T,T,_), ts(T,_,_,_,D).",
@@ -1894,12 +1899,12 @@ def run_asp_solver_from_db(
                       else [])
             ),
 
-            # SC5: professor minimum gap between consecutive classes (>= 3 blocks / 90 minutes)
+            # SC5: professor gap (penalize long break slots in class–free–class triplets)
             *(
-                [":- sc5_violation(P,D,O1,M1,O2,M2,_)."]
+                [":- sc5_violation(P,D,_,_,_,_)."]
                 if apply_sc5 and sc5_is_hard
                 else (
-                    [f":~ sc5_violation(P,D,O1,M1,O2,M2,_). [{int(sc5_penalty)}@{int(sc_primary_priority)},P,D,O1,M1,O2,M2]"]
+                    [f":~ sc5_violation(P,D,T1,T2,T3,EX), W = EX * {int(sc5_penalty)}. [W@{int(sc_primary_priority)},P,D,T1,T2,T3]"]
                     if apply_sc5 and (not sc5_is_hard) and int(sc5_penalty) > 0
                     else []
                 )

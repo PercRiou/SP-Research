@@ -110,7 +110,7 @@ def _ensure_rule(rules: list[dict[str, object]], rule: dict[str, object]) -> Non
     rules.append(rule)
 
 
-# SC5: Minimize Professor Gaps (30-minute block based)
+# SC5: Professor gap (triple-based, duration-aware)
 _ensure_rule(
     _base_rules,
     {
@@ -119,7 +119,7 @@ _ensure_rule(
         "constraint_type": "soft",
         "enabled": True,
         "penalty_points": 10,
-        "description": "30–90 minute gap between consecutive classes for the same professor on the same day.",
+        "description": "Prefer breaks (class–free–class) for the same professor on the same day, but penalize only when the middle (idle) slot duration exceeds 90 minutes (configurable via SC5_MAX_GAP_MINUTES).",
     },
 )
 
