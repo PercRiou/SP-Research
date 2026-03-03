@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 1,
+    "academic_year": 2025,
+    "semester": 1,
+    "solver_type": "asp",
+    "status": "completed",
+    "total_violations": 0,
+    "total_penalty_points": 0,
+    "error_message": null,
+    "run_timestamp": "2026-03-02 15:38:29",
+    "solver_time_seconds": "25.93"
+  },
+  "counts": {
+    "timeslots_blocked": 0,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 55,
+    "has_professor": 55,
+    "professor_locked": 55,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 0,
+    "locked_lab_room": 0,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

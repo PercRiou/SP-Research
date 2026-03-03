@@ -42,9 +42,9 @@ def run_asp_solver_from_db(
     import shutil as _shutil
     import os
 
-    # Optimization priority for SC1–SC4.
+    # Optimization priority for SC1–SC5.
     # Higher priority values are minimized first (lexicographic optimization).
-    # This makes SC1–SC4 "nearly hard": clingo will avoid violating them unless
+    # This makes SC1–SC5 "nearly hard": clingo will avoid violating them unless
     # required to keep the instance feasible.
     try:
         sc_primary_priority = int(os.getenv("ASP_SC_PRIMARY_PRIORITY", "50") or 50)
@@ -196,13 +196,14 @@ def run_asp_solver_from_db(
     apply_sc4 = bool(sc4_enabled and (sc4_is_hard or sc4_penalty > 0))
 
     # ------------------------------------------------------------------
-    # SC1/SC2/SC3: Prefer to avoid these violations as much as possible.
+    # SC1/SC2/SC3/SC5: Prefer to avoid these violations as much as possible.
     # We treat them as the solver's primary soft constraints by assigning them
     # a much higher optimization priority than other soft preferences.
     # ------------------------------------------------------------------
     sc1_enabled, sc1_is_hard, sc1_penalty = _rule_cfg("SC1", default_enabled=True, default_penalty=10)
     sc2_enabled, sc2_is_hard, sc2_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
     sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+    sc5_enabled, sc5_is_hard, sc5_penalty = _rule_cfg("SC5", default_enabled=True, default_penalty=10)
 
     # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
     # cannot be "optimized away" by changing times/rooms.
@@ -219,6 +220,7 @@ def run_asp_solver_from_db(
     apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
     apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
+    apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
 
     # ------------------------------------------------------------------
     # HC7/HC8: No three consecutive classes for professors/sections.
@@ -1719,6 +1721,29 @@ def run_asp_solver_from_db(
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
 
+            # ------------------------------------------------------------
+            # SC5: Professor Gap Preference (30–90 minutes between consecutive classes)
+            #
+            # Gap definition: time between the end of one class and the start of the next
+            # class for the same professor on the same day.
+            #
+            # Measurement: 30-minute blocks.
+            # - 1 block = 30 minutes
+            # - 3 blocks = 90 minutes
+            #
+            # Policy:
+            # - "Too short" gaps are discouraged: gap < 30 minutes (absolute minimum).
+            # - "Too long" gaps are discouraged: gap > 90 minutes.
+            # - Gaps in [30, 90] minutes inclusive are considered good (no penalty).
+            # ------------------------------------------------------------
+            "sc5_event(P,D,O,M,ST,ET) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,_), ts(TS,D,ST,_,_), ts(TE,D,_,ET,_).",
+            "sc5_between(P,D,O1,M1,O2,M2) :- sc5_event(P,D,O1,M1,_,ET1), sc5_event(P,D,O2,M2,ST2,_), sc5_event(P,D,_,_,ST3,_), ET1 <= ST3, ST3 < ST2.",
+            "sc5_next(P,D,O1,M1,O2,M2) :- sc5_event(P,D,O1,M1,_,ET1), sc5_event(P,D,O2,M2,ST2,_), ET1 <= ST2, not sc5_between(P,D,O1,M1,O2,M2).",
+            "sc5_gap_min(P,D,O1,M1,O2,M2,G) :- sc5_next(P,D,O1,M1,O2,M2), sc5_event(P,D,O1,M1,_,ET1), sc5_event(P,D,O2,M2,ST2,_), G = ST2 - ET1.",
+            "sc5_gap_blocks(P,D,O1,M1,O2,M2,B) :- sc5_gap_min(P,D,O1,M1,O2,M2,G), B = G / 30.",
+            "sc5_violation(P,D,O1,M1,O2,M2,B) :- sc5_gap_min(P,D,O1,M1,O2,M2,G), sc5_gap_blocks(P,D,O1,M1,O2,M2,B), G < 30.",
+            "sc5_violation(P,D,O1,M1,O2,M2,B) :- sc5_gap_min(P,D,O1,M1,O2,M2,G), sc5_gap_blocks(P,D,O1,M1,O2,M2,B), G > 90.",
+
             # Session duration in minutes (single-slot or 2-slot consecutive block).
             "sess_dur(O,M,D) :- sess(O,M,T,T,_), ts(T,_,_,_,D).",
             "sess_dur(O,M,D1+D2) :- sess(O,M,T1,T2,_), T1 != T2, ts(T1,_,_,_,D1), ts(T2,_,_,_,D2).",
@@ -1867,6 +1892,17 @@ def run_asp_solver_from_db(
                 else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
                       if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
                       else [])
+            ),
+
+            # SC5: professor minimum gap between consecutive classes (>= 3 blocks / 90 minutes)
+            *(
+                [":- sc5_violation(P,D,O1,M1,O2,M2,_)."]
+                if apply_sc5 and sc5_is_hard
+                else (
+                    [f":~ sc5_violation(P,D,O1,M1,O2,M2,_). [{int(sc5_penalty)}@{int(sc_primary_priority)},P,D,O1,M1,O2,M2]"]
+                    if apply_sc5 and (not sc5_is_hard) and int(sc5_penalty) > 0
+                    else []
+                )
             ),
             "#show assign/4.",
         ]

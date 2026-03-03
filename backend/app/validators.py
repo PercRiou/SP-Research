@@ -1230,6 +1230,70 @@ class ScheduleValidator:
                 by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
             by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
 
+        # SC5: Professor gap preference (30-minute block based)
+        # Policy: gaps between consecutive classes for the same professor/day should be in
+        # [30, 90] minutes inclusive.
+        # - Too short: gap < 30 minutes (absolute minimum)
+        # - Too long: gap > 90 minutes
+        # We attach one SC5 record to the *later* class of each violating gap.
+        sc5_rule = self._get_rule("SC5")
+        sc5_enabled = True
+        try:
+            if sc5_rule is not None and hasattr(sc5_rule, "enabled") and bool(getattr(sc5_rule, "enabled")) is False:
+                sc5_enabled = False
+        except Exception:
+            sc5_enabled = True
+
+        if sc5_enabled:
+            prof_cache: Dict[int, Professor] = {}
+            try:
+                prof_ids = {int(pid) for (pid, _day) in by_prof_day.keys()}
+                if prof_ids:
+                    profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids)).all()
+                    prof_cache = {int(p.professor_id): p for p in profs if p is not None and getattr(p, "professor_id", None) is not None}
+            except Exception:
+                prof_cache = {}
+
+            MIN_GAP_MINUTES = 30
+            MAX_GAP_MINUTES = 90
+            BLOCK_MINUTES = 30
+
+            for (prof_id, day), items in by_prof_day.items():
+                items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
+                for i in range(len(items_sorted) - 1):
+                    a = items_sorted[i]
+                    b = items_sorted[i + 1]
+
+                    try:
+                        a_end = int(a.end_time.hour) * 60 + int(a.end_time.minute)
+                        b_start = int(b.start_time.hour) * 60 + int(b.start_time.minute)
+                    except Exception:
+                        continue
+
+                    gap_min = b_start - a_end
+                    if gap_min < 0:
+                        # Overlap/invalid ordering is covered by other constraints.
+                        continue
+
+                    if int(MIN_GAP_MINUTES) <= int(gap_min) <= int(MAX_GAP_MINUTES):
+                        continue
+
+                    gap_blocks = int(gap_min) // int(BLOCK_MINUTES)
+
+                    prof = prof_cache.get(int(prof_id))
+                    p_name = f"{prof.first_name} {prof.last_name}" if prof else str(prof_id)
+                    kind = "short" if int(gap_min) < int(MIN_GAP_MINUTES) else "long"
+                    results.append(
+                        {
+                            "schedule_id": int(b.schedule_id),
+                            "rule_code": "SC5",
+                            "message": (
+                                f"Professor {p_name} has {kind} gap on {day}: "
+                                f"{gap_min} minute(s) ({gap_blocks} block(s)) between {a.end_time} and {b.start_time}"
+                            ),
+                        }
+                    )
+
         # Professor consecutive patterns (HC7)
         for (prof_id, day), items in by_prof_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
