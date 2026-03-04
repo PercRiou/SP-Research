@@ -138,14 +138,28 @@ export default function ManualUpload() {
 	const computeMetrics = (u: any) => {
 		const scheduleCount = Number(u?.total_entries ?? 0)
 		const totalPenalty = Number(u?.total_penalty_points ?? 0)
+		const hardCount = Number(u?.hard_violation_count ?? 0)
+		const softCount = Number(u?.soft_violation_count ?? Math.max(0, Number(u?.total_violations ?? 0) - hardCount))
+
 		const sumPen = Number(sumRulePenalties ?? 0)
 		const maxPenalty = Math.max(0, scheduleCount * sumPen)
 		const points = Math.max(0, maxPenalty - totalPenalty)
-		let csr = 0
-		if (scheduleCount === 0) csr = 0
-		else if (maxPenalty <= 0) csr = 100
-		else csr = Math.max(0, Math.min(100, ((maxPenalty - totalPenalty) / maxPenalty) * 100))
-		return { scheduleCount, totalPenalty, maxPenalty, points, csr }
+
+		if (scheduleCount <= 0) {
+			return { scheduleCount, totalPenalty, maxPenalty, points, csr: 0, hardCount, softCount }
+		}
+
+		const hardRate = hardCount / scheduleCount
+		const softRate = softCount / scheduleCount
+		const penaltyRate = totalPenalty / Math.max(1, scheduleCount * 10)
+
+		let csr = 100
+		csr -= hardRate * 100
+		csr -= softRate * 25
+		csr -= penaltyRate * 25
+		csr = Math.max(0, Math.min(100, csr))
+
+		return { scheduleCount, totalPenalty, maxPenalty, points, csr, hardCount, softCount }
 	}
 
 	return (
@@ -217,7 +231,7 @@ export default function ManualUpload() {
 									<th className="px-3 py-2">SUBJ_CODE</th>
 									<th className="px-3 py-2">SECTION</th>
 									<th className="px-3 py-2">SUBJECT_TITLE</th>
-									<th className="px-3 py-2">UNITS</th>
+									<th className="px-3 py-2">PAY_UNITS</th>
 									<th className="px-3 py-2">LEC</th>
 									<th className="px-3 py-2">LAB</th>
 									<th className="px-3 py-2">DAY</th>
@@ -248,7 +262,7 @@ export default function ManualUpload() {
 							</tbody>
 						</table>
 					</div>
-					<p className="text-sm text-gray-500 mt-2">Notes: headers are required and should match exactly as shown. DAY supports values like MON, TUE, THU, MW, TTH, FSA. Times should follow your registrar format (e.g., 09:00AM, 12:00NN, 04:30PM).</p>
+					<p className="text-sm text-gray-500 mt-2">Notes: headers are required and should match exactly as shown. Use <strong>PAY_UNITS</strong> for units (legacy <strong>UNITS</strong> is still accepted). DAY supports values like MON, TUE, THU, MW, TTH, FSA. Times should follow your registrar format (e.g., 09:00AM, 12:00NN, 04:30PM).</p>
 				</div>
 
 				<div>

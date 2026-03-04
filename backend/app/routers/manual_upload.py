@@ -1,8 +1,9 @@
 """
 Manual Schedule Upload and Validation API endpoints
 """
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Form
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import List, Optional
 try:
     import pandas as pd
@@ -27,11 +28,47 @@ LEGACY_REQUIRED_COLUMNS = [
     'start_time', 'end_time', 'meeting_type'
 ]
 
-MANUAL_CHECKER_HEADERS = [
+MANUAL_CHECKER_REQUIRED_HEADERS = [
     'Program', 'Year Level', 'SUBJ_CODE', 'SECTION', 'SUBJECT_TITLE',
-    'UNITS', 'LEC', 'LAB', 'DAY', 'TIMEFROM', 'TIMETO',
+    'PAY_UNITS', 'LEC', 'LAB', 'DAY', 'TIMEFROM', 'TIMETO',
     'ROOM', 'TEACHER', 'NO_OF_ENLISTED'
 ]
+
+MANUAL_CHECKER_HEADER_ALIASES = {
+    'PROGRAM': 'Program',
+    'YEARLEVEL': 'Year Level',
+    'SUBJCODE': 'SUBJ_CODE',
+    'SECTION': 'SECTION',
+    'SUBJECTTITLE': 'SUBJECT_TITLE',
+    'PAYUNITS': 'PAY_UNITS',
+    'LEC': 'LEC',
+    'LAB': 'LAB',
+    'DAY': 'DAY',
+    'TIMEFROM': 'TIMEFROM',
+    'TIMETO': 'TIMETO',
+    'ROOM': 'ROOM',
+    'TEACHER': 'TEACHER',
+    'NOOFENLISTED': 'NO_OF_ENLISTED',
+}
+
+
+def _normalize_header_name(value: object) -> str:
+    return ''.join(ch for ch in str(value or '').upper() if ch.isalnum())
+
+
+def _canonicalize_manual_checker_headers(df):
+    rename_map = {}
+    existing = set(df.columns)
+    for col in df.columns:
+        normalized = _normalize_header_name(col)
+        canonical = MANUAL_CHECKER_HEADER_ALIASES.get(normalized)
+        if canonical and canonical not in existing:
+            rename_map[col] = canonical
+            existing.add(canonical)
+
+    if rename_map:
+        df = df.rename(columns=rename_map)
+    return df
 
 
 def _normalize_text(value: object) -> str:
@@ -147,10 +184,58 @@ def _infer_meeting_type(lec_value: object, lab_value: object, start_time, end_ti
     return 'lab' if duration >= 150 else 'lecture'
 
 
+def _parse_pay_units_value(raw: object) -> Optional[int]:
+    text = str(raw or '').strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except Exception:
+        return None
+    if value <= 0:
+        return None
+    return int(round(value))
+
+
+def _derive_pay_units_from_lec_lab(lec_value: object, lab_value: object) -> Optional[int]:
+    def _to_num(v: object) -> float:
+        text = str(v or '').strip()
+        if not text:
+            return 0.0
+        try:
+            return float(text)
+        except Exception:
+            return 0.0
+
+    lec = _to_num(lec_value)
+    lab = _to_num(lab_value)
+    total = lec + lab
+    if total <= 0:
+        return None
+    return int(round(total))
+
+
 def _resolve_professor_by_teacher_name(db: Session, teacher_name: str) -> Optional[models.Professor]:
     normalized = _normalize_text(teacher_name)
     if not normalized:
         return None
+
+    raw = str(teacher_name or '').strip()
+    last_token = ''
+    first_token = ''
+    try:
+        if ',' in raw:
+            last_part, first_part = raw.split(',', 1)
+            last_token = _normalize_text(last_part)
+            first_token = _normalize_text((first_part or '').strip().split(' ')[0])
+        else:
+            parts = [p for p in raw.split(' ') if p]
+            if parts:
+                first_token = _normalize_text(parts[0])
+                last_token = _normalize_text(parts[-1])
+    except Exception:
+        last_token = ''
+        first_token = ''
 
     candidates = db.query(models.Professor).all()
     for prof in candidates:
@@ -159,11 +244,31 @@ def _resolve_professor_by_teacher_name(db: Session, teacher_name: str) -> Option
         full1 = _normalize_text(f"{lname},{fname}")
         full2 = _normalize_text(f"{lname} {fname}")
         full3 = _normalize_text(f"{fname} {lname}")
+        lname_norm = _normalize_text(lname)
+        fname_norm = _normalize_text(fname)
+
+        if last_token and first_token:
+            if lname_norm == last_token and fname_norm.startswith(first_token):
+                return prof
+
         if normalized in {full1, full2, full3}:
             return prof
         if normalized.startswith(full1) or normalized.startswith(full2):
             return prof
     return None
+
+
+def _teacher_last_name_key(teacher_name: str) -> str:
+    raw = str(teacher_name or '').strip()
+    if not raw:
+        return ''
+    if ',' in raw:
+        last_part, _first_part = raw.split(',', 1)
+        return _normalize_text(last_part)
+    parts = [p for p in raw.split(' ') if p]
+    if not parts:
+        return ''
+    return _normalize_text(parts[-1])
 
 
 def _resolve_room(db: Session, room_value: object) -> Optional[models.Room]:
@@ -206,17 +311,17 @@ def _normalize_section_value(section_value: object) -> str:
 @router.post("/upload", response_model=schemas.ManualUploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_manual_schedule(
     file: UploadFile = File(...),
-    academic_year: int = Query(...),
-    semester: int = Query(...),
+    academic_year: int = Form(...),
+    semester: int = Form(...),
     acceptable_data_diff_percent: float = Query(20.0, ge=0.0, le=100.0),
-    uploaded_by: Optional[str] = None,
+    uploaded_by: Optional[str] = Form(None),
     db: Session = Depends(get_db)
 ):
     """Upload and validate a manual schedule from CSV/Excel.
 
     Supported formats:
     1) Manual-checker CSV (preferred):
-        Program, Year Level, SUBJ_CODE, SECTION, SUBJECT_TITLE, UNITS, LEC, LAB,
+        Program, Year Level, SUBJ_CODE, SECTION, SUBJECT_TITLE, PAY_UNITS, LEC, LAB,
         DAY, TIMEFROM, TIMETO, ROOM, TEACHER, NO_OF_ENLISTED
     2) Legacy normalized format:
         course_code, professor_id, room_code, day_of_week, start_time, end_time, meeting_type
@@ -248,13 +353,15 @@ async def upload_manual_schedule(
         else:
             df = pd.read_excel(file.file)
         
-        has_manual_checker_headers = all(col in df.columns for col in MANUAL_CHECKER_HEADERS)
+        df = _canonicalize_manual_checker_headers(df)
+
+        has_manual_checker_headers = all(col in df.columns for col in MANUAL_CHECKER_REQUIRED_HEADERS)
         has_legacy_headers = all(col in df.columns for col in LEGACY_REQUIRED_COLUMNS)
 
         if not has_manual_checker_headers and not has_legacy_headers:
             raise ValueError(
                 "Invalid file headers. Expected either manual-checker headers "
-                f"({', '.join(MANUAL_CHECKER_HEADERS)}) or legacy headers "
+                f"({', '.join(MANUAL_CHECKER_REQUIRED_HEADERS)}) or legacy headers "
                 f"({', '.join(LEGACY_REQUIRED_COLUMNS)})."
             )
         
@@ -265,6 +372,8 @@ async def upload_manual_schedule(
         total_penalty = 0
         error_details = []
         rows_with_differences: set[int] = set()
+        pay_units_by_offering: dict[int, int] = {}
+        teacher_pay_unit_rows: list[tuple[str, str, int]] = []
 
         def record_difference(row_index: int, message: str) -> None:
             rows_with_differences.add(int(row_index))
@@ -277,15 +386,34 @@ async def upload_manual_schedule(
                     section_id = _normalize_section_value(row.get('SECTION')) or 'A'
                     room_code = str(row.get('ROOM', '')).strip()
                     teacher_name = str(row.get('TEACHER', '')).strip()
+                    row_pay_units = _parse_pay_units_value(row.get('PAY_UNITS'))
+                    if row_pay_units is None:
+                        row_pay_units = _derive_pay_units_from_lec_lab(row.get('LEC'), row.get('LAB'))
                     days = _expand_day_value(row.get('DAY'))
                     start_time = _parse_time_value(row.get('TIMEFROM'))
                     end_time = _parse_time_value(row.get('TIMETO'))
                     mtype = _infer_meeting_type(row.get('LEC'), row.get('LAB'), start_time, end_time)
+
+                    if row_pay_units is not None and teacher_name:
+                        prof_for_sc2 = _resolve_professor_by_teacher_name(db, teacher_name)
+                        if prof_for_sc2 is not None:
+                            pid = int(prof_for_sc2.professor_id)
+                            lname = str(getattr(prof_for_sc2, 'last_name', '') or '').strip()
+                            fname = str(getattr(prof_for_sc2, 'first_name', '') or '').strip()
+                            display_name = f"{lname}, {fname}".strip(', ').strip() or teacher_name
+                            teacher_pay_unit_rows.append((f"PROF:{pid}", display_name, int(row_pay_units)))
+                        else:
+                            lname_key = _teacher_last_name_key(teacher_name)
+                            if lname_key:
+                                teacher_pay_unit_rows.append((f"LNAME:{lname_key}", teacher_name, int(row_pay_units)))
+                            else:
+                                teacher_pay_unit_rows.append((_normalize_text(teacher_name), teacher_name, int(row_pay_units)))
                 else:
                     course_code = str(row.get('course_code', '')).strip()
                     section_id = _normalize_section_value(row.get('section_id', 'A')) or 'A'
                     room_code = str(row.get('room_code', '')).strip()
                     teacher_name = ''
+                    row_pay_units = None
                     days = _expand_day_value(row.get('day_of_week'))
                     start_time = _parse_time_value(row.get('start_time'))
                     end_time = _parse_time_value(row.get('end_time'))
@@ -342,6 +470,13 @@ async def upload_manual_schedule(
                             offerings = teacher_matches
 
                 offering = offerings[0]
+
+                if row_pay_units is not None:
+                    existing = pay_units_by_offering.get(int(offering.offering_id))
+                    if existing is None:
+                        pay_units_by_offering[int(offering.offering_id)] = int(row_pay_units)
+                    else:
+                        pay_units_by_offering[int(offering.offering_id)] = max(int(existing), int(row_pay_units))
 
                 for day_value in days:
                     timeslot = db.query(models.Timeslot).filter(
@@ -442,7 +577,71 @@ async def upload_manual_schedule(
                 continue
         
         # Run-level validations (whole uploaded schedule), comparable to solver run validation.
-        run_level = validator.validate_upload_constraints(upload.upload_id)
+        teacher_units_by_professor: dict[str, dict[str, object]] = {}
+        for normalized_name, display_name, pay_units in sorted(teacher_pay_unit_rows, key=lambda x: x[0]):
+            bucket = teacher_units_by_professor.get(normalized_name)
+            if bucket is None:
+                bucket = {
+                    'display_name': display_name,
+                    'total_units': 0,
+                }
+                teacher_units_by_professor[normalized_name] = bucket
+            bucket['total_units'] = int(bucket.get('total_units', 0) or 0) + int(pay_units)
+
+        run_level = validator.validate_upload_constraints(
+            upload.upload_id,
+            pay_units_by_offering=pay_units_by_offering,
+            include_sc2=False,
+        )
+
+        if teacher_units_by_professor:
+            sc2_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == 'SC2').first()
+            if sc2_rule is None:
+                sc2_rule = db.query(models.ViolationRule).filter(models.ViolationRule.constraint_type == 'soft').first()
+
+            if sc2_rule is not None:
+                for _normalized_name, payload in teacher_units_by_professor.items():
+                    display_name = str(payload.get('display_name') or '').strip()
+                    total_units = int(payload.get('total_units', 0) or 0)
+                    if int(total_units) <= 27:
+                        continue
+
+                    prof = _resolve_professor_by_teacher_name(db, display_name) if display_name else None
+                    professor_id = int(prof.professor_id) if prof is not None else None
+
+                    rep_schedule = None
+                    if professor_id is not None:
+                        rep_schedule = (
+                            db.query(models.GeneratedSchedule)
+                            .join(models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id)
+                            .filter(
+                                models.GeneratedSchedule.upload_id == upload.upload_id,
+                                models.CourseOffering.professor_id == int(professor_id),
+                            )
+                            .order_by(models.GeneratedSchedule.schedule_id.asc())
+                            .first()
+                        )
+                    if rep_schedule is None:
+                        rep_schedule = (
+                            db.query(models.GeneratedSchedule)
+                            .filter(models.GeneratedSchedule.upload_id == upload.upload_id)
+                            .order_by(models.GeneratedSchedule.schedule_id.asc())
+                            .first()
+                        )
+                    if rep_schedule is None:
+                        continue
+
+                    pname = display_name or 'Unknown'
+                    if prof is not None:
+                        lname = str(getattr(prof, 'last_name', '') or '').strip()
+                        fname = str(getattr(prof, 'first_name', '') or '').strip()
+                        pname = f"{lname}, {fname}".strip(', ').strip() or 'Unknown'
+
+                    run_level.append({
+                        'schedule_id': int(rep_schedule.schedule_id),
+                        'rule_code': 'SC2',
+                        'message': f"{pname} total teaching pay units {int(total_units)} exceeds 27 (from upload PAY_UNITS)",
+                    })
         if run_level:
             for rec in run_level:
                 try:
@@ -538,7 +737,55 @@ def list_uploads(
         query = query.filter(models.ManualScheduleUpload.validation_status == validation_status)
     
     uploads = query.order_by(models.ManualScheduleUpload.upload_timestamp.desc()).offset(skip).limit(limit).all()
-    return uploads
+
+    upload_ids = [int(u.upload_id) for u in uploads if getattr(u, 'upload_id', None) is not None]
+    hard_counts: dict[int, int] = {}
+    soft_counts: dict[int, int] = {}
+
+    if upload_ids:
+        count_rows = (
+            db.query(
+                models.GeneratedSchedule.upload_id,
+                models.ViolationRule.constraint_type,
+                func.count(models.ScheduleViolation.violation_id),
+            )
+            .join(models.ScheduleViolation, models.ScheduleViolation.schedule_id == models.GeneratedSchedule.schedule_id)
+            .join(models.ViolationRule, models.ViolationRule.rule_id == models.ScheduleViolation.rule_id)
+            .filter(models.GeneratedSchedule.upload_id.in_(upload_ids))
+            .group_by(models.GeneratedSchedule.upload_id, models.ViolationRule.constraint_type)
+            .all()
+        )
+
+        for upload_id_value, constraint_type, count_value in count_rows:
+            uid = int(upload_id_value)
+            ctype = str(constraint_type or '').strip().lower()
+            count_int = int(count_value or 0)
+            if ctype == 'hard':
+                hard_counts[uid] = hard_counts.get(uid, 0) + count_int
+            else:
+                soft_counts[uid] = soft_counts.get(uid, 0) + count_int
+
+    payload = []
+    for u in uploads:
+        uid = int(u.upload_id)
+        payload.append({
+            'upload_id': u.upload_id,
+            'filename': u.filename,
+            'uploaded_by': u.uploaded_by,
+            'upload_timestamp': u.upload_timestamp,
+            'academic_year': u.academic_year,
+            'semester': u.semester,
+            'total_entries': u.total_entries,
+            'total_violations': u.total_violations,
+            'total_penalty_points': u.total_penalty_points,
+            'hard_violation_count': int(hard_counts.get(uid, 0)),
+            'soft_violation_count': int(soft_counts.get(uid, 0)),
+            'validation_status': u.validation_status,
+            'error_summary': u.error_summary,
+            'created_at': u.created_at,
+        })
+
+    return payload
 
 @router.get("/uploads/{upload_id}", response_model=schemas.ManualUploadResponse)
 def get_upload(upload_id: int, db: Session = Depends(get_db)):
@@ -553,7 +800,43 @@ def get_upload(upload_id: int, db: Session = Depends(get_db)):
             detail=f"Upload with id {upload_id} not found"
         )
     
-    return upload
+    count_rows = (
+        db.query(
+            models.ViolationRule.constraint_type,
+            func.count(models.ScheduleViolation.violation_id),
+        )
+        .join(models.ScheduleViolation, models.ScheduleViolation.rule_id == models.ViolationRule.rule_id)
+        .join(models.GeneratedSchedule, models.GeneratedSchedule.schedule_id == models.ScheduleViolation.schedule_id)
+        .filter(models.GeneratedSchedule.upload_id == upload.upload_id)
+        .group_by(models.ViolationRule.constraint_type)
+        .all()
+    )
+
+    hard_count = 0
+    soft_count = 0
+    for constraint_type, count_value in count_rows:
+        ctype = str(constraint_type or '').strip().lower()
+        if ctype == 'hard':
+            hard_count += int(count_value or 0)
+        else:
+            soft_count += int(count_value or 0)
+
+    return {
+        'upload_id': upload.upload_id,
+        'filename': upload.filename,
+        'uploaded_by': upload.uploaded_by,
+        'upload_timestamp': upload.upload_timestamp,
+        'academic_year': upload.academic_year,
+        'semester': upload.semester,
+        'total_entries': upload.total_entries,
+        'total_violations': upload.total_violations,
+        'total_penalty_points': upload.total_penalty_points,
+        'hard_violation_count': int(hard_count),
+        'soft_violation_count': int(soft_count),
+        'validation_status': upload.validation_status,
+        'error_summary': upload.error_summary,
+        'created_at': upload.created_at,
+    }
 
 @router.get("/uploads/{upload_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
 def get_upload_schedules(upload_id: int, db: Session = Depends(get_db)):
