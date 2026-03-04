@@ -1083,8 +1083,8 @@ class ScheduleValidator:
                     _append_for_scheds("HC9", f"Two consecutive lab classes for Section {section} on {day}", [a, b])
 
         # SC2: professor should not exceed max teaching pay units (within this upload)
-        # Reuse the same logic as validate_run_constraints by aggregating by professor across offerings.
-        # Compute totals using Course.pay_units fallback to units.
+        # Count each offering once per professor (not per schedule row), otherwise
+        # split meetings (e.g., MW lecture) get double-counted.
         by_prof_off_ids: Dict[int, set[int]] = {}
         rep_schedule_by_prof: Dict[int, int] = {}
         for s in schedules:
