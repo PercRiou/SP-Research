@@ -88,6 +88,7 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
         "rooms",
         "room_department",
         "professors",
+        "professor_departments",
         "professor_timeslots",
         "courses",
         "course_departments",
@@ -107,6 +108,7 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
         rooms = _require_list(snapshot, "rooms")
         room_department = _require_list(snapshot, "room_department")
         professors = _require_list(snapshot, "professors")
+        professor_departments = _require_list(snapshot, "professor_departments")
         professor_timeslots = _require_list(snapshot, "professor_timeslots")
         courses = _require_list(snapshot, "courses")
         course_departments = _require_list(snapshot, "course_departments")
@@ -153,6 +155,12 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
 
     _, dup = _dedupe(professors, lambda p: str(p.get("employee_id")))
     dup_counts["professors"] = len(dup)
+
+    _, dup = _dedupe(
+        professor_departments,
+        lambda pd: (str(pd.get("professor_employee_id")), str(pd.get("department_id"))),
+    )
+    dup_counts["professor_departments"] = len(dup)
 
     _, dup = _dedupe(
         professor_timeslots,
@@ -220,6 +228,12 @@ def validate(snapshot: dict[str, Any]) -> tuple[list[str], dict[str, int], dict[
         _expect(pid in prof_emp_ids, f"professor_timeslots references missing professor_employee_id={pid}")
         tsk = _ts_key(pt.get("timeslot"))
         _expect(tsk in ts_keys, f"professor_timeslots references missing timeslot={pt.get('timeslot')}")
+
+    for pd in professor_departments:
+        pe = str(pd.get("professor_employee_id"))
+        dept = str(pd.get("department_id"))
+        _expect(pe in prof_emp_ids, f"professor_departments references missing professor_employee_id={pe}")
+        _expect(dept in dept_ids, f"professor_departments references missing department_id={dept}")
 
     for cd in course_departments:
         cc = str(cd.get("course_code"))
@@ -309,6 +323,7 @@ def dedupe_snapshot(snapshot: dict[str, Any]) -> tuple[dict[str, Any], dict[str,
     do_list("rooms", lambda r: str(r.get("room_code")))
     do_list("room_department", lambda rd: (str(rd.get("room_code")), str(rd.get("department_id"))))
     do_list("professors", lambda p: str(p.get("employee_id")))
+    do_list("professor_departments", lambda pd: (str(pd.get("professor_employee_id")), str(pd.get("department_id"))))
     do_list("professor_timeslots", lambda pt: (str(pt.get("professor_employee_id")), _ts_key(pt.get("timeslot")), str(pt.get("constraint_type"))))
     do_list("courses", lambda c: str(c.get("course_code")))
     do_list("course_departments", lambda cd: (str(cd.get("course_code")), str(cd.get("department_id"))))

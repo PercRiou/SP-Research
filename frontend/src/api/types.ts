@@ -16,6 +16,7 @@ export interface Professor {
   employee_id?: string
   professor_name: string
   department_id: string
+  department_ids?: string[]
   min_teaching_units: number
   max_teaching_units: number
   created_at: string

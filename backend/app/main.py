@@ -456,7 +456,8 @@ def _auto_seed_on_startup() -> None:
 
     Controlled via env vars:
     - AUTO_SEED_ON_STARTUP: default "0" (disabled)
-    - AUTO_SEED_SOURCE: default "csv" (supported: csv)
+    - AUTO_SEED_SOURCE: default "final" (supported: final, csv)
+    - AUTO_SEED_SNAPSHOT_PATH: default "<repo_root>/backend/seed_data/final_seed_snapshot.json"
     - AUTO_SEED_CSV_DIR: default "<repo_root>/cpe_ece_department"
     - AUTO_SEED_PURGE_ALL: default "0" (DANGEROUS: purges ALL tables before seeding)
     - AUTO_SEED_ACADEMIC_YEAR: default "2025"
@@ -467,16 +468,22 @@ def _auto_seed_on_startup() -> None:
     if not enabled:
         return
 
-    source = (os.getenv("AUTO_SEED_SOURCE", "csv") or "csv").strip().lower()
+    source = (os.getenv("AUTO_SEED_SOURCE", "final") or "final").strip().lower()
     repo_root = Path(__file__).resolve().parents[2]
+    default_snapshot_path = repo_root / "backend" / "seed_data" / "final_seed_snapshot.json"
+    snapshot_path = Path(os.getenv("AUTO_SEED_SNAPSHOT_PATH", str(default_snapshot_path))).resolve()
     default_csv_dir = repo_root / "cpe_ece_department"
     csv_dir = Path(os.getenv("AUTO_SEED_CSV_DIR", str(default_csv_dir))).resolve()
 
-    if source != "csv":
-        logger.warning("AUTO_SEED_ON_STARTUP: unsupported AUTO_SEED_SOURCE=%r (expected 'csv')", source)
+    if source not in {"final", "csv"}:
+        logger.warning("AUTO_SEED_ON_STARTUP: unsupported AUTO_SEED_SOURCE=%r (expected 'final' or 'csv')", source)
         return
 
-    if not csv_dir.exists():
+    if source == "final" and not snapshot_path.exists():
+        logger.warning("AUTO_SEED_ON_STARTUP is enabled but snapshot file not found: %s", snapshot_path)
+        return
+
+    if source == "csv" and not csv_dir.exists():
         logger.warning("AUTO_SEED_ON_STARTUP is enabled but CSV dir not found: %s", csv_dir)
         return
 
@@ -528,10 +535,16 @@ def _auto_seed_on_startup() -> None:
             db.execute(_text("SET FOREIGN_KEY_CHECKS=1"))
             db.commit()
 
-        logger.info("AUTO_SEED_ON_STARTUP: seeding DB from CSV dir %s", csv_dir)
-        from seed_from_csv import seed_from_csv
+        if source == "final":
+            logger.info("AUTO_SEED_ON_STARTUP: seeding DB from snapshot %s", snapshot_path)
+            from seed_snapshot import apply_seed_snapshot
 
-        seed_from_csv(db=db, csv_dir=csv_dir, academic_year=academic_year, section_id=section_id)
+            apply_seed_snapshot(in_path=snapshot_path, purge=purge_all_enabled)
+        else:
+            logger.info("AUTO_SEED_ON_STARTUP: seeding DB from CSV dir %s", csv_dir)
+            from seed_from_csv import seed_from_csv
+
+            seed_from_csv(db=db, csv_dir=csv_dir, academic_year=academic_year, section_id=section_id)
         db.commit()
         logger.info("AUTO_SEED_ON_STARTUP: seed completed")
     except Exception:

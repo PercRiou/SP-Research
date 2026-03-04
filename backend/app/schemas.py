@@ -101,6 +101,7 @@ class ProfessorBase(BaseModel):
     first_name: str
     last_name: str
     department_id: str
+    department_ids: Optional[List[str]] = None
     max_teaching_units: int = 15
     min_teaching_units: int = 8
     max_consecutive_classes: int = 3
@@ -110,6 +111,8 @@ class ProfessorCreate(ProfessorBase):
     pass
 
 class ProfessorUpdate(BaseModel):
+    department_id: Optional[str] = None
+    department_ids: Optional[List[str]] = None
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     max_teaching_units: Optional[int] = None
