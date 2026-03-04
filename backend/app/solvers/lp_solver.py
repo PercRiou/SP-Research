@@ -574,11 +574,20 @@ def run_lp_solver_from_db(
             return "lab"
         return mt
 
-    def _lecture_instance(mtype: str) -> int:
+    def _meeting_instance(mtype: str) -> int:
+        """Return 1-based meeting instance index for a meeting label.
+
+        We encode split meetings as `lecture_#` / `lab_#` in the LP model, but persist
+        them as `meeting_type` = `lecture`/`lab` plus `meeting_instance` = #.
+
+        This prevents multiple split meetings from collapsing into instance=1 and
+        triggering HC1 ("offering assigned to multiple rooms") in upload validation.
+        """
+
         mt = str(mtype or "")
-        if mt == "lecture":
+        if mt in {"lecture", "lab"}:
             return 1
-        if mt.startswith("lecture_"):
+        if mt.startswith("lecture_") or mt.startswith("lab_"):
             try:
                 return max(1, int(mt.split("_", 1)[1]))
             except Exception:
@@ -2910,7 +2919,7 @@ def run_lp_solver_from_db(
                 off_obj = offering_by_id.get(off_id)
                 snapshot = get_offering_snapshot(off_obj)
                 base_type = _base_mtype(str(mtype))
-                inst = _lecture_instance(str(mtype)) if base_type == "lecture" else 1
+                inst = _meeting_instance(str(mtype))
                 schedule = models.GeneratedSchedule(
                     offering_id=off_id,
                     **snapshot,
@@ -2991,6 +3000,7 @@ def run_lp_solver_from_db(
                 off_obj = offering_by_id.get(off_id)
                 snapshot = get_offering_snapshot(off_obj)
                 base_type = _base_mtype(str(mtype))
+                inst = _meeting_instance(str(mtype))
                 schedule = models.GeneratedSchedule(
                     offering_id=off_id,
                     **snapshot,
@@ -3005,7 +3015,7 @@ def run_lp_solver_from_db(
                         if base_type == "lab"
                         else getattr(off_obj, "lecture_pattern", None)
                     ),
-                    meeting_instance=1,
+                    meeting_instance=int(inst),
                     schedule_source="automated",
                     solver_run_id=solver_run.solver_run_id,
                 )
