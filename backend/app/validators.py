@@ -890,7 +890,12 @@ class ScheduleValidator:
         
         return results
 
-    def validate_upload_constraints(self, upload_id: int) -> List[Dict[str, object]]:
+    def validate_upload_constraints(
+        self,
+        upload_id: int,
+        pay_units_by_offering: Dict[int, int] | None = None,
+        include_sc2: bool = True,
+    ) -> List[Dict[str, object]]:
         """Run-level constraints that require seeing the whole uploaded schedule.
 
         Returns a list of records: {schedule_id, rule_code, message}
@@ -1028,6 +1033,254 @@ class ScheduleValidator:
                 by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
             by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
 
+        # SC6: Teaching Days Gap
+        sc6_rule = self._get_rule("SC6")
+        sc6_enabled = True
+        try:
+            if sc6_rule is not None and hasattr(sc6_rule, "enabled") and bool(getattr(sc6_rule, "enabled")) is False:
+                sc6_enabled = False
+        except Exception:
+            sc6_enabled = True
+
+        if sc6_enabled:
+            day_idx = {
+                "Monday": 1,
+                "Tuesday": 2,
+                "Wednesday": 3,
+                "Thursday": 4,
+                "Friday": 5,
+                "Saturday": 6,
+                "Sunday": 7,
+            }
+            idx_day = {v: k for k, v in day_idx.items()}
+
+            prof_days: Dict[int, set[str]] = {}
+            prof_day_sched: Dict[Tuple[int, str], int] = {}
+
+            for (prof_id, day), items in by_prof_day.items():
+                d = str(day)
+                prof_days.setdefault(int(prof_id), set()).add(d)
+                if items:
+                    try:
+                        first_sched = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))[0]
+                        prof_day_sched[(int(prof_id), d)] = int(first_sched.schedule_id)
+                    except Exception:
+                        pass
+
+            prof_cache_sc6: Dict[int, Professor] = {}
+            try:
+                prof_ids = sorted({int(pid) for pid in prof_days.keys()})
+                if prof_ids:
+                    profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids)).all()
+                    prof_cache_sc6 = {int(p.professor_id): p for p in profs if p is not None and getattr(p, "professor_id", None) is not None}
+            except Exception:
+                prof_cache_sc6 = {}
+
+            for prof_id, days in prof_days.items():
+                day_indices = sorted({int(day_idx[d]) for d in days if d in day_idx})
+                if not day_indices:
+                    continue
+
+                distinct_days = len(day_indices)
+                min_i = day_indices[0]
+                max_i = day_indices[-1]
+                span = int(max_i - min_i + 1)
+                gaps = int(max(0, span - distinct_days))
+
+                prof = prof_cache_sc6.get(int(prof_id))
+                p_name = f"{prof.first_name} {prof.last_name}" if prof else str(prof_id)
+
+                if distinct_days > 4:
+                    excess = int(distinct_days - 4)
+                    for i in range(excess):
+                        dname = idx_day.get(day_indices[-1 - i])
+                        sched_id = None
+                        if dname is not None:
+                            sched_id = prof_day_sched.get((int(prof_id), str(dname)))
+                        if sched_id is None:
+                            sched_id = next((sid for (pid, _d), sid in prof_day_sched.items() if int(pid) == int(prof_id)), None)
+                        if sched_id is None:
+                            continue
+                        results.append(
+                            {
+                                "schedule_id": int(sched_id),
+                                "rule_code": "SC6",
+                                "message": (
+                                    f"Professor {p_name} teaches on {distinct_days} distinct days ({', '.join(idx_day.get(i, str(i)) for i in day_indices)}); "
+                                    f"prefer no more than 4 teaching days (excess: {excess})."
+                                ),
+                            }
+                        )
+
+                if gaps > 0:
+                    present = set(day_indices)
+                    missing = [i for i in range(min_i, max_i + 1) if i not in present]
+                    for miss_i in missing:
+                        miss_day = idx_day.get(int(miss_i), str(miss_i))
+                        sched_id = next((sid for (pid, _d), sid in prof_day_sched.items() if int(pid) == int(prof_id)), None)
+                        if sched_id is None:
+                            continue
+                        results.append(
+                            {
+                                "schedule_id": int(sched_id),
+                                "rule_code": "SC6",
+                                "message": (
+                                    f"Professor {p_name} teaching days are non-consecutive ({', '.join(idx_day.get(i, str(i)) for i in day_indices)}); "
+                                    f"missing day inside span: {miss_day}."
+                                ),
+                            }
+                        )
+
+        # SC5: Professor gap preference (triple-based, duration-aware)
+        sc5_rule = self._get_rule("SC5")
+        sc5_enabled = True
+        try:
+            if sc5_rule is not None and hasattr(sc5_rule, "enabled") and bool(getattr(sc5_rule, "enabled")) is False:
+                sc5_enabled = False
+        except Exception:
+            sc5_enabled = True
+
+        try:
+            sc5_max_gap_min = int((os.getenv("SC5_MAX_GAP_MINUTES", "90") or "90").strip())
+            sc5_max_gap_min = max(0, sc5_max_gap_min)
+        except Exception:
+            sc5_max_gap_min = 90
+
+        if sc5_enabled:
+            try:
+                from app.solvers.shared import _build_consecutive_triplets
+            except Exception:
+                _build_consecutive_triplets = None
+
+            prof_cache: Dict[int, Professor] = {}
+            try:
+                prof_ids = {int(pid) for (pid, _day) in by_prof_day.keys()}
+                if prof_ids:
+                    profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids)).all()
+                    prof_cache = {int(p.professor_id): p for p in profs if p is not None and getattr(p, "professor_id", None) is not None}
+            except Exception:
+                prof_cache = {}
+
+            def _fmt(t: time | None) -> str:
+                if t is None:
+                    return "?"
+                try:
+                    return t.strftime("%H:%M")
+                except Exception:
+                    return str(t)
+
+            timeslots = self.db.query(Timeslot).filter(Timeslot.is_blocked == False).all()  # noqa: E712
+            ts_by_id: Dict[int, Timeslot] = {int(t.timeslot_id): t for t in timeslots if t is not None and getattr(t, "timeslot_id", None) is not None}
+
+            triplets_by_day: Dict[str, List[Tuple[int, int, int]]] = {}
+            if _build_consecutive_triplets is not None and timeslots:
+                for t1, t2, t3 in _build_consecutive_triplets(timeslots):
+                    ts1 = ts_by_id.get(int(t1))
+                    if not ts1:
+                        continue
+                    triplets_by_day.setdefault(str(ts1.day_of_week), []).append((int(t1), int(t2), int(t3)))
+
+            start_map: Dict[Tuple[str, time], List[Timeslot]] = {}
+            for t in timeslots:
+                start_map.setdefault((str(t.day_of_week), t.start_time), []).append(t)
+            for k in list(start_map.keys()):
+                start_map[k] = sorted(start_map[k], key=lambda x: (x.end_time, x.timeslot_id))
+
+            occ: set[Tuple[int, str, int]] = set()
+            occ_to_sched: Dict[Tuple[int, str, int], int] = {}
+
+            for (prof_id, day), items in by_prof_day.items():
+                for s in items:
+                    ts1_id = getattr(s, "timeslot_id", None)
+                    if ts1_id is None:
+                        continue
+                    try:
+                        ts1_id_i = int(ts1_id)
+                    except Exception:
+                        continue
+
+                    occ.add((int(prof_id), str(day), ts1_id_i))
+                    occ_to_sched.setdefault((int(prof_id), str(day), ts1_id_i), int(s.schedule_id))
+
+                    ts1 = ts_by_id.get(ts1_id_i)
+                    if not ts1:
+                        continue
+
+                    if ts1.start_time == s.start_time and ts1.end_time == s.end_time:
+                        continue
+
+                    cur_end = ts1.end_time
+                    steps = 0
+                    while cur_end < s.end_time and steps < 10:
+                        steps += 1
+                        cands = start_map.get((str(day), cur_end)) or []
+                        if not cands:
+                            break
+
+                        next_ts = next((c for c in cands if c.end_time == s.end_time), None)
+                        if next_ts is None:
+                            within = [c for c in cands if c.end_time <= s.end_time and c.end_time > cur_end]
+                            if within:
+                                next_ts = sorted(within, key=lambda x: (x.end_time, x.timeslot_id))[0]
+                            else:
+                                after = [c for c in cands if c.end_time > cur_end]
+                                if after:
+                                    next_ts = sorted(after, key=lambda x: (x.end_time, x.timeslot_id))[0]
+
+                        if next_ts is None:
+                            break
+
+                        next_id = int(next_ts.timeslot_id)
+                        occ.add((int(prof_id), str(day), next_id))
+                        occ_to_sched.setdefault((int(prof_id), str(day), next_id), int(s.schedule_id))
+                        cur_end = next_ts.end_time
+
+            def _ts_minutes(ts: Timeslot) -> int:
+                try:
+                    return int(ts.start_time.hour) * 60 + int(ts.start_time.minute), int(ts.end_time.hour) * 60 + int(ts.end_time.minute)
+                except Exception:
+                    return (0, 0)
+
+            for (prof_id, day) in by_prof_day.keys():
+                for t1, t2, t3 in triplets_by_day.get(str(day), []):
+                    if (int(prof_id), str(day), int(t1)) not in occ:
+                        continue
+                    if (int(prof_id), str(day), int(t3)) not in occ:
+                        continue
+                    if (int(prof_id), str(day), int(t2)) in occ:
+                        continue
+
+                    sched_id = occ_to_sched.get((int(prof_id), str(day), int(t1))) or occ_to_sched.get((int(prof_id), str(day), int(t3)))
+                    if sched_id is None:
+                        continue
+
+                    prof = prof_cache.get(int(prof_id))
+                    p_name = f"{prof.first_name} {prof.last_name}" if prof else str(prof_id)
+                    ts1 = ts_by_id.get(int(t1))
+                    ts2 = ts_by_id.get(int(t2))
+                    ts3 = ts_by_id.get(int(t3))
+                    if not ts1 or not ts2 or not ts3:
+                        continue
+
+                    st2, et2 = _ts_minutes(ts2)
+                    gap2 = int(max(0, et2 - st2))
+                    if gap2 <= int(sc5_max_gap_min):
+                        continue
+                    excess = int(gap2) - int(sc5_max_gap_min)
+
+                    results.append(
+                        {
+                            "schedule_id": int(sched_id),
+                            "rule_code": "SC5",
+                            "message": (
+                                f"Professor {p_name} has a long gap on {day} between consecutive classes: "
+                                f"occupied {_fmt(ts1.start_time)}-{_fmt(ts1.end_time)}, "
+                                f"idle {_fmt(ts2.start_time)}-{_fmt(ts2.end_time)} ({int(gap2)} min; max {int(sc5_max_gap_min)} min, excess {int(excess)} min), "
+                                f"occupied {_fmt(ts3.start_time)}-{_fmt(ts3.end_time)}"
+                            ),
+                        }
+                    )
+
         # HC7 patterns for professors
         for (prof_id, day), items in by_prof_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
@@ -1083,44 +1336,55 @@ class ScheduleValidator:
                     _append_for_scheds("HC9", f"Two consecutive lab classes for Section {section} on {day}", [a, b])
 
         # SC2: professor should not exceed max teaching pay units (within this upload)
-        # Reuse the same logic as validate_run_constraints by aggregating by professor across offerings.
-        # Compute totals using Course.pay_units fallback to units.
-        by_prof_off_ids: Dict[int, set[int]] = {}
-        rep_schedule_by_prof: Dict[int, int] = {}
-        for s in schedules:
-            off = offering_by_id.get(s.offering_id)
-            if not off or off.professor_id is None:
-                continue
-            pid = int(off.professor_id)
-            by_prof_off_ids.setdefault(pid, set()).add(int(off.offering_id))
-            rep_schedule_by_prof.setdefault(pid, int(s.schedule_id))
-
-        prof_totals: Dict[int, int] = {}
-        for prof_id, off_ids in by_prof_off_ids.items():
-            total_units = 0
-            for off_id in off_ids:
-                off = offering_by_id.get(off_id)
-                course = getattr(off, "course", None) if off else None
-                if course is None:
+        # Count each offering once per professor (not per schedule row), otherwise
+        # split meetings (e.g., MW lecture) get double-counted.
+        if include_sc2:
+            by_prof_off_ids: Dict[int, set[int]] = {}
+            rep_schedule_by_prof: Dict[int, int] = {}
+            for s in schedules:
+                off = offering_by_id.get(s.offering_id)
+                if not off or off.professor_id is None:
                     continue
-                pay_units = int(getattr(course, "pay_units", None) or getattr(course, "units", 0) or 0)
-                total_units += pay_units
-            prof_totals[int(prof_id)] = int(total_units)
+                pid = int(off.professor_id)
+                by_prof_off_ids.setdefault(pid, set()).add(int(off.offering_id))
+                rep_schedule_by_prof.setdefault(pid, int(s.schedule_id))
 
-        for prof_id, total_units in prof_totals.items():
-            prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
-            if not prof:
-                continue
-            max_units = int(getattr(prof, "max_teaching_units", 0) or 0)
-            if max_units and total_units > max_units:
-                p_name = (getattr(prof, "last_name", None) or "").strip() or (getattr(prof, "first_name", None) or "").strip() or "Unknown"
-                rep_schedule_id = rep_schedule_by_prof.get(int(prof_id))
-                if rep_schedule_id is not None:
-                    results.append({
-                        "schedule_id": int(rep_schedule_id),
-                        "rule_code": "SC2",
-                        "message": f"{p_name} total teaching pay units {total_units} exceeds {max_units}",
-                    })
+            prof_totals: Dict[int, int] = {}
+            pay_units_by_offering = {
+                int(k): int(v)
+                for k, v in (pay_units_by_offering or {}).items()
+                if v is not None
+            }
+
+            for prof_id, off_ids in by_prof_off_ids.items():
+                total_units = 0
+                for off_id in off_ids:
+                    off = offering_by_id.get(off_id)
+                    course = getattr(off, "course", None) if off else None
+                    override_units = pay_units_by_offering.get(int(off_id))
+                    if override_units is not None:
+                        pay_units = int(override_units)
+                    elif course is not None:
+                        pay_units = int(getattr(course, "pay_units", None) or getattr(course, "units", 0) or 0)
+                    else:
+                        pay_units = 0
+                    total_units += pay_units
+                prof_totals[int(prof_id)] = int(total_units)
+
+            for prof_id, total_units in prof_totals.items():
+                prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
+                if not prof:
+                    continue
+                max_units = int(getattr(prof, "max_teaching_units", 27) or 27)
+                if total_units > max_units:
+                    p_name = (getattr(prof, "last_name", None) or "").strip() or (getattr(prof, "first_name", None) or "").strip() or "Unknown"
+                    rep_schedule_id = rep_schedule_by_prof.get(int(prof_id))
+                    if rep_schedule_id is not None:
+                        results.append({
+                            "schedule_id": int(rep_schedule_id),
+                            "rule_code": "SC2",
+                            "message": f"{p_name} total teaching pay units {total_units} exceeds {max_units}",
+                        })
 
         return results
 
