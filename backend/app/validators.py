@@ -1235,6 +1235,113 @@ class ScheduleValidator:
                 by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
             by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
 
+        # SC6: Teaching Days Gap
+        # Semantics aligned with ASP:
+        # - Prefer <= 4 distinct teaching days per professor.
+        # - Prefer teaching days to be consecutive (no gaps inside min..max teaching-day span).
+        sc6_rule = self._get_rule("SC6")
+        sc6_enabled = True
+        try:
+            if sc6_rule is not None and hasattr(sc6_rule, "enabled") and bool(getattr(sc6_rule, "enabled")) is False:
+                sc6_enabled = False
+        except Exception:
+            sc6_enabled = True
+
+        if sc6_enabled:
+            day_idx = {
+                "Monday": 1,
+                "Tuesday": 2,
+                "Wednesday": 3,
+                "Thursday": 4,
+                "Friday": 5,
+                "Saturday": 6,
+                "Sunday": 7,
+            }
+            idx_day = {v: k for k, v in day_idx.items()}
+
+            prof_days: Dict[int, set[str]] = {}
+            prof_day_sched: Dict[Tuple[int, str], int] = {}
+
+            for (prof_id, day), items in by_prof_day.items():
+                d = str(day)
+                prof_days.setdefault(int(prof_id), set()).add(d)
+                if items:
+                    try:
+                        first_sched = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))[0]
+                        prof_day_sched[(int(prof_id), d)] = int(first_sched.schedule_id)
+                    except Exception:
+                        pass
+
+            prof_cache_sc6: Dict[int, Professor] = {}
+            try:
+                prof_ids = sorted({int(pid) for pid in prof_days.keys()})
+                if prof_ids:
+                    profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids)).all()
+                    prof_cache_sc6 = {int(p.professor_id): p for p in profs if p is not None and getattr(p, "professor_id", None) is not None}
+            except Exception:
+                prof_cache_sc6 = {}
+
+            for prof_id, days in prof_days.items():
+                # Normalize to known weekday indices for gap detection.
+                day_indices = sorted({int(day_idx[d]) for d in days if d in day_idx})
+                if not day_indices:
+                    continue
+
+                distinct_days = len(day_indices)
+                min_i = day_indices[0]
+                max_i = day_indices[-1]
+                span = int(max_i - min_i + 1)
+                gaps = int(max(0, span - distinct_days))
+
+                prof = prof_cache_sc6.get(int(prof_id))
+                p_name = f"{prof.first_name} {prof.last_name}" if prof else str(prof_id)
+
+                # (a) Days beyond 4.
+                if distinct_days > 4:
+                    # Emit one SC6 violation per extra day beyond 4.
+                    # Attach each to a schedule on one of the later days (best-effort).
+                    excess = int(distinct_days - 4)
+                    for i in range(excess):
+                        dname = idx_day.get(day_indices[-1 - i])
+                        sched_id = None
+                        if dname is not None:
+                            sched_id = prof_day_sched.get((int(prof_id), str(dname)))
+                        if sched_id is None:
+                            # Fallback: attach to any known schedule for this professor.
+                            sched_id = next((sid for (pid, _d), sid in prof_day_sched.items() if int(pid) == int(prof_id)), None)
+                        if sched_id is None:
+                            continue
+                        results.append(
+                            {
+                                "schedule_id": int(sched_id),
+                                "rule_code": "SC6",
+                                "message": (
+                                    f"Professor {p_name} teaches on {distinct_days} distinct days ({', '.join(idx_day.get(i, str(i)) for i in day_indices)}); "
+                                    f"prefer no more than 4 teaching days (excess: {excess})."
+                                ),
+                            }
+                        )
+
+                # (b) Non-consecutive day gaps in the teaching-day span.
+                if gaps > 0:
+                    present = set(day_indices)
+                    missing = [i for i in range(min_i, max_i + 1) if i not in present]
+                    for miss_i in missing:
+                        miss_day = idx_day.get(int(miss_i), str(miss_i))
+                        sched_id = next((sid for (pid, _d), sid in prof_day_sched.items() if int(pid) == int(prof_id)), None)
+                        if sched_id is None:
+                            continue
+                        results.append(
+                            {
+                                "schedule_id": int(sched_id),
+                                "rule_code": "SC6",
+                                "message": (
+                                    f"Professor {p_name} teaching days are non-consecutive ({', '.join(idx_day.get(i, str(i)) for i in day_indices)}); "
+                                    f"missing day inside span: {miss_day}."
+                                ),
+                            }
+                        )
+
         # SC5: Professor gap preference (triple-based, duration-aware)
         # Desired behavior: allow a break slot (class–free–class), but avoid long idle gaps.
         # We emit a violation only when the middle (idle) timeslot in a consecutive triplet

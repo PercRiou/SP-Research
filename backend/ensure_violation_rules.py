@@ -124,5 +124,30 @@ _ensure_rule(
 )
 
 
+# SC6: Teaching Days Gap (<=4 days/week preferred; consecutive days preferred)
+_ensure_rule(
+    _base_rules,
+    {
+        "rule_code": "SC6",
+        "rule_name": "Teaching days gap",
+        "constraint_type": "soft",
+        "enabled": True,
+        "penalty_points": 10,
+        "description": "Prefer each professor to teach on no more than 4 days per week, and prefer those teaching days to be consecutive (clustered into a continuous block).",
+    },
+)
+
+
+# Keep SC6 semantics + penalty in sync even when loaded from older snapshots.
+_update_rule_fields(
+    _base_rules,
+    "SC6",
+    penalty_points=10,
+    rule_name="Teaching days gap",
+    constraint_type="soft",
+    description="Prefer each professor to teach on no more than 4 days per week, and prefer those teaching days to be consecutive (clustered into a continuous block).",
+)
+
+
 # Exported symbol used by the app.
 REQUIRED_RULES: list[dict[str, object]] = list(_base_rules)

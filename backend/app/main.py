@@ -613,7 +613,7 @@ def _ensure_violation_rules_on_startup() -> None:
             if existing:
                 # Allow specific policy text changes to take effect on startup.
                 # (Used for rules whose wording is maintained in code.)
-                if existing.rule_code in ("HC10", "HC19", "SC5"):
+                if existing.rule_code in ("HC10", "HC19", "SC5", "SC6"):
                     existing.rule_name = rule_data.get("rule_name") or existing.rule_name
                     existing.constraint_type = rule_data.get("constraint_type") or existing.constraint_type
                     existing.description = rule_data.get("description") or existing.description
@@ -622,6 +622,9 @@ def _ensure_violation_rules_on_startup() -> None:
                             existing.penalty_points = rule_data.get("penalty_points")
                     except Exception:
                         pass
+                    if existing.rule_code == "SC6":
+                        # Keep SC6 penalty aligned with the canonical (spec-defined) value.
+                        existing.penalty_points = rule_data.get("penalty_points")
                 elif existing.rule_code == "SC4":
                     # Keep SC4 penalty in sync with the canonical rule definition.
                     existing.penalty_points = rule_data.get("penalty_points")

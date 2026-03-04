@@ -204,6 +204,11 @@ def run_asp_solver_from_db(
     sc2_enabled, sc2_is_hard, sc2_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
     sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
     sc5_enabled, sc5_is_hard, sc5_penalty = _rule_cfg("SC5", default_enabled=True, default_penalty=10)
+    # SC6: Teaching Days Gap
+    # Prefer each professor to teach on no more than 4 days per week, and prefer
+    # those days to be consecutive (clustered into a continuous block).
+    # Policy: treat as a SOFT constraint in ASP to avoid infeasibility.
+    sc6_enabled, sc6_is_hard, sc6_penalty = _rule_cfg("SC6", default_enabled=True, default_penalty=10)
 
     # SC5 threshold for the middle (idle) slot in a class–free–class triplet.
     # Policy: allow 0–90 minute breaks; penalize only when the gap-slot duration exceeds this.
@@ -225,10 +230,14 @@ def run_asp_solver_from_db(
         sc2_cap_units = 27
     sc2_is_hard = False
 
+    # SC6 is also treated as always-soft in ASP (even if configured as hard in DB).
+    sc6_is_hard = False
+
     apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
     apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
     apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
+    apply_sc6 = bool(sc6_enabled and int(sc6_penalty) > 0)
 
     # ------------------------------------------------------------------
     # HC7/HC8: No three consecutive classes for professors/sections.
@@ -1762,6 +1771,49 @@ def run_asp_solver_from_db(
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
 
             # ------------------------------------------------------------
+            # SC6: Teaching Days Gap
+            #
+            # Prefer each professor to teach on no more than four (4) days per week,
+            # and these teaching days should ideally be consecutive.
+            #
+            # Penalties (each unit costs SC6 penalty points; default 10):
+            # - Each day beyond 4 teaching days for a professor.
+            # - Each missing day inside the professor's [min..max] teaching-day span
+            #   (i.e., non-consecutive teaching days).
+            #
+            # Example: teaches Mon,Tue,Thu,Fri => days=4, span=5 => gaps=1 (Wed).
+            # ------------------------------------------------------------
+            *(
+                [
+                    'day_idx("Monday",1).',
+                    'day_idx("Tuesday",2).',
+                    'day_idx("Wednesday",3).',
+                    'day_idx("Thursday",4).',
+                    'day_idx("Friday",5).',
+                    'day_idx("Saturday",6).',
+                    'day_idx("Sunday",7).',
+
+                    "prof(P) :- meeting(_,_,P,_,_,_).",
+                    "prof_teach_day(P,D) :- p_sess(P,D,_,_,_).",
+                    "prof_teach_didx(P,I) :- prof_teach_day(P,D), day_idx(D,I).",
+
+                    # Distinct teaching days count.
+                    "sc6_days(P,N) :- prof(P), N = #count { I : prof_teach_didx(P,I) }.",
+
+                    # Days beyond 4.
+                    "sc6_over4(P,EX) :- sc6_days(P,N), N > 4, EX = N - 4.",
+
+                    # Gaps (non-consecutive) within min..max teaching-day span.
+                    "sc6_min_day(P,MIN) :- prof(P), MIN = #min { I : prof_teach_didx(P,I) }.",
+                    "sc6_max_day(P,MAX) :- prof(P), MAX = #max { I : prof_teach_didx(P,I) }.",
+                    "sc6_span(P,SPAN) :- sc6_min_day(P,MIN), sc6_max_day(P,MAX), SPAN = MAX - MIN + 1.",
+                    "sc6_gaps(P,G) :- sc6_span(P,SPAN), sc6_days(P,N), SPAN > N, G = SPAN - N.",
+                ]
+                if apply_sc6
+                else []
+            ),
+
+            # ------------------------------------------------------------
             # SC5: Professor Gap Preference (triple-based, duration-aware)
             #
             # Desired behavior: allow a break slot (class–free–class), but avoid long idle gaps.
@@ -1940,6 +1992,16 @@ def run_asp_solver_from_db(
                     if apply_sc5 and (not sc5_is_hard) and int(sc5_penalty) > 0
                     else []
                 )
+            ),
+
+            # SC6: teaching days gap
+            *(
+                [
+                    f":~ sc6_over4(P,EX), W = EX * {int(sc6_penalty)}. [W@{int(sc_primary_priority)},P,EX,over4]",
+                    f":~ sc6_gaps(P,G),   W = G  * {int(sc6_penalty)}. [W@{int(sc_primary_priority)},P,G,gaps]",
+                ]
+                if apply_sc6 and int(sc6_penalty) > 0
+                else []
             ),
             "#show assign/4.",
         ]
