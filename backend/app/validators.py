@@ -650,8 +650,8 @@ class ScheduleValidator:
         """Check if two time ranges overlap"""
         return not (end1 <= start2 or end2 <= start1)
 
-    def check_first_year_late_rule(self, offering_id: int, start_time: time) -> Tuple[bool, str, str | None]:
-        """SC4: First-year courses should not start at or after 18:00 (default cutoff).
+    def check_first_year_late_rule(self, offering_id: int, start_time: time, end_time: time) -> Tuple[bool, str, str | None]:
+        """SC4: First-year courses should not start at/after 18:00 OR end after 18:00 (default cutoff).
         
         This rule is configurable via ViolationRule SC4.
         """
@@ -667,7 +667,9 @@ class ScheduleValidator:
         except Exception:
             cutoff = time(18, 0)
         
-        if start_time < cutoff:
+        # If the meeting starts before the cutoff AND ends at/before the cutoff, it's allowed.
+        # If it starts at/after the cutoff OR spills past the cutoff, it's considered late.
+        if start_time < cutoff and end_time <= cutoff:
             return True, "OK", None
 
         # Check year level
@@ -681,7 +683,10 @@ class ScheduleValidator:
             return True, "OK", None
         
         if yl == 1:
-            msg = f"First-year course {offering.course.course_code} starts at {start_time} (>= {cutoff})"
+            msg = (
+                f"First-year course {offering.course.course_code} is scheduled {start_time}–{end_time} "
+                f"(cutoff {cutoff})"
+            )
             return False, msg, "SC4"
             
         return True, "OK", None
@@ -765,7 +770,7 @@ class ScheduleValidator:
             results["warnings"].append({"rule_code": code, "message": msg})
 
         # SC4: First-year late timeslot
-        valid, msg, code = self.check_first_year_late_rule(offering_id, start_time)
+        valid, msg, code = self.check_first_year_late_rule(offering_id, start_time, end_time)
         if not valid:
             rule = self._get_rule("SC4")
             if rule:

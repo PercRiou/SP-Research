@@ -1003,6 +1003,11 @@ def run_asp_solver_from_db(
             cust_et = int(room.custodian.work_end_time.hour) * 60 + int(room.custodian.work_end_time.minute)
         facts.append(f"room({room.room_id},{int(room.capacity or 0)},{1 if bool(room.is_lab) else 0},{has_cust},{cust_st},{cust_et}).")
 
+    # SC4: late timeslots for first-year offerings.
+    # A timeslot is considered "late" if it starts at/after the cutoff OR ends after the cutoff.
+    # (We don't allow a slot that spills past 18:00, e.g., 16:30–18:30.)
+    sc4_late_ts_ids: set[int] = set()
+
     for ts in timeslots:
         st = int(ts.start_time.hour) * 60 + int(ts.start_time.minute)
         et = int(ts.end_time.hour) * 60 + int(ts.end_time.minute)
@@ -1010,7 +1015,8 @@ def run_asp_solver_from_db(
         day = str(ts.day_of_week)
         facts.append(f'ts({ts.timeslot_id},"{day}",{st},{et},{dur}).')
 
-        if apply_sc4 and st >= int(sc4_cutoff_minutes):
+        if apply_sc4 and (st >= int(sc4_cutoff_minutes) or et > int(sc4_cutoff_minutes)):
+            sc4_late_ts_ids.add(int(ts.timeslot_id))
             facts.append(f"late_ts({int(ts.timeslot_id)}).")
 
     # For Python-side candidate filtering (duration-aware), keep a quick lookup.
@@ -1080,6 +1086,13 @@ def run_asp_solver_from_db(
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
+
+        is_first_year = False
+        if apply_sc4:
+            try:
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+            except Exception:
+                is_first_year = False
 
         # CourseTimeslot semantics:
         # - is_required=1 -> hard restriction
@@ -1157,6 +1170,8 @@ def run_asp_solver_from_db(
 
         feasible_ts_ids = []
         for ts_id in allowed_ts_ids:
+            if is_first_year and int(ts_id) in sc4_late_ts_ids:
+                continue
             if prof_id is not None and (prof_id, int(ts_id)) in forbidden_set:
                 continue
             if base_m == "lecture":
@@ -1172,6 +1187,8 @@ def run_asp_solver_from_db(
                         ok_next = False
                         for t2 in adjacent_nexts.get(int(ts_id), []):
                             if int(t2) not in allowed_ts_ids:
+                                continue
+                            if is_first_year and int(t2) in sc4_late_ts_ids:
                                 continue
                             if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                                 continue
@@ -1210,6 +1227,8 @@ def run_asp_solver_from_db(
                             ok_next = False
                             for t2 in adjacent_nexts.get(int(ts_id), []):
                                 if int(t2) not in allowed_ts_ids:
+                                    continue
+                                if is_first_year and int(t2) in sc4_late_ts_ids:
                                     continue
                                 if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                                     continue
@@ -1274,6 +1293,13 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
+        is_first_year = False
+        if apply_sc4:
+            try:
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+            except Exception:
+                is_first_year = False
+
         base_m = _base_mtype(mtype)
         ts_rows = course_ts_map.get((off.course_id, base_m), [])
         if not ts_rows:
@@ -1315,6 +1341,8 @@ def run_asp_solver_from_db(
         lab2_start_candidates: set[int] = set()
         allowed_ts_set = {int(t) for t in allowed_ts_ids}
         for ts_id in allowed_ts_ids:
+            if is_first_year and int(ts_id) in sc4_late_ts_ids:
+                continue
             if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
                 continue
             if base_m == "lecture":
@@ -1329,6 +1357,8 @@ def run_asp_solver_from_db(
                         # Require at least one adjacent successor that is also a base-slot.
                         has_base_successor = False
                         for t2 in adjacent_nexts.get(int(ts_id), []):
+                            if is_first_year and int(t2) in sc4_late_ts_ids:
+                                continue
                             try:
                                 t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
                             except Exception:
@@ -1366,6 +1396,8 @@ def run_asp_solver_from_db(
                 if needs_two and abs(ts_dur - float(base_slot_hours)) <= 0.01:
                     for t2 in adjacent_nexts.get(int(ts_id), []):
                         if int(t2) not in allowed_ts_set:
+                            continue
+                        if is_first_year and int(t2) in sc4_late_ts_ids:
                             continue
                         if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                             continue

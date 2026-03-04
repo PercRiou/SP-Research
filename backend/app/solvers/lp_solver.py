@@ -2496,7 +2496,9 @@ def run_lp_solver_from_db(
     if FIRST_YEAR_LATE_PENALTY > 0 or FIRST_YEAR_LATE_HARD:
         for tid, ts in timeslot_by_id.items():
             try:
-                if ts.start_time >= first_year_late_cutoff:
+                # Treat a timeslot as "late" if it starts at/after the cutoff OR ends after it.
+                # This avoids assigning first-year courses to slots like 16:30–18:30.
+                if ts.start_time >= first_year_late_cutoff or ts.end_time > first_year_late_cutoff:
                     late_ts_ids.add(int(tid))
             except Exception:
                 continue
