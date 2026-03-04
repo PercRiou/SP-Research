@@ -91,6 +91,9 @@ export const professorAPI = {
       employee_id: p.employee_id,
       professor_name: `${p.first_name || ''}${p.last_name ? ' ' + p.last_name : ''}`.trim(),
       department_id: p.department_id,
+      department_ids: Array.isArray(p.department_ids)
+        ? p.department_ids.map(String)
+        : (p.department_id ? [String(p.department_id)] : []),
       min_teaching_units: p.min_teaching_units,
       max_teaching_units: p.max_teaching_units,
       created_at: p.created_at,
@@ -105,6 +108,9 @@ export const professorAPI = {
       employee_id: data.employee_id,
       professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
       department_id: data.department_id,
+      department_ids: Array.isArray(data.department_ids)
+        ? data.department_ids.map(String)
+        : (data.department_id ? [String(data.department_id)] : []),
       min_teaching_units: data.min_teaching_units,
       max_teaching_units: data.max_teaching_units,
       created_at: data.created_at,
@@ -120,7 +126,8 @@ export const professorAPI = {
       employee_id: p.employee_id,
       first_name: first_name || p.first_name || 'Unknown',
       last_name: last_name || p.last_name || '',
-      department_id: payload.department_id,
+      department_id: (Array.isArray(p.department_ids) && p.department_ids.length > 0) ? p.department_ids[0] : payload.department_id,
+      department_ids: Array.isArray(p.department_ids) ? p.department_ids : undefined,
       min_teaching_units: payload.min_teaching_units,
       max_teaching_units: payload.max_teaching_units,
     }
@@ -130,6 +137,9 @@ export const professorAPI = {
       employee_id: data.employee_id,
       professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
       department_id: data.department_id,
+      department_ids: Array.isArray(data.department_ids)
+        ? data.department_ids.map(String)
+        : (data.department_id ? [String(data.department_id)] : []),
       min_teaching_units: data.min_teaching_units,
       max_teaching_units: data.max_teaching_units,
       created_at: data.created_at,
@@ -143,6 +153,8 @@ export const professorAPI = {
     const backendPayload: any = {
       first_name: first_name || p.first_name,
       last_name: last_name || p.last_name,
+      department_id: (Array.isArray(p.department_ids) && p.department_ids.length > 0) ? p.department_ids[0] : payload.department_id,
+      department_ids: Array.isArray(p.department_ids) ? p.department_ids : undefined,
       min_teaching_units: payload.min_teaching_units,
       max_teaching_units: payload.max_teaching_units,
       notes: p.notes,
@@ -153,6 +165,9 @@ export const professorAPI = {
       employee_id: data.employee_id,
       professor_name: `${data.first_name || ''}${data.last_name ? ' ' + data.last_name : ''}`.trim(),
       department_id: data.department_id,
+      department_ids: Array.isArray(data.department_ids)
+        ? data.department_ids.map(String)
+        : (data.department_id ? [String(data.department_id)] : []),
       min_teaching_units: data.min_teaching_units,
       max_teaching_units: data.max_teaching_units,
       created_at: data.created_at,

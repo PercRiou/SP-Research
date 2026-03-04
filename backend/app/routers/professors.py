@@ -2,7 +2,8 @@
 Professors API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from sqlalchemy import or_
+from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 
 from app.database import get_db
@@ -10,6 +11,66 @@ from app import models, schemas
 from app.utils.identity import normalize_employee_id
 
 router = APIRouter()
+
+
+def _normalize_department_membership(
+    department_ids: Optional[List[str]],
+    primary_department_id: Optional[str],
+) -> tuple[List[str], str]:
+    seen = set()
+    ordered: List[str] = []
+
+    if primary_department_id:
+        seen.add(primary_department_id)
+        ordered.append(primary_department_id)
+
+    for department_id in department_ids or []:
+        if department_id and department_id not in seen:
+            seen.add(department_id)
+            ordered.append(department_id)
+
+    if not ordered:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one department is required",
+        )
+
+    return ordered, ordered[0]
+
+
+def _validate_departments_exist(db: Session, department_ids: List[str]) -> None:
+    existing_ids = {
+        row[0]
+        for row in db.query(models.Department.department_id)
+        .filter(models.Department.department_id.in_(department_ids))
+        .all()
+    }
+    missing = [department_id for department_id in department_ids if department_id not in existing_ids]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Department with id {missing[0]} not found",
+        )
+
+
+def _sync_professor_departments(
+    db: Session,
+    professor_id: int,
+    department_ids: List[str],
+    primary_department_id: str,
+) -> None:
+    db.query(models.ProfessorDepartment).filter(
+        models.ProfessorDepartment.professor_id == professor_id
+    ).delete(synchronize_session=False)
+
+    for department_id in department_ids:
+        db.add(
+            models.ProfessorDepartment(
+                professor_id=professor_id,
+                department_id=department_id,
+                is_primary=(department_id == primary_department_id),
+            )
+        )
 
 # ============================================================================
 # PROFESSORS
@@ -23,10 +84,17 @@ def list_professors(
     db: Session = Depends(get_db)
 ):
     """Get all professors with optional filters"""
-    query = db.query(models.Professor)
+    query = db.query(models.Professor).options(
+        selectinload(models.Professor.professor_departments)
+    )
     
     if department_id is not None:
-        query = query.filter(models.Professor.department_id == department_id)
+        query = query.outerjoin(models.ProfessorDepartment).filter(
+            or_(
+                models.Professor.department_id == department_id,
+                models.ProfessorDepartment.department_id == department_id,
+            )
+        ).distinct()
     
     professors = query.offset(skip).limit(limit).all()
     return professors
@@ -44,13 +112,20 @@ def list_professor_timeslot_constraints(
     """
     query = db.query(models.ProfessorTimeslot)
     if department_id:
-        query = query.join(models.Professor).filter(models.Professor.department_id == department_id)
+        query = query.join(models.Professor).outerjoin(models.ProfessorDepartment).filter(
+            or_(
+                models.Professor.department_id == department_id,
+                models.ProfessorDepartment.department_id == department_id,
+            )
+        ).distinct()
     return query.all()
 
 @router.get("/{professor_id}", response_model=schemas.ProfessorResponse)
 def get_professor(professor_id: int, db: Session = Depends(get_db)):
     """Get a specific professor"""
-    professor = db.query(models.Professor).filter(
+    professor = db.query(models.Professor).options(
+        selectinload(models.Professor.professor_departments)
+    ).filter(
         models.Professor.professor_id == professor_id
     ).first()
     
@@ -81,16 +156,11 @@ def create_professor(professor: schemas.ProfessorCreate, db: Session = Depends(g
             detail=f"Professor with employee_id {employee_id} already exists"
         )
     
-    # Verify department exists
-    dept = db.query(models.Department).filter(
-        models.Department.department_id == professor.department_id
-    ).first()
-    
-    if not dept:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Department with id {professor.department_id} not found"
-        )
+    requested_department_ids, primary_department_id = _normalize_department_membership(
+        professor.department_ids,
+        professor.department_id,
+    )
+    _validate_departments_exist(db, requested_department_ids)
     
     # Validate teaching units
     if professor.min_teaching_units > professor.max_teaching_units:
@@ -101,8 +171,19 @@ def create_professor(professor: schemas.ProfessorCreate, db: Session = Depends(g
     
     data = professor.dict()
     data["employee_id"] = employee_id
+    data["department_id"] = primary_department_id
+    data.pop("department_ids", None)
     db_professor = models.Professor(**data)
     db.add(db_professor)
+    db.flush()
+
+    _sync_professor_departments(
+        db,
+        db_professor.professor_id,
+        requested_department_ids,
+        primary_department_id,
+    )
+
     db.commit()
     db.refresh(db_professor)
     
@@ -139,6 +220,25 @@ def update_professor(professor_id: int, professor: schemas.ProfessorUpdate,
                 detail="employee_id cannot be changed; merge/fix duplicates instead",
             )
         update_data.pop("employee_id", None)
+
+    requested_department_ids = update_data.pop("department_ids", None)
+    requested_primary_department_id = update_data.pop("department_id", None)
+
+    if requested_department_ids is not None or requested_primary_department_id is not None:
+        base_ids = requested_department_ids if requested_department_ids is not None else db_professor.department_ids
+        final_department_ids, final_primary_department_id = _normalize_department_membership(
+            base_ids,
+            requested_primary_department_id or db_professor.department_id,
+        )
+        _validate_departments_exist(db, final_department_ids)
+
+        db_professor.department_id = final_primary_department_id
+        _sync_professor_departments(
+            db,
+            db_professor.professor_id,
+            final_department_ids,
+            final_primary_department_id,
+        )
     
     # Validate teaching units if both are being updated
     if "min_teaching_units" in update_data and "max_teaching_units" in update_data:

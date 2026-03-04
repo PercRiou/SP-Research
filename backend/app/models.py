@@ -21,6 +21,7 @@ class Department(Base):
     
     # Relationships
     professors = relationship("Professor", back_populates="department", cascade="all, delete-orphan")
+    professor_departments = relationship("ProfessorDepartment", back_populates="department", cascade="all, delete-orphan")
     room_departments = relationship("RoomDepartment", back_populates="department", cascade="all, delete-orphan")
     course_departments = relationship("CourseDepartment", back_populates="department", cascade="all, delete-orphan")
     course_offerings = relationship("CourseOffering", back_populates="department", cascade="all, delete-orphan")
@@ -46,8 +47,24 @@ class Professor(Base):
     
     # Relationships
     department = relationship("Department", back_populates="professors")
+    professor_departments = relationship("ProfessorDepartment", back_populates="professor", cascade="all, delete-orphan")
     professor_timeslots = relationship("ProfessorTimeslot", back_populates="professor", cascade="all, delete-orphan")
     course_offerings = relationship("CourseOffering", back_populates="professor", cascade="all, delete-orphan")
+
+    @property
+    def department_ids(self) -> List[str]:
+        ids = [str(pd.department_id) for pd in (self.professor_departments or []) if pd.department_id]
+        if not ids and self.department_id:
+            ids = [str(self.department_id)]
+        seen: set[str] = set()
+        ordered: List[str] = []
+        for department_id in ids:
+            if department_id not in seen:
+                ordered.append(department_id)
+                seen.add(department_id)
+        if self.department_id and self.department_id in seen:
+            ordered.sort(key=lambda value: (0 if value == self.department_id else 1, value))
+        return ordered
     
     __table_args__ = (
         Index('idx_department', 'department_id'),
@@ -103,6 +120,29 @@ class ProfessorTimeslot(Base):
         UniqueConstraint('professor_id', 'timeslot_id', name='unique_prof_timeslot'),
         Index('idx_professor', 'professor_id'),
         Index('idx_constraint_type', 'constraint_type'),
+    )
+
+
+# ============================================================================
+# 4B. PROFESSOR_DEPARTMENTS
+# ============================================================================
+class ProfessorDepartment(Base):
+    __tablename__ = "professor_departments"
+
+    professor_department_id = Column(Integer, primary_key=True)
+    professor_id = Column(Integer, ForeignKey("professors.professor_id", ondelete="CASCADE"), nullable=False)
+    department_id = Column(String(10), ForeignKey("departments.department_id", ondelete="CASCADE"), nullable=False)
+    is_primary = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=func.now())
+
+    professor = relationship("Professor", back_populates="professor_departments")
+    department = relationship("Department", back_populates="professor_departments")
+
+    __table_args__ = (
+        UniqueConstraint('professor_id', 'department_id', name='unique_professor_department'),
+        Index('idx_professor', 'professor_id'),
+        Index('idx_department', 'department_id'),
+        Index('idx_is_primary', 'is_primary'),
     )
 
 

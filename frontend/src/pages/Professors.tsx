@@ -8,6 +8,9 @@ import BulkEditModal from '../components/BulkEditModal'
 export default function Professors() {
   const [professors, setProfessors] = useState<Professor[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [programFilter, setProgramFilter] = useState('all')
+  const [sortOption, setSortOption] = useState('name_asc')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -18,8 +21,6 @@ export default function Professors() {
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
-
-  const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     loadData()
@@ -47,46 +48,61 @@ export default function Professors() {
     return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
   }, [departments])
 
-  const grouped = useMemo(() => {
-    const buckets = new Map<string, Professor[]>()
-    const unknownKey = '__unknown__'
-    for (const p of professors) {
-      const key = p.department_id ? String(p.department_id) : unknownKey
-      if (!buckets.has(key)) buckets.set(key, [])
-      buckets.get(key)!.push(p)
-    }
+  const sortedProfessors = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase()
 
-    const groups = Array.from(buckets.entries()).map(([deptId, items]) => {
-      const dept = deptId !== unknownKey ? departmentsById[String(deptId)] : null
-      const label = dept ? `${dept.department_code} - ${dept.department_name}` : 'Unassigned / Shared Professors'
-      const sorted = [...items].sort((a, b) => a.professor_name.localeCompare(b.professor_name))
-      return { deptId, dept, label, items: sorted }
+    const filtered = professors.filter((professor) => {
+      const allIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+        ? professor.department_ids.map((id) => String(id))
+        : (professor.department_id ? [String(professor.department_id)] : [])
+
+      const matchesProgram =
+        programFilter === 'all' || allIds.includes(programFilter)
+
+      if (!matchesProgram) return false
+
+      if (!normalizedQuery) return true
+
+      const employeeId = String(professor.employee_id || '').toLowerCase()
+      const professorName = String(professor.professor_name || '').toLowerCase()
+      return employeeId.includes(normalizedQuery) || professorName.includes(normalizedQuery)
     })
 
-    // Keep preferred order if department codes match earlier convention.
-    const preferred = ['cpe/ece', 'ce/archi', 'natschi', 'math']
-    const norm = (v: string) => String(v || '').trim().toLowerCase().replace(/\s+/g, '')
-    const orderIndex = (code?: string) => {
-      const i = preferred.indexOf(norm(code || ''))
-      return i === -1 ? Number.POSITIVE_INFINITY : i
-    }
-
-    groups.sort((a, b) => {
-      const ao = orderIndex(a.dept?.department_code)
-      const bo = orderIndex(b.dept?.department_code)
-      if (ao !== bo) return ao - bo
-      return a.label.localeCompare(b.label)
+    const sorted = [...filtered]
+    sorted.sort((a, b) => {
+      if (sortOption === 'name_desc') {
+        return b.professor_name.localeCompare(a.professor_name)
+      }
+      if (sortOption === 'employee_asc') {
+        return String(a.employee_id || '').localeCompare(String(b.employee_id || ''))
+      }
+      if (sortOption === 'employee_desc') {
+        return String(b.employee_id || '').localeCompare(String(a.employee_id || ''))
+      }
+      return a.professor_name.localeCompare(b.professor_name)
     })
 
-    return groups
-  }, [professors, departmentsById])
+    return sorted
+  }, [professors, searchQuery, programFilter, sortOption])
+
+  const renderDepartments = (professor: Professor) => {
+    const allIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+      ? professor.department_ids.map((id) => String(id))
+      : (professor.department_id ? [String(professor.department_id)] : [])
+
+    if (allIds.length === 0) return 'N/A'
+
+    return allIds
+      .map((id) => departmentsById[id]?.department_code || departmentsById[id]?.department_name || id)
+      .join(', ')
+  }
 
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
       employee_id: '',
       professor_name: '',
-      department_id: '',
+      department_ids: [],
       min_teaching_units: 1,
       max_teaching_units: 6,
     })
@@ -99,7 +115,9 @@ export default function Professors() {
     setFormValues({
       employee_id: prof.employee_id || '',
       professor_name: prof.professor_name,
-      department_id: prof.department_id,
+      department_ids: (prof.department_ids && prof.department_ids.length > 0)
+        ? prof.department_ids
+        : (prof.department_id ? [prof.department_id] : []),
       min_teaching_units: prof.min_teaching_units,
       max_teaching_units: prof.max_teaching_units,
     })
@@ -124,9 +142,18 @@ export default function Professors() {
     try {
       setIsLoading(true)
       setFormError('')
+      const selectedDepartmentIds = Array.isArray(values.department_ids)
+        ? values.department_ids.map(String).filter((v: string) => v.length > 0)
+        : []
+      if (selectedDepartmentIds.length === 0) {
+        setFormError('Please select at least one Program')
+        setIsLoading(false)
+        return
+      }
       const payload = {
         ...values,
-        department_id: values.department_id,
+        department_id: selectedDepartmentIds[0],
+        department_ids: selectedDepartmentIds,
         min_teaching_units: parseInt(values.min_teaching_units),
         max_teaching_units: parseInt(values.max_teaching_units),
       }
@@ -158,11 +185,10 @@ export default function Professors() {
       key: 'professor_name',
     },
     {
-      header: 'Program',
+      header: 'Programs',
       key: 'department_id',
-      render: (value) => {
-        const dept = departments.find((d) => d.id === value)
-        return dept?.department_name || 'N/A'
+      render: (_value, row) => {
+        return renderDepartments(row)
       },
     },
     {
@@ -192,9 +218,9 @@ export default function Professors() {
       required: true,
     },
     {
-      name: 'department_id',
-      label: 'Program',
-      type: 'select',
+      name: 'department_ids',
+      label: 'Programs',
+      type: 'multiselect',
       options: departments.map((d) => ({
         value: d.id,
         label: d.department_name,
@@ -245,7 +271,8 @@ export default function Professors() {
         updatedRows.map((r) =>
           professorAPI.update(Number(r.id), {
             professor_name: r.professor_name,
-            department_id: r.department_id,
+            department_id: Array.isArray(r.department_ids) && r.department_ids.length > 0 ? String(r.department_ids[0]) : undefined,
+            department_ids: Array.isArray(r.department_ids) ? r.department_ids.map(String) : undefined,
             min_teaching_units: Number(r.min_teaching_units),
             max_teaching_units: Number(r.max_teaching_units),
           })
@@ -263,8 +290,6 @@ export default function Professors() {
     }
   }
 
-  const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
-
   return (
     <div className="space-y-6">
       {error && (
@@ -280,40 +305,59 @@ export default function Professors() {
         </button>
       </div>
 
-      <div className="space-y-4">
-        {grouped.map((g) => {
-          const deptKey = g.deptId
-          const expanded = expandedDepts[deptKey] ?? true
-          return (
-            <div key={deptKey} className="card border-l-4 border-l-blue-500">
-              <button type="button" onClick={() => toggleDept(deptKey)} className="w-full text-left">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-lg font-bold text-gray-800">{g.label}</div>
-                    <div className="text-sm text-gray-500">{g.items.length} professor(s)</div>
-                  </div>
-                  <div className="text-sm text-gray-500">{expanded ? '▾' : '▸'}</div>
-                </div>
-              </button>
-
-              {expanded && (
-                <div className="mt-4">
-                  <DataTable
-                    title={undefined}
-                    data={g.items}
-                    columns={columns}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                    onBulkEdit={openBulkEdit}
-                    onBulkDelete={handleBulkDelete}
-                    isLoading={isLoading}
-                  />
-                </div>
-              )}
-            </div>
-          )
-        })}
+      <div className="card">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div>
+            <label className="form-label">Search</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Search by name or employee ID"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="form-label">Program</label>
+            <select
+              className="form-input"
+              value={programFilter}
+              onChange={(e) => setProgramFilter(e.target.value)}
+            >
+              <option value="all">All Programs</option>
+              {departments.map((department) => (
+                <option key={department.id} value={String(department.id)}>
+                  {department.department_code} - {department.department_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="form-label">Sort By</label>
+            <select
+              className="form-input"
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value)}
+            >
+              <option value="name_asc">Name (A-Z)</option>
+              <option value="name_desc">Name (Z-A)</option>
+              <option value="employee_asc">Employee ID (Ascending)</option>
+              <option value="employee_desc">Employee ID (Descending)</option>
+            </select>
+          </div>
+        </div>
       </div>
+
+      <DataTable
+        title={undefined}
+        data={sortedProfessors}
+        columns={columns}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
+        isLoading={isLoading}
+      />
 
       <FormModal
         title={editingId ? 'Edit Professor' : 'Add Professor'}

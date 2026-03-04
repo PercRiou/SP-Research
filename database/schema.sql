@@ -41,6 +41,23 @@ CREATE TABLE IF NOT EXISTS professors (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
+-- 2B. PROFESSOR_DEPARTMENTS (many-to-many membership)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS professor_departments (
+  professor_department_id INT AUTO_INCREMENT PRIMARY KEY,
+  professor_id INT NOT NULL,
+  department_id VARCHAR(10) NOT NULL,
+  is_primary TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (professor_id) REFERENCES professors(professor_id) ON DELETE CASCADE,
+  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE CASCADE,
+  UNIQUE KEY unique_professor_department (professor_id, department_id),
+  INDEX idx_professor (professor_id),
+  INDEX idx_department (department_id),
+  INDEX idx_is_primary (is_primary)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
 -- 3. TIMESLOTS (must exist before professor_timeslots)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS timeslots (

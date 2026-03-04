@@ -97,6 +97,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
             "rooms": [],
             "room_department": [],
             "professors": [],
+            "professor_departments": [],
             "professor_timeslots": [],
             "courses": [],
             "course_departments": [],
@@ -194,6 +195,20 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                     "min_teaching_units": int(p.min_teaching_units) if p.min_teaching_units is not None else None,
                     "max_consecutive_classes": int(p.max_consecutive_classes) if p.max_consecutive_classes is not None else None,
                     "notes": p.notes,
+                }
+            )
+
+        for pd in (
+            db.query(models.ProfessorDepartment)
+            .join(models.Professor, models.ProfessorDepartment.professor_id == models.Professor.professor_id)
+            .order_by(models.Professor.employee_id.asc(), models.ProfessorDepartment.department_id.asc())
+            .all()
+        ):
+            payload["professor_departments"].append(
+                {
+                    "professor_employee_id": professor_emp_by_id.get(pd.professor_id),
+                    "department_id": pd.department_id,
+                    "is_primary": bool(pd.is_primary),
                 }
             )
 
@@ -755,6 +770,41 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
         db.flush()
 
         prof_by_emp = {p.employee_id: p for p in db.query(models.Professor).all()}
+
+        # 6.5) ProfessorDepartment (many-to-many memberships)
+        db.query(models.ProfessorDepartment).delete(synchronize_session=False)
+        db.flush()
+
+        professor_departments = snapshot.get("professor_departments", []) or []
+        if professor_departments:
+            for pd in professor_departments:
+                prof_emp = pd.get("professor_employee_id")
+                dept_id = pd.get("department_id")
+                if not prof_emp or not dept_id:
+                    continue
+                prof = prof_by_emp.get(str(prof_emp))
+                if prof is None:
+                    continue
+                db.add(
+                    models.ProfessorDepartment(
+                        professor_id=prof.professor_id,
+                        department_id=str(dept_id),
+                        is_primary=bool(pd.get("is_primary", False)),
+                    )
+                )
+        else:
+            # Backward-compatible fallback for snapshots without explicit memberships.
+            for prof in prof_by_emp.values():
+                if not prof.department_id:
+                    continue
+                db.add(
+                    models.ProfessorDepartment(
+                        professor_id=prof.professor_id,
+                        department_id=str(prof.department_id),
+                        is_primary=True,
+                    )
+                )
+        db.flush()
 
         # 7) ProfessorTimeslot
         # Clear & re-add for deterministic idempotence.

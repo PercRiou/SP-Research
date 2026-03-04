@@ -60,7 +60,9 @@ Open in browser:
 
 ## 2) Seed sample data (recommended)
 
-Seeding is not automatic.
+Seeding is automatic on backend startup when the DB is empty (`AUTO_SEED_ON_STARTUP=1`, default) and it uses `final_seed_snapshot.json` by default (`AUTO_SEED_SOURCE=final`).
+
+Use the commands below when you want to reseed manually.
 
 Option A (recommended): run seed inside the running backend container:
 ```bash

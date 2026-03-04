@@ -39,6 +39,7 @@ echo "✅ Database is ready!"
 
 AUTO_SEED=${AUTO_SEED_ON_STARTUP:-1}
 AUTO_SEED_FORCE=${AUTO_SEED_FORCE:-0}
+AUTO_SEED_SOURCE=${AUTO_SEED_SOURCE:-final}
 
 should_seed="0"
 
@@ -82,12 +83,18 @@ except Exception as e:
     fi
 
     if [ "$should_seed" = "1" ]; then
-        echo "Auto-seeding database from seed_data/final_seed_snapshot.json..."
-        if [ -f "seed_data/final_seed_snapshot.json" ]; then
-            python seed_snapshot.py apply --in seed_data/final_seed_snapshot.json --purge
-            echo "Seeding completed successfully."
+        if [ "$AUTO_SEED_SOURCE" = "csv" ]; then
+            echo "Auto-seeding database from CSV source..."
+            python seed.py csv --purge-all
+            echo "Seeding completed successfully (csv source)."
         else
-            echo "Warning: seed_data/final_seed_snapshot.json not found; skipping seed."
+            echo "Auto-seeding database from seed_data/final_seed_snapshot.json..."
+            if [ -f "seed_data/final_seed_snapshot.json" ]; then
+                python seed_snapshot.py apply --in seed_data/final_seed_snapshot.json --purge
+                echo "Seeding completed successfully (final snapshot source)."
+            else
+                echo "Warning: seed_data/final_seed_snapshot.json not found; skipping seed."
+            fi
         fi
     fi
 else
