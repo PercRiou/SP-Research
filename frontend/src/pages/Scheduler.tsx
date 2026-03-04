@@ -950,7 +950,19 @@ export default function Scheduler() {
                   {/* Detailed violations table */}
                   <div>
                     <h4 className="font-semibold mb-3">
-                      All Violations ({violationsData.total_violations})
+                      {(() => {
+                        const raw = Array.isArray(violationsData?.violations) ? violationsData.violations : []
+                        const seenSc2 = new Set<string>()
+                        const display = raw.filter((v: any) => {
+                          const code = String(v?.rule_code || '')
+                          if (code !== 'SC2') return true
+                          const key = v?.professor_id != null ? `pid:${String(v.professor_id)}` : `msg:${String(v?.violation_details || '')}`
+                          if (seenSc2.has(key)) return false
+                          seenSc2.add(key)
+                          return true
+                        })
+                        return `All Violations (${display.length})`
+                      })()}
                     </h4>
                     <div className="overflow-x-auto border rounded-lg">
                       <table className="w-full text-sm">
@@ -965,7 +977,19 @@ export default function Scheduler() {
                           </tr>
                         </thead>
                         <tbody>
-                          {violationsData.violations.map((v: any, idx: number) => (
+                          {(() => {
+                            const raw = Array.isArray(violationsData?.violations) ? violationsData.violations : []
+                            const seenSc2 = new Set<string>()
+                            const display = raw.filter((v: any) => {
+                              const code = String(v?.rule_code || '')
+                              if (code !== 'SC2') return true
+                              const key = v?.professor_id != null ? `pid:${String(v.professor_id)}` : `msg:${String(v?.violation_details || '')}`
+                              if (seenSc2.has(key)) return false
+                              seenSc2.add(key)
+                              return true
+                            })
+
+                            return display.map((v: any, idx: number) => (
                             <tr key={idx} className="border-t hover:bg-gray-50">
                               <td className="px-3 py-2 font-mono">
                                 {v.rule_code}
@@ -990,7 +1014,8 @@ export default function Scheduler() {
                                 {v.violation_details}
                               </td>
                             </tr>
-                          ))}
+                            ))
+                          })()}
                         </tbody>
                       </table>
                     </div>

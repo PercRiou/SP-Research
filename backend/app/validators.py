@@ -1085,16 +1085,27 @@ class ScheduleValidator:
         # SC2: professor should not exceed max teaching pay units (within this upload)
         # Reuse the same logic as validate_run_constraints by aggregating by professor across offerings.
         # Compute totals using Course.pay_units fallback to units.
-        prof_totals: Dict[int, int] = {}
+        by_prof_off_ids: Dict[int, set[int]] = {}
+        rep_schedule_by_prof: Dict[int, int] = {}
         for s in schedules:
             off = offering_by_id.get(s.offering_id)
             if not off or off.professor_id is None:
                 continue
-            course = getattr(off, "course", None)
-            if course is None:
-                continue
-            pay_units = int(getattr(course, "pay_units", None) or getattr(course, "units", 0) or 0)
-            prof_totals[int(off.professor_id)] = prof_totals.get(int(off.professor_id), 0) + pay_units
+            pid = int(off.professor_id)
+            by_prof_off_ids.setdefault(pid, set()).add(int(off.offering_id))
+            rep_schedule_by_prof.setdefault(pid, int(s.schedule_id))
+
+        prof_totals: Dict[int, int] = {}
+        for prof_id, off_ids in by_prof_off_ids.items():
+            total_units = 0
+            for off_id in off_ids:
+                off = offering_by_id.get(off_id)
+                course = getattr(off, "course", None) if off else None
+                if course is None:
+                    continue
+                pay_units = int(getattr(course, "pay_units", None) or getattr(course, "units", 0) or 0)
+                total_units += pay_units
+            prof_totals[int(prof_id)] = int(total_units)
 
         for prof_id, total_units in prof_totals.items():
             prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
@@ -1102,15 +1113,14 @@ class ScheduleValidator:
                 continue
             max_units = int(getattr(prof, "max_teaching_units", 0) or 0)
             if max_units and total_units > max_units:
-                p_name = f"{prof.first_name} {prof.last_name}"
-                for s in schedules:
-                    off = offering_by_id.get(s.offering_id)
-                    if off and off.professor_id == prof_id:
-                        results.append({
-                            "schedule_id": s.schedule_id,
-                            "rule_code": "SC2",
-                            "message": f"Professor {p_name} total teaching pay units {total_units} exceeds {max_units}",
-                        })
+                p_name = (getattr(prof, "last_name", None) or "").strip() or (getattr(prof, "first_name", None) or "").strip() or "Unknown"
+                rep_schedule_id = rep_schedule_by_prof.get(int(prof_id))
+                if rep_schedule_id is not None:
+                    results.append({
+                        "schedule_id": int(rep_schedule_id),
+                        "rule_code": "SC2",
+                        "message": f"{p_name} total teaching pay units {total_units} exceeds {max_units}",
+                    })
 
         return results
 
@@ -1604,15 +1614,28 @@ class ScheduleValidator:
             if total_units <= max_units:
                 continue
 
-            # Attach SC2 to all schedules for that professor (within this run)
+            p_name = None
+            try:
+                if prof:
+                    p_name = (getattr(prof, "last_name", None) or "").strip() or (getattr(prof, "first_name", None) or "").strip()
+            except Exception:
+                p_name = None
+            if not p_name:
+                p_name = "Unknown"
+
+            # Attach SC2 once per professor (within this run)
+            rep_schedule_id = None
             for s in schedules:
                 off = offering_by_id.get(s.offering_id)
                 if off and off.professor_id == prof_id:
-                    results.append({
-                        "schedule_id": s.schedule_id,
-                        "rule_code": "SC2",
-                        "message": f"Professor total teaching pay units {total_units} exceeds {max_units}",
-                    })
+                    rep_schedule_id = int(s.schedule_id)
+                    break
+            if rep_schedule_id is not None:
+                results.append({
+                    "schedule_id": int(rep_schedule_id),
+                    "rule_code": "SC2",
+                    "message": f"{p_name} total teaching pay units {total_units} exceeds {max_units}",
+                })
 
         return results
 

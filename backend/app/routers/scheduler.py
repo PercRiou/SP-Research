@@ -1558,6 +1558,68 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     violation_list = []
     summary: dict = {}
 
+    # Precompute SC2 teaching-load display data (per professor across distinct offerings)
+    sc2_by_prof_off_ids: dict[int, set[int]] = {}
+    for sched in schedules:
+        try:
+            off = sched.offering
+        except Exception:
+            off = None
+        if not off or getattr(off, "professor_id", None) is None:
+            continue
+        try:
+            prof_id = int(off.professor_id)
+            off_id = int(off.offering_id)
+        except Exception:
+            continue
+        sc2_by_prof_off_ids.setdefault(prof_id, set()).add(off_id)
+
+    sc2_prof_totals: dict[int, int] = {}
+    sc2_prof_caps: dict[int, int] = {}
+    sc2_prof_names: dict[int, str] = {}
+
+    if sc2_by_prof_off_ids:
+        offering_ids = sorted({off_id for off_ids in sc2_by_prof_off_ids.values() for off_id in off_ids})
+        offerings = (
+            db.query(models.CourseOffering)
+            .filter(models.CourseOffering.offering_id.in_(offering_ids))
+            .all()
+        )
+        offerings_by_id = {int(o.offering_id): o for o in offerings}
+
+        prof_ids = sorted(sc2_by_prof_off_ids.keys())
+        professors = db.query(models.Professor).filter(models.Professor.professor_id.in_(prof_ids)).all()
+        professors_by_id = {int(p.professor_id): p for p in professors}
+
+        for prof_id, off_ids in sc2_by_prof_off_ids.items():
+            total_units = 0
+            for off_id in off_ids:
+                off = offerings_by_id.get(int(off_id))
+                if not off or not getattr(off, "course", None):
+                    continue
+                course = off.course
+                pay_units = getattr(course, "pay_units", None)
+                if pay_units is None:
+                    pay_units = getattr(course, "units", 0)
+                total_units += int(pay_units or 0)
+
+            prof = professors_by_id.get(int(prof_id))
+            try:
+                name = ((getattr(prof, "last_name", "") or "").strip() or (getattr(prof, "first_name", "") or "").strip()) if prof else ""
+            except Exception:
+                name = ""
+            if not name:
+                name = "Unknown"
+
+            try:
+                cap = int(getattr(prof, "max_teaching_units", 27) or 27) if prof else 27
+            except Exception:
+                cap = 27
+
+            sc2_prof_totals[int(prof_id)] = int(total_units)
+            sc2_prof_caps[int(prof_id)] = int(cap)
+            sc2_prof_names[int(prof_id)] = str(name)
+
     for v, rule, schedule in violations:
         try:
             if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
@@ -1567,14 +1629,35 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         offering = schedule.offering
         course_code = offering.course.course_code if offering and offering.course else "Unknown"
 
+        professor_id = None
+        try:
+            if offering is not None and getattr(offering, "professor_id", None) is not None:
+                professor_id = int(getattr(offering, "professor_id"))
+        except Exception:
+            professor_id = None
+
+        violation_details = v.violation_details
+        if str(getattr(rule, "rule_code", "")) == "SC2":
+            try:
+                prof_id = int(getattr(offering, "professor_id", 0) or 0) if offering else 0
+            except Exception:
+                prof_id = 0
+            if prof_id:
+                name = sc2_prof_names.get(prof_id) or "Unknown"
+                total_units = sc2_prof_totals.get(prof_id)
+                cap = sc2_prof_caps.get(prof_id, 27)
+                if total_units is not None:
+                    violation_details = f"{name} total teaching pay units {int(total_units)} exceeds {int(cap)}"
+
         violation_list.append({
             "violation_id": v.violation_id,
             "schedule_id": v.schedule_id,
+            "professor_id": professor_id,
             "rule_code": rule.rule_code,
             "rule_name": rule.rule_name,
             "constraint_type": rule.constraint_type,
             "penalty_points": rule.penalty_points,
-            "violation_details": v.violation_details,
+            "violation_details": violation_details,
             "course_code": course_code,
             "day_of_week": schedule.day_of_week,
             "start_time": str(schedule.start_time) if schedule.start_time else None,
