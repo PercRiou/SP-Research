@@ -966,7 +966,7 @@ export default function Scheduler() {
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {v.start_time?.slice(0, 5)} - {v.end_time?.slice(0, 5)}
+                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
                                       </td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}
@@ -1021,7 +1021,7 @@ export default function Scheduler() {
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {v.start_time?.slice(0, 5)} - {v.end_time?.slice(0, 5)}
+                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
                                       </td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}

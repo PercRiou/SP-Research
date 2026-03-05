@@ -422,7 +422,7 @@ def export_instructor_schedule_excel(
                 _fmt_time(s.start_time),
                 _fmt_time(s.end_time),
                 (getattr(room, "room_code", "") or "") if room else "",
-                row_teacher if idx == 0 else "",
+                row_teacher,
                 course_code,
                 str(s.meeting_type),
                 _maxslot_hours(s),
