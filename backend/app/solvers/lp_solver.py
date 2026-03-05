@@ -395,6 +395,87 @@ def run_lp_solver_from_db(
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
 
+    # SC6 (Teaching Days Gap): prefer <=4 distinct teaching days per professor and
+    # prefer teaching days to be consecutive (clustered into a continuous block).
+    # This is SOFT in the validator, so keep it SOFT here as well.
+    sc6_enabled = True
+    sc6_penalty_points = 10
+    try:
+        sc6_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC6").first()
+    except Exception:
+        sc6_rule = None
+
+    if sc6_rule is not None:
+        try:
+            if hasattr(sc6_rule, "enabled") and bool(getattr(sc6_rule, "enabled")) is False:
+                sc6_enabled = False
+            try:
+                sc6_pen = int(getattr(sc6_rule, "penalty_points", None) or 0)
+            except Exception:
+                sc6_pen = 0
+            if sc6_pen > 0:
+                sc6_penalty_points = sc6_pen
+        except Exception:
+            pass
+
+    apply_sc6 = bool(sc6_enabled and int(sc6_penalty_points) > 0)
+
+    # Keep in sync with validator semantics: prefer <= 4 distinct teaching days.
+    try:
+        SC6_MAX_DAYS = int(os.getenv("LP_SC6_MAX_DAYS", "4") or 4)
+    except Exception:
+        SC6_MAX_DAYS = 4
+    if SC6_MAX_DAYS < 0:
+        SC6_MAX_DAYS = 0
+
+    # SC5 (Professor time gap): prefer breaks (class–free–class) but avoid long idle gaps.
+    # Validator semantics: emit a violation for a consecutive triplet (t1,t2,t3) when
+    # professor occupies t1 and t3, does NOT occupy t2, and duration(t2) > SC5_MAX_GAP_MINUTES.
+    sc5_enabled = True
+    sc5_penalty_points = 10
+    try:
+        sc5_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC5").first()
+    except Exception:
+        sc5_rule = None
+
+    if sc5_rule is not None:
+        try:
+            if hasattr(sc5_rule, "enabled") and bool(getattr(sc5_rule, "enabled")) is False:
+                sc5_enabled = False
+            try:
+                sc5_pen = int(getattr(sc5_rule, "penalty_points", None) or 0)
+            except Exception:
+                sc5_pen = 0
+            if sc5_pen > 0:
+                sc5_penalty_points = sc5_pen
+        except Exception:
+            pass
+
+    apply_sc5 = bool(sc5_enabled and int(sc5_penalty_points) > 0)
+
+    # Prefer to use the validator's env var name, but allow an LP-specific override.
+    try:
+        SC5_MAX_GAP_MINUTES = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "90")) or "90").strip())
+        SC5_MAX_GAP_MINUTES = max(0, int(SC5_MAX_GAP_MINUTES))
+    except Exception:
+        SC5_MAX_GAP_MINUTES = 90
+
+    # Objective shaping: add a fixed base cost per SC5 violation to reduce violation count,
+    # plus a per-minute excess cost for larger-than-allowed gaps.
+    try:
+        SC5_BASE_MINUTES = int(os.getenv("LP_SC5_BASE_MINUTES", "60") or 60)
+    except Exception:
+        SC5_BASE_MINUTES = 60
+    if SC5_BASE_MINUTES < 0:
+        SC5_BASE_MINUTES = 0
+
+    try:
+        SC5_COUNT_BASE_MINUTES = int(os.getenv("LP_SC5_COUNT_BASE_MINUTES", "60") or 60)
+    except Exception:
+        SC5_COUNT_BASE_MINUTES = 60
+    if SC5_COUNT_BASE_MINUTES < 0:
+        SC5_COUNT_BASE_MINUTES = 0
+
     # Add a fixed base penalty for ANY SC3 violation to reduce violation *count*.
     # This is expressed in "base minutes" and then multiplied by SC3 penalty points.
     # Default 60 means any violation costs at least 60 * penalty_points.
@@ -2630,6 +2711,309 @@ def run_lp_solver_from_db(
             else:
                 model += lp.lpSum(vars_late) == 0
 
+    # ------------------------------------------------------------------
+    # SC5: Professor time gap preference (soft)
+    # Match validator semantics:
+    # - build consecutive triplets from ALL non-blocked timeslots
+    # - emit a violation when occupied(t1)=1, occupied(t3)=1, occupied(t2)=0,
+    #   and duration(t2) > SC5_MAX_GAP_MINUTES.
+    # Validator also expands occupancy for multi-slot schedules by walking forward
+    # through consecutive timeslots; we emulate that for consecutive (z) decisions.
+    # ------------------------------------------------------------------
+    sc5_count_expr = None
+    sc5_penalty_terms: list = []
+    if apply_sc5 and professor_ids and timeslots:
+
+        def _ts_minutes_span(ts: models.Timeslot | None) -> int:
+            if ts is None:
+                return 0
+            try:
+                return max(0, _tmin(ts.end_time) - _tmin(ts.start_time))
+            except Exception:
+                return 0
+
+        # Build candidate triplets by day, keeping ONLY those with a "long" middle slot.
+        # This keeps SC5 modeling focused and avoids a blow-up in variables.
+        sc5_triplets_by_day: dict[str, list[tuple[int, int, int, int, int]]] = {}
+        # day -> list of (t1_id, t2_id, t3_id, gap2_minutes, excess_minutes)
+        try:
+            all_triplets = list(_build_consecutive_triplets(timeslots))
+        except Exception:
+            all_triplets = []
+
+        for t1_id, t2_id, t3_id in all_triplets:
+            ts1 = timeslot_by_id.get(int(t1_id))
+            ts2 = timeslot_by_id.get(int(t2_id))
+            if not ts1 or not ts2:
+                continue
+            day = str(getattr(ts1, "day_of_week", "") or "")
+            if not day:
+                continue
+
+            gap2 = int(_ts_minutes_span(ts2))
+            if gap2 <= int(SC5_MAX_GAP_MINUTES):
+                continue
+            excess = int(gap2) - int(SC5_MAX_GAP_MINUTES)
+            sc5_triplets_by_day.setdefault(day, []).append((int(t1_id), int(t2_id), int(t3_id), int(gap2), int(excess)))
+
+        if sc5_triplets_by_day:
+            # Build (day, start_time) -> sorted timeslots for consecutive walking.
+            start_map: dict[tuple[str, dt_time], list[models.Timeslot]] = {}
+            for ts in timeslots:
+                try:
+                    start_map.setdefault((str(ts.day_of_week), ts.start_time), []).append(ts)
+                except Exception:
+                    continue
+            for k in list(start_map.keys()):
+                start_map[k] = sorted(start_map[k], key=lambda x: (x.end_time, x.timeslot_id))
+
+            def _covered_timeslot_ids(*, day: str, start_ts_id: int, end_time: dt_time) -> list[int]:
+                ts1 = timeslot_by_id.get(int(start_ts_id))
+                if not ts1:
+                    return [int(start_ts_id)]
+                ids: list[int] = [int(start_ts_id)]
+                cur_end = ts1.end_time
+                steps = 0
+                while cur_end < end_time and steps < 10:
+                    steps += 1
+                    cands = start_map.get((str(day), cur_end)) or []
+                    if not cands:
+                        break
+
+                    next_ts = next((c for c in cands if c.end_time == end_time), None)
+                    if next_ts is None:
+                        within = [c for c in cands if c.end_time <= end_time and c.end_time > cur_end]
+                        if within:
+                            next_ts = sorted(within, key=lambda x: (x.end_time, x.timeslot_id))[0]
+                        else:
+                            after = [c for c in cands if c.end_time > cur_end]
+                            if after:
+                                next_ts = sorted(after, key=lambda x: (x.end_time, x.timeslot_id))[0]
+
+                    if next_ts is None:
+                        break
+
+                    try:
+                        next_id = int(next_ts.timeslot_id)
+                    except Exception:
+                        break
+                    ids.append(int(next_id))
+                    cur_end = next_ts.end_time
+                return ids
+
+            # Build occupancy var lists by (prof, day, timeslot_id).
+            # We expand z-vars across covered consecutive timeslots to mirror validator behavior.
+            occ_vars: dict[tuple[int, str, int], list[lp.LpVariable]] = {}
+
+            def _add_occ(prof_id: int, day: str, ts_id: int, var: lp.LpVariable) -> None:
+                occ_vars.setdefault((int(prof_id), str(day), int(ts_id)), []).append(var)
+
+            for (off_id, mtype, _room_id, ts_id), var in x.items():
+                prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+                if not prof_id:
+                    continue
+                ts = timeslot_by_id.get(int(ts_id))
+                if not ts:
+                    continue
+                day = str(getattr(ts, "day_of_week", "") or "")
+                if not day:
+                    continue
+                _add_occ(int(prof_id), day, int(ts_id), var)
+
+            for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
+                prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+                if not prof_id:
+                    continue
+                ts1 = timeslot_by_id.get(int(ts1_id))
+                ts2 = timeslot_by_id.get(int(ts2_id))
+                if ts1:
+                    day1 = str(getattr(ts1, "day_of_week", "") or "")
+                    if day1:
+                        _add_occ(int(prof_id), day1, int(ts1_id), var)
+                if ts2:
+                    day2 = str(getattr(ts2, "day_of_week", "") or "")
+                    if day2:
+                        _add_occ(int(prof_id), day2, int(ts2_id), var)
+
+            for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
+                prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+                if not prof_id:
+                    continue
+                ts1 = timeslot_by_id.get(int(ts1_id))
+                ts2 = timeslot_by_id.get(int(ts2_id))
+                if not ts1:
+                    continue
+                day = str(getattr(ts1, "day_of_week", "") or "")
+                if not day:
+                    continue
+                end_time = getattr(ts2, "end_time", None) if ts2 is not None else None
+                if end_time is None:
+                    end_time = ts1.end_time
+
+                for covered_id in _covered_timeslot_ids(day=day, start_ts_id=int(ts1_id), end_time=end_time):
+                    _add_occ(int(prof_id), day, int(covered_id), var)
+
+            sc5_terms: list[lp.LpVariable] = []
+            for prof_id in sorted({int(pid) for pid in professor_ids if pid is not None}):
+                for day, triplets_for_day in sc5_triplets_by_day.items():
+                    for t1_id, t2_id, t3_id, _gap2, excess in triplets_for_day:
+                        vars1 = occ_vars.get((int(prof_id), str(day), int(t1_id)), []) or []
+                        vars3 = occ_vars.get((int(prof_id), str(day), int(t3_id)), []) or []
+                        if not vars1 or not vars3:
+                            # If the professor cannot possibly occupy the endpoints, this SC5 pattern can never trigger.
+                            continue
+
+                        occ1 = lp.lpSum(_dedupe_vars(list(vars1)))
+                        occ2 = lp.lpSum(_dedupe_vars(list(occ_vars.get((int(prof_id), str(day), int(t2_id)), []) or [])))
+                        occ3 = lp.lpSum(_dedupe_vars(list(vars3)))
+
+                        v = lp.LpVariable(
+                            f"sc5_gap_{int(prof_id)}_{str(day)}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}",
+                            cat=lp.LpBinary,
+                        )
+
+                        # v == 1 when occ1=1 and occ3=1 and occ2=0.
+                        model += v <= occ1
+                        model += v <= occ3
+                        model += v <= 1 - occ2
+                        model += v >= occ1 + occ3 - occ2 - 1
+
+                        sc5_terms.append(v)
+
+                        # Penalty in "minutes", then weighted by SC5 penalty points.
+                        base = int(SC5_BASE_MINUTES) if int(SC5_BASE_MINUTES) > 0 else 0
+                        sc5_penalty_terms.append(int(sc5_penalty_points) * int(base + int(excess)) * v)
+                        if int(SC5_COUNT_BASE_MINUTES) > 0:
+                            sc5_penalty_terms.append(int(sc5_penalty_points) * int(SC5_COUNT_BASE_MINUTES) * v)
+
+            if sc5_terms:
+                sc5_count_expr = lp.lpSum(sc5_terms)
+
+    # ------------------------------------------------------------------
+    # SC6: Teaching Days Gap (soft)
+    # Align with validator semantics:
+    # - 1 violation per day beyond SC6_MAX_DAYS distinct teaching days per professor.
+    # - 1 violation per missing day inside the min..max teaching-day span.
+    # ------------------------------------------------------------------
+    sc6_count_expr = None
+    sc6_penalty_terms: list = []
+    if apply_sc6 and professor_ids:
+        day_idx = {
+            "Monday": 1,
+            "Tuesday": 2,
+            "Wednesday": 3,
+            "Thursday": 4,
+            "Friday": 5,
+            "Saturday": 6,
+            "Sunday": 7,
+        }
+
+        # Collect assignment variables per (professor, day_index). Include y/z vars in BOTH days.
+        vars_by_prof_day: dict[tuple[int, int], set[lp.LpVariable]] = {}
+
+        for (off_id, mtype, _room_id, ts_id), var in x.items():
+            prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+            if not prof_id:
+                continue
+            ts = timeslot_by_id.get(int(ts_id))
+            if not ts:
+                continue
+            d = day_idx.get(str(getattr(ts, "day_of_week", "") or ""))
+            if not d:
+                continue
+            vars_by_prof_day.setdefault((prof_id, int(d)), set()).add(var)
+
+        for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
+            prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+            if not prof_id:
+                continue
+            for _tid in (int(ts1_id), int(ts2_id)):
+                ts = timeslot_by_id.get(int(_tid))
+                if not ts:
+                    continue
+                d = day_idx.get(str(getattr(ts, "day_of_week", "") or ""))
+                if not d:
+                    continue
+                vars_by_prof_day.setdefault((prof_id, int(d)), set()).add(var)
+
+        for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
+            prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+            if not prof_id:
+                continue
+            for _tid in (int(ts1_id), int(ts2_id)):
+                ts = timeslot_by_id.get(int(_tid))
+                if not ts:
+                    continue
+                d = day_idx.get(str(getattr(ts, "day_of_week", "") or ""))
+                if not d:
+                    continue
+                vars_by_prof_day.setdefault((prof_id, int(d)), set()).add(var)
+
+        teach: dict[tuple[int, int], lp.LpVariable] = {}
+        has_before: dict[tuple[int, int], lp.LpVariable] = {}
+        has_after: dict[tuple[int, int], lp.LpVariable] = {}
+        gap: dict[tuple[int, int], lp.LpVariable] = {}
+        excess_days: dict[int, lp.LpVariable] = {}
+
+        days = list(range(1, 8))
+        for prof_id in sorted({int(pid) for pid in professor_ids if pid is not None}):
+            # Teach-day indicators
+            for d in days:
+                teach[(prof_id, d)] = lp.LpVariable(f"sc6_teach_{prof_id}_{d}", cat=lp.LpBinary)
+
+            # Link teach vars to actual assignment vars so the model cannot "cheat".
+            for d in days:
+                vv = list(vars_by_prof_day.get((prof_id, int(d)), set()) or set())
+                if not vv:
+                    model += teach[(prof_id, d)] == 0
+                    continue
+                m = int(len(vv))
+                model += lp.lpSum(vv) <= int(m) * teach[(prof_id, d)]
+                model += teach[(prof_id, d)] <= lp.lpSum(vv)
+
+            # Prefix/suffix flags for gap detection.
+            for d in days:
+                has_before[(prof_id, d)] = lp.LpVariable(f"sc6_before_{prof_id}_{d}", cat=lp.LpBinary)
+                has_after[(prof_id, d)] = lp.LpVariable(f"sc6_after_{prof_id}_{d}", cat=lp.LpBinary)
+
+                if d == 1:
+                    model += has_before[(prof_id, d)] == 0
+                else:
+                    prev = [teach[(prof_id, k)] for k in range(1, int(d))]
+                    model += has_before[(prof_id, d)] <= lp.lpSum(prev)
+                    for tv in prev:
+                        model += has_before[(prof_id, d)] >= tv
+
+                if d == 7:
+                    model += has_after[(prof_id, d)] == 0
+                else:
+                    nxt = [teach[(prof_id, k)] for k in range(int(d) + 1, 8)]
+                    model += has_after[(prof_id, d)] <= lp.lpSum(nxt)
+                    for tv in nxt:
+                        model += has_after[(prof_id, d)] >= tv
+
+            # Gap vars: 1 when day is missing INSIDE the teaching span.
+            for d in days:
+                gap[(prof_id, d)] = lp.LpVariable(f"sc6_gap_{prof_id}_{d}", cat=lp.LpBinary)
+                model += gap[(prof_id, d)] <= has_before[(prof_id, d)]
+                model += gap[(prof_id, d)] <= has_after[(prof_id, d)]
+                model += gap[(prof_id, d)] <= 1 - teach[(prof_id, d)]
+                model += gap[(prof_id, d)] >= has_before[(prof_id, d)] + has_after[(prof_id, d)] - 1 - teach[(prof_id, d)]
+
+            # Excess distinct days beyond SC6_MAX_DAYS.
+            excess_days[prof_id] = lp.LpVariable(f"sc6_excess_{prof_id}", lowBound=0, cat=lp.LpInteger)
+            model += excess_days[prof_id] >= lp.lpSum([teach[(prof_id, d)] for d in days]) - int(SC6_MAX_DAYS)
+
+        sc6_count_terms: list = []
+        for v in excess_days.values():
+            sc6_count_terms.append(v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * v)
+        for v in gap.values():
+            sc6_count_terms.append(v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * v)
+        if sc6_count_terms:
+            sc6_count_expr = lp.lpSum(sc6_count_terms)
+
     soft_terms: list = []
     for key, var in x.items():
         off_id, mtype, room_id, ts_id = key
@@ -2680,6 +3064,12 @@ def run_lp_solver_from_db(
             continue
         for var in meeting_x_vars.get(mk, []) or []:
             soft_terms.append(int(PAIRING_STANDALONE_PENALTY) * var)
+
+    if sc5_penalty_terms:
+        soft_terms.extend(sc5_penalty_terms)
+
+    if sc6_penalty_terms:
+        soft_terms.extend(sc6_penalty_terms)
 
     if lecture_pattern_terms:
         soft_terms.extend(lecture_pattern_terms)
@@ -2814,16 +3204,39 @@ def run_lp_solver_from_db(
             )
             return problem.solve(highs_solver)
 
-        # Two-phase SC3 optimization:
-        # Phase 1: minimize SC3 violation COUNT (number of meetings assigned outside custodian hours)
-        # Phase 2: optimize the normal objective while keeping SC3 count at the phase-1 minimum.
-        # This keeps SC3 soft and preserves ViolationRule penalty_points, while strongly reducing SC3 cases.
+        # Multi-phase soft-constraint count minimization:
+        # - Phase 1: minimize SC6 violation COUNT (extra teaching days + internal day gaps)
+        # - Phase 2: minimize SC3 violation COUNT (meetings outside custodian hours)
+        # - Final: optimize the original objective under the best-known count bounds.
+        #
+        # This keeps SC3/SC6 soft (no infeasibility), but strongly reduces violation *cases*.
         status: int
+
+        try:
+            enable_sc6_two_phase = _env_bool_local("LP_SC6_TWO_PHASE", True)
+        except Exception:
+            enable_sc6_two_phase = True
+
+        try:
+            enable_sc5_two_phase = _env_bool_local("LP_SC5_TWO_PHASE", True)
+        except Exception:
+            enable_sc5_two_phase = True
+
         try:
             enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", True)
         except Exception:
             enable_sc3_two_phase = True
 
+        relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
+        original_objective = model.objective
+
+        def _set_objective(problem: lp.LpProblem, expr) -> None:
+            try:
+                problem.setObjective(expr)
+            except Exception:
+                problem.objective = expr
+
+        sc3_count_expr = None
         if bool(enable_sc3_two_phase) and bool(apply_sc3) and float(solve_budget) >= 20.0:
             sc3_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
 
@@ -2844,57 +3257,75 @@ def run_lp_solver_from_db(
                     sc3_count_terms.append(var)
 
             if sc3_count_terms:
-                # Reserve time for phase 2.
-                phase1_seconds = min(max(5.0, float(solve_budget) * 0.35), max(5.0, float(solve_budget) - 5.0))
-                phase2_seconds = max(1.0, float(solve_budget) - float(phase1_seconds))
-
                 sc3_count_expr = lp.lpSum(sc3_count_terms)
-                relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
-                original_objective = model.objective
 
-                def _set_objective(problem: lp.LpProblem, expr) -> None:
-                    try:
-                        problem.setObjective(expr)
-                    except Exception:
-                        problem.objective = expr
+        phases: list[tuple[str, object]] = []
+        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 20.0:
+            phases.append(("SC5", sc5_count_expr))
+        if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 20.0:
+            phases.append(("SC6", sc6_count_expr))
+        if sc3_count_expr is not None:
+            phases.append(("SC3", sc3_count_expr))
 
-                print(
-                    f"[LP solver] SC3 two-phase enabled: phase1={phase1_seconds:.1f}s (minimize SC3 count), phase2={phase2_seconds:.1f}s (optimize objective)",
-                    file=sys.stderr,
-                )
+        if phases:
+            # Allocate time: keep most budget for the final objective optimization.
+            if len(phases) == 1:
+                p1 = min(max(5.0, float(solve_budget) * 0.35), max(5.0, float(solve_budget) - 5.0))
+                phase_seconds = [float(p1)]
+            else:
+                # Multiple count-min phases: prioritize SC5 (target) first, then SC6, then SC3.
+                # Keep at least ~5s for each active phase when possible.
+                weights = {"SC5": 0.30, "SC6": 0.20, "SC3": 0.15}
+                raw_secs = [max(5.0, float(solve_budget) * float(weights.get(name, 0.15))) for name, _expr in phases]
 
-                # Phase 1: minimize (relax slack penalties) + (SC3 violation count)
-                _set_objective(model, relax_expr + sc3_count_expr)
-                status1 = _solve_with_timeout(model, seconds=float(phase1_seconds))
-                status1_name = lp.LpStatus.get(status1, str(status1))
-                best_sc3_count_val = lp.value(sc3_count_expr)
+                cap = max(5.0, float(solve_budget) - 5.0)  # leave >=5s for final phase
+                total = float(sum(raw_secs))
+                if total > cap:
+                    scale = float(cap) / float(total) if total > 0 else 1.0
+                    raw_secs = [max(1.0, float(s) * float(scale)) for s in raw_secs]
 
-                best_sc3_count_int: int | None = None
+                phase_seconds = [float(s) for s in raw_secs]
+
+            remaining = float(solve_budget) - float(sum(phase_seconds))
+            final_seconds = max(1.0, float(remaining))
+
+            print(
+                f"[LP solver] Multi-phase enabled: phases={','.join(n for n, _ in phases)}, seconds={','.join(f'{s:.1f}' for s in phase_seconds)}; final={final_seconds:.1f}s",
+                file=sys.stderr,
+            )
+
+            # Run count-minimization phases in order, adding an upper-bound constraint each time.
+            for (name, expr), seconds in zip(phases, phase_seconds):
+                _set_objective(model, relax_expr + expr)
+                st1 = _solve_with_timeout(model, seconds=float(seconds))
+                st1_name = lp.LpStatus.get(st1, str(st1))
+                best_val = lp.value(expr)
+
+                best_int: int | None = None
                 try:
-                    if best_sc3_count_val is not None:
-                        best_sc3_count_int = max(0, int(round(float(best_sc3_count_val))))
+                    if best_val is not None:
+                        best_int = max(0, int(round(float(best_val))))
                 except Exception:
-                    best_sc3_count_int = None
+                    best_int = None
 
-                # Restore the original objective for phase 2.
+                # Restore original objective before adding bound/logging.
                 _set_objective(model, original_objective)
 
-                if status1_name in ("Optimal", "Feasible") and best_sc3_count_int is not None:
-                    # Enforce the best-known SC3 count as an upper bound while optimizing the normal objective.
-                    model += sc3_count_expr <= int(best_sc3_count_int)
+                if st1_name in ("Optimal", "Feasible") and best_int is not None:
+                    model += expr <= int(best_int)
                     print(
-                        f"[LP solver] SC3 phase1 status={status1_name}, bound SC3_count<= {best_sc3_count_int}",
+                        f"[LP solver] {name} phase status={st1_name}, bound {name}_count<= {best_int}",
                         file=sys.stderr,
                     )
                 else:
                     print(
-                        f"[LP solver] SC3 phase1 status={status1_name}; skipping SC3_count bound (val={best_sc3_count_val})",
+                        f"[LP solver] {name} phase status={st1_name}; skipping bound (val={best_val})",
                         file=sys.stderr,
                     )
 
-                status = _solve_with_timeout(model, seconds=float(phase2_seconds))
-            else:
-                status = _solve_with_timeout(model, seconds=float(solve_budget))
+            # Final phase: optimize original objective under any bounds.
+            _set_objective(model, original_objective)
+            status = _solve_with_timeout(model, seconds=float(final_seconds))
         else:
             status = _solve_with_timeout(model, seconds=float(solve_budget))
         _mark_stage("solve")
