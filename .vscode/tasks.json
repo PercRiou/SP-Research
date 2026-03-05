@@ -213,7 +213,7 @@
 		{
 			"label": "DB: inspect after HC9 soft (now)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"--latest",

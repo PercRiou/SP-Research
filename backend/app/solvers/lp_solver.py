@@ -395,6 +395,39 @@ def run_lp_solver_from_db(
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
 
+    # SC6 (Teaching Days Gap): prefer <=4 distinct teaching days per professor and
+    # prefer teaching days to be consecutive (clustered into a continuous block).
+    # This is SOFT in the validator, so keep it SOFT here as well.
+    sc6_enabled = True
+    sc6_penalty_points = 10
+    try:
+        sc6_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC6").first()
+    except Exception:
+        sc6_rule = None
+
+    if sc6_rule is not None:
+        try:
+            if hasattr(sc6_rule, "enabled") and bool(getattr(sc6_rule, "enabled")) is False:
+                sc6_enabled = False
+            try:
+                sc6_pen = int(getattr(sc6_rule, "penalty_points", None) or 0)
+            except Exception:
+                sc6_pen = 0
+            if sc6_pen > 0:
+                sc6_penalty_points = sc6_pen
+        except Exception:
+            pass
+
+    apply_sc6 = bool(sc6_enabled and int(sc6_penalty_points) > 0)
+
+    # Keep in sync with validator semantics: prefer <= 4 distinct teaching days.
+    try:
+        SC6_MAX_DAYS = int(os.getenv("LP_SC6_MAX_DAYS", "4") or 4)
+    except Exception:
+        SC6_MAX_DAYS = 4
+    if SC6_MAX_DAYS < 0:
+        SC6_MAX_DAYS = 0
+
     # Add a fixed base penalty for ANY SC3 violation to reduce violation *count*.
     # This is expressed in "base minutes" and then multiplied by SC3 penalty points.
     # Default 60 means any violation costs at least 60 * penalty_points.
@@ -2630,6 +2663,131 @@ def run_lp_solver_from_db(
             else:
                 model += lp.lpSum(vars_late) == 0
 
+    # ------------------------------------------------------------------
+    # SC6: Teaching Days Gap (soft)
+    # Align with validator semantics:
+    # - 1 violation per day beyond SC6_MAX_DAYS distinct teaching days per professor.
+    # - 1 violation per missing day inside the min..max teaching-day span.
+    # ------------------------------------------------------------------
+    sc6_count_expr = None
+    sc6_penalty_terms: list = []
+    if apply_sc6 and professor_ids:
+        day_idx = {
+            "Monday": 1,
+            "Tuesday": 2,
+            "Wednesday": 3,
+            "Thursday": 4,
+            "Friday": 5,
+            "Saturday": 6,
+            "Sunday": 7,
+        }
+
+        # Collect assignment variables per (professor, day_index). Include y/z vars in BOTH days.
+        vars_by_prof_day: dict[tuple[int, int], set[lp.LpVariable]] = {}
+
+        for (off_id, mtype, _room_id, ts_id), var in x.items():
+            prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+            if not prof_id:
+                continue
+            ts = timeslot_by_id.get(int(ts_id))
+            if not ts:
+                continue
+            d = day_idx.get(str(getattr(ts, "day_of_week", "") or ""))
+            if not d:
+                continue
+            vars_by_prof_day.setdefault((prof_id, int(d)), set()).add(var)
+
+        for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
+            prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+            if not prof_id:
+                continue
+            for _tid in (int(ts1_id), int(ts2_id)):
+                ts = timeslot_by_id.get(int(_tid))
+                if not ts:
+                    continue
+                d = day_idx.get(str(getattr(ts, "day_of_week", "") or ""))
+                if not d:
+                    continue
+                vars_by_prof_day.setdefault((prof_id, int(d)), set()).add(var)
+
+        for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
+            prof_id = int(meeting_professor.get((int(off_id), str(mtype))) or 0)
+            if not prof_id:
+                continue
+            for _tid in (int(ts1_id), int(ts2_id)):
+                ts = timeslot_by_id.get(int(_tid))
+                if not ts:
+                    continue
+                d = day_idx.get(str(getattr(ts, "day_of_week", "") or ""))
+                if not d:
+                    continue
+                vars_by_prof_day.setdefault((prof_id, int(d)), set()).add(var)
+
+        teach: dict[tuple[int, int], lp.LpVariable] = {}
+        has_before: dict[tuple[int, int], lp.LpVariable] = {}
+        has_after: dict[tuple[int, int], lp.LpVariable] = {}
+        gap: dict[tuple[int, int], lp.LpVariable] = {}
+        excess_days: dict[int, lp.LpVariable] = {}
+
+        days = list(range(1, 8))
+        for prof_id in sorted({int(pid) for pid in professor_ids if pid is not None}):
+            # Teach-day indicators
+            for d in days:
+                teach[(prof_id, d)] = lp.LpVariable(f"sc6_teach_{prof_id}_{d}", cat=lp.LpBinary)
+
+            # Link teach vars to actual assignment vars so the model cannot "cheat".
+            for d in days:
+                vv = list(vars_by_prof_day.get((prof_id, int(d)), set()) or set())
+                if not vv:
+                    model += teach[(prof_id, d)] == 0
+                    continue
+                m = int(len(vv))
+                model += lp.lpSum(vv) <= int(m) * teach[(prof_id, d)]
+                model += teach[(prof_id, d)] <= lp.lpSum(vv)
+
+            # Prefix/suffix flags for gap detection.
+            for d in days:
+                has_before[(prof_id, d)] = lp.LpVariable(f"sc6_before_{prof_id}_{d}", cat=lp.LpBinary)
+                has_after[(prof_id, d)] = lp.LpVariable(f"sc6_after_{prof_id}_{d}", cat=lp.LpBinary)
+
+                if d == 1:
+                    model += has_before[(prof_id, d)] == 0
+                else:
+                    prev = [teach[(prof_id, k)] for k in range(1, int(d))]
+                    model += has_before[(prof_id, d)] <= lp.lpSum(prev)
+                    for tv in prev:
+                        model += has_before[(prof_id, d)] >= tv
+
+                if d == 7:
+                    model += has_after[(prof_id, d)] == 0
+                else:
+                    nxt = [teach[(prof_id, k)] for k in range(int(d) + 1, 8)]
+                    model += has_after[(prof_id, d)] <= lp.lpSum(nxt)
+                    for tv in nxt:
+                        model += has_after[(prof_id, d)] >= tv
+
+            # Gap vars: 1 when day is missing INSIDE the teaching span.
+            for d in days:
+                gap[(prof_id, d)] = lp.LpVariable(f"sc6_gap_{prof_id}_{d}", cat=lp.LpBinary)
+                model += gap[(prof_id, d)] <= has_before[(prof_id, d)]
+                model += gap[(prof_id, d)] <= has_after[(prof_id, d)]
+                model += gap[(prof_id, d)] <= 1 - teach[(prof_id, d)]
+                model += gap[(prof_id, d)] >= has_before[(prof_id, d)] + has_after[(prof_id, d)] - 1 - teach[(prof_id, d)]
+
+            # Excess distinct days beyond SC6_MAX_DAYS.
+            excess_days[prof_id] = lp.LpVariable(f"sc6_excess_{prof_id}", lowBound=0, cat=lp.LpInteger)
+            model += excess_days[prof_id] >= lp.lpSum([teach[(prof_id, d)] for d in days]) - int(SC6_MAX_DAYS)
+
+        sc6_count_terms: list = []
+        for v in excess_days.values():
+            sc6_count_terms.append(v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * v)
+        for v in gap.values():
+            sc6_count_terms.append(v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * v)
+        if sc6_count_terms:
+            sc6_count_expr = lp.lpSum(sc6_count_terms)
+
     soft_terms: list = []
     for key, var in x.items():
         off_id, mtype, room_id, ts_id = key
@@ -2680,6 +2838,9 @@ def run_lp_solver_from_db(
             continue
         for var in meeting_x_vars.get(mk, []) or []:
             soft_terms.append(int(PAIRING_STANDALONE_PENALTY) * var)
+
+    if sc6_penalty_terms:
+        soft_terms.extend(sc6_penalty_terms)
 
     if lecture_pattern_terms:
         soft_terms.extend(lecture_pattern_terms)
@@ -2814,16 +2975,34 @@ def run_lp_solver_from_db(
             )
             return problem.solve(highs_solver)
 
-        # Two-phase SC3 optimization:
-        # Phase 1: minimize SC3 violation COUNT (number of meetings assigned outside custodian hours)
-        # Phase 2: optimize the normal objective while keeping SC3 count at the phase-1 minimum.
-        # This keeps SC3 soft and preserves ViolationRule penalty_points, while strongly reducing SC3 cases.
+        # Multi-phase soft-constraint count minimization:
+        # - Phase 1: minimize SC6 violation COUNT (extra teaching days + internal day gaps)
+        # - Phase 2: minimize SC3 violation COUNT (meetings outside custodian hours)
+        # - Final: optimize the original objective under the best-known count bounds.
+        #
+        # This keeps SC3/SC6 soft (no infeasibility), but strongly reduces violation *cases*.
         status: int
+
+        try:
+            enable_sc6_two_phase = _env_bool_local("LP_SC6_TWO_PHASE", True)
+        except Exception:
+            enable_sc6_two_phase = True
+
         try:
             enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", True)
         except Exception:
             enable_sc3_two_phase = True
 
+        relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
+        original_objective = model.objective
+
+        def _set_objective(problem: lp.LpProblem, expr) -> None:
+            try:
+                problem.setObjective(expr)
+            except Exception:
+                problem.objective = expr
+
+        sc3_count_expr = None
         if bool(enable_sc3_two_phase) and bool(apply_sc3) and float(solve_budget) >= 20.0:
             sc3_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
 
@@ -2844,57 +3023,72 @@ def run_lp_solver_from_db(
                     sc3_count_terms.append(var)
 
             if sc3_count_terms:
-                # Reserve time for phase 2.
-                phase1_seconds = min(max(5.0, float(solve_budget) * 0.35), max(5.0, float(solve_budget) - 5.0))
-                phase2_seconds = max(1.0, float(solve_budget) - float(phase1_seconds))
-
                 sc3_count_expr = lp.lpSum(sc3_count_terms)
-                relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
-                original_objective = model.objective
 
-                def _set_objective(problem: lp.LpProblem, expr) -> None:
-                    try:
-                        problem.setObjective(expr)
-                    except Exception:
-                        problem.objective = expr
+        phases: list[tuple[str, object]] = []
+        if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 20.0:
+            phases.append(("SC6", sc6_count_expr))
+        if sc3_count_expr is not None:
+            phases.append(("SC3", sc3_count_expr))
 
-                print(
-                    f"[LP solver] SC3 two-phase enabled: phase1={phase1_seconds:.1f}s (minimize SC3 count), phase2={phase2_seconds:.1f}s (optimize objective)",
-                    file=sys.stderr,
-                )
+        if phases:
+            # Allocate time: keep most budget for the final objective optimization.
+            if len(phases) == 1:
+                p1 = min(max(5.0, float(solve_budget) * 0.35), max(5.0, float(solve_budget) - 5.0))
+                phase_seconds = [float(p1)]
+            else:
+                # Two count-min phases: prioritize SC6 (user-facing) over SC3.
+                # phases order is SC6 then SC3.
+                p_sc6 = max(5.0, float(solve_budget) * 0.30)
+                p_sc3 = max(5.0, float(solve_budget) * 0.20)
+                # Ensure room for final phase.
+                cap = max(5.0, float(solve_budget) - 5.0)
+                if (p_sc6 + p_sc3) > cap:
+                    scale = float(cap) / float(p_sc6 + p_sc3)
+                    p_sc6 = max(1.0, float(p_sc6) * float(scale))
+                    p_sc3 = max(1.0, float(p_sc3) * float(scale))
+                phase_seconds = [float(p_sc6), float(p_sc3)]
 
-                # Phase 1: minimize (relax slack penalties) + (SC3 violation count)
-                _set_objective(model, relax_expr + sc3_count_expr)
-                status1 = _solve_with_timeout(model, seconds=float(phase1_seconds))
-                status1_name = lp.LpStatus.get(status1, str(status1))
-                best_sc3_count_val = lp.value(sc3_count_expr)
+            remaining = float(solve_budget) - float(sum(phase_seconds))
+            final_seconds = max(1.0, float(remaining))
 
-                best_sc3_count_int: int | None = None
+            print(
+                f"[LP solver] Multi-phase enabled: phases={','.join(n for n, _ in phases)}, seconds={','.join(f'{s:.1f}' for s in phase_seconds)}; final={final_seconds:.1f}s",
+                file=sys.stderr,
+            )
+
+            # Run count-minimization phases in order, adding an upper-bound constraint each time.
+            for (name, expr), seconds in zip(phases, phase_seconds):
+                _set_objective(model, relax_expr + expr)
+                st1 = _solve_with_timeout(model, seconds=float(seconds))
+                st1_name = lp.LpStatus.get(st1, str(st1))
+                best_val = lp.value(expr)
+
+                best_int: int | None = None
                 try:
-                    if best_sc3_count_val is not None:
-                        best_sc3_count_int = max(0, int(round(float(best_sc3_count_val))))
+                    if best_val is not None:
+                        best_int = max(0, int(round(float(best_val))))
                 except Exception:
-                    best_sc3_count_int = None
+                    best_int = None
 
-                # Restore the original objective for phase 2.
+                # Restore original objective before adding bound/logging.
                 _set_objective(model, original_objective)
 
-                if status1_name in ("Optimal", "Feasible") and best_sc3_count_int is not None:
-                    # Enforce the best-known SC3 count as an upper bound while optimizing the normal objective.
-                    model += sc3_count_expr <= int(best_sc3_count_int)
+                if st1_name in ("Optimal", "Feasible") and best_int is not None:
+                    model += expr <= int(best_int)
                     print(
-                        f"[LP solver] SC3 phase1 status={status1_name}, bound SC3_count<= {best_sc3_count_int}",
+                        f"[LP solver] {name} phase status={st1_name}, bound {name}_count<= {best_int}",
                         file=sys.stderr,
                     )
                 else:
                     print(
-                        f"[LP solver] SC3 phase1 status={status1_name}; skipping SC3_count bound (val={best_sc3_count_val})",
+                        f"[LP solver] {name} phase status={st1_name}; skipping bound (val={best_val})",
                         file=sys.stderr,
                     )
 
-                status = _solve_with_timeout(model, seconds=float(phase2_seconds))
-            else:
-                status = _solve_with_timeout(model, seconds=float(solve_budget))
+            # Final phase: optimize original objective under any bounds.
+            _set_objective(model, original_objective)
+            status = _solve_with_timeout(model, seconds=float(final_seconds))
         else:
             status = _solve_with_timeout(model, seconds=float(solve_budget))
         _mark_stage("solve")
