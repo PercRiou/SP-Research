@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import time as dt_time
 from datetime import datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app import models
 from app.validators import ScheduleValidator
@@ -300,7 +300,8 @@ def run_lp_solver_from_db(
         return solver_run
     _mark_stage("assigned_missing_professors")
 
-    rooms = db.query(models.Room).all()
+    # Eager-load custodian to avoid N+1 queries during candidate generation (SC3).
+    rooms = db.query(models.Room).options(joinedload(models.Room.custodian)).all()
     timeslots = db.query(models.Timeslot).filter(models.Timeslot.is_blocked == False).all()  # noqa: E712
     if not rooms or not timeslots:
         solver_run.status = "failed"
@@ -368,6 +369,84 @@ def run_lp_solver_from_db(
 
     # Note: room primary-owner preference is intentionally not modeled here because the thesis soft constraints
     # list only SC1–SC3.
+
+    # SC3 (Custodian Availability): penalize assignments outside custodian hours.
+    # Keep this SOFT (matches validator behavior) but allow tuning via ViolationRule penalty_points.
+    sc3_enabled = True
+    sc3_is_hard = False  # kept for backward-compat; SC3 should remain soft in LP
+    sc3_penalty_points = 10
+    try:
+        sc3_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC3").first()
+    except Exception:
+        sc3_rule = None
+
+    if sc3_rule is not None:
+        try:
+            if hasattr(sc3_rule, "enabled") and bool(getattr(sc3_rule, "enabled")) is False:
+                sc3_enabled = False
+            try:
+                sc3_pen = int(getattr(sc3_rule, "penalty_points", None) or 0)
+            except Exception:
+                sc3_pen = 0
+            if sc3_pen > 0:
+                sc3_penalty_points = sc3_pen
+        except Exception:
+            pass
+
+    apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
+
+    # Add a fixed base penalty for ANY SC3 violation to reduce violation *count*.
+    # This is expressed in "base minutes" and then multiplied by SC3 penalty points.
+    # Default 60 means any violation costs at least 60 * penalty_points.
+    try:
+        SC3_BASE_MINUTES = int(os.getenv("LP_SC3_BASE_MINUTES", "60") or 60)
+    except Exception:
+        SC3_BASE_MINUTES = 60
+    if SC3_BASE_MINUTES < 0:
+        SC3_BASE_MINUTES = 0
+
+    # Additional SC3 count-minimization term: apply a fixed penalty (in minutes)
+    # ONCE per violating meeting assignment (x/y/z variable), not per violating timeslot.
+    # This helps reduce the *number* of SC3 violations while keeping SC3 soft.
+    # Multiplied by SC3 penalty_points so ViolationRule weighting is preserved.
+    try:
+        SC3_COUNT_BASE_MINUTES = int(os.getenv("LP_SC3_COUNT_BASE_MINUTES", "60") or 60)
+    except Exception:
+        SC3_COUNT_BASE_MINUTES = 60
+    if SC3_COUNT_BASE_MINUTES < 0:
+        SC3_COUNT_BASE_MINUTES = 0
+
+    def _tmin(t: dt_time) -> int:
+        return int(t.hour) * 60 + int(t.minute)
+
+    def _sc3_minutes_outside(ts: models.Timeslot, room: models.Room) -> int:
+        if not apply_sc3:
+            return 0
+        if not getattr(room, "custodian_id", None):
+            return 0
+        cust = getattr(room, "custodian", None)
+        if not cust:
+            return 0
+        ws = getattr(cust, "work_start_time", None)
+        we = getattr(cust, "work_end_time", None)
+        if ws is None or we is None:
+            return 0
+        try:
+            before = max(0, _tmin(ws) - _tmin(ts.start_time))
+            after = max(0, _tmin(ts.end_time) - _tmin(we))
+            return int(before + after)
+        except Exception:
+            return 0
+
+    def _sc3_penalty_for(ts: models.Timeslot, room: models.Room) -> int:
+        """Return SC3 penalty for assigning this (room, timeslot)."""
+        if not apply_sc3:
+            return 0
+        mins_out = int(_sc3_minutes_outside(ts, room) or 0)
+        if mins_out <= 0:
+            return 0
+        base = int(SC3_BASE_MINUTES) if int(SC3_BASE_MINUTES) > 0 else 0
+        return int((base + mins_out) * int(sc3_penalty_points))
 
     # NOTE: the workspace can contain mixed-duration timeslots (e.g., 1.0h, 1.5h, 2.0h, 3.0h).
     # For modeling consecutive blocks, we need a stable "base" slot duration that is actually
@@ -1337,6 +1416,8 @@ def run_lp_solver_from_db(
                     continue
                 if (prof_id, ts.timeslot_id) in forbidden_set:
                     continue
+
+                sc3_pen = _sc3_penalty_for(ts, room) if apply_sc3 else 0
                 # Duration-aware lectures:
                 # - Typical lectures use single timeslots matching required_hours.
                 # - For block meetings (required_hours >= 2*base_slot_hours), we schedule a consecutive
@@ -1382,9 +1463,9 @@ def run_lp_solver_from_db(
                 if preferred and ts.timeslot_id not in preferred:
                     penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
 
-                if room.custodian_id and room.custodian:
-                    if ts.start_time < room.custodian.work_start_time or ts.end_time > room.custodian.work_end_time:
-                        penalty_custodian[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
+                if apply_sc3 and sc3_pen > 0:
+                    key_sc3 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
+                    penalty_custodian[key_sc3] = max(int(penalty_custodian.get(key_sc3, 0)), int(sc3_pen))
 
         if not pairs and required_ids and preferred_ids:
             pairs = []
@@ -1394,6 +1475,8 @@ def run_lp_solver_from_db(
                         continue
                     if (prof_id, ts.timeslot_id) in forbidden_set:
                         continue
+
+                    sc3_pen = _sc3_penalty_for(ts, room) if apply_sc3 else 0
                     if meeting_type in ("lecture", "lab") and required_hours > 0:
                         if needs_double:
                             if not _dur_matches(ts, float(base_slot_hours)):
@@ -1409,6 +1492,7 @@ def run_lp_solver_from_db(
                             ]
                             if not next_ids:
                                 continue
+
                         else:
                             if not _dur_matches(ts, required_hours):
                                 continue
@@ -1424,9 +1508,9 @@ def run_lp_solver_from_db(
                     if preferred and ts.timeslot_id not in preferred:
                         penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
 
-                    if room.custodian_id and room.custodian:
-                        if ts.start_time < room.custodian.work_start_time or ts.end_time > room.custodian.work_end_time:
-                            penalty_custodian[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = 10
+                    if apply_sc3 and sc3_pen > 0:
+                        key_sc3 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
+                        penalty_custodian[key_sc3] = max(int(penalty_custodian.get(key_sc3, 0)), int(sc3_pen))
 
         if not pairs:
             solver_run.status = "failed"
@@ -2551,6 +2635,8 @@ def run_lp_solver_from_db(
         off_id, mtype, room_id, ts_id = key
         soft_terms.append(int(penalty_nonpreferred.get(key, 0)) * var)
         soft_terms.append(int(penalty_custodian.get(key, 0)) * var)
+        if int(SC3_COUNT_BASE_MINUTES) > 0 and int(penalty_custodian.get(key, 0)) > 0:
+            soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
         soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids and int(ts_id) in late_ts_ids:
             soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * var)
@@ -2560,6 +2646,10 @@ def run_lp_solver_from_db(
         k2 = (off_id, mtype, room_id, ts2_id)
         soft_terms.append(int(penalty_nonpreferred.get(k1, 0) + penalty_nonpreferred.get(k2, 0)) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
+        if int(SC3_COUNT_BASE_MINUTES) > 0 and (
+            int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0
+        ):
+            soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
         soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids:
             late_cnt = int(int(ts1_id) in late_ts_ids) + int(int(ts2_id) in late_ts_ids)
@@ -2571,6 +2661,10 @@ def run_lp_solver_from_db(
         k2 = (off_id, mtype, room_id, ts2_id)
         soft_terms.append(int(penalty_nonpreferred.get(k1, 0) + penalty_nonpreferred.get(k2, 0)) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
+        if int(SC3_COUNT_BASE_MINUTES) > 0 and (
+            int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0
+        ):
+            soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
         soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids:
             late_cnt = int(int(ts1_id) in late_ts_ids) + int(int(ts2_id) in late_ts_ids)
@@ -2653,6 +2747,12 @@ def run_lp_solver_from_db(
             file=sys.stderr,
         )
 
+        def _env_bool_local(name: str, default: bool) -> bool:
+            raw = os.getenv(name)
+            if raw is None:
+                return bool(default)
+            return raw.strip().lower() not in {"0", "false", "no"}
+
         def _solve_with_timeout(problem: lp.LpProblem, *, seconds: float) -> int:
             """Solve with HiGHS solver with timeout.
 
@@ -2714,7 +2814,89 @@ def run_lp_solver_from_db(
             )
             return problem.solve(highs_solver)
 
-        status = _solve_with_timeout(model, seconds=float(solve_budget))
+        # Two-phase SC3 optimization:
+        # Phase 1: minimize SC3 violation COUNT (number of meetings assigned outside custodian hours)
+        # Phase 2: optimize the normal objective while keeping SC3 count at the phase-1 minimum.
+        # This keeps SC3 soft and preserves ViolationRule penalty_points, while strongly reducing SC3 cases.
+        status: int
+        try:
+            enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", True)
+        except Exception:
+            enable_sc3_two_phase = True
+
+        if bool(enable_sc3_two_phase) and bool(apply_sc3) and float(solve_budget) >= 20.0:
+            sc3_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
+
+            for key, var in x.items():
+                if int(penalty_custodian.get(key, 0)) > 0:
+                    sc3_count_terms.append(var)
+
+            for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
+                k1 = (off_id, mtype, room_id, ts1_id)
+                k2 = (off_id, mtype, room_id, ts2_id)
+                if int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0:
+                    sc3_count_terms.append(var)
+
+            for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
+                k1 = (off_id, mtype, room_id, ts1_id)
+                k2 = (off_id, mtype, room_id, ts2_id)
+                if int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0:
+                    sc3_count_terms.append(var)
+
+            if sc3_count_terms:
+                # Reserve time for phase 2.
+                phase1_seconds = min(max(5.0, float(solve_budget) * 0.35), max(5.0, float(solve_budget) - 5.0))
+                phase2_seconds = max(1.0, float(solve_budget) - float(phase1_seconds))
+
+                sc3_count_expr = lp.lpSum(sc3_count_terms)
+                relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
+                original_objective = model.objective
+
+                def _set_objective(problem: lp.LpProblem, expr) -> None:
+                    try:
+                        problem.setObjective(expr)
+                    except Exception:
+                        problem.objective = expr
+
+                print(
+                    f"[LP solver] SC3 two-phase enabled: phase1={phase1_seconds:.1f}s (minimize SC3 count), phase2={phase2_seconds:.1f}s (optimize objective)",
+                    file=sys.stderr,
+                )
+
+                # Phase 1: minimize (relax slack penalties) + (SC3 violation count)
+                _set_objective(model, relax_expr + sc3_count_expr)
+                status1 = _solve_with_timeout(model, seconds=float(phase1_seconds))
+                status1_name = lp.LpStatus.get(status1, str(status1))
+                best_sc3_count_val = lp.value(sc3_count_expr)
+
+                best_sc3_count_int: int | None = None
+                try:
+                    if best_sc3_count_val is not None:
+                        best_sc3_count_int = max(0, int(round(float(best_sc3_count_val))))
+                except Exception:
+                    best_sc3_count_int = None
+
+                # Restore the original objective for phase 2.
+                _set_objective(model, original_objective)
+
+                if status1_name in ("Optimal", "Feasible") and best_sc3_count_int is not None:
+                    # Enforce the best-known SC3 count as an upper bound while optimizing the normal objective.
+                    model += sc3_count_expr <= int(best_sc3_count_int)
+                    print(
+                        f"[LP solver] SC3 phase1 status={status1_name}, bound SC3_count<= {best_sc3_count_int}",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        f"[LP solver] SC3 phase1 status={status1_name}; skipping SC3_count bound (val={best_sc3_count_val})",
+                        file=sys.stderr,
+                    )
+
+                status = _solve_with_timeout(model, seconds=float(phase2_seconds))
+            else:
+                status = _solve_with_timeout(model, seconds=float(solve_budget))
+        else:
+            status = _solve_with_timeout(model, seconds=float(solve_budget))
         _mark_stage("solve")
     except Exception as e:
         solver_run.status = "failed"
@@ -2907,23 +3089,107 @@ def run_lp_solver_from_db(
         if _should_abort_no_commit("persist_schedules"):
             return _abort_with_timeout("persist_schedules")
 
+        # Build a robust selection: pick the best-scoring assignment var per meeting.
+        # This avoids rare cases where the solver reports a feasible/optimal status but
+        # PuLP exposes values that are slightly fractional or don't cross the 0.5 threshold.
+        best_val_by_mk: dict[tuple[int, str], float] = {}
+        best_kind_by_mk: dict[tuple[int, str], str] = {}
+        best_key_by_mk: dict[tuple[int, str], tuple] = {}
+        sum_pos_by_mk: dict[tuple[int, str], float] = {}
+        any_value_by_mk: dict[tuple[int, str], bool] = {}
+
+        def _val(v: lp.LpVariable) -> float | None:
+            try:
+                vv = lp.value(v)
+            except Exception:
+                vv = None
+            if vv is None:
+                return None
+            try:
+                return float(vv)
+            except Exception:
+                return None
+
+        def _consider(mk: tuple[int, str], kind: str, key: tuple, v: lp.LpVariable) -> None:
+            vv = _val(v)
+            if vv is None:
+                return
+            any_value_by_mk[mk] = True
+            if vv > 0:
+                sum_pos_by_mk[mk] = float(sum_pos_by_mk.get(mk, 0.0)) + float(vv)
+            cur = best_val_by_mk.get(mk)
+            if cur is None or float(vv) > float(cur):
+                best_val_by_mk[mk] = float(vv)
+                best_kind_by_mk[mk] = str(kind)
+                best_key_by_mk[mk] = key
+
         _persist_counter = 0
-        for (off_id, mtype, room_id, timeslot_id), var in x.items():
+        for key, var in x.items():
             _persist_counter += 1
             if (_persist_counter % 5000) == 0 and _should_abort_no_commit("persist_schedules"):
                 return _abort_with_timeout("persist_schedules")
-            if is_selected(lp.value(var)):
-                ts = next((t for t in timeslots if t.timeslot_id == timeslot_id), None)
+            off_id, mtype, _room_id, _ts_id = key
+            _consider((int(off_id), str(mtype)), "x", key, var)
+
+        for key, var in y.items():
+            off_id, mtype, _room_id, _ts1, _ts2 = key
+            _consider((int(off_id), str(mtype)), "y", key, var)
+
+        for key, var in z.items():
+            off_id, mtype, _room_id, _ts1, _ts2 = key
+            _consider((int(off_id), str(mtype)), "z", key, var)
+
+        missing_meetings: list[tuple[int, str]] = []
+        weak_meetings: list[tuple[int, str]] = []
+        for mk in meeting_keys:
+            if mk not in best_kind_by_mk:
+                missing_meetings.append((int(mk[0]), str(mk[1])))
+                continue
+            mv = float(best_val_by_mk.get(mk, 0.0) or 0.0)
+            sp = float(sum_pos_by_mk.get(mk, 0.0) or 0.0)
+            # Normal case: binary solution.
+            if mv >= 0.5:
+                continue
+            # Fallback: accept argmax when the meeting's values sum to ~1.
+            if sp >= 0.9 and mv > 0.0:
+                weak_meetings.append((int(mk[0]), str(mk[1])))
+                continue
+            missing_meetings.append((int(mk[0]), str(mk[1])))
+
+        if missing_meetings:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            sample = missing_meetings[:20]
+            solver_run.status = "failed"
+            solver_run.error_message = (
+                "LP returned a feasible/optimal status but assignment variable values were incomplete/invalid.\n"
+                "This can happen due to solver/PuLP integration issues under time limits.\n"
+                f"status={status_name}; missing_meetings={len(missing_meetings)}; sample={sample}"
+            )
+            db.commit()
+            db.refresh(solver_run)
+            return solver_run
+
+        for mk in meeting_keys:
+            kind = best_kind_by_mk.get(mk)
+            key = best_key_by_mk.get(mk)
+            if not kind or not key:
+                continue
+            if kind == "x":
+                off_id, mtype, room_id, timeslot_id = key
+                ts = timeslot_by_id.get(int(timeslot_id))
                 if not ts:
                     continue
-                off_obj = offering_by_id.get(off_id)
+                off_obj = offering_by_id.get(int(off_id))
                 snapshot = get_offering_snapshot(off_obj)
                 base_type = _base_mtype(str(mtype))
                 inst = _meeting_instance(str(mtype))
                 schedule = models.GeneratedSchedule(
-                    offering_id=off_id,
+                    offering_id=int(off_id),
                     **snapshot,
-                    room_id=room_id,
+                    room_id=int(room_id),
                     day_of_week=ts.day_of_week,
                     start_time=ts.start_time,
                     end_time=ts.end_time,
@@ -2942,23 +3208,20 @@ def run_lp_solver_from_db(
                 )
                 db.add(schedule)
                 created.append(schedule)
-
-        for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
-            if is_selected(lp.value(var)):
+            elif kind == "y":
+                off_id, mtype, room_id, ts1_id, ts2_id = key
                 ts1 = timeslot_by_id.get(int(ts1_id))
                 ts2 = timeslot_by_id.get(int(ts2_id))
                 if not ts1 or not ts2:
                     continue
                 pattern = y_pattern.get((off_id, mtype, room_id, ts1_id, ts2_id))
-                off_obj = offering_by_id.get(off_id)
+                off_obj = offering_by_id.get(int(off_id))
                 snapshot = get_offering_snapshot(off_obj)
-
                 base_type = _base_mtype(str(mtype))
-
                 schedule1 = models.GeneratedSchedule(
-                    offering_id=off_id,
+                    offering_id=int(off_id),
                     **snapshot,
-                    room_id=room_id,
+                    room_id=int(room_id),
                     day_of_week=ts1.day_of_week,
                     start_time=ts1.start_time,
                     end_time=ts1.end_time,
@@ -2970,9 +3233,9 @@ def run_lp_solver_from_db(
                     solver_run_id=solver_run.solver_run_id,
                 )
                 schedule2 = models.GeneratedSchedule(
-                    offering_id=off_id,
+                    offering_id=int(off_id),
                     **snapshot,
-                    room_id=room_id,
+                    room_id=int(room_id),
                     day_of_week=ts2.day_of_week,
                     start_time=ts2.start_time,
                     end_time=ts2.end_time,
@@ -2983,28 +3246,24 @@ def run_lp_solver_from_db(
                     schedule_source="automated",
                     solver_run_id=solver_run.solver_run_id,
                 )
-
-                _ = off_obj
-
                 db.add(schedule1)
                 db.add(schedule2)
                 created.append(schedule1)
                 created.append(schedule2)
-
-        for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
-            if is_selected(lp.value(var)):
+            elif kind == "z":
+                off_id, mtype, room_id, ts1_id, ts2_id = key
                 ts1 = timeslot_by_id.get(int(ts1_id))
                 ts2 = timeslot_by_id.get(int(ts2_id))
                 if not ts1 or not ts2:
                     continue
-                off_obj = offering_by_id.get(off_id)
+                off_obj = offering_by_id.get(int(off_id))
                 snapshot = get_offering_snapshot(off_obj)
                 base_type = _base_mtype(str(mtype))
                 inst = _meeting_instance(str(mtype))
                 schedule = models.GeneratedSchedule(
-                    offering_id=off_id,
+                    offering_id=int(off_id),
                     **snapshot,
-                    room_id=room_id,
+                    room_id=int(room_id),
                     day_of_week=ts1.day_of_week,
                     start_time=ts1.start_time,
                     end_time=ts2.end_time,
