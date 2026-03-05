@@ -369,12 +369,36 @@ export default function ManualUpload() {
 										}
 
 										const allSummary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
-										const isHard = (value: any) => String(value || '').toLowerCase() === 'hard'
+										const isHard = (constraintType: any, ruleCode?: any) => {
+											const ct = String(constraintType || '').toLowerCase()
+											if (ct === 'hard') return true
+											if (ct === 'soft') return false
+											const rc = String(ruleCode || '').toUpperCase()
+											// Fallback: treat unknown types as hard when rule_code looks like HC.
+											return rc.startsWith('HC')
+										}
 
-										const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type))
-										const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type))
-										const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type))
-										const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type))
+										const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type, s.rule_code))
+										const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type, s.rule_code))
+										const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
+										const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
+
+										const offeringLabel = (v: any) => {
+											if (v?.course_offering) return String(v.course_offering)
+											const code = String(v?.course_code || '').trim()
+											const sec = String(v?.section_id || '').trim()
+											if (code && sec) return `${code} ${sec}`
+											return code || '-'
+										}
+
+										const roomLabel = (v: any) => {
+											const code = String(v?.room_code || '').trim()
+											const name = String(v?.room_name || '').trim()
+											if (code && name) return `${code} — ${name}`
+											return code || name || '-'
+										}
+
+										const detailsText = (v: any) => String(v?.violation_details_human || v?.violation_details || '')
 
 										return (
 											<>
@@ -405,7 +429,8 @@ export default function ManualUpload() {
 																<thead className="bg-gray-100">
 																	<tr>
 																		<th className="px-3 py-2 text-left">Rule</th>
-																		<th className="px-3 py-2 text-left">Course</th>
+																		<th className="px-3 py-2 text-left">Course Offering</th>
+																		<th className="px-3 py-2 text-left">Room</th>
 																		<th className="px-3 py-2 text-left">Day</th>
 																		<th className="px-3 py-2 text-left">Time</th>
 																		<th className="px-3 py-2 text-left">Details</th>
@@ -415,10 +440,11 @@ export default function ManualUpload() {
 																	{hardViolations.map((v: any, idx: number) => (
 																		<tr key={`hard-${idx}`} className="border-t hover:bg-gray-50">
 																			<td className="px-3 py-2 font-mono">{v.rule_code}</td>
-																			<td className="px-3 py-2">{v.course_code || '-'}</td>
+																			<td className="px-3 py-2">{offeringLabel(v)}</td>
+																			<td className="px-3 py-2">{roomLabel(v)}</td>
 																			<td className="px-3 py-2">{v.day_of_week || '-'}</td>
 																			<td className="px-3 py-2 font-mono text-xs">{String(v.start_time || '').slice(0, 5)} - {String(v.end_time || '').slice(0, 5)}</td>
-																			<td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>{v.violation_details}</td>
+																			<td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={detailsText(v)}>{detailsText(v)}</td>
 																		</tr>
 																	))}
 																</tbody>
@@ -456,7 +482,8 @@ export default function ManualUpload() {
 																<thead className="bg-gray-100">
 																	<tr>
 																		<th className="px-3 py-2 text-left">Rule</th>
-																		<th className="px-3 py-2 text-left">Course</th>
+																		<th className="px-3 py-2 text-left">Course Offering</th>
+																		<th className="px-3 py-2 text-left">Room</th>
 																		<th className="px-3 py-2 text-left">Day</th>
 																		<th className="px-3 py-2 text-left">Time</th>
 																		<th className="px-3 py-2 text-left">Details</th>
@@ -466,10 +493,11 @@ export default function ManualUpload() {
 																	{softViolations.map((v: any, idx: number) => (
 																		<tr key={`soft-${idx}`} className="border-t hover:bg-gray-50">
 																			<td className="px-3 py-2 font-mono">{v.rule_code}</td>
-																			<td className="px-3 py-2">{v.course_code || '-'}</td>
+																			<td className="px-3 py-2">{offeringLabel(v)}</td>
+																			<td className="px-3 py-2">{roomLabel(v)}</td>
 																			<td className="px-3 py-2">{v.day_of_week || '-'}</td>
 																			<td className="px-3 py-2 font-mono text-xs">{String(v.start_time || '').slice(0, 5)} - {String(v.end_time || '').slice(0, 5)}</td>
-																			<td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>{v.violation_details}</td>
+																			<td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={detailsText(v)}>{detailsText(v)}</td>
 																		</tr>
 																	))}
 																</tbody>
