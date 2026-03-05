@@ -28,7 +28,7 @@
 		{
 			"label": "DB: inspect solver run 179",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"179"
@@ -40,7 +40,7 @@
 		{
 			"label": "DB: inspect solver run 179 (write file)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"179",
@@ -53,7 +53,7 @@
 		{
 			"label": "DB: purge course_timeslots",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\purge_course_timeslots.py"
 			],
@@ -63,7 +63,7 @@
 		{
 			"label": "DB: re-inspect solver run 179 after purge",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"179",
@@ -76,7 +76,7 @@
 		{
 			"label": "API: trigger LP run (2025 S1)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\trigger_solver_run.py",
 				"--year",
@@ -94,7 +94,7 @@
 		{
 			"label": "DB: inspect latest LP run (2025 S1)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"--latest",
@@ -117,7 +117,7 @@
 			"args": [
 				"-NoProfile",
 				"-Command",
-				"Start-Sleep -Seconds 25; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py 181 --out temp\\inspect_solver_run_181_after_wait.json"
+				"Start-Sleep -Seconds 25; & \"${workspaceFolder}\\.venv\\Scripts\\python.exe\" backend\\tools\\inspect_solver_run.py 181 --out temp\\inspect_solver_run_181_after_wait.json"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -125,7 +125,7 @@
 		{
 			"label": "DB: inspect run 181 now",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"181",
@@ -138,7 +138,7 @@
 		{
 			"label": "DB: check latest run status",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"--latest",
@@ -155,7 +155,7 @@
 		{
 			"label": "DB: analyze section labs",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\analyze_section_labs.py",
 				"--year",
@@ -169,7 +169,7 @@
 		{
 			"label": "DB: analyze section labs (v2)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\analyze_section_labs.py",
 				"--year",
@@ -183,7 +183,7 @@
 		{
 			"label": "API: trigger LP run after HC9 fix",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\trigger_solver_run.py",
 				"--year",
@@ -205,7 +205,7 @@
 			"args": [
 				"-NoProfile",
 				"-Command",
-				"Start-Sleep -Seconds 45; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_after_hc9_soft.json"
+				"Start-Sleep -Seconds 45; & \"${workspaceFolder}\\.venv\\Scripts\\python.exe\" backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_after_hc9_soft.json"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -236,7 +236,7 @@
 			"args": [
 				"-NoProfile",
 				"-Command",
-				"Start-Sleep -Seconds 90; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py 182 --out temp\\inspect_run_182_final.json"
+				"Start-Sleep -Seconds 90; & \"${workspaceFolder}\\.venv\\Scripts\\python.exe\" backend\\tools\\inspect_solver_run.py 182 --out temp\\inspect_run_182_final.json"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -244,7 +244,7 @@
 		{
 			"label": "DB: inspect run 182",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"182",
@@ -257,7 +257,7 @@
 		{
 			"label": "API: trigger LP run (with HC9 soft)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\trigger_solver_run.py",
 				"--year",
@@ -279,7 +279,7 @@
 			"args": [
 				"-NoProfile",
 				"-Command",
-				"Start-Sleep -Seconds 120; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_run_after_rebuild.json"
+				"Start-Sleep -Seconds 120; & \"${workspaceFolder}\\.venv\\Scripts\\python.exe\" backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_run_after_rebuild.json"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -287,7 +287,7 @@
 		{
 			"label": "DB: inspect latest LP run now",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"--latest",
@@ -306,7 +306,7 @@
 		{
 			"label": "API: trigger fresh LP run",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\trigger_solver_run.py",
 				"--year",
@@ -328,7 +328,7 @@
 			"args": [
 				"-NoProfile",
 				"-Command",
-				"Start-Sleep -Seconds 90; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_run_184.json"
+				"Start-Sleep -Seconds 90; & \"${workspaceFolder}\\.venv\\Scripts\\python.exe\" backend\\tools\\inspect_solver_run.py --latest --year 2025 --semester 1 --solver lp --out temp\\inspect_run_184.json"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -336,7 +336,7 @@
 		{
 			"label": "DB: inspect latest LP now",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"--latest",
@@ -359,7 +359,7 @@
 			"args": [
 				"-NoProfile",
 				"-Command",
-				"Start-Sleep -Seconds 180; C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe backend\\tools\\inspect_solver_run.py 184 --out temp\\inspect_run_184_final.json"
+				"Start-Sleep -Seconds 180; & \"${workspaceFolder}\\.venv\\Scripts\\python.exe\" backend\\tools\\inspect_solver_run.py 184 --out temp\\inspect_run_184_final.json"
 			],
 			"isBackground": false,
 			"problemMatcher": []
@@ -367,7 +367,7 @@
 		{
 			"label": "DB: inspect 184",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\inspect_solver_run.py",
 				"184",
@@ -380,7 +380,7 @@
 		{
 			"label": "DB: analyze locked rooms (2025 S1)",
 			"type": "shell",
-			"command": "C:\\Users\\xzani\\OneDrive\\Documents\\Thesis\\SP-Research\\.venv\\Scripts\\python.exe",
+			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
 			"args": [
 				"backend\\tools\\analyze_locked_rooms.py",
 				"--db-port",
