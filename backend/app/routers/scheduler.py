@@ -7,6 +7,7 @@ import subprocess
 import json
 import tempfile
 import math
+import re
 from pathlib import Path
 from datetime import datetime, date as dt_date, time as dt_time
 from typing import List, Optional
@@ -1637,6 +1638,8 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             professor_id = None
 
         violation_details = v.violation_details
+        violation_start_time: str | None = None
+        violation_end_time: str | None = None
         if str(getattr(rule, "rule_code", "")) == "SC2":
             try:
                 prof_id = int(getattr(offering, "professor_id", 0) or 0) if offering else 0
@@ -1648,6 +1651,18 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 cap = sc2_prof_caps.get(prof_id, 27)
                 if total_units is not None:
                     violation_details = f"{name} total teaching pay units {int(total_units)} exceeds {int(cap)}"
+
+        # SC5 (Professor long idle gap): show the IDLE slot time (not the occupied class time).
+        # The validator formats SC5 details with an "idle HH:MM-HH:MM" segment.
+        if str(getattr(rule, "rule_code", "")) == "SC5" and isinstance(violation_details, str):
+            try:
+                m = re.search(r"\bidle\s+(\d{2}:\d{2})-(\d{2}:\d{2})\b", violation_details)
+                if m:
+                    violation_start_time = m.group(1)
+                    violation_end_time = m.group(2)
+            except Exception:
+                violation_start_time = None
+                violation_end_time = None
 
         violation_list.append({
             "violation_id": v.violation_id,
@@ -1662,6 +1677,8 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             "day_of_week": schedule.day_of_week,
             "start_time": str(schedule.start_time) if schedule.start_time else None,
             "end_time": str(schedule.end_time) if schedule.end_time else None,
+            "violation_start_time": violation_start_time,
+            "violation_end_time": violation_end_time,
         })
 
         # Build summary by rule_code
