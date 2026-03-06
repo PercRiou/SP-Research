@@ -389,7 +389,8 @@ class ScheduleValidator:
                 if offering and int(getattr(offering, "locked_lab_room_id", 0) or 0) == int(room_id):
                     return True, "OK", None
 
-            return False, f"Lab meeting scheduled in non-lab room {room.room_name}", "HC5"
+            _rc = str(getattr(room, 'room_code', '') or '').strip() or str(getattr(room, 'room_name', room_id))
+            return False, f"Lab meeting scheduled in non-lab room {_rc}", "HC5"
 
         return True, "OK", None
 
@@ -807,16 +808,31 @@ class ScheduleValidator:
             # Course-room assignments (CR1 hard / CR2 soft)
             if meeting_type:
                 allowed_rooms, preferred_rooms = self._get_course_room_policy(offering.course_id, meeting_type)
+                _course_code = str(getattr(offering.course, 'course_code', '') or '') if offering.course else str(offering.course_id)
+                _room_obj = self.db.query(Room).filter(Room.room_id == room_id).first() if room_id else None
+                _room_label = str(getattr(_room_obj, 'room_code', '') or '') if _room_obj else str(room_id)
                 if allowed_rooms is not None and int(room_id) not in allowed_rooms:
-                    results["violations"].append({
-                        "rule_code": "CR1",
-                        "message": f"Course {offering.course_id} has allowed rooms configured; room {room_id} is not allowed for {meeting_type}.",
-                    })
-                    results["is_valid"] = False
+                    # Check room-type compatibility: lab rooms for lab meetings, any room for lectures.
+                    _type_compatible = True
+                    if meeting_type == 'lab' and _room_obj and not bool(getattr(_room_obj, 'is_lab', False)):
+                        _type_compatible = False
+                    if _type_compatible:
+                        # Room is type-compatible but not the designated room → soft warning (CR2)
+                        results["warnings"].append({
+                            "rule_code": "CR2",
+                            "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not in the preferred list for {meeting_type}.",
+                        })
+                    else:
+                        # Room type is incompatible with the meeting type → hard (CR1)
+                        results["violations"].append({
+                            "rule_code": "CR1",
+                            "message": f"Course {_course_code} has allowed rooms configured; room {_room_label} is not allowed for {meeting_type} (room type incompatible).",
+                        })
+                        results["is_valid"] = False
                 elif preferred_rooms and int(room_id) not in preferred_rooms:
                     results["warnings"].append({
                         "rule_code": "CR2",
-                        "message": f"Course {offering.course_id} has preferred rooms configured; room {room_id} is not preferred for {meeting_type}.",
+                        "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not preferred for {meeting_type}.",
                     })
 
             # Meeting pattern compatibility (HC17)
@@ -914,24 +930,42 @@ class ScheduleValidator:
 
         results: List[Dict[str, object]] = []
 
-        # HC1: offering should not be assigned to multiple rooms within the same upload.
-        by_offering_meeting: Dict[Tuple[int, str, int], Dict[str, object]] = {}
+        # HC1: offering should not be assigned to multiple rooms on the SAME DAY
+        # within the same upload.  Different rooms on different days is normal
+        # registrar practice and should not be flagged.
+        by_offering_day: Dict[Tuple[int, str, int, str], Dict[str, object]] = {}
         for s in schedules:
             inst = int(getattr(s, "meeting_instance", 1) or 1)
-            k = (int(s.offering_id), str(s.meeting_type), inst)
-            b = by_offering_meeting.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
+            day = str(s.day_of_week)
+            k = (int(s.offering_id), str(s.meeting_type), inst, day)
+            b = by_offering_day.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
             b["room_ids"].add(int(s.room_id))
             b["schedule_ids"].add(int(s.schedule_id))
 
-        for (off_id, mtype, inst), b in by_offering_meeting.items():
+        # Build lookup for human-readable offering labels.
+        _room_code_map: Dict[int, str] = {}
+        try:
+            _all_rooms = self.db.query(Room).all()
+            _room_code_map = {int(r.room_id): str(r.room_code) for r in _all_rooms if r and getattr(r, 'room_id', None) is not None}
+        except Exception:
+            pass
+
+        for (off_id, mtype, inst, day), b in by_offering_day.items():
             room_ids = b["room_ids"]
             if len(room_ids) > 1:
+                off = offering_by_id.get(off_id)
+                off_label = str(off_id)
+                if off and getattr(off, 'course', None):
+                    cc = str(getattr(off.course, 'course_code', '') or '').strip()
+                    sec = str(getattr(off, 'section_id', '') or '').strip()
+                    off_label = f"{cc} {sec}".strip() or str(off_id)
+                room_labels = sorted(_room_code_map.get(rid, str(rid)) for rid in room_ids)
                 sched_ids = b["schedule_ids"]
                 for sid in sched_ids:
                     results.append({
                         "schedule_id": sid,
                         "rule_code": "HC1",
-                        "message": f"Offering {off_id} ({mtype} #{inst}) is scheduled in multiple rooms in the same upload: {sorted(room_ids)}",
+                        "message": f"Offering {off_label} ({mtype} #{inst}) is scheduled in multiple rooms on {day}: {room_labels}",
                     })
 
         # HC14: locked professor must be present
@@ -1407,27 +1441,45 @@ class ScheduleValidator:
 
         results: List[Dict[str, object]] = []
 
-        # HC1: offering should not be assigned to multiple rooms within the same run.
-        # When the solver emits multiple meeting instances (e.g., lecture split into lecture #1/#2/#3),
-        # they are stored as the same meeting_type with `meeting_instance`.
-        # Validate per instance so we don't falsely flag multi-meeting offerings.
-        by_offering_meeting: Dict[Tuple[int, str, int], Dict[str, object]] = {}
+        # HC1: offering should not be assigned to multiple rooms on the SAME DAY
+        # within the same solver run.  Different rooms on different days is
+        # acceptable registrar practice.
+        # When the solver emits multiple meeting instances (e.g., lecture split
+        # into lecture #1/#2/#3), they are stored as the same meeting_type with
+        # `meeting_instance`.  Validate per instance+day so we don't falsely
+        # flag multi-meeting offerings.
+        _room_code_map_run: Dict[int, str] = {}
+        try:
+            _all_rooms_run = self.db.query(Room).all()
+            _room_code_map_run = {int(r.room_id): str(r.room_code) for r in _all_rooms_run if r and getattr(r, 'room_id', None) is not None}
+        except Exception:
+            pass
+
+        by_offering_day_run: Dict[Tuple[int, str, int, str], Dict[str, object]] = {}
         for s in schedules:
             inst = int(getattr(s, "meeting_instance", 1) or 1)
-            k = (int(s.offering_id), str(s.meeting_type), inst)
-            b = by_offering_meeting.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
+            day = str(s.day_of_week)
+            k = (int(s.offering_id), str(s.meeting_type), inst, day)
+            b = by_offering_day_run.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
             b["room_ids"].add(int(s.room_id))
             b["schedule_ids"].add(int(s.schedule_id))
 
-        for (off_id, mtype, inst), b in by_offering_meeting.items():
+        for (off_id, mtype, inst, day), b in by_offering_day_run.items():
             room_ids = b["room_ids"]
             if len(room_ids) > 1:
+                off = offering_by_id.get(off_id)
+                off_label = str(off_id)
+                if off and getattr(off, 'course', None):
+                    cc = str(getattr(off.course, 'course_code', '') or '').strip()
+                    sec = str(getattr(off, 'section_id', '') or '').strip()
+                    off_label = f"{cc} {sec}".strip() or str(off_id)
+                room_labels = sorted(_room_code_map_run.get(rid, str(rid)) for rid in room_ids)
                 sched_ids = b["schedule_ids"]
                 for sid in sched_ids:
                     results.append({
                         "schedule_id": sid,
                         "rule_code": "HC1",
-                        "message": f"Offering {off_id} ({mtype} #{inst}) is scheduled in multiple rooms in the same run: {sorted(room_ids)}",
+                        "message": f"Offering {off_label} ({mtype} #{inst}) is scheduled in multiple rooms on {day}: {room_labels}",
                     })
 
         # HC14: locked professor must be present

@@ -2,7 +2,7 @@
 Manual Schedule Upload and Validation API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Form
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 from typing import List, Optional
 try:
@@ -17,6 +17,128 @@ from app.database import get_db
 from app import models, schemas
 from app.validators import ScheduleValidator, ViolationScorer
 from app.solvers.shared import get_offering_snapshot
+
+
+def _build_course_id_to_code(db: Session) -> dict[int, str]:
+    # Courses are small in this project; a single query keeps the violation humanizer simple.
+    mapping: dict[int, str] = {}
+    try:
+        courses = db.query(models.Course).all()
+        for c in courses:
+            try:
+                cid = int(getattr(c, 'course_id'))
+                code = str(getattr(c, 'course_code', '') or '').strip()
+                if cid and code:
+                    mapping[cid] = code
+            except Exception:
+                continue
+    except Exception:
+        return mapping
+    return mapping
+
+
+def _build_room_id_to_display(db: Session) -> dict[int, str]:
+    mapping: dict[int, str] = {}
+    try:
+        rooms = db.query(models.Room).all()
+        for r in rooms:
+            try:
+                rid = int(getattr(r, 'room_id'))
+                code = str(getattr(r, 'room_code', '') or '').strip()
+                name = str(getattr(r, 'room_name', '') or '').strip()
+                if not rid:
+                    continue
+                if code and name:
+                    mapping[rid] = f"{code} ({name})"
+                elif code:
+                    mapping[rid] = code
+                elif name:
+                    mapping[rid] = name
+            except Exception:
+                continue
+    except Exception:
+        return mapping
+    return mapping
+
+
+def _build_offering_id_to_display(schedules: list[models.GeneratedSchedule]) -> dict[int, str]:
+    mapping: dict[int, str] = {}
+    for s in schedules:
+        try:
+            oid = int(getattr(s, 'offering_id'))
+        except Exception:
+            continue
+        if not oid:
+            continue
+
+        course_code = str(getattr(s, 'course_code_snapshot', '') or '').strip()
+        section_id = str(getattr(s, 'section_id_snapshot', '') or '').strip()
+        course_name = str(getattr(s, 'course_name_snapshot', '') or '').strip()
+
+        display = ''
+        if course_code and section_id:
+            display = f"{course_code} {section_id}"
+        elif course_code:
+            display = course_code
+        elif course_name:
+            display = course_name
+
+        if display:
+            mapping.setdefault(oid, display)
+    return mapping
+
+
+def _humanize_violation_details(
+    raw: object,
+    offering_id_to_display: dict[int, str],
+    room_id_to_display: dict[int, str],
+    course_id_to_code: dict[int, str],
+) -> str:
+    text = str(raw or '')
+    if not text:
+        return ''
+
+    # Replace Offering IDs -> offering display.
+    def repl_offering(match: re.Match) -> str:
+        oid = int(match.group(1))
+        display = offering_id_to_display.get(oid)
+        return f"Offering {display}" if display else match.group(0)
+
+    text = re.sub(r"\bOffering\s+(\d+)\b", repl_offering, text)
+
+    # Replace Course IDs -> course code.
+    def repl_course(match: re.Match) -> str:
+        cid = int(match.group(1))
+        code = course_id_to_code.get(cid)
+        return f"Course {code}" if code else match.group(0)
+
+    text = re.sub(r"\bCourse\s+(\d+)\b", repl_course, text)
+
+    # Replace room_id=123 / room 123 patterns.
+    def repl_room_num(match: re.Match) -> str:
+        rid = int(match.group(1))
+        display = room_id_to_display.get(rid)
+        # Keep the original prefix casing (room/Room/room_id=)
+        prefix = match.group(0).split(match.group(1))[0]
+        return f"{prefix}{display}" if display else match.group(0)
+
+    text = re.sub(r"\broom_id\s*=?\s*(\d+)\b", repl_room_num, text, flags=re.IGNORECASE)
+    text = re.sub(r"\broom\s+(\d+)\b", repl_room_num, text, flags=re.IGNORECASE)
+
+    # Replace bracketed room-id lists: [141, 145]
+    def repl_room_list(match: re.Match) -> str:
+        body = match.group(1)
+        try:
+            ids = [int(x.strip()) for x in body.split(',') if x.strip().isdigit()]
+        except Exception:
+            return match.group(0)
+        if not ids:
+            return match.group(0)
+        mapped = [room_id_to_display.get(rid, str(rid)) for rid in ids]
+        return f"[{', '.join(mapped)}]"
+
+    text = re.sub(r"\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]", repl_room_list, text)
+    return text
 
 router = APIRouter()
 
@@ -856,14 +978,21 @@ def get_upload_schedules(upload_id: int, db: Session = Depends(get_db)):
 @router.get("/uploads/{upload_id}/violations")
 def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
     """Get all violations from a manual upload"""
-    schedules = db.query(models.GeneratedSchedule).filter(
-        models.GeneratedSchedule.upload_id == upload_id
-    ).all()
+    schedules = (
+        db.query(models.GeneratedSchedule)
+        .options(joinedload(models.GeneratedSchedule.room), joinedload(models.GeneratedSchedule.offering))
+        .filter(models.GeneratedSchedule.upload_id == upload_id)
+        .all()
+    )
     
     all_violations = []
     total_penalty = 0
     summary_by_rule: dict[str, dict] = {}
     
+    offering_id_to_display = _build_offering_id_to_display(schedules)
+    room_id_to_display = _build_room_id_to_display(db)
+    course_id_to_code = _build_course_id_to_code(db)
+
     for schedule in schedules:
         violations = db.query(models.ScheduleViolation).filter(
             models.ScheduleViolation.schedule_id == schedule.schedule_id
@@ -876,7 +1005,7 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
 
             rule_code = rule.rule_code if rule else None
             rule_name = rule.rule_name if rule else None
-            constraint_type = rule.constraint_type if rule else None
+            constraint_type = rule.constraint_type if rule else 'hard'
 
             if rule_code:
                 cur = summary_by_rule.get(rule_code)
@@ -890,15 +1019,47 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
                 else:
                     cur["count"] = int(cur.get("count", 0)) + 1
             
+            room_code = ''
+            room_name = ''
+            try:
+                if getattr(schedule, 'room', None) is not None:
+                    room_code = str(getattr(schedule.room, 'room_code', '') or '').strip()
+                    room_name = str(getattr(schedule.room, 'room_name', '') or '').strip()
+            except Exception:
+                room_code = ''
+                room_name = ''
+
+            course_code = (getattr(schedule, "course_code_snapshot", None) or "")
+            course_name = (getattr(schedule, "course_name_snapshot", None) or "")
+            section_id = (getattr(schedule, "section_id_snapshot", None) or "")
+            offering_display = ''
+            try:
+                offering_display = offering_id_to_display.get(int(getattr(schedule, 'offering_id')), '')
+            except Exception:
+                offering_display = ''
+
             all_violations.append({
                 "violation_id": violation.violation_id,
                 "schedule_id": schedule.schedule_id,
+                "offering_id": schedule.offering_id,
                 "rule_code": rule_code,
                 "rule_name": rule_name,
                 "constraint_type": constraint_type,
                 "violation_details": violation.violation_details,
+                "violation_details_human": _humanize_violation_details(
+                    violation.violation_details,
+                    offering_id_to_display=offering_id_to_display,
+                    room_id_to_display=room_id_to_display,
+                    course_id_to_code=course_id_to_code,
+                ),
                 "penalty_points": penalty
-                ,"course_code": (getattr(schedule, "course_code_snapshot", None) or ""),
+                ,"course_code": course_code,
+                "course_name": course_name,
+                "section_id": section_id,
+                "course_offering": offering_display,
+                "room_id": schedule.room_id,
+                "room_code": room_code,
+                "room_name": room_name,
                 "day_of_week": schedule.day_of_week,
                 "start_time": schedule.start_time,
                 "end_time": schedule.end_time,

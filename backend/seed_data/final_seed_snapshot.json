@@ -1323,24 +1323,104 @@
   ],
   "custodians": [
     {
-      "employee_id": "CPECUST001",
-      "first_name": "CPE",
-      "last_name": "Custodian",
-      "department_id": "CPE",
-      "work_start_time": "08:00:00",
-      "work_end_time": "18:00:00",
-      "max_daily_hours": 10.0,
-      "notes": null
+      "employee_id": "C01",
+      "first_name": "Christianne Douglas",
+      "last_name": "Uvero",
+      "department_id": "ECE",
+      "work_start_time": "07:30:00",
+      "work_end_time": "17:30:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust01"
     },
     {
-      "employee_id": "ECECUST001",
-      "first_name": "ECE",
-      "last_name": "Custodian",
+      "employee_id": "C02",
+      "first_name": "Cristine",
+      "last_name": "Francisco",
       "department_id": "ECE",
-      "work_start_time": "07:00:00",
+      "work_start_time": "08:00:00",
+      "work_end_time": "18:00:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust02"
+    },
+    {
+      "employee_id": "C03",
+      "first_name": "Danilo",
+      "last_name": "Asia Jr.",
+      "department_id": "ECE",
+      "work_start_time": "07:30:00",
+      "work_end_time": "17:30:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust03"
+    },
+    {
+      "employee_id": "C04",
+      "first_name": "Daryl Nick",
+      "last_name": "Belardo",
+      "department_id": "ECE",
+      "work_start_time": "07:30:00",
+      "work_end_time": "17:30:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust04"
+    },
+    {
+      "employee_id": "C05",
+      "first_name": "Daryl Sid",
+      "last_name": "Realubit",
+      "department_id": "ECE",
+      "work_start_time": "08:00:00",
+      "work_end_time": "18:00:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust05"
+    },
+    {
+      "employee_id": "C06",
+      "first_name": "Erikson",
+      "last_name": "Berido",
+      "department_id": "ECE",
+      "work_start_time": "08:00:00",
+      "work_end_time": "18:00:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust06"
+    },
+    {
+      "employee_id": "C07",
+      "first_name": "Felix",
+      "last_name": "Gabo",
+      "department_id": "ECE",
+      "work_start_time": "08:00:00",
       "work_end_time": "17:00:00",
-      "max_daily_hours": 10.0,
-      "notes": null
+      "max_daily_hours": 8.0,
+      "notes": "Custodian alias: Cust07"
+    },
+    {
+      "employee_id": "C08",
+      "first_name": "Frederick",
+      "last_name": "Sibuyo",
+      "department_id": "ECE",
+      "work_start_time": "07:30:00",
+      "work_end_time": "17:30:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust08"
+    },
+    {
+      "employee_id": "C09",
+      "first_name": "Gerald",
+      "last_name": "Belano",
+      "department_id": "ECE",
+      "work_start_time": "08:00:00",
+      "work_end_time": "18:00:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust09"
+    },
+    {
+      "employee_id": "C10",
+      "first_name": "Michael",
+      "last_name": "Diaz",
+      "department_id": "ECE",
+      "work_start_time": "08:00:00",
+      "work_end_time": "18:00:00",
+      "max_daily_hours": 9.0,
+      "notes": "Custodian alias: Cust10"
     }
   ],
   "rooms": [
@@ -1349,7 +1429,7 @@
       "room_name": "AL211A/CSLAB1",
       "capacity": 40,
       "is_lab": false,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": null,
       "notes": null
     },
     {
@@ -1357,7 +1437,7 @@
       "room_name": "AL211B/CSLAB2",
       "capacity": 40,
       "is_lab": false,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": null,
       "notes": null
     },
     {
@@ -1385,27 +1465,19 @@
       "notes": null
     },
     {
-      "room_code": "BIM_LAB",
-      "room_name": "BIM LAB",
+      "room_code": "EB210",
+      "room_name": "BIM Laboratory",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C06",
       "notes": null
-    },
-    {
-      "room_code": "CADLAB2",
-      "room_name": "CADLAB2",
-      "capacity": 40,
-      "is_lab": true,
-      "custodian_employee_id": null,
-      "notes": "Auto-added from CSEA department CSV sync"
     },
     {
       "room_code": "CHLAB1",
       "room_name": "CHLAB1",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": null,
+      "custodian_employee_id": "C04",
       "notes": "Auto-added from CSEA department CSV sync"
     },
     {
@@ -1413,24 +1485,8 @@
       "room_name": "CHLAB2",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C04",
       "notes": null
-    },
-    {
-      "room_code": "CISCOLAB",
-      "room_name": "CISCOLAB",
-      "capacity": 40,
-      "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
-      "notes": null
-    },
-    {
-      "room_code": "COMMLAB",
-      "room_name": "COMMLAB",
-      "capacity": 40,
-      "is_lab": true,
-      "custodian_employee_id": null,
-      "notes": "Auto-added from CSEA department CSV sync"
     },
     {
       "room_code": "D212",
@@ -1445,15 +1501,15 @@
       "room_name": "D313",
       "capacity": 60,
       "is_lab": true,
-      "custodian_employee_id": null,
+      "custodian_employee_id": "C03",
       "notes": null
     },
     {
       "room_code": "D314",
       "room_name": "D314/CADLAB2",
       "capacity": 40,
-      "is_lab": false,
-      "custodian_employee_id": "ECECUST001",
+      "is_lab": true,
+      "custodian_employee_id": "C07",
       "notes": null
     },
     {
@@ -1461,7 +1517,7 @@
       "room_name": "D316/ELECLAB",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C05",
       "notes": null
     },
     {
@@ -1469,7 +1525,7 @@
       "room_name": "D317/COMMLAB",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C09",
       "notes": null
     },
     {
@@ -1484,16 +1540,16 @@
       "room_code": "D411",
       "room_name": "D411/DRAWLAB",
       "capacity": 40,
-      "is_lab": false,
-      "custodian_employee_id": "ECECUST001",
+      "is_lab": true,
+      "custodian_employee_id": "C07",
       "notes": null
     },
     {
       "room_code": "D413",
       "room_name": "D413",
       "capacity": 40,
-      "is_lab": false,
-      "custodian_employee_id": null,
+      "is_lab": true,
+      "custodian_employee_id": "C01",
       "notes": "Auto-added from CSEA department CSV sync"
     },
     {
@@ -1525,7 +1581,7 @@
       "room_name": "EB213/CMODLAB",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C06",
       "notes": null
     },
     {
@@ -1549,7 +1605,7 @@
       "room_name": "PSLAB1",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C02",
       "notes": null
     },
     {
@@ -1557,8 +1613,56 @@
       "room_name": "PSLAB2",
       "capacity": 40,
       "is_lab": true,
-      "custodian_employee_id": "ECECUST001",
+      "custodian_employee_id": "C02",
       "notes": null
+    },
+    {
+      "room_code": "D315",
+      "room_name": "Electronics Workshop Room/ Electronics Lab.",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": "C08",
+      "notes": "Auto-added from Custodian Data.csv"
+    },
+    {
+      "room_code": "EB111",
+      "room_name": "Hydraulics Laboratory",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": "C10",
+      "notes": "Auto-added from Custodian Data.csv"
+    },
+    {
+      "room_code": "EB114",
+      "room_name": "Civil Engineering & Architecture Laboratory",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": "C03",
+      "notes": "Auto-added from Custodian Data.csv"
+    },
+    {
+      "room_code": "EB212",
+      "room_name": "Surveying Laboratory",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": "C06",
+      "notes": "Auto-added from Custodian Data.csv"
+    },
+    {
+      "room_code": "MT12",
+      "room_name": "Materials and Testing Laboratory",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": "C10",
+      "notes": "Auto-added from Custodian Data.csv"
+    },
+    {
+      "room_code": "SM11",
+      "room_name": "Soil Mechanics Laboratory",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": "C10",
+      "notes": "Auto-added from Custodian Data.csv"
     }
   ],
   "room_department": [
@@ -1613,12 +1717,12 @@
       "is_primary": true
     },
     {
-      "room_code": "BIM_LAB",
+      "room_code": "EB210",
       "department_id": "CPE",
       "is_primary": false
     },
     {
-      "room_code": "BIM_LAB",
+      "room_code": "EB210",
       "department_id": "ECE",
       "is_primary": true
     },
@@ -1633,12 +1737,12 @@
       "is_primary": true
     },
     {
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "department_id": "CPE",
       "is_primary": false
     },
     {
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "department_id": "ECE",
       "is_primary": true
     },
@@ -1789,6 +1893,76 @@
     },
     {
       "room_code": "PSLAB2",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "CHLAB1",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "CHLAB1",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "D315",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "D315",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "EB111",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB111",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "EB114",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB114",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "EB212",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB212",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "MT12",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "MT12",
+      "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "SM11",
+      "department_id": "CPE",
+      "is_primary": false
+    },
+    {
+      "room_code": "SM11",
       "department_id": "ECE",
       "is_primary": true
     }
@@ -3783,7 +3957,7 @@
   "course_rooms": [
     {
       "course_code": "GEAL101-CPE",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -3799,7 +3973,7 @@
     },
     {
       "course_code": "GEAL101-ECE",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -3999,14 +4173,6 @@
     },
     {
       "course_code": "QCCP220",
-      "room_code": "CISCOLAB",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "QCCP220",
       "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
@@ -4127,7 +4293,7 @@
     },
     {
       "course_code": "QCPP310",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4135,7 +4301,7 @@
     },
     {
       "course_code": "QCPP330",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4151,7 +4317,7 @@
     },
     {
       "course_code": "QCPP340",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4159,7 +4325,7 @@
     },
     {
       "course_code": "QCPP350",
-      "room_code": "BIM_LAB",
+      "room_code": "EB210",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4167,7 +4333,7 @@
     },
     {
       "course_code": "QCPP360",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4208,14 +4374,6 @@
     {
       "course_code": "QCPP420",
       "room_code": "D318",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP430",
-      "room_code": "COMMLAB",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4287,14 +4445,6 @@
     },
     {
       "course_code": "QCPP521",
-      "room_code": "CADLAB2",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "QCPP521",
       "room_code": "D314",
       "meeting_type": "any",
       "is_preferred": false,
@@ -4335,7 +4485,7 @@
     },
     {
       "course_code": "QECA010",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4447,7 +4597,7 @@
     },
     {
       "course_code": "QECC101-CPE",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4463,7 +4613,7 @@
     },
     {
       "course_code": "QECC101-ECE",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4495,7 +4645,7 @@
     },
     {
       "course_code": "QECE001",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4503,7 +4653,7 @@
     },
     {
       "course_code": "QECE002",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4511,7 +4661,7 @@
     },
     {
       "course_code": "QECE003",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4519,7 +4669,7 @@
     },
     {
       "course_code": "QECE004",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4759,23 +4909,7 @@
     },
     {
       "course_code": "Track A1",
-      "room_code": "CISCOLAB",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "Track A1",
       "room_code": "D413",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "Track A2",
-      "room_code": "CISCOLAB",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4791,23 +4925,7 @@
     },
     {
       "course_code": "Track A3",
-      "room_code": "CISCOLAB",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "Track A3",
       "room_code": "D413",
-      "meeting_type": "any",
-      "is_preferred": false,
-      "priority": 0,
-      "notes": null
-    },
-    {
-      "course_code": "Track A4",
-      "room_code": "CISCOLAB",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -4839,7 +4957,7 @@
     },
     {
       "course_code": "Track B3",
-      "room_code": "CISCOLAB",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
