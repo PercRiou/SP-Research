@@ -155,10 +155,12 @@ LEGACY_REQUIRED_COLUMNS = [
 ]
 
 MANUAL_CHECKER_REQUIRED_HEADERS = [
-    'Program', 'Year Level', 'SUBJ_CODE', 'SECTION', 'SUBJECT_TITLE',
+    'SUBJ_CODE', 'SECTION', 'SUBJECT_TITLE',
     'PAY_UNITS', 'LEC', 'LAB', 'DAY', 'TIMEFROM', 'TIMETO',
     'ROOM', 'TEACHER', 'NO_OF_ENLISTED'
 ]
+
+MANUAL_CHECKER_OPTIONAL_HEADERS = ['Program', 'Year Level']
 
 MANUAL_CHECKER_HEADER_ALIASES = {
     'PROGRAM': 'Program',
@@ -988,6 +990,107 @@ def _find_teacher_from_raw_rows(raw_rows: list[models.ManualScheduleRawRow], row
     return None
 
 
+def _teacher_conflicts_with_raw_rows(
+    raw_rows: list[models.ManualScheduleRawRow],
+    row: models.ManualScheduleRawRow,
+    teacher_name: str,
+) -> bool:
+    normalized_teacher = _normalize_text(teacher_name)
+    if not normalized_teacher:
+        return False
+
+    try:
+        start_time = _parse_time_value(getattr(row, 'time_from', None))
+        end_time = _parse_time_value(getattr(row, 'time_to', None))
+    except Exception:
+        return False
+
+    day_values = _expand_day_value(getattr(row, 'day', None))
+    if not day_values:
+        return False
+
+    for other in raw_rows:
+        if int(getattr(other, 'raw_row_id', 0) or 0) == int(getattr(row, 'raw_row_id', 0) or 0):
+            continue
+
+        other_teacher = str(getattr(other, 'teacher', '') or '').strip()
+        if _normalize_text(other_teacher) != normalized_teacher:
+            continue
+
+        try:
+            other_start = _parse_time_value(getattr(other, 'time_from', None))
+            other_end = _parse_time_value(getattr(other, 'time_to', None))
+        except Exception:
+            continue
+
+        other_days = _expand_day_value(getattr(other, 'day', None))
+        for day_value in day_values:
+            if day_value not in other_days:
+                continue
+            if _times_overlap_range(start_time, end_time, other_start, other_end):
+                return True
+
+    return False
+
+
+def _synthetic_teacher_placeholder_name(
+    upload: models.ManualScheduleUpload,
+    row: models.ManualScheduleRawRow,
+    slot_index: int,
+) -> str:
+    program_value = str(getattr(row, 'program', '') or getattr(upload, 'notes', '') or '').strip()
+    program_tokens = [token for token in re.split(r'[^A-Za-z0-9]+', program_value.upper()) if token]
+    base = program_tokens[-1] if program_tokens else 'MANUAL'
+    return f'{base}_PROF{int(slot_index):02d}'
+
+
+def _assign_synthetic_teacher_placeholders(
+    upload: models.ManualScheduleUpload,
+    raw_rows: list[models.ManualScheduleRawRow],
+    db: Session,
+) -> bool:
+    missing_teacher_rows = [
+        row for row in raw_rows
+        if not str(getattr(row, 'teacher', '') or '').strip()
+        and str(getattr(row, 'subject_code', '') or '').strip()
+        and str(getattr(row, 'section', '') or '').strip()
+        and _expand_day_value(getattr(row, 'day', None))
+        and getattr(row, 'time_from', None)
+        and getattr(row, 'time_to', None)
+    ]
+    if not missing_teacher_rows:
+        return False
+
+    changed = False
+    placeholder_names: list[str] = []
+
+    for row in missing_teacher_rows:
+        assigned_name: Optional[str] = None
+        for placeholder_name in placeholder_names:
+            if not _teacher_conflicts_with_raw_rows(raw_rows, row, placeholder_name):
+                assigned_name = placeholder_name
+                break
+
+        if not assigned_name:
+            assigned_name = _synthetic_teacher_placeholder_name(upload, row, len(placeholder_names) + 1)
+            placeholder_names.append(assigned_name)
+
+        row.teacher = assigned_name
+        changed = True
+        db.add(models.ManualScheduleReconstructionLog(
+            upload_id=upload.upload_id,
+            raw_row_id=row.raw_row_id,
+            schedule_id=None,
+            field_name='teacher',
+            original_value=None,
+            filled_value=assigned_name,
+            source='Heuristic Reconstruction',
+            reason='Assigned a whole-upload synthetic instructor placeholder because no exact teacher metadata was available',
+        ))
+
+    return changed
+
+
 def _room_conflicts_with_raw_rows(
     db: Session,
     raw_rows: list[models.ManualScheduleRawRow],
@@ -1077,88 +1180,99 @@ def _attempt_heuristic_reconstruction(
 ) -> bool:
     changed_any = False
 
-    for row in raw_rows:
-        row_changed = False
-        subject_code = str(getattr(row, 'subject_code', '') or '').strip()
-        section = _normalize_section_value(getattr(row, 'section', None))
-        if not subject_code or not section:
-            continue
+    for _ in range(5):
+        pass_changed = False
+        for row in raw_rows:
+            row_changed = False
+            subject_code = str(getattr(row, 'subject_code', '') or '').strip()
+            section = _normalize_section_value(getattr(row, 'section', None))
+            if not subject_code or not section:
+                continue
 
-        offering = _resolve_upload_offering(db, upload, subject_code, section)
-        meeting_type = 'lecture'
-        try:
-            start_time = _parse_time_value(getattr(row, 'time_from', None))
-            end_time = _parse_time_value(getattr(row, 'time_to', None))
-            meeting_type = _infer_meeting_type(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None), start_time, end_time)
-        except Exception:
-            start_time = None
-            end_time = None
+            offering = _resolve_upload_offering(db, upload, subject_code, section)
+            meeting_type = 'lecture'
+            try:
+                start_time = _parse_time_value(getattr(row, 'time_from', None))
+                end_time = _parse_time_value(getattr(row, 'time_to', None))
+                meeting_type = _infer_meeting_type(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None), start_time, end_time)
+            except Exception:
+                start_time = None
+                end_time = None
 
-        teacher_name = str(getattr(row, 'teacher', '') or '').strip()
-        if not teacher_name:
-            inferred_teacher = _find_teacher_from_raw_rows(raw_rows, row)
-            if not inferred_teacher and offering is not None and getattr(offering, 'professor', None) is not None:
-                inferred_teacher = _format_professor_name(offering.professor)
-            if not inferred_teacher and offering is not None:
-                eligible_ids = list(getattr(offering, 'eligible_professor_ids', []) or [])
-                if eligible_ids:
-                    professor = db.query(models.Professor).filter(models.Professor.professor_id == int(eligible_ids[0])).first()
-                    if professor is not None:
-                        inferred_teacher = _format_professor_name(professor)
-            if inferred_teacher:
-                row.teacher = inferred_teacher
-                changed_any = True
-                row_changed = True
-                db.add(models.ManualScheduleReconstructionLog(
-                    upload_id=upload.upload_id,
-                    raw_row_id=row.raw_row_id,
-                    schedule_id=None,
-                    field_name='teacher',
-                    original_value=None,
-                    filled_value=inferred_teacher,
-                    source='Heuristic Reconstruction',
-                    reason='Filled from matching upload rows or offering metadata',
-                ))
+            teacher_name = str(getattr(row, 'teacher', '') or '').strip()
+            if not teacher_name:
+                inferred_teacher = _find_teacher_from_raw_rows(raw_rows, row)
+                if not inferred_teacher and offering is not None and getattr(offering, 'professor', None) is not None:
+                    inferred_teacher = _format_professor_name(offering.professor)
+                if not inferred_teacher and offering is not None:
+                    eligible_ids = list(getattr(offering, 'eligible_professor_ids', []) or [])
+                    if eligible_ids:
+                        professor = db.query(models.Professor).filter(models.Professor.professor_id == int(eligible_ids[0])).first()
+                        if professor is not None:
+                            inferred_teacher = _format_professor_name(professor)
+                if inferred_teacher:
+                    row.teacher = inferred_teacher
+                    changed_any = True
+                    pass_changed = True
+                    row_changed = True
+                    db.add(models.ManualScheduleReconstructionLog(
+                        upload_id=upload.upload_id,
+                        raw_row_id=row.raw_row_id,
+                        schedule_id=None,
+                        field_name='teacher',
+                        original_value=None,
+                        filled_value=inferred_teacher,
+                        source='Heuristic Reconstruction',
+                        reason='Filled from matching upload rows or offering metadata',
+                    ))
 
-        room_value = str(getattr(row, 'room', '') or '').strip()
-        if not room_value:
-            chosen_room = _pick_room_for_raw_row(
-                db,
-                upload,
-                row,
-                raw_rows,
-                offering,
-                meeting_type,
-                _parse_optional_int(getattr(row, 'no_of_enlisted', None)),
-            )
-            if chosen_room is not None:
-                room_label = str(getattr(chosen_room, 'room_code', '') or getattr(chosen_room, 'room_name', '') or chosen_room.room_id)
-                row.room = room_label
-                changed_any = True
-                row_changed = True
-                db.add(models.ManualScheduleReconstructionLog(
-                    upload_id=upload.upload_id,
-                    raw_row_id=row.raw_row_id,
-                    schedule_id=None,
-                    field_name='room',
-                    original_value=None,
-                    filled_value=room_label,
-                    source='Heuristic Reconstruction',
-                    reason='Selected an available room from the current upload and room inventory',
-                ))
+            room_value = str(getattr(row, 'room', '') or '').strip()
+            if not room_value:
+                chosen_room = _pick_room_for_raw_row(
+                    db,
+                    upload,
+                    row,
+                    raw_rows,
+                    offering,
+                    meeting_type,
+                    _parse_optional_int(getattr(row, 'no_of_enlisted', None)),
+                )
+                if chosen_room is not None:
+                    room_label = str(getattr(chosen_room, 'room_code', '') or getattr(chosen_room, 'room_name', '') or chosen_room.room_id)
+                    row.room = room_label
+                    changed_any = True
+                    pass_changed = True
+                    row_changed = True
+                    db.add(models.ManualScheduleReconstructionLog(
+                        upload_id=upload.upload_id,
+                        raw_row_id=row.raw_row_id,
+                        schedule_id=None,
+                        field_name='room',
+                        original_value=None,
+                        filled_value=room_label,
+                        source='Heuristic Reconstruction',
+                        reason='Selected an available room from the current upload and room inventory',
+                    ))
 
-        missing = []
-        if not getattr(row, 'subject_code', None): missing.append('Course Code')
-        if not getattr(row, 'section', None): missing.append('Section')
-        if not getattr(row, 'day', None): missing.append('Day')
-        if not getattr(row, 'time_from', None): missing.append('Time From')
-        if not getattr(row, 'time_to', None): missing.append('Time To')
-        if not getattr(row, 'room', None): missing.append('Room')
-        if not getattr(row, 'teacher', None): missing.append('Teacher')
+            missing = []
+            if not getattr(row, 'subject_code', None): missing.append('Course Code')
+            if not getattr(row, 'section', None): missing.append('Section')
+            if not getattr(row, 'day', None): missing.append('Day')
+            if not getattr(row, 'time_from', None): missing.append('Time From')
+            if not getattr(row, 'time_to', None): missing.append('Time To')
+            if not getattr(row, 'room', None): missing.append('Room')
+            if not getattr(row, 'teacher', None): missing.append('Teacher')
 
-        row.is_valid = len(missing) == 0
-    row.validation_status = 'reconstructed' if row_changed and len(missing) == 0 else ('pass' if len(missing) == 0 else 'not_checkable')
-    row.status_message = 'Heuristically reconstructed and ready for evaluation.' if len(missing) == 0 and row_changed else (f"Missing fields: {', '.join(missing)}" if missing else 'Row data complete. Pending full evaluation.')
+            row.is_valid = len(missing) == 0
+            row.validation_status = 'reconstructed' if row_changed and len(missing) == 0 else ('pass' if len(missing) == 0 else 'not_checkable')
+            row.status_message = 'Heuristically reconstructed and ready for evaluation.' if len(missing) == 0 and row_changed else (f"Missing fields: {', '.join(missing)}" if missing else 'Row data complete. Pending full evaluation.')
+
+        if not pass_changed and _assign_synthetic_teacher_placeholders(upload, raw_rows, db):
+            changed_any = True
+            pass_changed = True
+
+        if not pass_changed:
+            break
 
     if not changed_any:
         return False
@@ -1540,7 +1654,7 @@ async def upload_manual_schedule(
         if not has_manual_checker_headers and not has_legacy_headers:
             raise ValueError(
                 "Invalid file headers. Expected either manual-checker headers "
-                f"({', '.join(MANUAL_CHECKER_REQUIRED_HEADERS)}) or legacy headers "
+                f"({', '.join(MANUAL_CHECKER_REQUIRED_HEADERS)}; optional: {', '.join(MANUAL_CHECKER_OPTIONAL_HEADERS)}) or legacy headers "
                 f"({', '.join(LEGACY_REQUIRED_COLUMNS)})."
             )
         
@@ -1879,62 +1993,24 @@ def reconstruct_schedule(
     db.commit()
     db.refresh(solver_run)
 
-    room_lock_plan: dict[int, dict[str, Optional[int]]] = {}
-    for override in overrides:
-        offering = override['offering']
-        room_obj = override['room']
-        meeting_type = str(override['meeting_type'] or 'lecture')
-        plan = room_lock_plan.setdefault(
-            int(offering.offering_id),
-            {
-                'lecture': None,
-                'lab': None,
-                'has_lecture_override': False,
-                'has_lab_override': False,
-            },
-        )
-
-        if meeting_type == 'lab':
-            plan['has_lab_override'] = True
-            if room_obj is not None and plan['lab'] is None:
-                plan['lab'] = int(room_obj.room_id)
-        else:
-            plan['has_lecture_override'] = True
-            if room_obj is not None and plan['lecture'] is None:
-                plan['lecture'] = int(room_obj.room_id)
-
-    for plan in room_lock_plan.values():
-        lecture_room_id = plan.get('lecture')
-        lab_room_id = plan.get('lab')
-        if lecture_room_id and lab_room_id and int(lecture_room_id) != int(lab_room_id):
-            plan['lecture'] = None
-            plan['lab'] = None
-
     try:
         for override in overrides:
             offering = override['offering']
             professor = override['professor']
-            room_obj = override['room']
             timeslot = override['timeslot']
             meeting_type = override['meeting_type']
-            room_plan = room_lock_plan.get(int(offering.offering_id), {})
+
+            offering.locked_lecture_room_id = None
+            offering.locked_lab_room_id = None
 
             if professor is not None:
                 offering.professor_id = professor.professor_id
-                offering.is_professor_locked = True
+                offering.is_professor_locked = False
 
             if meeting_type == 'lab':
-                if bool(room_plan.get('has_lab_override')):
-                    offering.locked_lab_room_id = room_plan.get('lab')
-                if bool(room_plan.get('has_lecture_override')) and room_plan.get('lab') is not None and room_plan.get('lecture') is None:
-                    offering.locked_lecture_room_id = None
                 if timeslot is not None:
                     offering.locked_lab_timeslot_id = timeslot.timeslot_id
             else:
-                if bool(room_plan.get('has_lecture_override')):
-                    offering.locked_lecture_room_id = room_plan.get('lecture')
-                if bool(room_plan.get('has_lab_override')) and room_plan.get('lecture') is not None and room_plan.get('lab') is None:
-                    offering.locked_lab_room_id = None
                 if timeslot is not None:
                     offering.locked_lecture_timeslot_id = timeslot.timeslot_id
 
@@ -1996,7 +2072,6 @@ def reconstruct_schedule(
         offering = override['offering']
         meeting_type = override['meeting_type']
         timeslot = override['timeslot']
-        room_obj = override['room']
         professor = override['professor']
 
         matching = []
@@ -2008,8 +2083,6 @@ def reconstruct_schedule(
             if str(schedule.meeting_type) != str(meeting_type):
                 continue
             if timeslot is not None and int(getattr(schedule, 'timeslot_id', 0) or 0) != int(timeslot.timeslot_id):
-                continue
-            if room_obj is not None and int(schedule.room_id) != int(room_obj.room_id):
                 continue
             matching.append(schedule)
 
@@ -2030,26 +2103,29 @@ def reconstruct_schedule(
         row.generated_schedule_id = schedule.schedule_id
 
         reconstructed_any = False
+        schedule_room_label = room_label_by_id.get(int(schedule.room_id), str(schedule.room_id)) if getattr(schedule, 'room_id', None) is not None else ''
 
-        if not str(getattr(row, 'room', '') or '').strip() and getattr(schedule, 'room_id', None) is not None:
+        existing_room_value = str(getattr(row, 'room', '') or '').strip()
+        if schedule_room_label and existing_room_value != schedule_room_label:
             reconstructed_any = True
-            row.room = room_label_by_id.get(int(schedule.room_id), str(schedule.room_id))
+            row.room = schedule_room_label
             db.add(models.ManualScheduleReconstructionLog(
                 upload_id=upload.upload_id,
                 raw_row_id=row.raw_row_id,
                 schedule_id=schedule.schedule_id,
                 field_name='room',
-                original_value=None,
-                filled_value=room_label_by_id.get(int(schedule.room_id), str(schedule.room_id)),
+                original_value=existing_room_value or None,
+                filled_value=schedule_room_label,
                 source=f"{request.solver.upper()} Solver",
-                reason='Assigned by partial reconstruction solver',
+                reason='Adjusted from whole-upload reconstruction to satisfy schedule constraints',
             ))
 
         snapshot_name = str(getattr(schedule, 'professor_name_snapshot', '') or '').strip()
         if not snapshot_name and professor is not None:
             snapshot_name = f"{getattr(professor, 'last_name', '')}, {getattr(professor, 'first_name', '')}".strip(', ').strip()
 
-        if not str(getattr(row, 'teacher', '') or '').strip() and snapshot_name:
+        existing_teacher_value = str(getattr(row, 'teacher', '') or '').strip()
+        if snapshot_name and existing_teacher_value != snapshot_name:
             reconstructed_any = True
             row.teacher = snapshot_name
             db.add(models.ManualScheduleReconstructionLog(
@@ -2057,10 +2133,10 @@ def reconstruct_schedule(
                 raw_row_id=row.raw_row_id,
                 schedule_id=schedule.schedule_id,
                 field_name='teacher',
-                original_value=None,
+                original_value=existing_teacher_value or None,
                 filled_value=snapshot_name,
                 source=f"{request.solver.upper()} Solver",
-                reason='Assigned by partial reconstruction solver',
+                reason='Adjusted from whole-upload reconstruction to satisfy schedule constraints',
             ))
 
         missing = []

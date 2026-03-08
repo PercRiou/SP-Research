@@ -281,9 +281,14 @@ export default function ManualReconstruct() {
 			}
 			const hardViolationCount = Number(result?.hard_violation_count ?? 0)
 			const validationStatus = String(result?.validation_status || '').toLowerCase()
+			const completeness = Number(result?.completeness_score ?? 0)
+			const evaluationMode = String(result?.evaluation_mode || '').toLowerCase()
 			if (hardViolationCount > 0 || validationStatus === 'invalid') {
 				addNotification?.('error', `Filled data still violates ${hardViolationCount || 'one or more'} hard constraint(s). Review the exact violations before accepting this upload.`)
 				await openViolations(uploadId)
+			} else if (evaluationMode !== 'full' || completeness < 100) {
+				addNotification?.('error', 'Reconstruction stopped with missing data still unresolved. Review the missing-fields report before running it again.')
+				await openCompleteness(uploadId)
 			} else {
 				addNotification?.('success', `Reconstruction completed with ${solverChoice.toUpperCase()}`)
 			}
