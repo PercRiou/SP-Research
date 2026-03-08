@@ -516,7 +516,7 @@ export default function ProfessorTimeslots() {
       )
       setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete constraints'
+      const message = err?.response?.data?.detail || 'Failed to delete all constraints'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -553,7 +553,7 @@ export default function ProfessorTimeslots() {
       await loadProfessorConstraints(professorId)
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit constraints'
+      const message = err?.response?.data?.detail || 'Failed to edit all constraints'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -982,6 +982,7 @@ export default function ProfessorTimeslots() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={(id) => handleDelete(Number(id))}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -1000,7 +1001,7 @@ export default function ProfessorTimeslots() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Constraints (${bulkIds.length})` : 'Bulk Edit Constraints'}
+        title={bulkIds.length > 0 ? `Edit All Constraints (${bulkIds.length})` : 'Edit All Constraints'}
         isOpen={bulkShowModal}
         fields={bulkFields}
         rows={rows.filter((r) => bulkIds.includes(r.id)) as any}

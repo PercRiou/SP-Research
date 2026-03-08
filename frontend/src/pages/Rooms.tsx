@@ -146,7 +146,7 @@ export default function Rooms() {
       await Promise.all(normalized.map((id) => roomAPI.delete(id)))
       setRooms((prev) => prev.filter((r) => !normalized.includes(r.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete rooms'
+      const message = err?.response?.data?.detail || 'Failed to delete all rooms'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -201,7 +201,7 @@ export default function Rooms() {
       })
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit rooms'
+      const message = err?.response?.data?.detail || 'Failed to edit all rooms'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -432,6 +432,7 @@ export default function Rooms() {
       name: 'is_lab',
       label: 'Is Lab',
       type: 'checkbox',
+      inlineLabel: true,
     },
     {
       name: 'custodian_id',
@@ -716,6 +717,7 @@ export default function Rooms() {
               fitToScreen
               onEdit={handleEdit}
               onDelete={handleDelete}
+              rowActionsIconOnly
               onBulkEdit={openBulkEdit}
               onBulkDelete={handleBulkDelete}
               isLoading={isLoading}
@@ -733,6 +735,7 @@ export default function Rooms() {
               fitToScreen
               onEdit={handleEdit}
               onDelete={handleDelete}
+              rowActionsIconOnly
               onBulkEdit={openBulkEdit}
               onBulkDelete={handleBulkDelete}
               isLoading={isLoading}
@@ -766,6 +769,7 @@ export default function Rooms() {
                           fitToScreen
                           onEdit={handleEdit}
                           onDelete={handleDelete}
+                          rowActionsIconOnly
                           onBulkEdit={openBulkEdit}
                           onBulkDelete={handleBulkDelete}
                           isLoading={isLoading}
@@ -805,6 +809,7 @@ export default function Rooms() {
                           fitToScreen
                           onEdit={handleEdit}
                           onDelete={handleDelete}
+                          rowActionsIconOnly
                           onBulkEdit={openBulkEdit}
                           onBulkDelete={handleBulkDelete}
                           isLoading={isLoading}
@@ -858,7 +863,7 @@ export default function Rooms() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Rooms (${bulkIds.length})` : 'Bulk Edit Rooms'}
+        title={bulkIds.length > 0 ? `Edit All Rooms (${bulkIds.length})` : 'Edit All Rooms'}
         isOpen={bulkShowModal}
         fields={bulkFields}
         rows={rooms

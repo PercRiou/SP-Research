@@ -415,7 +415,7 @@ export default function Courses() {
       setCourses((prev) => prev.filter((c) => !normalized.includes(c.id)))
       void loadAll()
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete courses'
+      const message = err?.response?.data?.detail || 'Failed to delete all courses'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -481,7 +481,7 @@ export default function Courses() {
       setBulkShowModal(false)
       void loadAll()
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit courses'
+      const message = err?.response?.data?.detail || 'Failed to edit all courses'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -569,43 +569,38 @@ export default function Courses() {
     { header: 'Lab', key: 'is_lab', width: '70px', render: (value) => (value ? 'Yes' : 'No') },
   ]
 
-  const baseFields: FormField[] = [
+  const fields: FormField[] = [
+    // Program
+    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions, colSpan: 2 },
+
+    // Course Code | Course Name
     { name: 'course_code', label: 'Course Code', type: 'text', placeholder: 'e.g., CS101', required: true },
     { name: 'course_name', label: 'Course Name', type: 'text', placeholder: 'e.g., Introduction to Programming', required: true },
-    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions },
+
+    // Year Level | Semester
     { name: 'year_level', label: 'Year Level', type: 'number', required: true, min: 1, step: 1 },
+    {
+      name: 'semester',
+      label: 'Semester',
+      type: 'select',
+      required: true,
+      options: [
+        { value: 1, label: '1' },
+        { value: 2, label: '2' },
+      ],
+    },
+
+    // Units | Pay Units
     { name: 'units', label: 'Units', type: 'number', required: true, min: 0, step: 1 },
     { name: 'pay_units', label: 'Pay Units', type: 'number', required: false, min: 0, step: 1 },
+
+    // Lecture Hours | Lab Hours
     { name: 'lecture_hours', label: 'Lecture Hours', type: 'number', required: true, min: 0, step: 1 },
     { name: 'lab_hours', label: 'Lab Hours', type: 'number', required: true, min: 0, step: 1 },
-    { name: 'is_lab', label: 'Is Lab Course', type: 'checkbox' },
-  ]
 
-  const fields: FormField[] = editingId
-    ? baseFields.concat([
-        {
-          name: 'semester',
-          label: 'Semester',
-          type: 'select',
-          required: true,
-          options: [
-            { value: 1, label: '1' },
-            { value: 2, label: '2' },
-          ],
-        },
-      ])
-    : baseFields.concat([
-        {
-          name: 'semester',
-          label: 'Semester',
-          type: 'select',
-          required: true,
-          options: [
-            { value: 1, label: '1' },
-            { value: 2, label: '2' },
-          ],
-        },
-      ])
+    // Inline checkbox row
+    { name: 'is_lab', label: 'Is Lab Course', type: 'checkbox', colSpan: 2, inlineLabel: true },
+  ]
 
   const bulkRows = useMemo(() => {
     const selected = courses.filter((c) => bulkIds.includes(c.id))
@@ -710,6 +705,7 @@ export default function Courses() {
                                         columns={columns}
                                         onEdit={handleEdit}
                                         onDelete={(id) => handleDelete(Number(id))}
+                                        rowActionsIconOnly
                                         onBulkEdit={(ids) => openBulkEdit(ids, deptGroup.department?.id ?? null)}
                                         onBulkDelete={handleBulkDelete}
                                         isLoading={isLoading}
@@ -741,10 +737,13 @@ export default function Courses() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+        fieldsLayout="grid"
+        gridColumns={2}
+        maxWidthClassName="max-w-2xl"
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Courses (${bulkIds.length})` : 'Bulk Edit Courses'}
+        title={bulkIds.length > 0 ? `Edit All Courses (${bulkIds.length})` : 'Edit All Courses'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={bulkRows as any}

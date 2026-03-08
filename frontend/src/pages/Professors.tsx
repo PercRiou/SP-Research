@@ -270,7 +270,7 @@ export default function Professors() {
       await Promise.all(normalized.map((id) => professorAPI.delete(id)))
       setProfessors((prev) => prev.filter((p) => !normalized.includes(p.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete professors'
+      const message = err?.response?.data?.detail || 'Failed to delete all professors'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -298,7 +298,7 @@ export default function Professors() {
       setProfessors((prev) => prev.map((p) => updatedById.get(p.id) ?? p))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit professors'
+      const message = err?.response?.data?.detail || 'Failed to edit all professors'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -382,6 +382,7 @@ export default function Professors() {
         columns={columns}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -402,7 +403,7 @@ export default function Professors() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Professors (${bulkIds.length})` : 'Bulk Edit Professors'}
+        title={bulkIds.length > 0 ? `Edit All Professors (${bulkIds.length})` : 'Edit All Professors'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={professors.filter((p) => bulkIds.includes(p.id)) as any}

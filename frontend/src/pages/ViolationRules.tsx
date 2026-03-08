@@ -214,7 +214,7 @@ export default function ViolationRules() {
       await Promise.all(normalized.map((id) => violationAPI.delete(id)))
       setRules((prev) => prev.filter((r) => !normalized.includes(r.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete rules'
+      const message = err?.response?.data?.detail || 'Failed to delete all rules'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -242,7 +242,7 @@ export default function ViolationRules() {
       setRules((prev) => prev.map((r) => updatedById.get(r.id) ?? r))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit rules'
+      const message = err?.response?.data?.detail || 'Failed to edit all rules'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -264,8 +264,10 @@ export default function ViolationRules() {
             onClick={() => void handleToggleEnabled(row)}
             disabled={isLoading}
             className={
-              'px-2 py-1 text-xs font-normal rounded border border-gray-200 ' +
-              'bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-800 ' +
+              'px-2 py-1 text-xs font-normal rounded border ' +
+              (enabled
+                ? 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-800 '
+                : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 ') +
               'disabled:opacity-50 disabled:cursor-not-allowed'
             }
             aria-label={`${row.rule_code} is ${enabled ? 'Active' : 'Inactive'} (click to toggle)`}
@@ -299,9 +301,9 @@ export default function ViolationRules() {
         { value: 'soft', label: 'Soft' },
       ],
     },
-    { name: 'enabled', label: 'Enabled', type: 'checkbox' },
     { name: 'penalty_points', label: 'Penalty Points', type: 'number', required: true },
-    { name: 'description', label: 'Description', type: 'textarea' },
+    { name: 'enabled', label: 'Active', type: 'checkbox', inlineLabel: true, colSpan: 2 },
+    { name: 'description', label: 'Description', type: 'textarea', colSpan: 2 },
   ]
 
   return (
@@ -317,6 +319,7 @@ export default function ViolationRules() {
         onAdd={() => handleAdd('hard')}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -329,6 +332,7 @@ export default function ViolationRules() {
         onAdd={() => handleAdd('soft')}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -344,10 +348,13 @@ export default function ViolationRules() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+        fieldsLayout="grid"
+        gridColumns={2}
+        maxWidthClassName="max-w-3xl"
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Rules (${bulkIds.length})` : 'Bulk Edit Rules'}
+        title={bulkIds.length > 0 ? `Edit All Rules (${bulkIds.length})` : 'Edit All Rules'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={sortedRules.filter((r) => bulkIds.includes(r.id)) as any}
@@ -356,6 +363,7 @@ export default function ViolationRules() {
         isLoading={isLoading}
         error={bulkError}
         rowLabel={(r: any) => `${r.rule_code} - ${r.rule_name}`}
+        maxWidthClassName="max-w-5xl"
       />
     </div>
   )
