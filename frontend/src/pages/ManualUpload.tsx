@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { uploadAPI, violationAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
 import { useUIStore } from '../store'
+import { CheckCircle, FileText } from 'lucide-react'
 
 export default function ManualUpload() {
 	const [files, setFiles] = useState<File[]>([])
@@ -16,6 +17,8 @@ export default function ManualUpload() {
 	const [showViolationsModal, setShowViolationsModal] = useState(false)
 	const [violationsLoading, setViolationsLoading] = useState(false)
 	const [violationsData, setViolationsData] = useState<any>(null)
+
+	const fileInputRef = useRef<HTMLInputElement | null>(null)
 
 	const { addNotification } = useUIStore()
 
@@ -61,6 +64,10 @@ export default function ManualUpload() {
 		const incoming = Array.from(e.target.files || [])
 		appendFiles(incoming)
 		e.currentTarget.value = ''
+	}
+
+	const openFilePicker = () => {
+		fileInputRef.current?.click()
 	}
 
 	const removeFile = (idx: number) => {
@@ -167,33 +174,7 @@ export default function ManualUpload() {
 			<div className="card">
 				<h1 className="text-2xl font-bold mb-4">📤 Manual Schedule Upload</h1>
 
-				<div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-					<div>
-						<label className="block text-sm font-medium text-gray-700 mb-2">Files</label>
-						<div
-							onDrop={handleDrop}
-							onDragOver={handleDragOver}
-							onDragLeave={handleDragLeave}
-							className={`w-full border-2 border-dashed rounded-xl p-8 text-sm min-h-56 transition-colors duration-150 ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-gray-50 hover:bg-gray-100'}`}
-						>
-							<div className="h-full flex flex-col justify-center">
-								<div className="text-base font-medium text-gray-800 mb-1">Drag and drop CSV/XLSX files here</div>
-								<div className="text-xs text-gray-500 mb-4">or click below to browse from your computer</div>
-								<input id="upload-input" type="file" multiple accept=".csv,.xlsx,.xls" onChange={handleFileChange} className="w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-gray-200 file:px-3 file:py-2 file:text-sm file:font-medium file:text-gray-700 hover:file:bg-gray-300" />
-							</div>
-							{files.length > 0 && (
-								<div className="mt-4 space-y-1 max-h-32 overflow-y-auto">
-									{files.map((f, idx) => (
-										<div key={`${f.name}-${f.size}-${f.lastModified}`} className="flex items-center justify-between bg-white border border-gray-200 px-2 py-1 rounded text-xs">
-											<span className="truncate pr-2">{f.name}</span>
-											<button type="button" className="text-red-600" onClick={() => removeFile(idx)}>Remove</button>
-										</div>
-									))}
-								</div>
-							)}
-						</div>
-					</div>
-
+				<div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
 					<div>
 						<label className="block text-sm font-medium text-gray-700 mb-2">School Year (Start Year)</label>
 						<input type="number" value={academicYear} onChange={(e) => setAcademicYear(parseInt(e.target.value))} className="w-full px-3 py-2 border rounded" />
@@ -213,11 +194,48 @@ export default function ManualUpload() {
 					</div>
 				</div>
 
+				<div className="mb-4">
+					<label className="block text-sm font-medium text-gray-700 mb-2">Upload Schedule File</label>
+					<div
+						onDrop={handleDrop}
+						onDragOver={handleDragOver}
+						onDragLeave={handleDragLeave}
+						onClick={openFilePicker}
+						onKeyDown={(e) => {
+							if (e.key === 'Enter' || e.key === ' ') {
+								e.preventDefault()
+								openFilePicker()
+							}
+						}}
+						role="button"
+						tabIndex={0}
+						className={`w-full border-2 border-dashed rounded-xl p-10 text-sm min-h-56 transition-colors duration-150 cursor-pointer ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-gray-50 hover:bg-gray-100'}`}
+					>
+						<div className="h-full flex flex-col items-center justify-center text-center">
+							<FileText className="h-14 w-14 text-gray-300 mb-4" />
+							<div className="text-base font-medium text-gray-800 mb-1">Drop your schedule file here</div>
+							<div className="text-xs text-gray-500">or click to browse</div>
+							<div className="text-xs text-gray-400 mt-3">Supports Excel (.xlsx, .xls) and CSV</div>
+							<input ref={fileInputRef} id="upload-input" type="file" multiple accept=".csv,.xlsx,.xls" onChange={handleFileChange} className="hidden" />
+						</div>
+						{files.length > 0 && (
+							<div className="mt-6 space-y-1 max-h-32 overflow-y-auto" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+								{files.map((f, idx) => (
+									<div key={`${f.name}-${f.size}-${f.lastModified}`} className="flex items-center justify-between bg-white border border-gray-200 px-2 py-1 rounded text-xs">
+										<span className="truncate pr-2">{f.name}</span>
+										<button type="button" className="text-red-600" onClick={(e) => { e.stopPropagation(); removeFile(idx) }}>Remove</button>
+									</div>
+								))}
+							</div>
+						)}
+					</div>
+				</div>
+
 				<div className="flex gap-3 items-center mb-6">
-					<button onClick={handleUpload} disabled={isUploading} className="btn btn-primary">
-						{isUploading ? 'Uploading...' : `Upload and Validate${files.length ? ` (${files.length})` : ''}`}
+					<button onClick={handleUpload} disabled={isUploading || files.length === 0} className="btn btn-primary w-full flex items-center justify-center gap-2">
+						<CheckCircle className="h-4 w-4" />
+						{isUploading ? 'Uploading...' : `Evaluate Schedule${files.length ? ` (${files.length})` : ''}`}
 					</button>
-					<div className="text-sm text-gray-600">Accepted formats: <strong>CSV</strong> or <strong>Excel (.xlsx)</strong></div>
 				</div>
 
 				<div className="mb-6">
