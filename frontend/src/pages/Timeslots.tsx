@@ -273,7 +273,7 @@ export default function Timeslots() {
       await Promise.all(normalized.map((id) => timeslotAPI.delete(id)))
       setTimeslots((prev) => prev.filter((t) => !normalized.includes(t.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete timeslots'
+      const message = err?.response?.data?.detail || 'Failed to delete all timeslots'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -299,7 +299,7 @@ export default function Timeslots() {
       setTimeslots((prev) => prev.map((t) => updatedById.get(t.id) ?? t))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit timeslots'
+      const message = err?.response?.data?.detail || 'Failed to edit all timeslots'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -356,6 +356,7 @@ export default function Timeslots() {
       name: 'is_blocked',
       label: 'Blocked',
       type: 'checkbox',
+      inlineLabel: true,
     },
   ]
 
@@ -459,6 +460,7 @@ export default function Timeslots() {
             columns={columns}
             onEdit={handleEdit}
             onDelete={handleDelete}
+            rowActionsIconOnly
             onBulkEdit={openBulkEdit}
             onBulkDelete={handleBulkDelete}
             isLoading={isLoading}
@@ -488,7 +490,7 @@ export default function Timeslots() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Timeslots (${bulkIds.length})` : 'Bulk Edit Timeslots'}
+        title={bulkIds.length > 0 ? `Edit All Timeslots (${bulkIds.length})` : 'Edit All Timeslots'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={timeslots.filter((t) => bulkIds.includes(t.id)) as any}

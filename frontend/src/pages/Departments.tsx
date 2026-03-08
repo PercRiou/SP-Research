@@ -104,7 +104,7 @@ export default function Departments() {
       await Promise.all(normalized.map((id) => departmentAPI.delete(id)))
       setDepartments((prev) => prev.filter((d) => !normalized.includes(String(d.id))))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete programs'
+      const message = err?.response?.data?.detail || 'Failed to delete all programs'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -128,7 +128,7 @@ export default function Departments() {
       setDepartments((prev) => prev.map((d) => updatedById.get(String(d.id)) ?? d))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit programs'
+      const message = err?.response?.data?.detail || 'Failed to edit all programs'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -183,6 +183,9 @@ export default function Departments() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        actionsAlign="right"
+        actionsHeader={null}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -203,7 +206,7 @@ export default function Departments() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Programs (${bulkIds.length})` : 'Bulk Edit Programs'}
+        title={bulkIds.length > 0 ? `Edit All Programs (${bulkIds.length})` : 'Edit All Programs'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={departments.filter((d) => bulkIds.includes(String(d.id))) as any}

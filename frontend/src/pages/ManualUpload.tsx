@@ -327,7 +327,7 @@ export default function ManualUpload() {
 										<th className="px-3 py-2 text-left">Points</th>
 										<th className="px-3 py-2 text-left">CSR</th>
 										<th className="px-3 py-2 text-left">Uploaded At</th>
-										<th className="px-3 py-2 text-left">Actions</th>
+										<th className="px-3 py-2 text-right"></th>
 									</tr>
 								</thead>
 								<tbody>
@@ -345,7 +345,7 @@ export default function ManualUpload() {
 												<td className="px-3 py-2">{m.points.toLocaleString()}</td>
 												<td className="px-3 py-2">{m.csr.toFixed(2)}%</td>
 												<td className="px-3 py-2">{formatPhilippineDateTime(u.upload_timestamp)}</td>
-												<td className="px-3 py-2">
+												<td className="px-3 py-2 text-right">
 													<button
 														type="button"
 														onClick={(e) => {

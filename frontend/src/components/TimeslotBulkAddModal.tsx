@@ -305,7 +305,7 @@ export default function TimeslotBulkAddModal({
             <button
               type="button"
               onClick={addRange}
-              className="w-full btn btn-secondary flex items-center justify-center gap-2"
+              className="w-full btn btn-edit flex items-center justify-center gap-2"
             >
               <Plus size={18} />
               Add another time
