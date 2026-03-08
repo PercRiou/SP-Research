@@ -476,6 +476,9 @@ class ManualUploadResponse(BaseModel):
     upload_timestamp: datetime
     academic_year: int
     semester: int
+    evaluation_mode: str = 'partial'
+    completeness_score: float = 0.0
+    total_raw_rows: int = 0
     total_entries: int
     total_violations: int
     total_penalty_points: int
@@ -596,3 +599,62 @@ class CourseRoomBulkAssign(BaseModel):
     meeting_type: MeetingTypeWithAny = MeetingTypeWithAny.ANY
     room_ids: List[int]
     is_preferred: bool = False
+
+
+# ============================================================================
+# MANUAL SCHEDULE RAW ROWS & RECONSTRUCTION
+# ============================================================================
+class ManualScheduleRawRowBase(BaseModel):
+    program: Optional[str] = None
+    year_level: Optional[str] = None
+    subject_code: Optional[str] = None
+    section: Optional[str] = None
+    subject_title: Optional[str] = None
+    room: Optional[str] = None
+    teacher: Optional[str] = None
+    day: Optional[str] = None
+    time_from: Optional[str] = None
+    time_to: Optional[str] = None
+    lec_units: Optional[str] = None
+    lab_units: Optional[str] = None
+    pay_units: Optional[str] = None
+    no_of_enlisted: Optional[str] = None
+    row_index: int
+    is_valid: bool
+    validation_status: str
+    status_message: Optional[str] = None
+
+
+class ManualScheduleRawRowResponse(ManualScheduleRawRowBase):
+    raw_row_id: int
+    upload_id: int
+    generated_schedule_id: Optional[int] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ManualScheduleUploadCompletenessResponse(ManualUploadResponse):
+    raw_rows: List[ManualScheduleRawRowResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ManualScheduleRawRowPatch(BaseModel):
+    program: Optional[str] = None
+    year_level: Optional[str] = None
+    subject_code: Optional[str] = None
+    section: Optional[str] = None
+    subject_title: Optional[str] = None
+    room: Optional[str] = None
+    teacher: Optional[str] = None
+    day: Optional[str] = None
+    time_from: Optional[str] = None
+    time_to: Optional[str] = None
+    lec_units: Optional[str] = None
+    lab_units: Optional[str] = None
+    pay_units: Optional[str] = None
+    no_of_enlisted: Optional[str] = None
