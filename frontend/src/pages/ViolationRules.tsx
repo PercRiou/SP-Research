@@ -53,6 +53,15 @@ export default function ViolationRules() {
     })
   }, [rules])
 
+  const hardRules = useMemo(
+    () => sortedRules.filter((r) => String(r.constraint_type || '').trim().toLowerCase() === 'hard'),
+    [sortedRules]
+  )
+  const softRules = useMemo(
+    () => sortedRules.filter((r) => String(r.constraint_type || '').trim().toLowerCase() !== 'hard'),
+    [sortedRules]
+  )
+
   const normalizeList = (data: any): any[] => {
     if (!data) return []
     if (Array.isArray(data)) return data
@@ -99,12 +108,12 @@ export default function ViolationRules() {
     }
   }
 
-  const handleAdd = () => {
+  const handleAdd = (defaultConstraintType: 'hard' | 'soft' = 'soft') => {
     setEditingId(null)
     setFormValues({
       rule_code: '',
       rule_name: '',
-      constraint_type: 'soft',
+      constraint_type: defaultConstraintType,
       enabled: true,
       penalty_points: 1,
       description: '',
@@ -244,19 +253,28 @@ export default function ViolationRules() {
     { header: 'Code', key: 'rule_code', width: '90px' },
     { header: 'Name', key: 'rule_name' },
     {
-      header: 'Enabled',
+      header: 'Status',
       key: 'enabled',
-      width: '90px',
-      render: (_v, row) => (
-        <input
-          type="checkbox"
-          checked={Boolean(row.enabled)}
-          onChange={() => void handleToggleEnabled(row)}
-          disabled={isLoading}
-          aria-label={`Toggle ${row.rule_code} enabled`}
-          className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-        />
-      ),
+      width: '96px',
+      render: (_v, row) => {
+        const enabled = Boolean(row.enabled)
+        return (
+          <button
+            type="button"
+            onClick={() => void handleToggleEnabled(row)}
+            disabled={isLoading}
+            className={
+              'px-2 py-1 text-xs font-normal rounded border border-gray-200 ' +
+              'bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-800 ' +
+              'disabled:opacity-50 disabled:cursor-not-allowed'
+            }
+            aria-label={`${row.rule_code} is ${enabled ? 'Active' : 'Inactive'} (click to toggle)`}
+            title={`Click to set ${enabled ? 'Inactive' : 'Active'}`}
+          >
+            {enabled ? 'Active' : 'Inactive'}
+          </button>
+        )
+      },
     },
     {
       header: 'Type',
@@ -293,10 +311,22 @@ export default function ViolationRules() {
       )}
 
       <DataTable
-        title="⚖️ Violation Rules"
-        data={sortedRules}
+        title="⚖️ Hard Constraints"
+        data={hardRules}
         columns={columns}
-        onAdd={handleAdd}
+        onAdd={() => handleAdd('hard')}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
+        isLoading={isLoading}
+      />
+
+      <DataTable
+        title="⚖️ Soft Constraints"
+        data={softRules}
+        columns={columns}
+        onAdd={() => handleAdd('soft')}
         onEdit={handleEdit}
         onDelete={handleDelete}
         onBulkEdit={openBulkEdit}

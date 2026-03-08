@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { custodianAPI, departmentAPI, roomAPI } from '../api/endpoints'
 import { Custodian, Department, Room } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -11,6 +11,8 @@ export default function Rooms() {
   const [custodians, setCustodians] = useState<Custodian[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [roomDeptIdsMap, setRoomDeptIdsMap] = useState<Record<number, string[]>>({})
+  const [programFilterIds, setProgramFilterIds] = useState<string[]>([])
+  const [programFilterOpen, setProgramFilterOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -345,6 +347,44 @@ export default function Rooms() {
     [departments]
   )
 
+  const programFilterSet = useMemo(() => {
+    return new Set((programFilterIds || []).map(String).filter(Boolean))
+  }, [programFilterIds])
+
+  const programFilterRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!programFilterOpen) return
+
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (programFilterRef.current && !programFilterRef.current.contains(target)) {
+        setProgramFilterOpen(false)
+      }
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProgramFilterOpen(false)
+    }
+
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [programFilterOpen])
+
+  const filteredRooms = useMemo(() => {
+    if (programFilterSet.size === 0) return rooms
+    return rooms.filter((r) => {
+      const deptIds = (roomDeptIdsMap[r.id] || []).map(String)
+      if (deptIds.length === 0) return false
+      return deptIds.some((id) => programFilterSet.has(id))
+    })
+  }, [rooms, roomDeptIdsMap, programFilterSet])
+
   const hasCpeEce = useMemo(() => {
     const ids = new Set((departments || []).map((d) => String(d.id)))
     return ids.has('CPE') && ids.has('ECE')
@@ -429,12 +469,21 @@ export default function Rooms() {
     return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
   }, [departments])
 
-  const sharedRooms = useMemo(() => {
-    return rooms
+  const sharedLectureRooms = useMemo(() => {
+    return filteredRooms
+      .filter((r) => !r.is_lab)
       .filter((r) => (roomDeptIdsMap[r.id] || []).length > 1)
       .slice()
       .sort((a, b) => a.room_code.localeCompare(b.room_code))
-  }, [rooms, roomDeptIdsMap])
+  }, [filteredRooms, roomDeptIdsMap])
+
+  const sharedLabRooms = useMemo(() => {
+    return filteredRooms
+      .filter((r) => r.is_lab)
+      .filter((r) => (roomDeptIdsMap[r.id] || []).length > 1)
+      .slice()
+      .sort((a, b) => a.room_code.localeCompare(b.room_code))
+  }, [filteredRooms, roomDeptIdsMap])
 
   const grouped = useMemo(() => {
     type Group = { key: string; label: string; items: Room[] }
@@ -492,14 +541,48 @@ export default function Rooms() {
       return groups
     }
 
-    const lectureRooms = rooms.filter(r => !r.is_lab)
-    const labRooms = rooms.filter(r => r.is_lab)
+    const lectureRooms = filteredRooms.filter((r) => !r.is_lab)
+    const labRooms = filteredRooms.filter((r) => r.is_lab)
 
     return {
-      lectureGroups: groupRooms(lectureRooms).map(g => ({ ...g, key: `lecture-${g.key}` })),
-      labGroups: groupRooms(labRooms).map(g => ({ ...g, key: `lab-${g.key}` }))
+      lectureGroups: groupRooms(lectureRooms).map((g) => ({ ...g, key: `lecture-${g.key}` })),
+      labGroups: groupRooms(labRooms).map((g) => ({ ...g, key: `lab-${g.key}` })),
     }
-  }, [rooms, roomDeptIdsMap, departmentsById])
+  }, [filteredRooms, roomDeptIdsMap, departmentsById])
+
+  const toggleProgramFilter = (deptId: string) => {
+    setProgramFilterIds((prev) => {
+      const next = new Set((prev || []).map(String))
+      const v = String(deptId)
+      if (next.has(v)) next.delete(v)
+      else next.add(v)
+      return Array.from(next)
+    })
+  }
+
+  const clearProgramFilter = () => setProgramFilterIds([])
+
+  const allProgramIds = useMemo(() => departmentOptions.map((o) => String(o.value)), [departmentOptions])
+  const allProgramsSelected = useMemo(() => {
+    if (allProgramIds.length === 0) return false
+    return allProgramIds.every((id) => programFilterSet.has(id))
+  }, [allProgramIds, programFilterSet])
+
+  const toggleAllPrograms = () => {
+    if (allProgramsSelected) {
+      setProgramFilterIds([])
+      return
+    }
+    setProgramFilterIds(allProgramIds)
+  }
+
+  const selectedProgramChips = useMemo(() => {
+    const selected = (programFilterIds || []).map(String).filter(Boolean)
+    return selected
+      .map((id) => departmentsById[id])
+      .filter(Boolean)
+      .sort((a, b) => String(a.department_code || '').localeCompare(String(b.department_code || '')))
+  }, [programFilterIds, departmentsById])
 
   return (
     <div className="space-y-6">
@@ -511,13 +594,143 @@ export default function Rooms() {
           <button onClick={handleAdd} className="btn btn-primary">+ Add Room</button>
         </div>
 
-        {sharedRooms.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 mb-3">
+          <div ref={programFilterRef} className="relative flex items-center gap-3">
+            <label className="text-sm font-medium text-gray-700">Programs</label>
+            <button
+              type="button"
+              onClick={() => setProgramFilterOpen((v) => !v)}
+              className="min-w-[220px] flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              aria-haspopup="listbox"
+              aria-expanded={programFilterOpen}
+            >
+              <span className="text-sm text-gray-800">
+                {programFilterSet.size === 0 ? 'All Programs' : `${programFilterSet.size} selected`}
+              </span>
+              <span className="text-gray-600">▾</span>
+            </button>
+
+            {programFilterOpen && (
+              <div className="absolute left-0 top-full mt-2 w-[360px] max-w-[85vw] bg-white border border-gray-200 rounded-lg shadow-lg z-10">
+                <div className="p-2 border-b border-gray-100">
+                  <label
+                    htmlFor="room-program-filter-all"
+                    className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50"
+                  >
+                    <input
+                      id="room-program-filter-all"
+                      type="checkbox"
+                      checked={allProgramsSelected}
+                      onChange={toggleAllPrograms}
+                      className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                    />
+                    <span className="text-sm text-gray-700">Select all programs</span>
+                  </label>
+                </div>
+
+                <div className="max-h-56 overflow-y-auto p-2 space-y-1">
+                  {departmentOptions.length === 0 ? (
+                    <div className="text-sm text-gray-500 px-2 py-2">No programs</div>
+                  ) : (
+                    departmentOptions.map((opt) => {
+                      const v = String(opt.value)
+                      const checked = programFilterSet.has(v)
+                      const id = `room-program-filter-${v}`
+                      return (
+                        <label
+                          key={v}
+                          htmlFor={id}
+                          className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50"
+                        >
+                          <input
+                            id={id}
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleProgramFilter(v)}
+                            className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                          />
+                          <span className="text-sm text-gray-700">{opt.label}</span>
+                        </label>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={clearProgramFilter}
+            className={
+              programFilterSet.size === 0
+                ? 'text-sm text-gray-400 cursor-not-allowed'
+                : 'text-sm text-gray-600 hover:text-gray-900 underline'
+            }
+            disabled={programFilterSet.size === 0}
+          >
+            Clear
+          </button>
+        </div>
+
+        <div className="mb-6">
+          <div className="text-sm text-gray-600 mb-2">
+            Showing:{' '}
+            {programFilterSet.size === 0 ? (
+              <span className="text-gray-800">All Programs</span>
+            ) : (
+              <span className="text-gray-800">{programFilterSet.size} program(s)</span>
+            )}
+          </div>
+
+          {programFilterSet.size > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {selectedProgramChips.map((d) => (
+                <button
+                  key={String(d.id)}
+                  type="button"
+                  onClick={() => toggleProgramFilter(String(d.id))}
+                  className="px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                  title={`Remove ${d.department_code} from filter`}
+                >
+                  {d.department_code}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {programFilterSet.size > 0 && filteredRooms.length === 0 && (
+          <div className="p-4 bg-gray-50 border border-gray-200 text-gray-700 rounded-lg mb-6">
+            No rooms match the selected program(s).
+          </div>
+        )}
+
+        {sharedLectureRooms.length > 0 && (
           <div className="mb-8">
-            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Rooms (Multiple Programs)</h3>
+            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Lecture Rooms</h3>
             <DataTable
               title={undefined}
-              data={sharedRooms}
+              data={sharedLectureRooms}
               columns={columns}
+              fitToScreen
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+              onBulkEdit={openBulkEdit}
+              onBulkDelete={handleBulkDelete}
+              isLoading={isLoading}
+            />
+          </div>
+        )}
+
+        {sharedLabRooms.length > 0 && (
+          <div className="mb-8">
+            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Laboratories</h3>
+            <DataTable
+              title={undefined}
+              data={sharedLabRooms}
+              columns={columns}
+              fitToScreen
               onEdit={handleEdit}
               onDelete={handleDelete}
               onBulkEdit={openBulkEdit}
@@ -550,6 +763,7 @@ export default function Rooms() {
                           title={undefined}
                           data={g.items}
                           columns={columns}
+                          fitToScreen
                           onEdit={handleEdit}
                           onDelete={handleDelete}
                           onBulkEdit={openBulkEdit}
@@ -588,6 +802,7 @@ export default function Rooms() {
                           title={undefined}
                           data={g.items}
                           columns={columns}
+                          fitToScreen
                           onEdit={handleEdit}
                           onDelete={handleDelete}
                           onBulkEdit={openBulkEdit}
