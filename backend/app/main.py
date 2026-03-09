@@ -178,6 +178,138 @@ def _ensure_schema_on_startup() -> None:
             db.commit()
             logger.info("Applied schema patch: added courses.pay_units")
 
+        upload_eval_mode_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_uploads'
+                  AND COLUMN_NAME = 'evaluation_mode'
+                """
+            )
+        ).scalar_one()
+
+        if int(upload_eval_mode_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE manual_schedule_uploads ADD COLUMN evaluation_mode ENUM('partial', 'full') NOT NULL DEFAULT 'partial'"))
+            db.commit()
+            logger.info("Applied schema patch: added manual_schedule_uploads.evaluation_mode")
+
+        upload_completeness_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_uploads'
+                  AND COLUMN_NAME = 'completeness_score'
+                """
+            )
+        ).scalar_one()
+
+        if int(upload_completeness_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE manual_schedule_uploads ADD COLUMN completeness_score FLOAT DEFAULT 0.0"))
+            db.commit()
+            logger.info("Applied schema patch: added manual_schedule_uploads.completeness_score")
+
+        upload_total_raw_rows_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_uploads'
+                  AND COLUMN_NAME = 'total_raw_rows'
+                """
+            )
+        ).scalar_one()
+
+        if int(upload_total_raw_rows_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE manual_schedule_uploads ADD COLUMN total_raw_rows INT DEFAULT 0"))
+            db.commit()
+            logger.info("Applied schema patch: added manual_schedule_uploads.total_raw_rows")
+
+        raw_rows_table_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_raw_rows'
+                """
+            )
+        ).scalar_one()
+
+        if int(raw_rows_table_cnt or 0) == 0:
+            models.ManualScheduleRawRow.__table__.create(bind=engine, checkfirst=True)
+            logger.info("Applied schema patch: created manual_schedule_raw_rows")
+
+        raw_row_program_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_raw_rows'
+                  AND COLUMN_NAME = 'program'
+                """
+            )
+        ).scalar_one()
+
+        if int(raw_row_program_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE manual_schedule_raw_rows ADD COLUMN program VARCHAR(100) NULL"))
+            db.commit()
+            logger.info("Applied schema patch: added manual_schedule_raw_rows.program")
+
+        raw_row_year_level_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_raw_rows'
+                  AND COLUMN_NAME = 'year_level'
+                """
+            )
+        ).scalar_one()
+
+        if int(raw_row_year_level_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE manual_schedule_raw_rows ADD COLUMN year_level VARCHAR(50) NULL"))
+            db.commit()
+            logger.info("Applied schema patch: added manual_schedule_raw_rows.year_level")
+
+        raw_row_subject_title_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_raw_rows'
+                  AND COLUMN_NAME = 'subject_title'
+                """
+            )
+        ).scalar_one()
+
+        if int(raw_row_subject_title_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE manual_schedule_raw_rows ADD COLUMN subject_title VARCHAR(255) NULL"))
+            db.commit()
+            logger.info("Applied schema patch: added manual_schedule_raw_rows.subject_title")
+
+        reconstruction_logs_table_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'manual_schedule_reconstruction_logs'
+                """
+            )
+        ).scalar_one()
+
+        if int(reconstruction_logs_table_cnt or 0) == 0:
+            models.ManualScheduleReconstructionLog.__table__.create(bind=engine, checkfirst=True)
+            logger.info("Applied schema patch: created manual_schedule_reconstruction_logs")
+
         # Relax courses.course_code uniqueness (2026-01): allow same course_code across departments.
         # Older DB volumes may have a UNIQUE index created by earlier schemas.
         unique_course_code_idxs = db.execute(

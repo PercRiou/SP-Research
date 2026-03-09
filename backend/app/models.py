@@ -1,5 +1,5 @@
 """SQLAlchemy ORM models for all 18 tables."""
-from sqlalchemy import Column, Integer, String, Text, DateTime, Date, Time, Boolean, Enum, ForeignKey, Numeric, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, Text, DateTime, Date, Time, Boolean, Enum, ForeignKey, Numeric, UniqueConstraint, Index, Float
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -498,6 +498,9 @@ class ManualScheduleUpload(Base):
     upload_timestamp = Column(DateTime, default=func.now(), nullable=False)
     academic_year = Column(Integer, nullable=False)
     semester = Column(Integer, nullable=False)
+    evaluation_mode = Column(Enum('partial', 'full'), default='partial', nullable=False)
+    completeness_score = Column(Float, default=0.0)
+    total_raw_rows = Column(Integer, default=0)
     total_entries = Column(Integer, default=0)
     total_violations = Column(Integer, default=0)
     total_penalty_points = Column(Integer, default=0)
@@ -507,11 +510,74 @@ class ManualScheduleUpload(Base):
     
     # Relationships
     generated_schedules = relationship("GeneratedSchedule", back_populates="manual_upload")
+    raw_rows = relationship("ManualScheduleRawRow", back_populates="manual_upload", cascade="all, delete-orphan")
+    reconstruction_logs = relationship("ManualScheduleReconstructionLog", back_populates="manual_upload", cascade="all, delete-orphan")
     
     __table_args__ = (
         Index('idx_academic_year_semester', 'academic_year', 'semester'),
         Index('idx_validation_status', 'validation_status'),
         Index('idx_upload_timestamp', 'upload_timestamp'),
+    )
+
+
+class ManualScheduleRawRow(Base):
+    __tablename__ = "manual_schedule_raw_rows"
+
+    raw_row_id = Column(Integer, primary_key=True)
+    upload_id = Column(Integer, ForeignKey("manual_schedule_uploads.upload_id", ondelete="CASCADE"), nullable=False)
+    program = Column(String(100))
+    year_level = Column(String(50))
+    subject_code = Column(String(50))
+    section = Column(String(50))
+    subject_title = Column(String(255))
+    room = Column(String(100))
+    teacher = Column(String(255))
+    day = Column(String(100))
+    time_from = Column(String(50))
+    time_to = Column(String(50))
+    lec_units = Column(String(50))
+    lab_units = Column(String(50))
+    pay_units = Column(String(50))
+    no_of_enlisted = Column(String(50))
+    row_index = Column(Integer, nullable=False)
+    is_valid = Column(Boolean, default=False)
+    validation_status = Column(Enum('pass', 'fail', 'not_checkable', 'reconstructed'), default='not_checkable')
+    status_message = Column(Text)
+    generated_schedule_id = Column(Integer, ForeignKey("generated_schedules.schedule_id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+    manual_upload = relationship("ManualScheduleUpload", back_populates="raw_rows")
+    generated_schedule = relationship("GeneratedSchedule")
+    reconstruction_logs = relationship("ManualScheduleReconstructionLog", back_populates="raw_row", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        Index('idx_raw_upload', 'upload_id'),
+        Index('idx_raw_row_index', 'row_index'),
+    )
+
+
+class ManualScheduleReconstructionLog(Base):
+    __tablename__ = "manual_schedule_reconstruction_logs"
+
+    log_id = Column(Integer, primary_key=True)
+    upload_id = Column(Integer, ForeignKey("manual_schedule_uploads.upload_id", ondelete="CASCADE"), nullable=False)
+    raw_row_id = Column(Integer, ForeignKey("manual_schedule_raw_rows.raw_row_id", ondelete="CASCADE"), nullable=False)
+    schedule_id = Column(Integer, ForeignKey("generated_schedules.schedule_id", ondelete="SET NULL"), nullable=True)
+    field_name = Column(String(100), nullable=False)
+    original_value = Column(String(255), nullable=True)
+    filled_value = Column(String(255), nullable=False)
+    reason = Column(Text, nullable=False)
+    source = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=func.now())
+
+    manual_upload = relationship("ManualScheduleUpload", back_populates="reconstruction_logs")
+    raw_row = relationship("ManualScheduleRawRow", back_populates="reconstruction_logs")
+    generated_schedule = relationship("GeneratedSchedule")
+
+    __table_args__ = (
+        Index('idx_recon_upload', 'upload_id'),
+        Index('idx_recon_raw_row', 'raw_row_id'),
     )
 
 

@@ -97,7 +97,7 @@ class ScheduleValidator:
         self._course_room_cache[key] = policy
         return policy
     
-    def check_room_capacity(self, offering_id: int, room_id: int) -> Tuple[bool, str, str | None]:
+    def check_room_capacity(self, offering_id: int, room_id: int, override_enlisted_count: int | None = None) -> Tuple[bool, str, str | None]:
         """Check if room capacity is sufficient for course"""
         offering = self.db.query(CourseOffering).filter(
             CourseOffering.offering_id == offering_id
@@ -107,9 +107,11 @@ class ScheduleValidator:
         if not offering or not room:
             return False, "Invalid offering or room", "HC1"
         
-        if offering.expected_student_count and offering.expected_student_count > room.capacity:
+        expected_count = override_enlisted_count if override_enlisted_count is not None else offering.expected_student_count
+
+        if expected_count and expected_count > room.capacity:
             course_code = offering.course.course_code if offering.course else "Unknown"
-            return False, f"Expected {offering.expected_student_count} students for course {course_code}, room {room.room_name} capacity is {room.capacity}", "HC4"
+            return False, f"Expected {expected_count} students for course {course_code}, room {room.room_name} capacity is {room.capacity}", "HC4"
         
         return True, "OK", None
     
@@ -157,11 +159,19 @@ class ScheduleValidator:
         upload_id: int | None = None,
     ) -> Tuple[bool, str, str | None]:
         """Check if professor is double-booked"""
+        from sqlalchemy import and_, or_
+
         conflicting = self.db.query(GeneratedSchedule).join(
             CourseOffering, GeneratedSchedule.offering_id == CourseOffering.offering_id
         ).filter(
-            CourseOffering.professor_id == professor_id,
-            GeneratedSchedule.day_of_week == day_of_week
+            GeneratedSchedule.day_of_week == day_of_week,
+            or_(
+                GeneratedSchedule.professor_id_snapshot == professor_id,
+                and_(
+                    GeneratedSchedule.professor_id_snapshot.is_(None),
+                    CourseOffering.professor_id == professor_id,
+                ),
+            )
         )
 
         if solver_run_id is not None:
@@ -327,17 +337,9 @@ class ScheduleValidator:
             return False, f"Professor {p_name} scheduled outside preferred timeslot", "SC1"
 
         return True, "OK", None
-    
-        def check_course_timeslot_requirement(self, course_id: int, timeslot_id: int, meeting_type: str) -> Tuple[bool, str, str | None]:
-                """Hard constraint (HC16): enforce *required* course-timeslot restrictions.
 
-                Semantics:
-                - If the course has one or more required (is_required=1) timeslots for the meeting type,
-                    the scheduled timeslot must be one of those required timeslots.
-                - If the course only has non-required rows (is_required=0), treat them as preferences
-                    (do not fail HC16).
-                - If there are no CourseTimeslot rows, treat as unconstrained.
-                """
+    def check_course_timeslot_requirement(self, course_id: int, timeslot_id: int, meeting_type: str) -> Tuple[bool, str, str | None]:
+        """Hard constraint (HC16): enforce required course-timeslot restrictions."""
         if not timeslot_id or not meeting_type:
             return True, "OK", None
 
@@ -389,7 +391,8 @@ class ScheduleValidator:
                 if offering and int(getattr(offering, "locked_lab_room_id", 0) or 0) == int(room_id):
                     return True, "OK", None
 
-            return False, f"Lab meeting scheduled in non-lab room {room.room_name}", "HC5"
+            _rc = str(getattr(room, 'room_code', '') or '').strip() or str(getattr(room, 'room_name', room_id))
+            return False, f"Lab meeting scheduled in non-lab room {_rc}", "HC5"
 
         return True, "OK", None
 
@@ -437,7 +440,7 @@ class ScheduleValidator:
 
         return True, "OK", None
 
-    def check_professor_mastery(self, offering_id: int) -> Tuple[bool, str, str | None]:
+    def check_professor_mastery(self, offering_id: int, override_professor_id: int | None = None) -> Tuple[bool, str, str | None]:
         """Hard constraint (HC10): professor must be eligible for the offering.
 
         Interpretation (HC10 Subject Mastery):
@@ -451,14 +454,14 @@ class ScheduleValidator:
 
         # Thesis-aligned schema: offerings may be unlocked from a fixed professor.
         # If there's no assigned professor, mastery is not checkable here.
-        if offering.professor_id is None:
+        active_prof_id = override_professor_id if override_professor_id is not None else offering.professor_id
+
+        if active_prof_id is None:
             if bool(getattr(offering, "is_professor_locked", True)):
                 return False, "Offering is locked to a professor but professor_id is NULL", "HC14"
             return True, "OK", None
 
-        prof = offering.professor
-        if not prof:
-            prof = self.db.query(Professor).filter(Professor.professor_id == offering.professor_id).first()
+        prof = self.db.query(Professor).filter(Professor.professor_id == active_prof_id).first()
         if not prof:
             return False, "Invalid professor", "HC1"
 
@@ -703,6 +706,8 @@ class ScheduleValidator:
         solver_run_id: int = None,
         upload_id: int = None,
         exclude_schedule_id: int | None = None,
+        override_professor_id: int | None = None,
+        override_enlisted_count: int | None = None,
     ) -> Dict:
         """Run all validation checks and return results"""
         results = {
@@ -712,7 +717,7 @@ class ScheduleValidator:
         }
         
         # Room capacity check (HC4)
-        valid, msg, code = self.check_room_capacity(offering_id, room_id)
+        valid, msg, code = self.check_room_capacity(offering_id, room_id, override_enlisted_count=override_enlisted_count)
         if not valid:
             results["violations"].append({"rule_code": code, "message": msg})
             results["is_valid"] = False
@@ -755,7 +760,7 @@ class ScheduleValidator:
                 results["is_valid"] = False
 
         # Mastery check (HC10) + professor-lock check (HC14)
-        valid, msg, code = self.check_professor_mastery(offering_id)
+        valid, msg, code = self.check_professor_mastery(offering_id, override_professor_id=override_professor_id)
         if not valid:
             # HC10 is optionally treated as a preference (soft) to allow cross-department teaching.
             if str(code) == "HC10" and self._treat_hc10_as_preference():
@@ -807,16 +812,31 @@ class ScheduleValidator:
             # Course-room assignments (CR1 hard / CR2 soft)
             if meeting_type:
                 allowed_rooms, preferred_rooms = self._get_course_room_policy(offering.course_id, meeting_type)
+                _course_code = str(getattr(offering.course, 'course_code', '') or '') if offering.course else str(offering.course_id)
+                _room_obj = self.db.query(Room).filter(Room.room_id == room_id).first() if room_id else None
+                _room_label = str(getattr(_room_obj, 'room_code', '') or '') if _room_obj else str(room_id)
                 if allowed_rooms is not None and int(room_id) not in allowed_rooms:
-                    results["violations"].append({
-                        "rule_code": "CR1",
-                        "message": f"Course {offering.course_id} has allowed rooms configured; room {room_id} is not allowed for {meeting_type}.",
-                    })
-                    results["is_valid"] = False
+                    # Check room-type compatibility: lab rooms for lab meetings, any room for lectures.
+                    _type_compatible = True
+                    if meeting_type == 'lab' and _room_obj and not bool(getattr(_room_obj, 'is_lab', False)):
+                        _type_compatible = False
+                    if _type_compatible:
+                        # Room is type-compatible but not the designated room → soft warning (CR2)
+                        results["warnings"].append({
+                            "rule_code": "CR2",
+                            "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not in the preferred list for {meeting_type}.",
+                        })
+                    else:
+                        # Room type is incompatible with the meeting type → hard (CR1)
+                        results["violations"].append({
+                            "rule_code": "CR1",
+                            "message": f"Course {_course_code} has allowed rooms configured; room {_room_label} is not allowed for {meeting_type} (room type incompatible).",
+                        })
+                        results["is_valid"] = False
                 elif preferred_rooms and int(room_id) not in preferred_rooms:
                     results["warnings"].append({
                         "rule_code": "CR2",
-                        "message": f"Course {offering.course_id} has preferred rooms configured; room {room_id} is not preferred for {meeting_type}.",
+                        "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not preferred for {meeting_type}.",
                     })
 
             # Meeting pattern compatibility (HC17)
@@ -831,10 +851,11 @@ class ScheduleValidator:
                     results["is_valid"] = False
 
             # Professor-related checks only apply when a professor is assigned.
-            if offering.professor_id is not None:
+            active_prof_id = override_professor_id if override_professor_id is not None else offering.professor_id
+            if active_prof_id is not None:
                 # Professor conflict check
                 valid, msg, code = self.check_professor_conflicts(
-                    offering.professor_id,
+                    active_prof_id,
                     day_of_week,
                     start_time,
                     end_time,
@@ -850,7 +871,7 @@ class ScheduleValidator:
                 if timeslot_id:
                     covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
                     for tid in covered_ids:
-                        valid, msg, code = self.check_professor_timeslot_constraints(offering.professor_id, tid)
+                        valid, msg, code = self.check_professor_timeslot_constraints(active_prof_id, tid)
                         if not valid:
                             results["violations"].append({"rule_code": code, "message": msg})
                             results["is_valid"] = False
@@ -858,7 +879,7 @@ class ScheduleValidator:
                     # Soft: professor preferred timeslot (SC1)
                     # Warn if any covered slot is not preferred.
                     for tid in covered_ids:
-                        valid, msg, code = self.check_professor_preference(offering.professor_id, tid)
+                        valid, msg, code = self.check_professor_preference(active_prof_id, tid)
                         if not valid:
                             results["warnings"].append({"rule_code": code, "message": msg})
 
@@ -914,24 +935,42 @@ class ScheduleValidator:
 
         results: List[Dict[str, object]] = []
 
-        # HC1: offering should not be assigned to multiple rooms within the same upload.
-        by_offering_meeting: Dict[Tuple[int, str, int], Dict[str, object]] = {}
+        # HC1: offering should not be assigned to multiple rooms on the SAME DAY
+        # within the same upload.  Different rooms on different days is normal
+        # registrar practice and should not be flagged.
+        by_offering_day: Dict[Tuple[int, str, int, str], Dict[str, object]] = {}
         for s in schedules:
             inst = int(getattr(s, "meeting_instance", 1) or 1)
-            k = (int(s.offering_id), str(s.meeting_type), inst)
-            b = by_offering_meeting.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
+            day = str(s.day_of_week)
+            k = (int(s.offering_id), str(s.meeting_type), inst, day)
+            b = by_offering_day.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
             b["room_ids"].add(int(s.room_id))
             b["schedule_ids"].add(int(s.schedule_id))
 
-        for (off_id, mtype, inst), b in by_offering_meeting.items():
+        # Build lookup for human-readable offering labels.
+        _room_code_map: Dict[int, str] = {}
+        try:
+            _all_rooms = self.db.query(Room).all()
+            _room_code_map = {int(r.room_id): str(r.room_code) for r in _all_rooms if r and getattr(r, 'room_id', None) is not None}
+        except Exception:
+            pass
+
+        for (off_id, mtype, inst, day), b in by_offering_day.items():
             room_ids = b["room_ids"]
             if len(room_ids) > 1:
+                off = offering_by_id.get(off_id)
+                off_label = str(off_id)
+                if off and getattr(off, 'course', None):
+                    cc = str(getattr(off.course, 'course_code', '') or '').strip()
+                    sec = str(getattr(off, 'section_id', '') or '').strip()
+                    off_label = f"{cc} {sec}".strip() or str(off_id)
+                room_labels = sorted(_room_code_map.get(rid, str(rid)) for rid in room_ids)
                 sched_ids = b["schedule_ids"]
                 for sid in sched_ids:
                     results.append({
                         "schedule_id": sid,
                         "rule_code": "HC1",
-                        "message": f"Offering {off_id} ({mtype} #{inst}) is scheduled in multiple rooms in the same upload: {sorted(room_ids)}",
+                        "message": f"Offering {off_label} ({mtype} #{inst}) is scheduled in multiple rooms on {day}: {room_labels}",
                     })
 
         # HC14: locked professor must be present
@@ -1029,9 +1068,12 @@ class ScheduleValidator:
             if not off:
                 continue
             day = str(s.day_of_week)
-            if off.professor_id is not None:
-                by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
-            by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
+            prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else off.professor_id
+            if prof_id is not None:
+                by_prof_day.setdefault((int(prof_id), day), []).append(s)
+
+            sec_id = s.section_id_snapshot if s.section_id_snapshot else getattr(off, "section_id", None)
+            by_section_day.setdefault((self._normalize_section_id(sec_id), day), []).append(s)
 
         # SC6: Teaching Days Gap
         sc6_rule = self._get_rule("SC6")
@@ -1343,9 +1385,10 @@ class ScheduleValidator:
             rep_schedule_by_prof: Dict[int, int] = {}
             for s in schedules:
                 off = offering_by_id.get(s.offering_id)
-                if not off or off.professor_id is None:
+                prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else (off.professor_id if off else None)
+                if not off or prof_id is None:
                     continue
-                pid = int(off.professor_id)
+                pid = int(prof_id)
                 by_prof_off_ids.setdefault(pid, set()).add(int(off.offering_id))
                 rep_schedule_by_prof.setdefault(pid, int(s.schedule_id))
 
@@ -1407,27 +1450,45 @@ class ScheduleValidator:
 
         results: List[Dict[str, object]] = []
 
-        # HC1: offering should not be assigned to multiple rooms within the same run.
-        # When the solver emits multiple meeting instances (e.g., lecture split into lecture #1/#2/#3),
-        # they are stored as the same meeting_type with `meeting_instance`.
-        # Validate per instance so we don't falsely flag multi-meeting offerings.
-        by_offering_meeting: Dict[Tuple[int, str, int], Dict[str, object]] = {}
+        # HC1: offering should not be assigned to multiple rooms on the SAME DAY
+        # within the same solver run.  Different rooms on different days is
+        # acceptable registrar practice.
+        # When the solver emits multiple meeting instances (e.g., lecture split
+        # into lecture #1/#2/#3), they are stored as the same meeting_type with
+        # `meeting_instance`.  Validate per instance+day so we don't falsely
+        # flag multi-meeting offerings.
+        _room_code_map_run: Dict[int, str] = {}
+        try:
+            _all_rooms_run = self.db.query(Room).all()
+            _room_code_map_run = {int(r.room_id): str(r.room_code) for r in _all_rooms_run if r and getattr(r, 'room_id', None) is not None}
+        except Exception:
+            pass
+
+        by_offering_day_run: Dict[Tuple[int, str, int, str], Dict[str, object]] = {}
         for s in schedules:
             inst = int(getattr(s, "meeting_instance", 1) or 1)
-            k = (int(s.offering_id), str(s.meeting_type), inst)
-            b = by_offering_meeting.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
+            day = str(s.day_of_week)
+            k = (int(s.offering_id), str(s.meeting_type), inst, day)
+            b = by_offering_day_run.setdefault(k, {"room_ids": set(), "schedule_ids": set()})
             b["room_ids"].add(int(s.room_id))
             b["schedule_ids"].add(int(s.schedule_id))
 
-        for (off_id, mtype, inst), b in by_offering_meeting.items():
+        for (off_id, mtype, inst, day), b in by_offering_day_run.items():
             room_ids = b["room_ids"]
             if len(room_ids) > 1:
+                off = offering_by_id.get(off_id)
+                off_label = str(off_id)
+                if off and getattr(off, 'course', None):
+                    cc = str(getattr(off.course, 'course_code', '') or '').strip()
+                    sec = str(getattr(off, 'section_id', '') or '').strip()
+                    off_label = f"{cc} {sec}".strip() or str(off_id)
+                room_labels = sorted(_room_code_map_run.get(rid, str(rid)) for rid in room_ids)
                 sched_ids = b["schedule_ids"]
                 for sid in sched_ids:
                     results.append({
                         "schedule_id": sid,
                         "rule_code": "HC1",
-                        "message": f"Offering {off_id} ({mtype} #{inst}) is scheduled in multiple rooms in the same run: {sorted(room_ids)}",
+                        "message": f"Offering {off_label} ({mtype} #{inst}) is scheduled in multiple rooms on {day}: {room_labels}",
                     })
 
         # HC14: locked professor must be present
@@ -1505,9 +1566,11 @@ class ScheduleValidator:
             if not off:
                 continue
             day = str(s.day_of_week)
-            if off.professor_id is not None:
-                by_prof_day.setdefault((int(off.professor_id), day), []).append(s)
-            by_section_day.setdefault((self._normalize_section_id(getattr(off, "section_id", None)), day), []).append(s)
+            prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else getattr(off, "professor_id", None)
+            if prof_id is not None:
+                by_prof_day.setdefault((int(prof_id), day), []).append(s)
+            sec_id = s.section_id_snapshot if s.section_id_snapshot else getattr(off, "section_id", None)
+            by_section_day.setdefault((self._normalize_section_id(sec_id), day), []).append(s)
 
         # SC6: Teaching Days Gap
         # Semantics aligned with ASP:
@@ -1844,7 +1907,14 @@ class ScheduleValidator:
         # SC2: professor should not exceed their max_teaching_units per semester.
         # Teaching load is computed from course.pay_units (fallback to course.units).
         # Gather professor max_teaching_units from database
-        prof_ids_in_run = {off.professor_id for off in offering_rows if off.professor_id is not None}
+        prof_ids_in_run = set()
+        for s in schedules:
+            off = offering_by_id.get(s.offering_id)
+            if not off:
+                continue
+            prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else getattr(off, "professor_id", None)
+            if prof_id is not None:
+                prof_ids_in_run.add(int(prof_id))
         professors_by_id: Dict[int, Professor] = {}
         if prof_ids_in_run:
             profs = self.db.query(Professor).filter(Professor.professor_id.in_(prof_ids_in_run)).all()
@@ -1856,9 +1926,10 @@ class ScheduleValidator:
             off = offering_by_id.get(s.offering_id)
             if not off:
                 continue
-            if off.professor_id is None:
+            prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else getattr(off, "professor_id", None)
+            if prof_id is None:
                 continue
-            by_prof_offs.setdefault(off.professor_id, set()).add(off.offering_id)
+            by_prof_offs.setdefault(int(prof_id), set()).add(off.offering_id)
 
         for prof_id, off_ids in by_prof_offs.items():
             total_units = 0
@@ -1891,7 +1962,8 @@ class ScheduleValidator:
             rep_schedule_id = None
             for s in schedules:
                 off = offering_by_id.get(s.offering_id)
-                if off and off.professor_id == prof_id:
+                sched_prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else (getattr(off, "professor_id", None) if off else None)
+                if sched_prof_id == prof_id:
                     rep_schedule_id = int(s.schedule_id)
                     break
             if rep_schedule_id is not None:

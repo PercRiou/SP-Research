@@ -996,6 +996,18 @@ export const uploadAPI = {
     const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}`)
     return data
   },
+  getUploadCompleteness: async (upload_id: number) => {
+    const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/completeness`)
+    return data
+  },
+  patchRawRow: async (upload_id: number, raw_row_id: number, payload: Record<string, unknown>) => {
+    const { data } = await axiosInstance.patch(`/manual-upload/uploads/${upload_id}/raw/${raw_row_id}`, payload)
+    return data
+  },
+  reconstructUpload: async (upload_id: number, solver: 'asp' | 'lp' = 'asp') => {
+    const { data } = await axiosInstance.post(`/manual-upload/uploads/${upload_id}/reconstruct`, { solver })
+    return data
+  },
   getUploadSchedules: async (upload_id: number) => {
     const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/schedules`)
     return data
@@ -1003,6 +1015,20 @@ export const uploadAPI = {
   getUploadViolations: async (upload_id: number) => {
     const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/violations`)
     return data
+  },
+  downloadUploadCsv: async (upload_id: number) => {
+    const { data, headers } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/download.csv`, {
+      responseType: 'blob',
+    })
+    return { data, headers }
+  },
+  deleteUpload: async (upload_id: number) => {
+    await axiosInstance.delete(`/manual-upload/uploads/${upload_id}`)
+  },
+  deleteUploads: async (upload_ids: number[]) => {
+    for (const upload_id of upload_ids) {
+      await axiosInstance.delete(`/manual-upload/uploads/${upload_id}`)
+    }
   },
 }
 

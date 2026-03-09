@@ -1,0 +1,289 @@
+Room,Room Alias,First Name,Last Name,Custodian_ID,Custodian Alias,Day,Preferred Time Morning,Preferred TIme Afternoon
+Cisco Laboratory,D413,Christianne Douglas ,Uvero,C01,Cust01,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","7:30 AM - 11:30 AM
+7:30 AM - 11:30 AM
+7:30 AM - 11:30 AM
+7:30 AM - 11:30 AM
+8 AM - 11 AM
+None","12:30 PM - 5:30 PM
+12:30 PM - 5:30 PM
+12:30 PM - 5:30 PM
+12:30 PM - 5:30 PM
+12:00 PM - 5:00 PM
+None"
+Physics Laboratory 1,PSLAB1,Cristine ,Francisco,C02,Cust02,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","None
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","None
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+None"
+Physics Laboratory 2,PSLAB2,Cristine ,Francisco,C02,Cust02,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","None
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","None
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+None"
+Civil Engineering & Architecture Laboratory,EB114,Danilo ,Asia Jr.,C03,Cust03,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","7:30AM - 12pm
+7:30AM - 12pm
+7:30AM - 12pm
+7:30AM - 12pm
+7:30AM - 12pm
+8:00AM - 12pm","1pm - 5:30pm
+1pm - 5:30pm
+1pm - 5:30pm
+1pm - 5:30pm
+1pm - 5:30pm
+None"
+CAD: Drafting lab 1,D313,Danilo ,Asia Jr.,C03,Cust03,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","7:30AM - 12pm
+7:30AM - 12pm
+7:30AM - 12pm
+7:30AM - 12pm
+7:30AM - 12pm
+8:00AM - 12pm","1pm - 5:30pm
+1pm - 5:30pm
+1pm - 5:30pm
+1pm - 5:30pm
+1pm - 5:30pm
+None"
+Chemistry Laboratory 1,CHLAB1,Daryl Nick ,Belardo,C04,Cust04,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","7:30AM - 12PM
+7:30AM - 12PM
+7:30AM - 12PM
+7:30AM - 12PM
+7:30AM - 12PM
+None","1:00PM - 5:30PM
+1:00PM - 5:30PM
+1:00PM - 5:30PM
+1:00PM - 5:30PM
+1:00PM - 4:30PM
+None"
+Chemistry Laboratory 2,CHLAB2,Daryl Nick ,Belardo,C04,Cust04,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","7:30AM - 12PM
+7:30AM - 12PM
+7:30AM - 12PM
+7:30AM - 12PM
+7:30AM - 12PM
+None","1:00PM - 5:30PM
+1:00PM - 5:30PM
+1:00PM - 5:30PM
+1:00PM - 5:30PM
+1:00PM - 4:30PM
+None"
+Electronics Laboratory,D316,Daryl Sid ,Realubit,C05,Cust05,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","1 PM - 6PM
+1 PM - 6PM
+1 PM - 6PM
+1 PM - 6PM
+1 PM - 6PM
+None"
+Computer Modelling Laboratory,EB213,Erikson ,Berido,C06,Cust06,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+None","1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+None"
+Surveying Laboratory,EB212,Erikson ,Berido,C06,Cust06,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+None","1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+None"
+BIM Laboratory,EB210,Erikson ,Berido,C06,Cust06,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+None","1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+1pm - 6pm
+None"
+CAD: Drafting lab 2,D314,Felix ,Gabo,C07,Cust07,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM","1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+None"
+Drawing Laboratory,D411,Felix ,Gabo,C07,Cust07,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM","1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+None"
+Electronics Workshop Room/ Electronics Lab.,D315,Frederick,Sibuyo,C08,Cust08,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","7:30am -11:30am
+7:30am -11:30am
+7:30am -11:30am
+7:30am -11:30am
+8:00am-11:00am
+None","12:30pm-5:30pm
+12:30pm-5:30pm
+12:30pm-5:30pm
+12:30pm-5:30pm
+12:00pm-5:00pm
+None"
+Comm Laboratory,D317,Gerald,Belano,C09,Cust09,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","None
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","None
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+None"
+Hydraulics Laboratory,EB111,Michael,Diaz,C10,Cust10,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 5 PM
+None"
+Soil Mechanics Laboratory,SM11,Michael,Diaz,C10,Cust10,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 5 PM
+None"
+Materials and Testing Laboratory,MT12,Michael,Diaz,C10,Cust10,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+None","1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 6 PM
+1 PM - 5 PM
+None"
