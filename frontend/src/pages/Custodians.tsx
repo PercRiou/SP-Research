@@ -4,6 +4,7 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { custodianAPI, departmentAPI } from '../api/endpoints'
 import { Custodian, Department } from '../api/types'
+import { Shield } from 'lucide-react'
 
 export default function Custodians() {
   const [custodians, setCustodians] = useState<Custodian[]>([])
@@ -191,7 +192,6 @@ export default function Custodians() {
       header: 'Name',
       key: 'first_name',
       render: (_v, row) => `${row.first_name} ${row.last_name}`.trim(),
-      width: '200px',
     },
     {
       header: 'Program',
@@ -202,9 +202,9 @@ export default function Custodians() {
       },
       width: '140px',
     },
-    { header: 'Work Start', key: 'work_start_time', width: '110px' },
-    { header: 'Work End', key: 'work_end_time', width: '110px' },
-    { header: 'Max Daily Hours', key: 'max_daily_hours', width: '140px' },
+    { header: 'Work Start', key: 'work_start_time', width: '120px' },
+    { header: 'Work End', key: 'work_end_time', width: '120px' },
+    { header: 'Max Daily Hours', key: 'max_daily_hours', width: '170px' },
   ]
 
   const departmentOptions = (departments || []).map((d) => ({
@@ -241,13 +241,21 @@ export default function Custodians() {
       )}
 
       <DataTable
-        title="🧹 Custodians"
+        title={(
+          <span className="inline-flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700">
+              <Shield size={20} />
+            </span>
+            <span>Custodians</span>
+          </span>
+        )}
         data={custodians}
         columns={columns}
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
         rowActionsIconOnly
+        nowrapHeaders
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}

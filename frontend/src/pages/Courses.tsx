@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Plus, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
+import { Plus, ChevronDown, ChevronRight, GraduationCap, BookOpen, Landmark } from 'lucide-react'
 import { courseAPI, departmentAPI, offeringAPI } from '../api/endpoints'
 import { Course, Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -616,18 +616,26 @@ export default function Courses() {
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>
       )}
 
+      <div className="card">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-green-100 bg-green-50 text-green-700">
+              <BookOpen size={20} />
+            </span>
+            <span>Courses</span>
+          </h2>
+          <div className="flex items-center gap-2">
+            <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
+              <Plus size={20} />
+              Add New
+            </button>
+          </div>
+        </div>
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold">📚 Courses</h2>
-        <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
-          <Plus size={20} />
-          Add New
-        </button>
+        {offeringsAcademicYear != null && (
+          <div className="text-sm text-gray-600">Separated by semester (based on offerings for AY {offeringsAcademicYear}).</div>
+        )}
       </div>
-
-      {offeringsAcademicYear != null && (
-        <div className="text-sm text-gray-500">Separated by semester (based on offerings for AY {offeringsAcademicYear}).</div>
-      )}
 
       <div className="space-y-6">
         {grouped.length === 0 ? (
@@ -648,7 +656,7 @@ export default function Courses() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       {deptExpanded ? <ChevronDown size={20} className="text-gray-500" /> : <ChevronRight size={20} className="text-gray-500" />}
-                      <Building2 size={24} className="text-blue-600" />
+                      <Landmark size={24} className="text-blue-600" />
                       <div>
                         <div className="text-lg font-bold text-gray-800">{deptGroup.department_label}</div>
                         <div className="text-sm text-gray-500">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Clock, Plus, Timer } from 'lucide-react'
 import { timeslotAPI } from '../api/endpoints'
 import { Timeslot } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -370,7 +370,12 @@ export default function Timeslots() {
 
       <div className="card">
         <div className="flex items-start justify-between gap-3 mb-1">
-          <h2 className="text-2xl font-bold">⏰ Timeslots</h2>
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700">
+              <Clock size={20} />
+            </span>
+            <span>Timeslots</span>
+          </h2>
           <div className="flex items-center gap-2">
             <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
               <Plus size={20} />
@@ -428,7 +433,12 @@ export default function Timeslots() {
         return (
           <DataTable
             key={bucket.key}
-            title={`🕒 ${bucket.label}`}
+            title={(
+              <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+                <Timer size={18} className="text-indigo-700" />
+                <span>{bucket.label}</span>
+              </span>
+            )}
             toolbarExtra={
               <select
                 aria-label="Select days"

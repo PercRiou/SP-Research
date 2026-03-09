@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
-import { Download, Eye, Play, Trash2, TrendingDown } from 'lucide-react'
+import { Calendar, Download, Eye, Play, Trash2, TrendingDown } from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
@@ -278,7 +278,9 @@ export default function Scheduler() {
     try {
       setIsLoading(true)
       setError(null)
-      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType, timeLimitSeconds)
+      const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
+      if (safeTimeLimitSeconds !== timeLimitSeconds) setTimeLimitSeconds(safeTimeLimitSeconds)
+      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType, safeTimeLimitSeconds)
       addRun(newRun)
       setCurrentRun(newRun)
       setSelectedRun(newRun.id)
@@ -389,7 +391,12 @@ export default function Scheduler() {
   return (
     <div className="space-y-6">
       <div className="card">
-        <h2 className="text-2xl font-bold mb-6">🤖 Automatic Scheduler</h2>
+        <h2 className="text-2xl font-bold mb-6 flex items-center gap-2">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+            <Calendar size={20} />
+          </span>
+          <span>Automated Class Scheduling System</span>
+        </h2>
 
         {/* Trigger Panel */}
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
@@ -446,10 +453,16 @@ export default function Scheduler() {
               </label>
               <input
                 type="number"
-                min={5}
+                min={0}
                 max={7200}
+                step={50}
                 value={timeLimitSeconds}
-                onChange={(e) => setTimeLimitSeconds(Number(e.target.value))}
+                onChange={(e) => {
+                  const raw = Number(e.target.value)
+                  if (!Number.isFinite(raw)) return
+                  const clamped = Math.min(7200, Math.max(5, raw))
+                  setTimeLimitSeconds(clamped)
+                }}
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -492,7 +505,7 @@ export default function Scheduler() {
         <div className="mt-8">
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <TrendingDown size={20} />
-            Solver Runs History
+            Generated Schedules History
           </h3>
 
           {runs.length === 0 ? (

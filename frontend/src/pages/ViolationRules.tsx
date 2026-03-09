@@ -4,6 +4,7 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { violationAPI } from '../api/endpoints'
 import { ViolationRule } from '../api/types'
+import { AlertTriangle, Plus, SlidersHorizontal } from 'lucide-react'
 
 export default function ViolationRules() {
   const [rules, setRules] = useState<ViolationRule[]>([])
@@ -312,11 +313,32 @@ export default function ViolationRules() {
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>
       )}
 
+      <div className="card">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-amber-100 bg-amber-50 text-amber-700">
+              <AlertTriangle size={20} />
+            </span>
+            <span>Violation Rules</span>
+          </h2>
+          <div className="flex items-center gap-2">
+            <button onClick={() => handleAdd()} className="btn btn-primary flex items-center gap-2">
+              <Plus size={20} />
+              Add New
+            </button>
+          </div>
+        </div>
+      </div>
+
       <DataTable
-        title="⚖️ Hard Constraints"
+        title={(
+          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+            <SlidersHorizontal size={20} className="text-gray-700" aria-hidden="true" />
+            <span>Hard Constraints</span>
+          </span>
+        )}
         data={hardRules}
         columns={columns}
-        onAdd={() => handleAdd('hard')}
         onEdit={handleEdit}
         onDelete={handleDelete}
         rowActionsIconOnly
@@ -326,10 +348,14 @@ export default function ViolationRules() {
       />
 
       <DataTable
-        title="⚖️ Soft Constraints"
+        title={(
+          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+            <SlidersHorizontal size={20} className="text-gray-700" aria-hidden="true" />
+            <span>Soft Constraints</span>
+          </span>
+        )}
         data={softRules}
         columns={columns}
-        onAdd={() => handleAdd('soft')}
         onEdit={handleEdit}
         onDelete={handleDelete}
         rowActionsIconOnly

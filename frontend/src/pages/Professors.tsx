@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Users } from 'lucide-react'
 import { professorAPI, departmentAPI } from '../api/endpoints'
 import { Professor, Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -313,67 +313,77 @@ export default function Professors() {
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl leading-none">👨‍🏫</span>
-          <h2 className="text-3xl font-bold text-gray-800">Professors</h2>
+      <div className="card">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-purple-100 bg-purple-50 text-purple-700">
+              <Users size={20} />
+            </span>
+            <span>Professors</span>
+          </h2>
+          <div className="flex items-center gap-2">
+            <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
+              <Plus size={20} />
+              Add New
+            </button>
+          </div>
         </div>
-        <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
-          <Plus size={20} />
-          Add New
-        </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end">
-        <div className="md:col-span-6">
-          <label htmlFor="professorsSearch" className="sr-only">
-            Search
-          </label>
-          <input
-            id="professorsSearch"
-            type="text"
-            className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
-            placeholder="Search by name or employee ID"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+      <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2">
+            <label htmlFor="professorsSearch" className="text-sm text-gray-700 select-none font-medium whitespace-nowrap">
+              Search
+            </label>
+            <input
+              id="professorsSearch"
+              type="text"
+              className="w-[260px] max-w-[70vw] px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+              placeholder="Name or employee ID"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="professorsProgram" className="text-sm text-gray-700 select-none font-medium whitespace-nowrap">
+              Program
+            </label>
+            <select
+              id="professorsProgram"
+              className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+              value={programFilter}
+              onChange={(e) => setProgramFilter(e.target.value)}
+            >
+              <option value="all">All Programs</option>
+              {departments.map((department) => (
+                <option key={department.id} value={String(department.id)}>
+                  {department.department_code} - {department.department_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="professorsSort" className="text-sm text-gray-700 select-none font-medium whitespace-nowrap">
+              Sort
+            </label>
+            <select
+              id="professorsSort"
+              className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value)}
+            >
+              <option value="name_asc">Name (A-Z)</option>
+              <option value="name_desc">Name (Z-A)</option>
+              <option value="employee_asc">Employee ID (Ascending)</option>
+              <option value="employee_desc">Employee ID (Descending)</option>
+            </select>
+          </div>
         </div>
 
-        <div className="md:col-span-3">
-          <label htmlFor="professorsProgram" className="block text-sm font-semibold text-gray-700 mb-2">
-            Program
-          </label>
-          <select
-            id="professorsProgram"
-            className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
-            value={programFilter}
-            onChange={(e) => setProgramFilter(e.target.value)}
-          >
-            <option value="all">All Programs</option>
-            {departments.map((department) => (
-              <option key={department.id} value={String(department.id)}>
-                {department.department_code} - {department.department_name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="md:col-span-3">
-          <label htmlFor="professorsSort" className="block text-sm font-semibold text-gray-700 mb-2">
-            Sort By {sortLabel}
-          </label>
-          <select
-            id="professorsSort"
-            className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
-            value={sortOption}
-            onChange={(e) => setSortOption(e.target.value)}
-          >
-            <option value="name_asc">Name (A-Z)</option>
-            <option value="name_desc">Name (Z-A)</option>
-            <option value="employee_asc">Employee ID (Ascending)</option>
-            <option value="employee_desc">Employee ID (Descending)</option>
-          </select>
-        </div>
+        <div className="text-sm text-gray-600">{sortLabel}</div>
       </div>
 
       <DataTable

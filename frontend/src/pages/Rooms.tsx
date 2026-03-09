@@ -5,6 +5,7 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
+import { Building2, FlaskConical, Plus, School, X } from 'lucide-react'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([])
@@ -590,239 +591,260 @@ export default function Rooms() {
       {error && <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>}
 
       <div className="card">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-2xl font-bold">🏫 Rooms</h2>
-          <button onClick={handleAdd} className="btn btn-primary">+ Add Room</button>
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-100 bg-orange-50 text-orange-700">
+              <Building2 size={20} />
+            </span>
+            <span>Rooms</span>
+          </h2>
+          <div className="flex items-center gap-2">
+            <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
+              <Plus size={20} />
+              Add New
+            </button>
+          </div>
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-3 mb-3">
-          <div ref={programFilterRef} className="relative flex items-center gap-3">
-            <label className="text-sm font-medium text-gray-700">Programs</label>
+      <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div ref={programFilterRef} className="relative flex items-center gap-3">
+              <label className="text-sm font-medium text-gray-700">Programs</label>
+              <button
+                type="button"
+                onClick={() => setProgramFilterOpen((v) => !v)}
+                className="min-w-[280px] flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-haspopup="listbox"
+                aria-expanded={programFilterOpen}
+              >
+                <span className="text-sm text-gray-800">
+                  {programFilterSet.size === 0 ? 'All Programs' : `${programFilterSet.size} selected`}
+                </span>
+                <span className="text-gray-600">▾</span>
+              </button>
+
+              {programFilterOpen && (
+                <div className="absolute left-0 top-full mt-2 w-[420px] max-w-[90vw] bg-white border border-gray-200 rounded-lg shadow-lg z-10">
+                  <div className="p-2 border-b border-gray-100">
+                    <label
+                      htmlFor="room-program-filter-all"
+                      className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50"
+                    >
+                      <input
+                        id="room-program-filter-all"
+                        type="checkbox"
+                        checked={allProgramsSelected}
+                        onChange={toggleAllPrograms}
+                        className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                      />
+                      <span className="text-sm text-gray-700">Select all programs</span>
+                    </label>
+                  </div>
+
+                  <div className="max-h-56 overflow-y-auto p-2 space-y-1">
+                    {departmentOptions.length === 0 ? (
+                      <div className="text-sm text-gray-500 px-2 py-2">No programs</div>
+                    ) : (
+                      departmentOptions.map((opt) => {
+                        const v = String(opt.value)
+                        const checked = programFilterSet.has(v)
+                        const id = `room-program-filter-${v}`
+                        return (
+                          <label
+                            key={v}
+                            htmlFor={id}
+                            className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50"
+                          >
+                            <input
+                              id={id}
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleProgramFilter(v)}
+                              className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+                            />
+                            <span className="text-sm text-gray-700">{opt.label}</span>
+                          </label>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => setProgramFilterOpen((v) => !v)}
-              className="min-w-[220px] flex items-center justify-between gap-2 px-3 py-2 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              aria-haspopup="listbox"
-              aria-expanded={programFilterOpen}
+              onClick={clearProgramFilter}
+              className={
+                programFilterSet.size === 0
+                  ? 'text-sm text-gray-400 cursor-not-allowed'
+                  : 'text-sm text-gray-600 hover:text-gray-900 underline'
+              }
+              disabled={programFilterSet.size === 0}
             >
-              <span className="text-sm text-gray-800">
-                {programFilterSet.size === 0 ? 'All Programs' : `${programFilterSet.size} selected`}
-              </span>
-              <span className="text-gray-600">▾</span>
+              Clear
             </button>
-
-            {programFilterOpen && (
-              <div className="absolute left-0 top-full mt-2 w-[360px] max-w-[85vw] bg-white border border-gray-200 rounded-lg shadow-lg z-10">
-                <div className="p-2 border-b border-gray-100">
-                  <label
-                    htmlFor="room-program-filter-all"
-                    className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50"
-                  >
-                    <input
-                      id="room-program-filter-all"
-                      type="checkbox"
-                      checked={allProgramsSelected}
-                      onChange={toggleAllPrograms}
-                      className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-                    />
-                    <span className="text-sm text-gray-700">Select all programs</span>
-                  </label>
-                </div>
-
-                <div className="max-h-56 overflow-y-auto p-2 space-y-1">
-                  {departmentOptions.length === 0 ? (
-                    <div className="text-sm text-gray-500 px-2 py-2">No programs</div>
-                  ) : (
-                    departmentOptions.map((opt) => {
-                      const v = String(opt.value)
-                      const checked = programFilterSet.has(v)
-                      const id = `room-program-filter-${v}`
-                      return (
-                        <label
-                          key={v}
-                          htmlFor={id}
-                          className="flex items-center gap-2 px-2 py-1 rounded cursor-pointer hover:bg-gray-50"
-                        >
-                          <input
-                            id={id}
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleProgramFilter(v)}
-                            className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-                          />
-                          <span className="text-sm text-gray-700">{opt.label}</span>
-                        </label>
-                      )
-                    })
-                  )}
-                </div>
-              </div>
-            )}
           </div>
-
-          <button
-            type="button"
-            onClick={clearProgramFilter}
-            className={
-              programFilterSet.size === 0
-                ? 'text-sm text-gray-400 cursor-not-allowed'
-                : 'text-sm text-gray-600 hover:text-gray-900 underline'
-            }
-            disabled={programFilterSet.size === 0}
-          >
-            Clear
-          </button>
         </div>
 
-        <div className="mb-6">
-          <div className="text-sm text-gray-600 mb-2">
-            Showing:{' '}
-            {programFilterSet.size === 0 ? (
-              <span className="text-gray-800">All Programs</span>
-            ) : (
-              <span className="text-gray-800">{programFilterSet.size} program(s)</span>
-            )}
+        {programFilterSet.size > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {selectedProgramChips.map((d) => (
+              <button
+                key={String(d.id)}
+                type="button"
+                onClick={() => toggleProgramFilter(String(d.id))}
+                className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-red-50 hover:text-red-700 hover:border-red-200"
+                title={`Remove ${d.department_code} from filter`}
+              >
+                <span>{d.department_code}</span>
+                <X size={12} className="opacity-0 group-hover:opacity-100" />
+              </button>
+            ))}
           </div>
+        )}
 
-          {programFilterSet.size > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {selectedProgramChips.map((d) => (
-                <button
-                  key={String(d.id)}
-                  type="button"
-                  onClick={() => toggleProgramFilter(String(d.id))}
-                  className="px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
-                  title={`Remove ${d.department_code} from filter`}
-                >
-                  {d.department_code}
-                </button>
-              ))}
-            </div>
+        <div className="text-sm text-gray-600">
+          Showing:{' '}
+          {programFilterSet.size === 0 ? (
+            <span className="text-gray-800">All Programs</span>
+          ) : (
+            <span className="text-gray-800">{programFilterSet.size} program(s)</span>
           )}
         </div>
-
-        {programFilterSet.size > 0 && filteredRooms.length === 0 && (
-          <div className="p-4 bg-gray-50 border border-gray-200 text-gray-700 rounded-lg mb-6">
-            No rooms match the selected program(s).
-          </div>
-        )}
-
-        {sharedLectureRooms.length > 0 && (
-          <div className="mb-8">
-            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Lecture Rooms</h3>
-            <DataTable
-              title={undefined}
-              data={sharedLectureRooms}
-              columns={columns}
-              fitToScreen
-              onEdit={handleEdit}
-              onDelete={handleDelete}
-              rowActionsIconOnly
-              onBulkEdit={openBulkEdit}
-              onBulkDelete={handleBulkDelete}
-              isLoading={isLoading}
-            />
-          </div>
-        )}
-
-        {sharedLabRooms.length > 0 && (
-          <div className="mb-8">
-            <h3 className="text-xl font-semibold mb-3 text-gray-700">Shared Laboratories</h3>
-            <DataTable
-              title={undefined}
-              data={sharedLabRooms}
-              columns={columns}
-              fitToScreen
-              onEdit={handleEdit}
-              onDelete={handleDelete}
-              rowActionsIconOnly
-              onBulkEdit={openBulkEdit}
-              onBulkDelete={handleBulkDelete}
-              isLoading={isLoading}
-            />
-          </div>
-        )}
-
-        {grouped.lectureGroups.length > 0 && (
-          <div className="mb-8">
-            <h3 className="text-xl font-semibold mb-3 text-gray-700">Lecture Rooms</h3>
-            <div className="space-y-3">
-              {grouped.lectureGroups.map((g) => {
-                const expanded = !!expandedGroups[g.key]
-                return (
-                  <div key={g.key} className="border border-gray-200 rounded-lg">
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(g.key)}
-                      className="w-full flex items-center justify-between px-4 py-3 text-left"
-                    >
-                      <span className="font-semibold">{g.label}</span>
-                      <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
-                    </button>
-
-                    {expanded && (
-                      <div className="px-2 pb-2">
-                        <DataTable
-                          title={undefined}
-                          data={g.items}
-                          columns={columns}
-                          fitToScreen
-                          onEdit={handleEdit}
-                          onDelete={handleDelete}
-                          rowActionsIconOnly
-                          onBulkEdit={openBulkEdit}
-                          onBulkDelete={handleBulkDelete}
-                          isLoading={isLoading}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        {grouped.labGroups.length > 0 && (
-          <div>
-            <h3 className="text-xl font-semibold mb-3 text-gray-700">Laboratories</h3>
-            <div className="space-y-3">
-              {grouped.labGroups.map((g) => {
-                const expanded = !!expandedGroups[g.key]
-                return (
-                  <div key={g.key} className="border border-gray-200 rounded-lg">
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(g.key)}
-                      className="w-full flex items-center justify-between px-4 py-3 text-left"
-                    >
-                      <span className="font-semibold">{g.label}</span>
-                      <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
-                    </button>
-
-                    {expanded && (
-                      <div className="px-2 pb-2">
-                        <DataTable
-                          title={undefined}
-                          data={g.items}
-                          columns={columns}
-                          fitToScreen
-                          onEdit={handleEdit}
-                          onDelete={handleDelete}
-                          rowActionsIconOnly
-                          onBulkEdit={openBulkEdit}
-                          onBulkDelete={handleBulkDelete}
-                          isLoading={isLoading}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
       </div>
+
+      {programFilterSet.size > 0 && filteredRooms.length === 0 && (
+        <div className="p-4 bg-gray-50 border border-gray-200 text-gray-700 rounded-lg">
+          No rooms match the selected program(s).
+        </div>
+      )}
+
+      {sharedLectureRooms.length > 0 && (
+        <div className="mb-8">
+          <DataTable
+            title={
+              <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+                <School size={18} className="text-orange-600" />
+                <span>Shared Lecture Rooms</span>
+              </span>
+            }
+            data={sharedLectureRooms}
+            columns={columns}
+            fitToScreen
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            rowActionsIconOnly
+            onBulkEdit={openBulkEdit}
+            onBulkDelete={handleBulkDelete}
+            isLoading={isLoading}
+          />
+        </div>
+      )}
+
+      {sharedLabRooms.length > 0 && (
+        <div className="mb-8">
+          <DataTable
+            title={
+              <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+                <FlaskConical size={18} className="text-purple-600" />
+                <span>Shared Laboratories</span>
+              </span>
+            }
+            data={sharedLabRooms}
+            columns={columns}
+            fitToScreen
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            rowActionsIconOnly
+            onBulkEdit={openBulkEdit}
+            onBulkDelete={handleBulkDelete}
+            isLoading={isLoading}
+          />
+        </div>
+      )}
+
+      {grouped.lectureGroups.length > 0 && (
+        <div className="mb-8">
+          <h3 className="text-xl font-semibold mb-3 text-gray-700">Lecture Rooms</h3>
+          <div className="space-y-3">
+            {grouped.lectureGroups.map((g) => {
+              const expanded = !!expandedGroups[g.key]
+              return (
+                <div key={g.key} className="border border-gray-200 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(g.key)}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left"
+                  >
+                    <span className="font-semibold">{g.label}</span>
+                    <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
+                  </button>
+
+                  {expanded && (
+                    <div className="px-2 pb-2">
+                      <DataTable
+                        title={undefined}
+                        data={g.items}
+                        columns={columns}
+                        fitToScreen
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                        rowActionsIconOnly
+                        onBulkEdit={openBulkEdit}
+                        onBulkDelete={handleBulkDelete}
+                        isLoading={isLoading}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {grouped.labGroups.length > 0 && (
+        <div>
+          <h3 className="text-xl font-semibold mb-3 text-gray-700">Laboratories</h3>
+          <div className="space-y-3">
+            {grouped.labGroups.map((g) => {
+              const expanded = !!expandedGroups[g.key]
+              return (
+                <div key={g.key} className="border border-gray-200 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(g.key)}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left"
+                  >
+                    <span className="font-semibold">{g.label}</span>
+                    <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
+                  </button>
+
+                  {expanded && (
+                    <div className="px-2 pb-2">
+                      <DataTable
+                        title={undefined}
+                        data={g.items}
+                        columns={columns}
+                        fitToScreen
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                        rowActionsIconOnly
+                        onBulkEdit={openBulkEdit}
+                        onBulkDelete={handleBulkDelete}
+                        isLoading={isLoading}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       <FormModal
         title={editingId ? 'Edit Room' : 'Add Room'}

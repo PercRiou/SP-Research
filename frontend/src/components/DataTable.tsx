@@ -17,7 +17,7 @@ interface DataTableProps<T extends { id: string | number }> {
   onBulkEdit?: (ids: Array<T['id']>) => void | Promise<void>
   onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
   isLoading?: boolean
-  title?: string
+  title?: React.ReactNode
   headerExtra?: React.ReactNode
   toolbarExtra?: React.ReactNode
   pageSize?: number
@@ -43,6 +43,11 @@ interface DataTableProps<T extends { id: string | number }> {
    * Bulk actions (Edit All/Delete All) keep their labels.
    */
   rowActionsIconOnly?: boolean
+
+  /**
+   * If true, prevent column headers from wrapping to multiple lines.
+   */
+  nowrapHeaders?: boolean
 }
 
 export default function DataTable<T extends { id: string | number }>({
@@ -62,6 +67,7 @@ export default function DataTable<T extends { id: string | number }>({
   actionsAlign,
   actionsHeader = null,
   rowActionsIconOnly = false,
+  nowrapHeaders = false,
 }: DataTableProps<T>) {
   const selectionEnabled = Boolean(onBulkEdit || onBulkDelete)
   const resolvedActionsAlign: 'left' | 'right' = actionsAlign ?? 'right'
@@ -243,12 +249,14 @@ export default function DataTable<T extends { id: string | number }>({
             {columns.map((col) => (
               <col key={String(col.key)} style={col.width ? { width: col.width } : undefined} />
             ))}
-            {(onEdit || onDelete) && <col />}
+            {(onEdit || onDelete) && (
+              <col style={rowActionsIconOnly ? { width: '120px' } : { width: '1%' }} />
+            )}
           </colgroup>
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
               {selectionEnabled && (
-                <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700" style={{ width: '48px' }}>
+                <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700 whitespace-nowrap" style={{ width: '48px' }}>
                   <input
                     ref={selectAllRef}
                     type="checkbox"
@@ -262,7 +270,12 @@ export default function DataTable<T extends { id: string | number }>({
               {columns.map((col) => (
                 <th
                   key={String(col.key)}
-                  className={fitToScreen ? 'px-4 py-3 text-left text-sm font-semibold text-gray-700' : 'px-6 py-3 text-left text-sm font-semibold text-gray-700'}
+                  className={
+                    (fitToScreen
+                      ? 'px-4 py-3 text-left text-sm font-semibold text-gray-700'
+                      : 'px-6 py-3 text-left text-sm font-semibold text-gray-700')
+                    + (nowrapHeaders ? ' whitespace-nowrap' : '')
+                  }
                   style={{ width: col.width }}
                 >
                   {col.header}
@@ -279,7 +292,7 @@ export default function DataTable<T extends { id: string | number }>({
                     return resolvedActionsAlign === 'right'
                       ? 'px-6 py-3 text-right text-sm font-semibold text-gray-700'
                       : 'px-6 py-3 text-left text-sm font-semibold text-gray-700'
-                  })()}
+                  })() + (nowrapHeaders ? ' whitespace-nowrap' : '')}
                 >
                   {actionsHeader}
                 </th>
@@ -334,10 +347,15 @@ export default function DataTable<T extends { id: string | number }>({
                     </td>
                   ))}
                   {(onEdit || onDelete) && (
-                    <td className={fitToScreen ? 'px-4 py-4 text-sm' : 'px-6 py-4 text-sm'}>
+                    <td className={(fitToScreen ? 'px-4 py-4 text-sm' : 'px-6 py-4 text-sm') + (rowActionsIconOnly ? ' whitespace-nowrap' : '')}>
                       <div
                         className={(() => {
                           if (fitToScreen) {
+                            if (rowActionsIconOnly) {
+                              return resolvedActionsAlign === 'right'
+                                ? 'flex flex-nowrap items-center justify-end gap-2'
+                                : 'flex flex-nowrap items-center justify-start gap-2'
+                            }
                             return resolvedActionsAlign === 'right'
                               ? 'flex flex-wrap items-center justify-end gap-2'
                               : 'flex flex-wrap items-center justify-start gap-2'

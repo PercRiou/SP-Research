@@ -8,13 +8,14 @@ import {
   schedulerAPI,
 } from '../api/endpoints'
 import {
+  LayoutDashboard,
+  Landmark,
   Users,
   Building2,
   BookOpen,
   Calendar,
   Play,
-  ArrowRight,
-  LayoutDashboard,
+  ArrowRight
 } from 'lucide-react'
 
 export default function Dashboard() {
@@ -82,14 +83,11 @@ export default function Dashboard() {
       to={link}
       className={`relative overflow-hidden rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300 bg-white border border-gray-100 group`}
     >
-      <div className={`absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity ${colorClass}`}>
-        <Icon size={64} />
-      </div>
       <div className="relative z-10">
-        <div className={`p-3 rounded-lg w-fit mb-4 ${colorClass} bg-opacity-10 text-current`}>
-          <Icon size={24} className={colorClass.replace('bg-', 'text-')} />
+        <div className="flex items-center gap-3 mb-3">
+          <Icon size={36} className={colorClass} />
+          <p className="text-gray-500 text-sm font-medium">{title}</p>
         </div>
-        <p className="text-gray-500 text-sm font-medium mb-1">{title}</p>
         <h3 className="text-3xl font-bold text-gray-800">
           {isLoading ? '-' : value}
         </h3>
@@ -101,13 +99,17 @@ export default function Dashboard() {
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">📊 Dashboard</h1>
-          <p className="text-gray-500 mt-1">Overview of your academic scheduling system</p>
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+              <LayoutDashboard size={20} />
+            </span>
+            <span>Dashboard</span>
+          </h1>
         </div>
         <div className="flex gap-3">
           <Link to="/scheduler" className="btn btn-primary flex items-center gap-2 shadow-lg shadow-blue-500/20">
             <Play size={18} />
-            Run Solver
+            Generate Schedule
           </Link>
         </div>
       </div>
@@ -117,7 +119,7 @@ export default function Dashboard() {
         <StatCard
           title="Programs"
           value={stats.departments}
-          icon={LayoutDashboard}
+          icon={Landmark}
           colorClass="text-blue-600"
           link="/departments"
         />
@@ -148,7 +150,7 @@ export default function Dashboard() {
         {/* Getting Started Guide */}
         <div className="lg:col-span-2 card border-0 shadow-sm">
           <h2 className="text-xl font-bold mb-6 flex items-center gap-2">
-            <Calendar className="text-blue-600" />
+            <Calendar size={18} className="text-blue-700" />
             Scheduling Workflow
           </h2>
           <div className="relative">
@@ -186,21 +188,22 @@ export default function Dashboard() {
                   link: '/schedules',
                 },
               ].map((item) => (
-                <div key={item.step} className="flex gap-4 group">
+                <Link
+                  key={item.step}
+                  to={item.link}
+                  className="group flex items-start gap-4 rounded-xl -mx-2 px-2 py-3 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                >
                   <div className="relative z-10 flex-shrink-0 w-8 h-8 rounded-full bg-white border-2 border-blue-100 text-blue-600 font-bold flex items-center justify-center group-hover:border-blue-500 group-hover:bg-blue-50 transition-colors">
                     {item.step}
                   </div>
                   <div className="flex-1 pt-1">
                     <h3 className="font-semibold text-gray-900 mb-1">{item.title}</h3>
-                    <p className="text-gray-500 text-sm mb-2">{item.desc}</p>
-                    <Link
-                      to={item.link}
-                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-                    >
-                      Go to {item.title} <ArrowRight size={14} />
-                    </Link>
+                    <p className="text-gray-500 text-sm">{item.desc}</p>
                   </div>
-                </div>
+                  <div className="pt-1 flex items-center text-gray-300 group-hover:text-blue-600 transition-colors">
+                    <ArrowRight size={18} />
+                  </div>
+                </Link>
               ))}
             </div>
           </div>
@@ -231,16 +234,6 @@ export default function Dashboard() {
                 </Link>
               </div>
             </div>
-          </div>
-
-          <div className="card border-0 shadow-sm bg-blue-50">
-            <h3 className="font-bold text-blue-900 mb-2">Need Help?</h3>
-            <p className="text-sm text-blue-700 mb-4">
-              Check the documentation for details on constraint types and solver configurations.
-            </p>
-            <button className="text-sm font-semibold text-blue-600 hover:text-blue-800">
-              View Documentation
-            </button>
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
+import { Clock, Grid3X3, Users } from 'lucide-react'
 
 type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
 type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
@@ -211,10 +212,63 @@ export default function ProfessorTimeslots() {
   }
 
   const brushLabel = (b: BrushType): string => {
-    if (b === 'clear') return 'Clear'
-    if (b === 'fixed') return 'Fixed'
-    if (b === 'forbidden') return 'Forbidden'
+    if (b === 'clear') return 'Clear Selection'
+    if (b === 'fixed') return 'Required'
+    if (b === 'forbidden') return 'Unavailable'
     return 'Preferred'
+  }
+
+  const brushButtonClass = (b: BrushType): string => {
+    const base =
+      'px-3 py-1.5 rounded-lg border text-sm font-semibold transition-colors transition-opacity disabled:opacity-50 disabled:cursor-not-allowed'
+    const isActive = brush === b
+    const opacity = isActive ? ' opacity-100' : ' opacity-60 hover:opacity-100'
+
+    // Keep fills light/pastel but still solid.
+    if (b === 'preferred') {
+      return (
+        base +
+        opacity +
+        (isActive
+          ? ' bg-green-300 border-green-400 text-green-900 hover:bg-green-400'
+          : ' bg-green-200 border-green-300 text-green-900 hover:bg-green-300')
+      )
+    }
+    if (b === 'fixed') {
+      return (
+        base +
+        opacity +
+        (isActive
+          ? ' bg-blue-300 border-blue-400 text-blue-900 hover:bg-blue-400'
+          : ' bg-blue-200 border-blue-300 text-blue-900 hover:bg-blue-300')
+      )
+    }
+    if (b === 'forbidden') {
+      return (
+        base +
+        opacity +
+        (isActive
+          ? ' bg-red-300 border-red-400 text-red-900 hover:bg-red-400'
+          : ' bg-red-200 border-red-300 text-red-900 hover:bg-red-300')
+      )
+    }
+    // clear
+    return (
+      base +
+      opacity +
+      (isActive
+        ? ' bg-gray-300 border-gray-400 text-gray-900 hover:bg-gray-400'
+        : ' bg-gray-200 border-gray-300 text-gray-900 hover:bg-gray-300')
+    )
+  }
+
+  const commonActionButtonClass = (variant: 'neutral' | 'danger'): string => {
+    const base =
+      'px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+    if (variant === 'danger') {
+      return base + ' bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+    }
+    return base + ' bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
   }
 
   const nextTypeFromBrush = (b: BrushType): ConstraintType | null => {
@@ -686,8 +740,8 @@ export default function ProfessorTimeslots() {
       width: '130px',
       render: (v) => {
         const s = String(v)
-        if (s === 'fixed') return 'Fixed'
-        if (s === 'forbidden') return 'Forbidden'
+        if (s === 'fixed') return 'Required'
+        if (s === 'forbidden') return 'Unavailable'
         return 'Preferred'
       },
     },
@@ -702,9 +756,9 @@ export default function ProfessorTimeslots() {
           type: 'select',
           required: true,
           options: [
-            { value: 'fixed', label: 'Fixed' },
+            { value: 'fixed', label: 'Required' },
             { value: 'preferred', label: 'Preferred' },
-            { value: 'forbidden', label: 'Forbidden' },
+            { value: 'forbidden', label: 'Unavailable' },
           ],
         },
       ]
@@ -738,9 +792,9 @@ export default function ProfessorTimeslots() {
           type: 'select',
           required: true,
           options: [
-            { value: 'fixed', label: 'Fixed' },
+            { value: 'fixed', label: 'Required' },
             { value: 'preferred', label: 'Preferred' },
-            { value: 'forbidden', label: 'Forbidden' },
+            { value: 'forbidden', label: 'Unavailable' },
           ],
         },
       ]
@@ -753,9 +807,9 @@ export default function ProfessorTimeslots() {
       type: 'select',
       required: true,
       options: [
-        { value: 'fixed', label: 'Fixed' },
+        { value: 'fixed', label: 'Required' },
         { value: 'preferred', label: 'Preferred' },
-        { value: 'forbidden', label: 'Forbidden' },
+        { value: 'forbidden', label: 'Unavailable' },
       ],
     },
   ]
@@ -767,10 +821,15 @@ export default function ProfessorTimeslots() {
       )}
 
       <div className="card">
-        <h2 className="text-2xl font-bold mb-4">🧑‍🏫 Professor Timeslot Constraints</h2>
+        <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-purple-100 bg-purple-50 text-purple-700">
+            <Users size={20} />
+          </span>
+          <span>Professor Timeslot Constraints</span>
+        </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Program</label>
+          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Program</label>
             <select
               value={selectedDepartmentId}
               onChange={(e) => {
@@ -788,8 +847,8 @@ export default function ProfessorTimeslots() {
             </select>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Professor</label>
+          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Professor</label>
             <select
               value={selectedProfessorId}
               onChange={(e) => setSelectedProfessorId(e.target.value ? Number(e.target.value) : '')}
@@ -807,65 +866,67 @@ export default function ProfessorTimeslots() {
       </div>
 
       <div className="card">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="space-y-4">
           <div>
-            <h3 className="text-xl font-bold">🗓️ Preference Heatmap</h3>
-            <div className="text-sm text-gray-600">
-              Choose a brush, then click-and-drag over cells.
-            </div>
+            <h3 className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+              <Grid3X3 size={18} className="text-blue-700" />
+              <span>Time Preferences</span>
+            </h3>
+            <div className="mt-1 text-sm text-gray-600">Choose a professor to set their schedule preferences.</div>
           </div>
 
-          <div className="flex flex-wrap gap-2 items-center">
-            <div className="text-sm font-medium text-gray-700">Brush:</div>
-            {(['preferred', 'fixed', 'forbidden', 'clear'] as const).map((b) => (
-              <button
-                key={b}
-                type="button"
-                disabled={!selectedProfessorId || isLoading}
-                onClick={() => setBrush(b)}
-                className={
-                  'px-3 py-1.5 rounded-lg border text-sm font-medium ' +
-                  (brush === b
-                    ? 'bg-gray-900 text-white border-gray-900'
-                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50')
-                }
-              >
-                {brushLabel(b)}
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="text-sm font-semibold text-gray-700 sm:w-32">Mark Time As:</div>
+              <div className="flex flex-wrap gap-2">
+                {(['preferred', 'fixed', 'forbidden', 'clear'] as const).map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    disabled={!selectedProfessorId || isLoading}
+                    onClick={() => setBrush(b)}
+                    className={brushButtonClass(b)}
+                  >
+                    {brushLabel(b)}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-            <div className="w-px h-6 bg-gray-200 mx-1" />
-
-            <div className="text-sm font-medium text-gray-700">Quick actions:</div>
-            <button
-              type="button"
-              disabled={!selectedProfessorId || isLoading}
-              onClick={() => void applyQuickAction('clear_all')}
-              className="px-3 py-1.5 rounded-lg border text-sm font-medium bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
-            >
-              Clear All
-            </button>
-            <button
-              type="button"
-              disabled={!selectedProfessorId || isLoading}
-              onClick={() => void applyQuickAction('forbid_friday')}
-              className="px-3 py-1.5 rounded-lg border text-sm font-medium bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
-            >
-              Forbid Friday
-            </button>
-            <button
-              type="button"
-              disabled={!selectedProfessorId || isLoading}
-              onClick={() => void applyQuickAction('forbid_saturday')}
-              className="px-3 py-1.5 rounded-lg border text-sm font-medium bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
-            >
-              Forbid Saturday
-            </button>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="text-sm font-semibold text-gray-700 sm:w-32">Common Actions:</div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!selectedProfessorId || isLoading}
+                  onClick={() => void applyQuickAction('clear_all')}
+                  className={commonActionButtonClass('neutral')}
+                >
+                  Clear All
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedProfessorId || isLoading}
+                  onClick={() => void applyQuickAction('forbid_friday')}
+                  className={commonActionButtonClass('danger')}
+                >
+                  Block Friday
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedProfessorId || isLoading}
+                  onClick={() => void applyQuickAction('forbid_saturday')}
+                  className={commonActionButtonClass('danger')}
+                >
+                  Block Saturday
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
         {!selectedProfessorId ? (
-          <div className="mt-4 text-sm text-gray-600">Select a professor to edit their timeslot constraints.</div>
+          <div className="mt-4 text-sm text-gray-600">Choose a professor to set their schedule preferences.</div>
         ) : (
           <div className="mt-4 overflow-auto border border-gray-200 rounded-lg">
             <table className="min-w-full text-sm">
@@ -966,17 +1027,22 @@ export default function ProfessorTimeslots() {
           </div>
           <div className="flex items-center gap-2">
             <span className="inline-block w-4 h-4 rounded border border-blue-300 bg-blue-100" />
-            Fixed
+            Required
           </div>
           <div className="flex items-center gap-2">
             <span className="inline-block w-4 h-4 rounded border border-red-300 bg-red-100" />
-            Forbidden
+            Unavailable
           </div>
         </div>
       </div>
 
       <DataTable
-        title="⏱️ Timeslot Constraints"
+        title={(
+          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+            <Clock size={18} className="text-indigo-700" />
+            <span>Timeslot Constraints</span>
+          </span>
+        )}
         data={rows}
         columns={columns}
         onAdd={handleAdd}

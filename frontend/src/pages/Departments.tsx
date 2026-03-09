@@ -5,6 +5,7 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
+import { Landmark } from 'lucide-react'
 
 export default function Departments() {
   const [departments, setDepartments] = useState<Department[]>([])
@@ -177,7 +178,14 @@ export default function Departments() {
       )}
 
       <DataTable
-        title="📍 Programs"
+        title={(
+          <span className="inline-flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+              <Landmark size={20} />
+            </span>
+            <span>Programs</span>
+          </span>
+        )}
         data={departments}
         columns={columns}
         onAdd={handleAdd}
