@@ -647,7 +647,7 @@ export default function CourseTimeslots() {
       )
       setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete requirements'
+      const message = err?.response?.data?.detail || 'Failed to delete all requirements'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -688,7 +688,7 @@ export default function CourseTimeslots() {
       await loadCourseRequirements(courseId)
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit requirements'
+      const message = err?.response?.data?.detail || 'Failed to edit all requirements'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -918,7 +918,7 @@ export default function CourseTimeslots() {
             { value: 'lab', label: 'Lab' },
           ],
         },
-        { name: 'is_required', label: 'Required', type: 'checkbox' },
+        { name: 'is_required', label: 'Required', type: 'checkbox', inlineLabel: true },
       ] as FormField[])
     : [
         {
@@ -991,7 +991,7 @@ export default function CourseTimeslots() {
           options: [...meetingTypeOptionsForSelectedCourse],
           disabled: meetingTypeOptionsForSelectedCourse.length <= 1,
         },
-        { name: 'is_required', label: 'Required', type: 'checkbox' },
+        { name: 'is_required', label: 'Required', type: 'checkbox', inlineLabel: true },
       ]
 
   const bulkFields: FormField[] = [
@@ -1006,7 +1006,7 @@ export default function CourseTimeslots() {
         { value: 'lab', label: 'Lab' },
       ],
     },
-    { name: 'is_required', label: 'Required', type: 'checkbox' },
+    { name: 'is_required', label: 'Required', type: 'checkbox', inlineLabel: true },
   ]
 
   return (
@@ -1160,6 +1160,7 @@ export default function CourseTimeslots() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={(id) => handleDelete(Number(id))}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -1205,7 +1206,7 @@ export default function CourseTimeslots() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Requirements (${bulkIds.length})` : 'Bulk Edit Requirements'}
+        title={bulkIds.length > 0 ? `Edit All Requirements (${bulkIds.length})` : 'Edit All Requirements'}
         isOpen={bulkShowModal}
         fields={bulkFields}
         rows={rows.filter((r) => bulkIds.includes(r.id)) as any}

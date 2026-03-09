@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
+import { Plus } from 'lucide-react'
 import { professorAPI, departmentAPI } from '../api/endpoints'
 import { Professor, Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -84,6 +85,20 @@ export default function Professors() {
 
     return sorted
   }, [professors, searchQuery, programFilter, sortOption])
+
+  const sortLabel = useMemo(() => {
+    switch (sortOption) {
+      case 'name_desc':
+        return 'Name (Z-A)'
+      case 'employee_asc':
+        return 'Employee ID (Ascending)'
+      case 'employee_desc':
+        return 'Employee ID (Descending)'
+      case 'name_asc':
+      default:
+        return 'Name (A-Z)'
+    }
+  }, [sortOption])
 
   const renderDepartments = (professor: Professor) => {
     const allIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
@@ -255,7 +270,7 @@ export default function Professors() {
       await Promise.all(normalized.map((id) => professorAPI.delete(id)))
       setProfessors((prev) => prev.filter((p) => !normalized.includes(p.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete professors'
+      const message = err?.response?.data?.detail || 'Failed to delete all professors'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -283,7 +298,7 @@ export default function Professors() {
       setProfessors((prev) => prev.map((p) => updatedById.get(p.id) ?? p))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit professors'
+      const message = err?.response?.data?.detail || 'Failed to edit all professors'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -298,53 +313,66 @@ export default function Professors() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold">👨‍🏫 Professors</h2>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="text-3xl leading-none">👨‍🏫</span>
+          <h2 className="text-3xl font-bold text-gray-800">Professors</h2>
+        </div>
         <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
+          <Plus size={20} />
           Add New
         </button>
       </div>
 
-      <div className="card">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div>
-            <label className="form-label">Search</label>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Search by name or employee ID"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="form-label">Program</label>
-            <select
-              className="form-input"
-              value={programFilter}
-              onChange={(e) => setProgramFilter(e.target.value)}
-            >
-              <option value="all">All Programs</option>
-              {departments.map((department) => (
-                <option key={department.id} value={String(department.id)}>
-                  {department.department_code} - {department.department_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="form-label">Sort By</label>
-            <select
-              className="form-input"
-              value={sortOption}
-              onChange={(e) => setSortOption(e.target.value)}
-            >
-              <option value="name_asc">Name (A-Z)</option>
-              <option value="name_desc">Name (Z-A)</option>
-              <option value="employee_asc">Employee ID (Ascending)</option>
-              <option value="employee_desc">Employee ID (Descending)</option>
-            </select>
-          </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-end">
+        <div className="md:col-span-6">
+          <label htmlFor="professorsSearch" className="sr-only">
+            Search
+          </label>
+          <input
+            id="professorsSearch"
+            type="text"
+            className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            placeholder="Search by name or employee ID"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        <div className="md:col-span-3">
+          <label htmlFor="professorsProgram" className="block text-sm font-semibold text-gray-700 mb-2">
+            Program
+          </label>
+          <select
+            id="professorsProgram"
+            className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            value={programFilter}
+            onChange={(e) => setProgramFilter(e.target.value)}
+          >
+            <option value="all">All Programs</option>
+            {departments.map((department) => (
+              <option key={department.id} value={String(department.id)}>
+                {department.department_code} - {department.department_name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="md:col-span-3">
+          <label htmlFor="professorsSort" className="block text-sm font-semibold text-gray-700 mb-2">
+            Sort By {sortLabel}
+          </label>
+          <select
+            id="professorsSort"
+            className="w-full px-4 py-3 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            value={sortOption}
+            onChange={(e) => setSortOption(e.target.value)}
+          >
+            <option value="name_asc">Name (A-Z)</option>
+            <option value="name_desc">Name (Z-A)</option>
+            <option value="employee_asc">Employee ID (Ascending)</option>
+            <option value="employee_desc">Employee ID (Descending)</option>
+          </select>
         </div>
       </div>
 
@@ -354,6 +382,7 @@ export default function Professors() {
         columns={columns}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -374,7 +403,7 @@ export default function Professors() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Professors (${bulkIds.length})` : 'Bulk Edit Professors'}
+        title={bulkIds.length > 0 ? `Edit All Professors (${bulkIds.length})` : 'Edit All Professors'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={professors.filter((p) => bulkIds.includes(p.id)) as any}

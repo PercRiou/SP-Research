@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { timeslotAPI } from '../api/endpoints'
 import { Timeslot } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -13,6 +14,10 @@ export default function Timeslots() {
   const [showModal, setShowModal] = useState(false)
   const [showBulkAddModal, setShowBulkAddModal] = useState(false)
   const [showBlocked, setShowBlocked] = useState(true)
+  type DayFilter = 'ALL' | 'MW' | 'TTH' | 'FSA' | 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday'
+  const [dayFilter, setDayFilter] = useState<DayFilter>('ALL')
+  const [bucketDayFilters, setBucketDayFilters] = useState<Record<string, DayFilter>>({})
+  const prevDayFilterRef = useRef<DayFilter>(dayFilter)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
@@ -22,6 +27,22 @@ export default function Timeslots() {
   const [bulkError, setBulkError] = useState('')
 
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+  const dayFilterToDays = (filter: DayFilter): Array<Timeslot['day_of_week']> | null => {
+    if (filter === 'ALL') return null
+    if (filter === 'MW') return ['Monday', 'Wednesday']
+    if (filter === 'TTH') return ['Tuesday', 'Thursday']
+    if (filter === 'FSA') return ['Friday', 'Saturday']
+    return [filter]
+  }
+
+  const dayFilterLabel = (filter: DayFilter): string => {
+    if (filter === 'ALL') return 'All days'
+    if (filter === 'MW') return 'MW (Mon/Wed)'
+    if (filter === 'TTH') return 'TTH (Tue/Thu)'
+    if (filter === 'FSA') return 'FSA (Fri/Sat)'
+    return filter
+  }
 
   const durationSortKey = (hours: number | null | undefined): number => {
     if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
@@ -37,7 +58,13 @@ export default function Timeslots() {
   }
 
   const groupedTimeslots = useMemo(() => {
-    const items = [...(timeslots || [])].filter((t) => (showBlocked ? true : !t.is_blocked))
+    const allowedDays = dayFilterToDays(dayFilter)
+
+    const items = [...(timeslots || [])].filter((t) => {
+      if (!showBlocked && t.is_blocked) return false
+      if (allowedDays && !allowedDays.includes(t.day_of_week)) return false
+      return true
+    })
 
     // Sort within a bucket for stable display.
     items.sort((a, b) => {
@@ -56,14 +83,14 @@ export default function Timeslots() {
       return String(a.end_time).localeCompare(String(b.end_time))
     })
 
-    const byDuration = new Map<string, { durationHours: number | null; label: string; rows: Timeslot[] }>()
+    const byDuration = new Map<string, { key: string; durationHours: number | null; label: string; rows: Timeslot[] }>()
     for (const ts of items) {
       const dur = Number(ts.duration_hours)
       const durationHours = Number.isFinite(dur) ? dur : null
       const key = durationHours === null ? 'unknown' : String(durationHours)
       if (!byDuration.has(key)) {
         const label = durationHours === null ? 'Unknown duration' : `${durationHours}h`
-        byDuration.set(key, { durationHours, label, rows: [] })
+        byDuration.set(key, { key, durationHours, label, rows: [] })
       }
       byDuration.get(key)!.rows.push(ts)
     }
@@ -81,8 +108,23 @@ export default function Timeslots() {
       return a.label.localeCompare(b.label)
     })
 
-    return buckets
-  }, [timeslots, showBlocked])
+    return buckets.filter((b) => b.rows.length > 0)
+  }, [timeslots, showBlocked, dayFilter])
+
+  useEffect(() => {
+    // Keep per-duration filters in sync with the global Day filter.
+    // Only apply when the global filter actually changes (so loading data doesn't overwrite per-bucket overrides).
+    if (prevDayFilterRef.current === dayFilter) return
+    prevDayFilterRef.current = dayFilter
+
+    setBucketDayFilters((prev) => {
+      const next: Record<string, DayFilter> = { ...prev }
+      for (const bucket of groupedTimeslots) {
+        next[bucket.key] = dayFilter
+      }
+      return next
+    })
+  }, [dayFilter, groupedTimeslots])
 
   useEffect(() => {
     loadTimeslots()
@@ -231,7 +273,7 @@ export default function Timeslots() {
       await Promise.all(normalized.map((id) => timeslotAPI.delete(id)))
       setTimeslots((prev) => prev.filter((t) => !normalized.includes(t.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete timeslots'
+      const message = err?.response?.data?.detail || 'Failed to delete all timeslots'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -257,7 +299,7 @@ export default function Timeslots() {
       setTimeslots((prev) => prev.map((t) => updatedById.get(t.id) ?? t))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit timeslots'
+      const message = err?.response?.data?.detail || 'Failed to edit all timeslots'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -314,6 +356,7 @@ export default function Timeslots() {
       name: 'is_blocked',
       label: 'Blocked',
       type: 'checkbox',
+      inlineLabel: true,
     },
   ]
 
@@ -326,40 +369,104 @@ export default function Timeslots() {
       )}
 
       <div className="card">
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-start justify-between gap-3 mb-1">
           <h2 className="text-2xl font-bold">⏰ Timeslots</h2>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-gray-700 select-none">
-              <input
-                type="checkbox"
-                checked={showBlocked}
-                onChange={(e) => setShowBlocked(e.target.checked)}
-                className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-              />
-              Show blocked
-            </label>
-
-            <button onClick={handleAdd} className="btn btn-primary">
+          <div className="flex items-center gap-2">
+            <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
+              <Plus size={20} />
               Add New
             </button>
           </div>
         </div>
-        <div className="text-sm text-gray-600">Organized by duration (hours)</div>
+
+        <div className="text-sm text-gray-600">Organized by duration (hours) • {dayFilterLabel(dayFilter)}</div>
       </div>
 
-      {groupedTimeslots.map((bucket) => (
-        <DataTable
-          key={bucket.label}
-          title={`🕒 ${bucket.label}`}
-          data={bucket.rows}
-          columns={columns}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onBulkEdit={openBulkEdit}
-          onBulkDelete={handleBulkDelete}
-          isLoading={isLoading}
-        />
-      ))}
+      <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <label htmlFor="timeslotDayFilter" className="text-sm text-gray-700 select-none font-medium">
+            Day
+          </label>
+          <select
+            id="timeslotDayFilter"
+            value={dayFilter}
+            onChange={(e) => setDayFilter(e.target.value as DayFilter)}
+            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+          >
+            <option value="ALL">All days</option>
+            <optgroup label="Single day">
+              {days.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Day pairing">
+              <option value="MW">MW (Mon/Wed)</option>
+              <option value="TTH">TTH (Tue/Thu)</option>
+              <option value="FSA">FSA (Fri/Sat)</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-gray-700 select-none">
+          <input
+            type="checkbox"
+            checked={showBlocked}
+            onChange={(e) => setShowBlocked(e.target.checked)}
+            className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+          />
+          Show blocked
+        </label>
+      </div>
+
+      {groupedTimeslots.map((bucket) => {
+        const bucketFilter = bucketDayFilters[bucket.key] ?? 'ALL'
+        const bucketAllowedDays = dayFilterToDays(bucketFilter)
+        const bucketRows = bucketAllowedDays ? bucket.rows.filter((t) => bucketAllowedDays.includes(t.day_of_week)) : bucket.rows
+
+        return (
+          <DataTable
+            key={bucket.key}
+            title={`🕒 ${bucket.label}`}
+            toolbarExtra={
+              <select
+                aria-label="Select days"
+                value={bucketFilter}
+                onChange={(e) =>
+                  setBucketDayFilters((prev) => ({
+                    ...prev,
+                    [bucket.key]: e.target.value as DayFilter,
+                  }))
+                }
+                className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+              >
+                <option value="ALL">All days</option>
+                <optgroup label="Single day">
+                  {days.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Day pairing">
+                  <option value="MW">MW (Mon/Wed)</option>
+                  <option value="TTH">TTH (Tue/Thu)</option>
+                  <option value="FSA">FSA (Fri/Sat)</option>
+                </optgroup>
+              </select>
+            }
+            data={bucketRows}
+            columns={columns}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            rowActionsIconOnly
+            onBulkEdit={openBulkEdit}
+            onBulkDelete={handleBulkDelete}
+            isLoading={isLoading}
+          />
+        )
+      })}
 
       <FormModal
         title={editingId ? 'Edit Timeslot' : 'Add Timeslot'}
@@ -383,7 +490,7 @@ export default function Timeslots() {
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Timeslots (${bulkIds.length})` : 'Bulk Edit Timeslots'}
+        title={bulkIds.length > 0 ? `Edit All Timeslots (${bulkIds.length})` : 'Edit All Timeslots'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={timeslots.filter((t) => bulkIds.includes(t.id)) as any}

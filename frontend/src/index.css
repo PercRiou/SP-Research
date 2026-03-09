@@ -34,11 +34,14 @@
 }
 
 :root {
-  --color-primary: #3b82f6;
+  --color-primary: #2093eb;
   --color-secondary: #8b5cf6;
   --color-success: #10b981;
   --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  --color-error: #eb202e;
+  --color-edit: #8b5cf6;
+  --color-apply-to-all: #bfa545;
+  --color-refresh: #5fbf45;
 }
 
 * {
@@ -120,8 +123,40 @@ tr:hover {
 }
 
 .btn-secondary {
-  background-color: var(--color-secondary);
+  background-color: transparent;
+  color: #374151;
+  border: 1px solid #d1d5db;
+}
+
+.btn-secondary:hover {
+  background-color: #f9fafb;
+}
+
+.btn-edit {
+  background-color: var(--color-edit);
+  color: #f9fafb;
+}
+
+.btn-edit:hover {
+  opacity: 0.9;
+}
+
+.btn-apply-to-all {
+  background-color: var(--color-apply-to-all);
   color: white;
+}
+
+.btn-apply-to-all:hover {
+  opacity: 0.9;
+}
+
+.btn-refresh {
+  background-color: var(--color-refresh);
+  color: white;
+}
+
+.btn-refresh:hover {
+  opacity: 0.9;
 }
 
 .btn-success {
@@ -148,9 +183,48 @@ tr:hover {
   opacity: 0.9;
 }
 
+.btn-view-schedule {
+  background-color: #bfa545;
+  color: white;
+}
+
+.btn-view-schedule:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
 .btn-sm {
   padding: 0.25rem 0.5rem;
   font-size: 0.875rem;
+}
+
+/* Subtle styling for bulk actions like “Edit All” / “Delete All”. */
+.btn-bulk-action {
+  padding: 0.2rem 0.45rem;
+  font-size: 0.8125rem;
+  background-color: transparent;
+  border: none;
+}
+
+/* Override filled variants to render as text-only actions */
+.btn-edit.btn-bulk-action {
+  background-color: transparent;
+  color: var(--color-edit);
+}
+
+.btn-danger.btn-bulk-action {
+  background-color: transparent;
+  color: var(--color-error);
+}
+
+.btn-bulk-action:hover:not(:disabled) {
+  background-color: #f3f4f6; /* gray-100 */
+  opacity: 1;
+}
+
+.btn-bulk-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .badge {
