@@ -1004,7 +1004,7 @@ export const uploadAPI = {
     const { data } = await axiosInstance.patch(`/manual-upload/uploads/${upload_id}/raw/${raw_row_id}`, payload)
     return data
   },
-  reconstructUpload: async (upload_id: number, solver: 'asp' | 'lp' = 'asp') => {
+  reconstructUpload: async (upload_id: number, solver: 'python' | 'asp' | 'lp' = 'python') => {
     const { data } = await axiosInstance.post(`/manual-upload/uploads/${upload_id}/reconstruct`, { solver })
     return data
   },

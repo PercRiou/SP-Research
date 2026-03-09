@@ -15,6 +15,7 @@ except ImportError:
 from pathlib import Path
 import os
 import re
+from datetime import time
 from pydantic import BaseModel, Field
 
 from app.database import get_db
@@ -769,12 +770,10 @@ def _build_hard_violation_error_summary(
     total_violations: int,
     hard_violation_count: int,
     hard_violation_details: list[str],
-    upload_only_rows: int,
 ) -> str:
     header = [
         f'Uploaded {upload.total_raw_rows} raw rows. {upload.total_raw_rows} fully complete.',
         f'Completeness Score: {upload.completeness_score:.2f}%.',
-        f'Upload-only fallback rows: {upload_only_rows}.',
         f'Full evaluation generated {total_entries} schedule entries.',
         f'Hard constraint violations detected: {hard_violation_count}.',
         f'Total violations: {total_violations}.',
@@ -832,6 +831,326 @@ def _compute_upload_metrics(
     }
 
 
+def _find_local_timeslot_id(
+    db: Session,
+    validator: ScheduleValidator,
+    day_of_week: str,
+    start_time,
+    end_time,
+) -> Optional[int]:
+    exact = db.query(models.Timeslot).filter(
+        models.Timeslot.day_of_week == day_of_week,
+        models.Timeslot.start_time == start_time,
+        models.Timeslot.end_time == end_time,
+    ).first()
+    if exact is not None:
+        return int(exact.timeslot_id)
+
+    candidate = (
+        db.query(models.Timeslot)
+        .filter(
+            models.Timeslot.day_of_week == day_of_week,
+            models.Timeslot.start_time == start_time,
+        )
+        .order_by(models.Timeslot.end_time.asc(), models.Timeslot.timeslot_id.asc())
+        .first()
+    )
+    if candidate is None:
+        return None
+
+    valid, _msg, _code = validator.check_timeslot_duration(int(candidate.timeslot_id), start_time, end_time)
+    if valid:
+        return int(candidate.timeslot_id)
+    return None
+
+
+def _build_upload_local_offering_key(subject_code: str, section: str, meeting_type: str) -> str:
+    return '|'.join([
+        _normalize_text(subject_code),
+        _normalize_text(section),
+        _normalize_text(meeting_type),
+    ])
+
+
+def _compute_upload_local_report(
+    upload: models.ManualScheduleUpload,
+    raw_rows: list[models.ManualScheduleRawRow],
+    db: Session,
+) -> dict[str, object]:
+    validator = ScheduleValidator(db)
+    rules = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code.isnot(None)).all()
+    rule_by_code: dict[str, models.ViolationRule] = {}
+    for rule in rules:
+        code = str(getattr(rule, 'rule_code', '') or '').strip().upper()
+        if code:
+            rule_by_code[code] = rule
+
+    rows_by_id = {int(getattr(row, 'raw_row_id')): row for row in raw_rows if getattr(row, 'raw_row_id', None) is not None}
+    entries: list[dict[str, object]] = []
+    entry_seq = 1
+
+    for row in raw_rows:
+        subject_code = str(getattr(row, 'subject_code', '') or '').strip()
+        section = _normalize_section_value(getattr(row, 'section', None))
+        room_label = str(getattr(row, 'room', '') or '').strip()
+        teacher_name = str(getattr(row, 'teacher', '') or '').strip()
+        if not subject_code or not section:
+            continue
+
+        try:
+            start_time = _parse_time_value(getattr(row, 'time_from', None))
+            end_time = _parse_time_value(getattr(row, 'time_to', None))
+        except Exception:
+            continue
+
+        day_values = _expand_day_value(getattr(row, 'day', None))
+        if not day_values:
+            continue
+
+        meeting_type = _infer_meeting_type(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None), start_time, end_time)
+        course = db.query(models.Course).filter(models.Course.course_code == subject_code).first()
+        room = _resolve_room(db, room_label) if room_label else None
+        professor = _resolve_professor_by_teacher_name(db, teacher_name) if teacher_name else None
+
+        for day_value in day_values:
+            timeslot_id = _find_local_timeslot_id(db, validator, day_value, start_time, end_time)
+            entries.append({
+                'entry_id': entry_seq,
+                'raw_row_id': int(getattr(row, 'raw_row_id', 0) or 0),
+                'row_index': int(getattr(row, 'row_index', 0) or 0),
+                'subject_code': subject_code,
+                'section': section,
+                'meeting_type': meeting_type,
+                'offering_key': _build_upload_local_offering_key(subject_code, section, meeting_type),
+                'course_offering': f'{subject_code} {section}'.strip(),
+                'teacher_name': teacher_name,
+                'teacher_key': _normalize_text(teacher_name),
+                'professor': professor,
+                'room_label': room_label,
+                'room_key': _normalize_text(room_label),
+                'room': room,
+                'room_code': str(getattr(room, 'room_code', '') or room_label).strip(),
+                'room_name': str(getattr(room, 'room_name', '') or '').strip(),
+                'day_of_week': day_value,
+                'start_time': start_time,
+                'end_time': end_time,
+                'timeslot_id': timeslot_id,
+                'course': course,
+                'row': row,
+                'no_of_enlisted': _parse_optional_int(getattr(row, 'no_of_enlisted', None)),
+                'year_level': _parse_year_level_value(getattr(row, 'year_level', None)),
+            })
+            entry_seq += 1
+
+    all_violations: list[dict[str, object]] = []
+    summary_by_rule: dict[str, dict[str, object]] = {}
+    hard_count = 0
+    soft_count = 0
+    total_penalty = 0
+
+    recorded_keys: set[tuple[object, ...]] = set()
+
+    def append_violation(entry: dict[str, object], rule_code: str, message: str) -> None:
+        nonlocal hard_count, soft_count, total_penalty
+        code = str(rule_code or '').strip().upper()
+        if not code:
+            return
+        dedupe_key = (
+            code,
+            int(entry.get('entry_id', 0) or 0),
+            str(message or ''),
+        )
+        if dedupe_key in recorded_keys:
+            return
+        recorded_keys.add(dedupe_key)
+
+        rule = rule_by_code.get(code)
+        constraint_type = str(getattr(rule, 'constraint_type', '') or '').strip().lower() if rule is not None else ('hard' if code.startswith('HC') else 'soft')
+        penalty = int(getattr(rule, 'penalty_points', 0) or 0) if rule is not None else 0
+        if constraint_type == 'hard':
+            hard_count += 1
+        else:
+            soft_count += 1
+        total_penalty += penalty
+
+        summary = summary_by_rule.get(code)
+        if summary is None:
+            summary_by_rule[code] = {
+                'rule_code': code,
+                'rule_name': str(getattr(rule, 'rule_name', '') or code),
+                'constraint_type': constraint_type,
+                'count': 1,
+            }
+        else:
+            summary['count'] = int(summary.get('count', 0)) + 1
+
+        all_violations.append({
+            'violation_id': len(all_violations) + 1,
+            'schedule_id': int(entry.get('raw_row_id', 0) or entry.get('entry_id', 0) or 0),
+            'offering_id': None,
+            'rule_code': code,
+            'rule_name': str(getattr(rule, 'rule_name', '') or code),
+            'constraint_type': constraint_type,
+            'violation_details': message,
+            'violation_details_human': message,
+            'penalty_points': penalty,
+            'course_code': str(entry.get('subject_code', '') or ''),
+            'course_name': str(getattr(entry.get('course'), 'course_name', '') or getattr(entry.get('row'), 'subject_title', '') or ''),
+            'section_id': str(entry.get('section', '') or ''),
+            'course_offering': str(entry.get('course_offering', '') or ''),
+            'room_id': int(getattr(entry.get('room'), 'room_id', 0) or 0) or None,
+            'room_code': str(entry.get('room_code', '') or ''),
+            'room_name': str(entry.get('room_name', '') or ''),
+            'day_of_week': entry.get('day_of_week'),
+            'start_time': entry.get('start_time'),
+            'end_time': entry.get('end_time'),
+        })
+
+    for entry in entries:
+        room = entry.get('room')
+        professor = entry.get('professor')
+        course = entry.get('course')
+        room_id = int(getattr(room, 'room_id', 0) or 0) if room is not None else None
+        professor_id = int(getattr(professor, 'professor_id', 0) or 0) if professor is not None else None
+        timeslot_id = entry.get('timeslot_id')
+        if room is not None and entry.get('no_of_enlisted') is not None:
+            if int(entry['no_of_enlisted']) > int(getattr(room, 'capacity', 0) or 0):
+                append_violation(entry, 'HC4', f"Expected {int(entry['no_of_enlisted'])} students for {entry['course_offering']}, room {entry['room_code'] or entry['room_name']} capacity is {int(getattr(room, 'capacity', 0) or 0)}")
+
+        if str(entry.get('meeting_type')) == 'lab' and room is not None and not bool(getattr(room, 'is_lab', False)):
+            append_violation(entry, 'HC5', f"Lab meeting scheduled in non-lab room {entry['room_code'] or entry['room_name'] or entry['room_label']}")
+
+        if timeslot_id is None:
+            append_violation(entry, 'HC6', f"Scheduled duration for {entry['course_offering']} at {entry['day_of_week']} {entry['start_time']}-{entry['end_time']} does not align with the active timeslot grid")
+        else:
+            valid, msg, code = validator.check_activity_period(int(timeslot_id))
+            if not valid and code:
+                append_violation(entry, code, msg)
+            if room_id is not None:
+                valid, msg, code = validator.check_custodian_availability(int(room_id), entry['start_time'], entry['end_time'])
+                if not valid and code:
+                    append_violation(entry, code, msg)
+            if professor_id is not None:
+                covered_ids = validator._covered_timeslot_ids(int(timeslot_id), str(entry['day_of_week']), entry['start_time'], entry['end_time'])
+                for covered_id in covered_ids:
+                    valid, msg, code = validator.check_professor_timeslot_constraints(int(professor_id), int(covered_id))
+                    if not valid and code:
+                        append_violation(entry, code, msg)
+                    valid, msg, code = validator.check_professor_preference(int(professor_id), int(covered_id))
+                    if not valid and code:
+                        append_violation(entry, code, msg)
+
+        year_level = int(entry.get('year_level') or int(getattr(course, 'year_level', 0) or 0) or 0)
+        if year_level == 1:
+            cutoff = validator.check_first_year_late_rule
+            if course is not None:
+                offering = db.query(models.CourseOffering).filter(models.CourseOffering.course_id == course.course_id).order_by(models.CourseOffering.academic_year.desc(), models.CourseOffering.semester.desc(), models.CourseOffering.offering_id.desc()).first()
+                if offering is not None:
+                    valid, msg, code = cutoff(int(offering.offering_id), entry['start_time'], entry['end_time'])
+                    if not valid and code:
+                        append_violation(entry, code, msg)
+            else:
+                late_cutoff = time(18, 0)
+                if entry['start_time'] >= late_cutoff or entry['end_time'] > late_cutoff:
+                    append_violation(entry, 'SC4', f"First-year course {entry['course_offering']} is scheduled {entry['start_time']}–{entry['end_time']} (cutoff {late_cutoff})")
+
+    for idx, left in enumerate(entries):
+        for right in entries[idx + 1:]:
+            if str(left['day_of_week']) != str(right['day_of_week']):
+                continue
+            if not _times_overlap_range(left['start_time'], left['end_time'], right['start_time'], right['end_time']):
+                continue
+
+            if left.get('teacher_key') and left['teacher_key'] == right.get('teacher_key'):
+                message = f"Professor {left['teacher_name']} conflict at {left['day_of_week']} {left['start_time']}-{left['end_time']}"
+                append_violation(left, 'HC2', message)
+                append_violation(right, 'HC2', message)
+
+            if left.get('room_key') and left['room_key'] == right.get('room_key'):
+                message = f"Room {left['room_code'] or left['room_name'] or left['room_label']} conflict at {left['day_of_week']} {left['start_time']}-{left['end_time']}"
+                append_violation(left, 'HC3', message)
+                append_violation(right, 'HC3', message)
+
+    by_offering_day: dict[tuple[str, str], dict[str, object]] = {}
+    for entry in entries:
+        key = (str(entry['offering_key']), str(entry['day_of_week']))
+        bucket = by_offering_day.setdefault(key, {'rooms': set(), 'entries': []})
+        if entry.get('room_key'):
+            bucket['rooms'].add(str(entry['room_key']))
+        bucket['entries'].append(entry)
+
+    for (_offering_key, day_value), bucket in by_offering_day.items():
+        if len(bucket['rooms']) <= 1:
+            continue
+        room_labels = sorted({str(e.get('room_code') or e.get('room_name') or e.get('room_label') or '') for e in bucket['entries'] if str(e.get('room_code') or e.get('room_name') or e.get('room_label') or '').strip()})
+        for entry in bucket['entries']:
+            append_violation(entry, 'HC1', f"Offering {entry['course_offering']} ({entry['meeting_type']}) is scheduled in multiple rooms on {day_value}: {room_labels}")
+
+    summary = sorted(
+        list(summary_by_rule.values()),
+        key=lambda item: (-int(item.get('count', 0)), str(item.get('rule_code', ''))),
+    )
+
+    dummy_upload = type('UploadMetrics', (), {
+        'total_entries': len(entries),
+        'total_penalty_points': total_penalty,
+        'completeness_score': float(getattr(upload, 'completeness_score', 0.0) or 0.0),
+    })()
+    metrics = _compute_upload_metrics(db, dummy_upload, hard_violation_count=hard_count, soft_violation_count=soft_count)
+
+    lines = [
+        'Upload-local evaluation was used because one or more rows do not have a safe 1:1 match in the current master data.',
+        'Metrics were computed from uploaded rows plus non-destructive master-data lookups only.',
+        f'Upload-local entries evaluated: {len(entries)}.',
+        f'Hard violations: {hard_count}.',
+        f'Soft violations: {soft_count}.',
+        f'Total violations: {hard_count + soft_count}.',
+    ]
+    if summary:
+        lines.extend(['', 'Upload-local violation summary:'])
+        for item in summary[:12]:
+            lines.append(f"{item['rule_code']}: {item['count']}")
+
+    return {
+        'entries': entries,
+        'total_entries': len(entries),
+        'total_violations': hard_count + soft_count,
+        'total_penalty_points': total_penalty,
+        'hard_violation_count': hard_count,
+        'soft_violation_count': soft_count,
+        'validation_status': 'invalid' if hard_count > 0 else 'validated',
+        'summary': summary,
+        'violations': all_violations,
+        'metrics': metrics,
+        'summary_text': '\n'.join(lines),
+    }
+
+
+def _get_upload_counts_with_local_fallback(
+    upload: models.ManualScheduleUpload,
+    db: Session,
+) -> tuple[int, int, Optional[dict[str, object]]]:
+    hard_count, soft_count = _get_upload_violation_counts(db, int(upload.upload_id))
+    if hard_count > 0 or soft_count > 0:
+        return hard_count, soft_count, None
+
+    has_generated_schedules = db.query(models.GeneratedSchedule.schedule_id).filter(
+        models.GeneratedSchedule.upload_id == int(upload.upload_id)
+    ).first()
+    if has_generated_schedules is not None:
+        return hard_count, soft_count, None
+
+    raw_rows = db.query(models.ManualScheduleRawRow).filter(
+        models.ManualScheduleRawRow.upload_id == int(upload.upload_id)
+    ).order_by(models.ManualScheduleRawRow.row_index.asc()).all()
+    stats = _raw_row_completeness_stats(raw_rows)
+    if not raw_rows or stats['total_rows'] == 0 or stats['complete_rows'] != stats['total_rows']:
+        return hard_count, soft_count, None
+
+    report = _compute_upload_local_report(upload, raw_rows, db)
+    return int(report['hard_violation_count']), int(report['soft_violation_count']), report
+
+
 def _build_raw_rows_csv(raw_rows: list[models.ManualScheduleRawRow]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -881,6 +1200,63 @@ def _raw_row_completeness_stats(raw_rows: list[models.ManualScheduleRawRow]) -> 
         'missing_rooms': missing_rooms,
         'missing_teachers': missing_teachers,
     }
+
+
+def _build_partial_upload_summary(
+    upload: models.ManualScheduleUpload,
+    raw_rows: list[models.ManualScheduleRawRow],
+    *,
+    prefix_lines: Optional[list[str]] = None,
+) -> str:
+    stats = _raw_row_completeness_stats(raw_rows)
+    lines = [
+        f'Uploaded {stats["total_rows"]} raw rows. {stats["complete_rows"]} fully complete.',
+        f'Completeness Score: {upload.completeness_score:.2f}%.',
+    ]
+    if prefix_lines:
+        lines.extend([line for line in prefix_lines if str(line or '').strip()])
+
+    pending_lines = [
+        f'Row {row.row_index}: {row.status_message}'
+        for row in raw_rows
+        if not bool(getattr(row, 'is_valid', False))
+    ]
+    if pending_lines:
+        lines.extend(['', 'Partial Validation Details:'])
+        lines.extend(pending_lines)
+    return '\n'.join(lines)
+
+
+def _cleanup_upload_only_master_records(upload_id: int, db: Session) -> None:
+    synthetic_tag = _manual_upload_synthetic_tag(upload_id)
+
+    synthetic_offerings = db.query(models.CourseOffering).filter(
+        models.CourseOffering.notes.like(f'{synthetic_tag}%')
+    ).all()
+    for offering in synthetic_offerings:
+        db.delete(offering)
+
+    db.flush()
+
+    synthetic_courses = db.query(models.Course).filter(
+        models.Course.description.like(f'{synthetic_tag}%')
+    ).all()
+    for course in synthetic_courses:
+        db.delete(course)
+
+    synthetic_professors = db.query(models.Professor).filter(
+        models.Professor.notes.like(f'{synthetic_tag}%')
+    ).all()
+    for professor in synthetic_professors:
+        db.delete(professor)
+
+    synthetic_rooms = db.query(models.Room).filter(
+        models.Room.notes.like(f'{synthetic_tag}%')
+    ).all()
+    for room in synthetic_rooms:
+        db.delete(room)
+
+    db.flush()
 
 
 def _resolve_upload_offering(
@@ -963,6 +1339,7 @@ def _clear_upload_evaluation(upload_id: int, db: Session) -> None:
             row.validation_status = 'pass'
             row.status_message = 'Row data complete. Pending full evaluation.'
 
+    _cleanup_upload_only_master_records(upload_id, db)
     db.flush()
 
 
@@ -1291,44 +1668,17 @@ def _attempt_heuristic_reconstruction(
         upload.total_entries = 0
         upload.total_violations = 0
         upload.total_penalty_points = 0
-        pending_lines = [f"Row {row.row_index}: {row.status_message}" for row in raw_rows if not bool(getattr(row, 'is_valid', False))]
-        upload.error_summary = '\n'.join([
-            f'Uploaded {upload.total_raw_rows} raw rows. {stats["complete_rows"]} fully complete.',
-            f'Completeness Score: {upload.completeness_score:.2f}%.',
-        ] + (["", "Partial Validation Details:"] + pending_lines if pending_lines else []))
+        upload.error_summary = _build_partial_upload_summary(
+            upload,
+            raw_rows,
+            prefix_lines=[
+                'Python reconstruction filled what it could from the current upload and master data.',
+                'Rows that still depend on pseudo or historical master data were kept inside the upload and were not written into the master tables.',
+            ],
+        )
 
     db.flush()
     return True
-
-    synthetic_tag = _manual_upload_synthetic_tag(upload_id)
-
-    synthetic_offerings = db.query(models.CourseOffering).filter(
-        models.CourseOffering.notes.like(f'{synthetic_tag}%')
-    ).all()
-    for offering in synthetic_offerings:
-        db.delete(offering)
-
-    db.flush()
-
-    synthetic_courses = db.query(models.Course).filter(
-        models.Course.description.like(f'{synthetic_tag}%')
-    ).all()
-    for course in synthetic_courses:
-        db.delete(course)
-
-    synthetic_professors = db.query(models.Professor).filter(
-        models.Professor.notes.like(f'{synthetic_tag}%')
-    ).all()
-    for professor in synthetic_professors:
-        db.delete(professor)
-
-    synthetic_rooms = db.query(models.Room).filter(
-        models.Room.notes.like(f'{synthetic_tag}%')
-    ).all()
-    for room in synthetic_rooms:
-        db.delete(room)
-
-    db.flush()
 
 
 def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> None:
@@ -1353,6 +1703,36 @@ def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> N
         db.flush()
         return
 
+    needs_upload_local = False
+    for row in raw_rows:
+        subject_code = str(getattr(row, 'subject_code', '') or '').strip()
+        section = _normalize_section_value(getattr(row, 'section', None))
+        teacher_name = str(getattr(row, 'teacher', '') or '').strip()
+        room_label = str(getattr(row, 'room', '') or '').strip()
+
+        offering = _resolve_upload_offering(db, upload, subject_code, section)
+        room = _resolve_room(db, room_label) if room_label else None
+        professor = _resolve_professor_by_teacher_name(db, teacher_name) if teacher_name else None
+
+        if offering is None or room is None or professor is None:
+            needs_upload_local = True
+            break
+
+    if needs_upload_local:
+        report = _compute_upload_local_report(upload, raw_rows, db)
+        upload.evaluation_mode = 'full'
+        upload.validation_status = str(report['validation_status'])
+        upload.total_entries = int(report['total_entries'])
+        upload.total_violations = int(report['total_violations'])
+        upload.total_penalty_points = int(report['total_penalty_points'])
+        upload.error_summary = str(report['summary_text'])
+        for row in raw_rows:
+            row.validation_status = 'pass' if bool(getattr(row, 'is_valid', False)) else 'not_checkable'
+            if bool(getattr(row, 'is_valid', False)):
+                row.status_message = 'Fully evaluated with upload-local offering reconstruction.'
+        db.flush()
+        return
+
     _clear_upload_evaluation(upload.upload_id, db)
 
     validator = ScheduleValidator(db)
@@ -1362,11 +1742,6 @@ def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> N
     hard_violation_count = 0
     pay_units_by_offering: dict[int, int] = {}
     processing_errors: list[str] = []
-    upload_only_rows = 0
-    professor_cache: dict[str, models.Professor] = {}
-    room_cache: dict[str, models.Room] = {}
-    course_cache: dict[str, models.Course] = {}
-    offering_cache: dict[tuple[int, str], models.CourseOffering] = {}
     hard_violation_details: list[str] = []
     schedule_context_by_id: dict[int, str] = {}
 
@@ -1397,54 +1772,26 @@ def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> N
         override_enlisted_count = _parse_optional_int(getattr(row, 'no_of_enlisted', None))
         meeting_type = _infer_meeting_type(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None), start_time, end_time)
 
-        department_id = _resolve_department_for_program(db, program_value)
-        professor, synthetic_professor = _get_or_create_upload_only_professor(
-            db,
-            upload,
-            teacher_name,
-            department_id,
-            professor_cache,
-        )
-        room, synthetic_room = _get_or_create_upload_only_room(
-            db,
-            upload,
-            room_label,
-            meeting_type,
-            override_enlisted_count,
-            room_cache,
-        )
-
         offering = _resolve_upload_offering(db, upload, subject_code, section)
-        synthetic_course = False
-        synthetic_offering = False
         if offering is None:
-            course, synthetic_course = _get_or_create_upload_only_course(
-                db,
-                upload,
-                subject_code,
-                subject_title,
-                year_level_value,
-                row_pay_units,
-                _parse_optional_int(getattr(row, 'lec_units', None)),
-                _parse_optional_int(getattr(row, 'lab_units', None)),
-                department_id,
-                course_cache,
+            processing_errors.append(
+                f'Row {row.row_index}: offering {subject_code} {section} does not exist in the current master data, so exact evaluation was skipped to avoid writing pseudo rows into the master tables.'
             )
-            offering, synthetic_offering = _get_or_create_upload_only_offering(
-                db,
-                upload,
-                course,
-                section,
-                int(professor.professor_id),
-                override_enlisted_count,
-                department_id,
-                program_value,
-                offering_cache,
-            )
+            continue
 
-        used_upload_only = bool(synthetic_professor or synthetic_room or synthetic_course or synthetic_offering)
-        if used_upload_only:
-            upload_only_rows += 1
+        room = _resolve_room(db, room_label)
+        if room is None:
+            processing_errors.append(
+                f"Row {row.row_index}: room '{room_label}' does not exist in the current master data, so exact evaluation was skipped."
+            )
+            continue
+
+        professor = _resolve_professor_by_teacher_name(db, teacher_name)
+        if professor is None:
+            processing_errors.append(
+                f"Row {row.row_index}: teacher '{teacher_name}' does not match a current professor record, so exact evaluation was skipped."
+            )
+            continue
 
         if row_pay_units is not None:
             existing = pay_units_by_offering.get(int(offering.offering_id))
@@ -1528,7 +1875,7 @@ def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> N
 
         row.generated_schedule_id = first_schedule_id
         row.validation_status = 'pass'
-    row.status_message = 'Fully evaluated from uploaded data using upload-only fallback.' if used_upload_only else 'Fully evaluated from uploaded data.'
+        row.status_message = 'Fully evaluated from uploaded data without changing master data.'
 
     if processing_errors:
         upload.evaluation_mode = 'partial'
@@ -1586,7 +1933,6 @@ def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> N
             total_violations=total_violations,
             hard_violation_count=hard_violation_count,
             hard_violation_details=hard_violation_details,
-            upload_only_rows=upload_only_rows,
         )
         db.flush()
         return
@@ -1599,8 +1945,8 @@ def _evaluate_full_upload(upload: models.ManualScheduleUpload, db: Session) -> N
     upload.error_summary = '\n'.join([
         f'Uploaded {upload.total_raw_rows} raw rows. {upload.total_raw_rows} fully complete.',
         f'Completeness Score: {upload.completeness_score:.2f}%.',
-        f'Upload-only fallback rows: {upload_only_rows}.',
         f'Full evaluation completed with {total_entries} generated schedule entries.',
+        'Exact evaluation used only current master data; no upload-only professors, rooms, courses, or offerings were written back to the database.',
         f'Total violations: {total_violations}.',
     ])
     db.flush()
@@ -1876,7 +2222,7 @@ def patch_raw_row(
 
 
 class ReconstructRequest(BaseModel):
-    solver: str = Field(default='asp', pattern='^(asp|lp)$')
+    solver: str = Field(default='python', pattern='^(python|asp|lp)$')
 
 
 @router.post("/uploads/{upload_id}/reconstruct", response_model=schemas.ManualUploadResponse)
@@ -1885,8 +2231,6 @@ def reconstruct_schedule(
     request: ReconstructRequest,
     db: Session = Depends(get_db)
 ):
-    from app.solvers import asp_solver, lp_solver
-
     upload = db.query(models.ManualScheduleUpload).filter(
         models.ManualScheduleUpload.upload_id == upload_id
     ).first()
@@ -1899,284 +2243,27 @@ def reconstruct_schedule(
     if not raw_rows:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No raw rows found for this upload.")
 
-    overrides = []
-    original_state: dict[int, dict[str, object]] = {}
-
-    for row in raw_rows:
-        subject_code = str(getattr(row, 'subject_code', '') or '').strip()
-        section = _normalize_section_value(getattr(row, 'section', None))
-        day_values = _expand_day_value(getattr(row, 'day', None))
-        time_from_raw = getattr(row, 'time_from', None)
-        time_to_raw = getattr(row, 'time_to', None)
-
-        if not subject_code or not section or not day_values or not time_from_raw or not time_to_raw:
-            continue
-
-        offering = _resolve_upload_offering(db, upload, subject_code, section)
-        if not offering:
-            continue
-
-        course = offering.course
-        if not course:
-            continue
-
-        room_obj = _resolve_room(db, getattr(row, 'room', None)) if getattr(row, 'room', None) else None
-        prof_obj = _resolve_professor_by_teacher_name(db, str(getattr(row, 'teacher', '') or '')) if getattr(row, 'teacher', None) else None
-
-        ts_obj = None
-        start_time = None
-        end_time = None
-        try:
-            start_time = _parse_time_value(time_from_raw)
-            end_time = _parse_time_value(time_to_raw)
-        except Exception:
-            start_time = None
-            end_time = None
-
-        if start_time is not None and end_time is not None:
-            for day_value in day_values:
-                ts_obj = db.query(models.Timeslot).filter(
-                    models.Timeslot.day_of_week == day_value,
-                    models.Timeslot.start_time == start_time,
-                    models.Timeslot.end_time == end_time,
-                ).first()
-                if ts_obj is not None:
-                    break
-
-        meeting_type = 'lecture'
-        if start_time is not None and end_time is not None:
-            meeting_type = _infer_meeting_type(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None), start_time, end_time)
-        elif bool(getattr(course, 'lab_hours', 0) or 0) and not bool(getattr(course, 'lecture_hours', 0) or 0):
-            meeting_type = 'lab'
-
-        if offering.offering_id not in original_state:
-            original_state[offering.offering_id] = {
-                'professor_id': offering.professor_id,
-                'is_professor_locked': offering.is_professor_locked,
-                'locked_lecture_room_id': getattr(offering, 'locked_lecture_room_id', None),
-                'locked_lecture_timeslot_id': getattr(offering, 'locked_lecture_timeslot_id', None),
-                'locked_lab_room_id': getattr(offering, 'locked_lab_room_id', None),
-                'locked_lab_timeslot_id': getattr(offering, 'locked_lab_timeslot_id', None),
-            }
-
-        overrides.append({
-            'row': row,
-            'offering': offering,
-            'course': course,
-            'room': room_obj,
-            'professor': prof_obj,
-            'timeslot': ts_obj,
-            'meeting_type': meeting_type,
-            'override_enlisted_count': _parse_optional_int(getattr(row, 'no_of_enlisted', None)),
-        })
-
-    if not overrides:
-        stats = _raw_row_completeness_stats(raw_rows)
-        if stats['total_rows'] > 0 and stats['complete_rows'] == stats['total_rows']:
-            _evaluate_full_upload(upload, db)
-            db.commit()
-            db.refresh(upload)
-            return get_upload(upload_id, db)
-
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail='No reconstructable rows were found in this upload. The remaining rows must include course, section, day, and time values that can be matched to an offering in the current database before solver-based reconstruction can run.',
-        )
-
-    solver_run = models.SolverRun(
-        academic_year=upload.academic_year,
-        semester=upload.semester,
-        solver_type=request.solver,
-        status='running',
-    )
-    db.add(solver_run)
-    db.commit()
-    db.refresh(solver_run)
-
-    try:
-        for override in overrides:
-            offering = override['offering']
-            professor = override['professor']
-            timeslot = override['timeslot']
-            meeting_type = override['meeting_type']
-
-            offering.locked_lecture_room_id = None
-            offering.locked_lab_room_id = None
-
-            if professor is not None:
-                offering.professor_id = professor.professor_id
-                offering.is_professor_locked = False
-
-            if meeting_type == 'lab':
-                if timeslot is not None:
-                    offering.locked_lab_timeslot_id = timeslot.timeslot_id
-            else:
-                if timeslot is not None:
-                    offering.locked_lecture_timeslot_id = timeslot.timeslot_id
-
-        db.commit()
-
-        if request.solver == 'asp':
-            solver_run = asp_solver.run_asp_solver_from_db(
-                db,
-                academic_year=upload.academic_year,
-                semester=upload.semester,
-                solver_run=solver_run,
-                time_limit_seconds=60,
-            )
-        else:
-            solver_run = lp_solver.run_lp_solver_from_db(
-                db,
-                academic_year=upload.academic_year,
-                semester=upload.semester,
-                solver_run=solver_run,
-                time_limit_seconds=120,
-                relax_hard_constraints=False,
-            )
-    finally:
-        for offering_id, state in original_state.items():
-            offering = db.query(models.CourseOffering).filter(models.CourseOffering.offering_id == offering_id).first()
-            if offering is None:
-                continue
-            offering.professor_id = state['professor_id']
-            offering.is_professor_locked = state['is_professor_locked']
-            offering.locked_lecture_room_id = state['locked_lecture_room_id']
-            offering.locked_lecture_timeslot_id = state['locked_lecture_timeslot_id']
-            offering.locked_lab_room_id = state['locked_lab_room_id']
-            offering.locked_lab_timeslot_id = state['locked_lab_timeslot_id']
-        db.commit()
-
-    if solver_run.status != 'completed':
-        if _attempt_heuristic_reconstruction(upload, raw_rows, db):
-            db.commit()
-            db.refresh(upload)
-            return get_upload(upload_id, db)
-
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Solver failed during reconstruction: {solver_run.error_message or 'Unknown solver failure'}",
-        )
-
-    generated_schedules = db.query(models.GeneratedSchedule).options(
-        joinedload(models.GeneratedSchedule.room),
-        joinedload(models.GeneratedSchedule.offering),
-    ).filter(
-        models.GeneratedSchedule.solver_run_id == solver_run.solver_run_id
-    ).all()
-
-    room_label_by_id = _build_room_id_to_display(db)
-    matched_schedule_ids: set[int] = set()
-
-    for override in overrides:
-        row = override['row']
-        offering = override['offering']
-        meeting_type = override['meeting_type']
-        timeslot = override['timeslot']
-        professor = override['professor']
-
-        matching = []
-        for schedule in generated_schedules:
-            if int(schedule.schedule_id) in matched_schedule_ids:
-                continue
-            if int(schedule.offering_id) != int(offering.offering_id):
-                continue
-            if str(schedule.meeting_type) != str(meeting_type):
-                continue
-            if timeslot is not None and int(getattr(schedule, 'timeslot_id', 0) or 0) != int(timeslot.timeslot_id):
-                continue
-            matching.append(schedule)
-
-        if not matching:
-            for schedule in generated_schedules:
-                if int(schedule.schedule_id) in matched_schedule_ids:
-                    continue
-                if int(schedule.offering_id) == int(offering.offering_id) and str(schedule.meeting_type) == str(meeting_type):
-                    matching.append(schedule)
-                    break
-
-        if not matching:
-            continue
-
-        schedule = matching[0]
-        matched_schedule_ids.add(int(schedule.schedule_id))
-        schedule.upload_id = upload.upload_id
-        row.generated_schedule_id = schedule.schedule_id
-
-        reconstructed_any = False
-        schedule_room_label = room_label_by_id.get(int(schedule.room_id), str(schedule.room_id)) if getattr(schedule, 'room_id', None) is not None else ''
-
-        existing_room_value = str(getattr(row, 'room', '') or '').strip()
-        if schedule_room_label and existing_room_value != schedule_room_label:
-            reconstructed_any = True
-            row.room = schedule_room_label
-            db.add(models.ManualScheduleReconstructionLog(
-                upload_id=upload.upload_id,
-                raw_row_id=row.raw_row_id,
-                schedule_id=schedule.schedule_id,
-                field_name='room',
-                original_value=existing_room_value or None,
-                filled_value=schedule_room_label,
-                source=f"{request.solver.upper()} Solver",
-                reason='Adjusted from whole-upload reconstruction to satisfy schedule constraints',
-            ))
-
-        snapshot_name = str(getattr(schedule, 'professor_name_snapshot', '') or '').strip()
-        if not snapshot_name and professor is not None:
-            snapshot_name = f"{getattr(professor, 'last_name', '')}, {getattr(professor, 'first_name', '')}".strip(', ').strip()
-
-        existing_teacher_value = str(getattr(row, 'teacher', '') or '').strip()
-        if snapshot_name and existing_teacher_value != snapshot_name:
-            reconstructed_any = True
-            row.teacher = snapshot_name
-            db.add(models.ManualScheduleReconstructionLog(
-                upload_id=upload.upload_id,
-                raw_row_id=row.raw_row_id,
-                schedule_id=schedule.schedule_id,
-                field_name='teacher',
-                original_value=existing_teacher_value or None,
-                filled_value=snapshot_name,
-                source=f"{request.solver.upper()} Solver",
-                reason='Adjusted from whole-upload reconstruction to satisfy schedule constraints',
-            ))
-
-        missing = []
-        if not getattr(row, 'subject_code', None): missing.append('Course Code')
-        if not getattr(row, 'section', None): missing.append('Section')
-        if not getattr(row, 'day', None): missing.append('Day')
-        if not getattr(row, 'time_from', None): missing.append('Time From')
-        if not getattr(row, 'time_to', None): missing.append('Time To')
-        if not getattr(row, 'room', None): missing.append('Room')
-        if not getattr(row, 'teacher', None): missing.append('Teacher')
-
-        row.is_valid = len(missing) == 0
-        row.validation_status = 'reconstructed' if reconstructed_any and row.is_valid else ('pass' if row.is_valid else 'not_checkable')
-        row.status_message = 'Successfully reconstructed and verified by engine.' if reconstructed_any and row.is_valid else (f"Missing fields: {', '.join(missing)}" if missing else 'Successfully verified by engine.')
-
-    stats = _raw_row_completeness_stats(raw_rows)
-    upload.total_raw_rows = stats['total_rows']
-    upload.completeness_score = (float(stats['complete_rows']) / float(stats['total_rows']) * 100.0) if stats['total_rows'] > 0 else 0.0
-
-    if stats['total_rows'] > 0 and stats['complete_rows'] == stats['total_rows']:
-        _evaluate_full_upload(upload, db)
-        db.commit()
-        db.refresh(upload)
-        return get_upload(upload_id, db)
-
     if _attempt_heuristic_reconstruction(upload, raw_rows, db):
         db.commit()
         db.refresh(upload)
         return get_upload(upload_id, db)
 
+    stats = _raw_row_completeness_stats(raw_rows)
+    upload.total_raw_rows = stats['total_rows']
+    upload.completeness_score = (float(stats['complete_rows']) / float(stats['total_rows']) * 100.0) if stats['total_rows'] > 0 else 0.0
     upload.evaluation_mode = 'partial'
     upload.validation_status = 'pending'
     upload.total_entries = 0
     upload.total_violations = 0
     upload.total_penalty_points = 0
-    pending_lines = [f"Row {row.row_index}: {row.status_message}" for row in raw_rows if not bool(getattr(row, 'is_valid', False))]
-    upload.error_summary = '\n'.join([
-        f'Uploaded {upload.total_raw_rows} raw rows. {stats["complete_rows"]} fully complete.',
-        f'Completeness Score: {upload.completeness_score:.2f}%.',
-    ] + (["", "Partial Validation Details:"] + pending_lines if pending_lines else []))
+    upload.error_summary = _build_partial_upload_summary(
+        upload,
+        raw_rows,
+        prefix_lines=[
+            'Python reconstruction could not complete the remaining rows from the current master data.',
+            'Pseudo or historical teachers, rooms, courses, and offerings stay inside the upload only and are not written into the master tables.',
+        ],
+    )
     db.commit()
     db.refresh(upload)
 
@@ -2234,11 +2321,11 @@ def list_uploads(
 
     payload = []
     for u in uploads:
-        uid = int(u.upload_id)
+        hard_count, soft_count, _local_report = _get_upload_counts_with_local_fallback(u, db)
         payload.append(_manual_upload_payload(
             u,
-            hard_violation_count=int(hard_counts.get(uid, 0)),
-            soft_violation_count=int(soft_counts.get(uid, 0)),
+            hard_violation_count=int(hard_count),
+            soft_violation_count=int(soft_count),
         ))
 
     return payload
@@ -2256,26 +2343,7 @@ def get_upload(upload_id: int, db: Session = Depends(get_db)):
             detail=f"Upload with id {upload_id} not found"
         )
     
-    count_rows = (
-        db.query(
-            models.ViolationRule.constraint_type,
-            func.count(models.ScheduleViolation.violation_id),
-        )
-        .join(models.ScheduleViolation, models.ScheduleViolation.rule_id == models.ViolationRule.rule_id)
-        .join(models.GeneratedSchedule, models.GeneratedSchedule.schedule_id == models.ScheduleViolation.schedule_id)
-        .filter(models.GeneratedSchedule.upload_id == upload.upload_id)
-        .group_by(models.ViolationRule.constraint_type)
-        .all()
-    )
-
-    hard_count = 0
-    soft_count = 0
-    for constraint_type, count_value in count_rows:
-        ctype = str(constraint_type or '').strip().lower()
-        if ctype == 'hard':
-            hard_count += int(count_value or 0)
-        else:
-            soft_count += int(count_value or 0)
+    hard_count, soft_count, _local_report = _get_upload_counts_with_local_fallback(upload, db)
 
     return _manual_upload_payload(
         upload,
@@ -2316,6 +2384,25 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
         .filter(models.GeneratedSchedule.upload_id == upload_id)
         .all()
     )
+
+    if not schedules:
+        hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(upload, db)
+        if local_report is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No schedules found for upload {upload_id}"
+            )
+
+        return {
+            'upload_id': upload_id,
+            'total_violations': int(local_report['total_violations']),
+            'total_penalty_points': int(local_report['total_penalty_points']),
+            'metrics': local_report['metrics'],
+            'summary': local_report['summary'],
+            'violations': local_report['violations'],
+            'hard_violation_count': int(hard_count),
+            'soft_violation_count': int(soft_count),
+        }
     
     all_violations = []
     total_penalty = 0
