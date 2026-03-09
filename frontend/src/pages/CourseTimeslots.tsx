@@ -16,6 +16,25 @@ type CourseTimeslotRow = {
 
 type PatternKey = 'standard' | 'three' | 'paired' | 'block'
 
+type DayFilter = 'ALL' | 'MW' | 'TTH' | 'FSA' | Timeslot['day_of_week']
+
+const dayFilterToDays = (filter: DayFilter): Array<Timeslot['day_of_week']> | null => {
+  if (!filter || filter === 'ALL') return null
+  if (filter === 'MW') return ['Monday', 'Wednesday']
+  if (filter === 'TTH') return ['Tuesday', 'Thursday']
+  if (filter === 'FSA') return ['Friday', 'Saturday']
+  return [filter]
+}
+
+const pairingCodeFromDayFilter = (filter: DayFilter): 'ALL' | 'MW' | 'TTH' | 'FSA' => {
+  if (!filter || filter === 'ALL') return 'ALL'
+  if (filter === 'MW' || filter === 'TTH' || filter === 'FSA') return filter
+  if (filter === 'Monday' || filter === 'Wednesday') return 'MW'
+  if (filter === 'Tuesday' || filter === 'Thursday') return 'TTH'
+  if (filter === 'Friday' || filter === 'Saturday') return 'FSA'
+  return 'ALL'
+}
+
 export default function CourseTimeslots() {
   const [courses, setCourses] = useState<Course[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
@@ -66,6 +85,22 @@ export default function CourseTimeslots() {
     // Then by ascending duration.
     return 100 + Number(hours)
   }
+
+  const dayFilterOptions: Array<{ value: DayFilter; label: string }> = useMemo(
+    () => [
+      { value: 'ALL', label: 'All days' },
+      { value: 'Monday', label: 'Monday' },
+      { value: 'Tuesday', label: 'Tuesday' },
+      { value: 'Wednesday', label: 'Wednesday' },
+      { value: 'Thursday', label: 'Thursday' },
+      { value: 'Friday', label: 'Friday' },
+      { value: 'Saturday', label: 'Saturday' },
+      { value: 'MW', label: 'MW (Mon/Wed)' },
+      { value: 'TTH', label: 'TTH (Tue/Thu)' },
+      { value: 'FSA', label: 'FSA (Fri/Sat)' },
+    ],
+    []
+  )
   useEffect(() => {
     void loadTermOfferings(academicYear, semester)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -426,6 +461,38 @@ export default function CourseTimeslots() {
     return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(o.durationHours - 1.5) <= 0.01)
   }, [pairedTimeslotOptions])
 
+  const filteredPaired15hOptions = useMemo(() => {
+    const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
+    const pairingFilter = pairingCodeFromDayFilter(filter)
+    if (pairingFilter === 'ALL') return paired15hOptions
+
+    return paired15hOptions.filter((o) => {
+      const daysKey = String((o as any).daysKey || '')
+      if (pairingFilter === 'MW') return daysKey === 'Monday__Wednesday'
+      if (pairingFilter === 'TTH') return daysKey === 'Tuesday__Thursday'
+      if (pairingFilter === 'FSA') return daysKey === 'Friday__Saturday'
+      return true
+    })
+  }, [paired15hOptions, formValues.day_filter])
+
+  const allowedDaysForModal = useMemo(() => {
+    const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
+    return dayFilterToDays(filter)
+  }, [formValues.day_filter])
+
+  const pairingGroupLabel = (daysKey: string): string => {
+    // daysKey format: "Monday__Wednesday"
+    const [a, b] = String(daysKey || '').split('__')
+    if (!a || !b) return 'Other'
+    const short = (d: string) => String(d).slice(0, 3)
+    return `${short(a)}/${short(b)}`
+  }
+
+  const dayGroupLabel = (day: any): string => {
+    const d = String(day || '').trim()
+    return d || 'Other'
+  }
+
   const paired15hTimeslotIdsByKey = useMemo(() => {
     return new Map(paired15hOptions.map((o) => [o.value, o.timeslotIds] as const))
   }, [paired15hOptions])
@@ -555,9 +622,21 @@ export default function CourseTimeslots() {
       return {
         value: t.id,
         label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+        group: String(t.day_of_week || '').trim() || 'Other',
       }
     })
   }, [timeslots])
+
+  const filteredTimeslotOptions = useMemo(() => {
+    const allowedDays = allowedDaysForModal
+    if (!allowedDays) return timeslotOptions
+    const allowed = new Set(allowedDays)
+    return timeslotOptions.filter((o) => {
+      const ts = timeslotsById[Number(o.value)]
+      if (!ts) return false
+      return allowed.has(ts.day_of_week)
+    })
+  }, [timeslotOptions, allowedDaysForModal, timeslotsById])
 
   const loadCourseRequirements = async (courseId: number) => {
     try {
@@ -589,6 +668,7 @@ export default function CourseTimeslots() {
     const defaultMeetingType = (meetingTypeOptionsForSelectedCourse[0]?.value || 'lecture') as 'lecture' | 'lab'
     setFormValues({
       pattern: 'standard' as PatternKey,
+      day_filter: 'ALL',
       timeslot_id: '',
       pattern_timeslot_key: '',
       extra_timeslot_id: '',
@@ -601,7 +681,9 @@ export default function CourseTimeslots() {
 
   const handleEdit = (row: CourseTimeslotRow) => {
     setEditingId(row.id)
+    const ts = timeslotsById[Number(row.timeslot_id)]
     setFormValues({
+      day_filter: (ts?.day_of_week as DayFilter) || 'ALL',
       timeslot_id: row.timeslot_id,
       meeting_type: row.meeting_type,
       is_required: row.is_required,
@@ -908,7 +990,8 @@ export default function CourseTimeslots() {
 
   const fields: FormField[] = editingId
     ? ([
-        { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+        { name: 'day_filter', label: 'Day', type: 'select', options: dayFilterOptions },
+        { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: filteredTimeslotOptions },
         {
           name: 'meeting_type',
           label: 'Meeting Type',
@@ -929,6 +1012,7 @@ export default function CourseTimeslots() {
           required: true,
           options: patternTileOptions,
         },
+        { name: 'day_filter', label: 'Day', type: 'select', options: dayFilterOptions },
         ...(String(formValues.pattern || 'standard') === 'three' && isApprox(Number(normalizedRequiredHoursForModal) || 0, 5)
           ? ([
               {
@@ -936,14 +1020,34 @@ export default function CourseTimeslots() {
                 label: 'Paired Days Timeslot (1.5h)',
                 type: 'select',
                 required: true,
-                options: paired15hOptions.map((o) => ({ value: o.value, label: o.label })),
+                options: filteredPaired15hOptions.map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                  group: pairingGroupLabel((o as any).daysKey),
+                })),
               } as FormField,
               {
                 name: 'extra_timeslot_id',
                 label: 'Additional Timeslot (2h)',
                 type: 'select',
                 required: true,
-                options: single2hTimeslotOptions,
+                options: (timeslots || [])
+                  .filter((t) => {
+                    if (allowedDaysForModal && !allowedDaysForModal.includes(t.day_of_week)) return false
+                    const dur = Number((t as any).duration_hours)
+                    return Number.isFinite(dur) && Math.abs(dur - 2) <= 0.01
+                  })
+                  .slice()
+                  .sort((a, b) => {
+                    const ka = `${a.day_of_week} ${a.start_time}-${a.end_time}`
+                    const kb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
+                    return ka.localeCompare(kb)
+                  })
+                  .map((t) => ({
+                    value: t.id,
+                    label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+                    group: dayGroupLabel(t.day_of_week),
+                  })),
               } as FormField,
             ] as FormField[])
           : String(formValues.pattern || 'standard') === 'three'
@@ -960,7 +1064,11 @@ export default function CourseTimeslots() {
                       const per = req / 3
                       return o.durationHours !== null && isApprox(o.durationHours, per)
                     })
-                    .map((o) => ({ value: o.value, label: o.label })),
+                    .map((o) => ({
+                      value: o.value,
+                      label: o.label,
+                      group: o.durationHours !== null ? `${o.durationHours}h each` : 'Other',
+                    })),
                 } as FormField,
               ] as FormField[])
             : String(formValues.pattern || 'standard') === 'paired'
@@ -970,7 +1078,11 @@ export default function CourseTimeslots() {
                     label: 'Timeslot (Paired Days)',
                     type: 'select',
                     required: true,
-                    options: paired15hOptions.map((o) => ({ value: o.value, label: o.label })),
+                    options: filteredPaired15hOptions.map((o) => ({
+                      value: o.value,
+                      label: o.label,
+                      group: pairingGroupLabel((o as any).daysKey),
+                    })),
                   } as FormField,
                 ] as FormField[])
               : String(formValues.pattern || 'standard') === 'block'
@@ -980,7 +1092,23 @@ export default function CourseTimeslots() {
                       label: 'Timeslot (block)',
                       type: 'select',
                       required: true,
-                      options: blockTimeslotOptions,
+                      options: (timeslots || [])
+                        .filter((t) => {
+                          if (allowedDaysForModal && !allowedDaysForModal.includes(t.day_of_week)) return false
+                          const dur = Number((t as any).duration_hours)
+                          return Number.isFinite(dur) && Math.abs(dur - 3) <= 0.01
+                        })
+                        .slice()
+                        .sort((a, b) => {
+                          const la = `${a.day_of_week} ${a.start_time}-${a.end_time}`
+                          const lb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
+                          return la.localeCompare(lb)
+                        })
+                        .map((t) => ({
+                          value: t.id,
+                          label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+                          group: dayGroupLabel(t.day_of_week),
+                        })),
                     } as FormField,
                   ] as FormField[])
                 : ([] as FormField[])),
@@ -1024,6 +1152,78 @@ export default function CourseTimeslots() {
           <span>Course Timeslot Requirements</span>
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Program + Year Level + School Year + Semester */}
+          <div className="md:col-span-2 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Program</label>
+                <select
+                  value={selectedDepartmentId}
+                  onChange={(e) => {
+                    setSelectedDepartmentId(e.target.value || '')
+                    // Clear course selection if it no longer matches the filter.
+                    setSelectedCourseId('')
+                  }}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                >
+                  <option value="">All Programs</option>
+                  {departmentsSorted.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.department_code} - {d.department_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Year Level</label>
+                <select
+                  value={selectedYearLevel}
+                  onChange={(e) => {
+                    setSelectedYearLevel(e.target.value ? Number(e.target.value) : '')
+                    setSelectedCourseId('')
+                  }}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                >
+                  <option value="">All Year Levels</option>
+                  {[1, 2, 3, 4, 5].map((y) => (
+                    <option key={y} value={y}>
+                      Year {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">School Year (Start Year)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    value={academicYear}
+                    onChange={(e) => setAcademicYear(parseInt(e.target.value))}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  />
+                  <span className="text-gray-500 whitespace-nowrap">to {academicYear + 1}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Semester</label>
+                <select
+                  value={semester}
+                  onChange={(e) => setSemester(parseInt(e.target.value))}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                >
+                  <option value={1}>First Semester</option>
+                  <option value={2}>Second Semester</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Course */}
           <div className="md:col-span-2 grid grid-cols-[auto,1fr] items-center gap-3">
             <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Course</label>
             <select
@@ -1047,70 +1247,6 @@ export default function CourseTimeslots() {
                       ))}
                     </optgroup>
                   ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Program</label>
-            <select
-              value={selectedDepartmentId}
-              onChange={(e) => {
-                setSelectedDepartmentId(e.target.value || '')
-                // Clear course selection if it no longer matches the filter.
-                setSelectedCourseId('')
-              }}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-            >
-              <option value="">All Programs</option>
-              {departmentsSorted.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.department_code} - {d.department_name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Year Level</label>
-            <select
-              value={selectedYearLevel}
-              onChange={(e) => {
-                setSelectedYearLevel(e.target.value ? Number(e.target.value) : '')
-                setSelectedCourseId('')
-              }}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-            >
-              <option value="">All Year Levels</option>
-              {[1, 2, 3, 4, 5].map((y) => (
-                <option key={y} value={y}>
-                  Year {y}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">School Year (Start Year)</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                value={academicYear}
-                onChange={(e) => setAcademicYear(parseInt(e.target.value))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-              />
-              <span className="text-gray-500 whitespace-nowrap">to {academicYear + 1}</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Semester</label>
-            <select
-              value={semester}
-              onChange={(e) => setSemester(parseInt(e.target.value))}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-            >
-              <option value={1}>First Semester</option>
-              <option value={2}>Second Semester</option>
             </select>
           </div>
         </div>
@@ -1182,6 +1318,7 @@ export default function CourseTimeslots() {
         isOpen={showModal}
         fields={fields}
         values={formValues}
+        maxWidthClassName={!editingId ? 'max-w-2xl' : undefined}
         onClose={() => setShowModal(false)}
         onSubmit={handleSubmit}
         isLoading={isLoading}

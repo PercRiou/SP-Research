@@ -252,7 +252,13 @@ export default function ViolationRules() {
 
   const columns: Column<ViolationRule>[] = [
     { header: 'Code', key: 'rule_code', width: '90px' },
-    { header: 'Name', key: 'rule_name' },
+    {
+      header: 'Name',
+      key: 'rule_name',
+      render: (v) => (
+        <span className="whitespace-normal break-words">{String(v || '-')}</span>
+      ),
+    },
     {
       header: 'Status',
       key: 'enabled',
@@ -286,7 +292,13 @@ export default function ViolationRules() {
       render: (v) => (String(v) === 'hard' ? 'Hard' : 'Soft'),
     },
     { header: 'Penalty', key: 'penalty_points', width: '90px' },
-    { header: 'Description', key: 'description' },
+    {
+      header: 'Description',
+      key: 'description',
+      render: (v) => (
+        <span className="whitespace-normal break-words">{String(v || '-')}</span>
+      ),
+    },
   ]
 
   const fields: FormField[] = [
@@ -342,6 +354,9 @@ export default function ViolationRules() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         rowActionsIconOnly
+        fitToScreen
+        fixedLayout
+        actionsColumnWidth="88px"
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -359,6 +374,9 @@ export default function ViolationRules() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         rowActionsIconOnly
+        fitToScreen
+        fixedLayout
+        actionsColumnWidth="88px"
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
