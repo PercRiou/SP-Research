@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, BookCheck, Eye, FileSpreadsheet, ShieldAlert, Trash2, UploadCloud } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, BookCheck, CheckCircle, Eye, FileSpreadsheet, ShieldAlert, Trash2, UploadCloud } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
 import { useUIStore } from '../store'
@@ -211,24 +211,6 @@ const parseDownloadFilename = (contentDisposition?: string | null, fallbackUploa
 	return `manual_upload_${fallbackUploadId || 'export'}.csv`
 }
 
-const checkerSteps = [
-	{
-		title: 'Upload raw schedule data',
-		description: 'Drop CSV or Excel files here. The checker keeps each upload as-is and immediately classifies it as complete or incomplete.',
-		icon: UploadCloud,
-	},
-	{
-		title: 'Show the missing-data report',
-		description: 'If any required field is missing, the upload stays in report mode so you can inspect what is lacking without reconstruction.',
-		icon: AlertTriangle,
-	},
-	{
-		title: 'Review violations and metrics',
-		description: 'Complete uploads expose hard and soft violations, penalty totals, CSR, and downloadable checked output.',
-		icon: ShieldAlert,
-	},
-]
-
 export default function ManualUpload() {
 	const [files, setFiles] = useState<File[]>([])
 	const [isDragOver, setIsDragOver] = useState(false)
@@ -247,6 +229,7 @@ export default function ManualUpload() {
 	const [violationsLoading, setViolationsLoading] = useState(false)
 	const [violationsData, setViolationsData] = useState<ViolationsPayload | null>(null)
 	const [downloadingUploadId, setDownloadingUploadId] = useState<number | null>(null)
+	const fileInputRef = useRef<HTMLInputElement | null>(null)
 
 	const { addNotification } = useUIStore()
 
@@ -276,6 +259,10 @@ export default function ManualUpload() {
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		appendFiles(Array.from(e.target.files || []))
 		e.currentTarget.value = ''
+	}
+
+	const openFilePicker = () => {
+		fileInputRef.current?.click()
 	}
 
 	const removeFile = (index: number) => {
@@ -430,8 +417,6 @@ export default function ManualUpload() {
 		}
 	}
 
-	const incompleteCount = useMemo(() => uploads.filter((upload) => !isUploadComplete(upload)).length, [uploads])
-	const completeCount = useMemo(() => uploads.filter((upload) => isUploadComplete(upload)).length, [uploads])
 	const allRecentSelected = recentUploads.length > 0 && recentUploads.every((upload) => selectedUploadIds.includes(upload.upload_id))
 	const completenessStats = useMemo(() => {
 		const rows = completenessData?.raw_rows || []
@@ -519,127 +504,116 @@ export default function ManualUpload() {
 
 	return (
 		<div className="space-y-8">
-			<section className="rounded-[1.75rem] border border-slate-200 bg-white shadow-[0_18px_55px_-35px_rgba(15,23,42,0.35)]">
-				<div className="relative grid gap-8 px-6 py-8 lg:grid-cols-[1.2fr_0.8fr] lg:px-10 lg:py-10">
-					<div className="space-y-6">
-						<div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">
-							<BookCheck size={14} />
-							Manual Checker
-						</div>
-						<div className="space-y-3">
-							<h1 className="max-w-3xl text-3xl font-bold tracking-tight text-slate-900 md:text-4xl">
-								Upload raw schedules, then either inspect the missing-data report or review violations and metrics.
-							</h1>
-							<p className="max-w-2xl text-sm leading-6 text-slate-600 md:text-base">
-								This page now owns the full manual checking flow. Incomplete uploads stay in report mode. Complete uploads stay here for violation review, metric inspection, and CSV download.
-							</p>
-						</div>
-
-						<div
-							onDrop={handleDrop}
-							onDragOver={handleDragOver}
-							onDragLeave={handleDragLeave}
-							className={`rounded-[1.5rem] border border-dashed p-6 transition-all duration-200 ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-slate-50/70'}`}
-						>
-							<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-								<div className="flex items-start gap-4">
-									<div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-white">
-										<UploadCloud size={26} />
-									</div>
-									<div className="space-y-2">
-										<div className="text-xl font-semibold text-slate-900">Drop CSV or XLSX files here</div>
-										<p className="max-w-xl text-sm leading-6 text-slate-600">
-											Accepted headers: PROGRAM, YEAR_LEVEL, SUBJ_CODE, SECTION, SUBJECT_TITLE, UNIT or PAY_UNIT, LEC, LAB, DAY, TIMEFROM, TIMETO, ROOM, TEACHER, NO_OF_ENLISTED.
-										</p>
-									</div>
-								</div>
-								<div className="flex flex-col items-start gap-3 lg:items-end">
-									<label htmlFor="manual-checker-upload" className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700">
-										<FileSpreadsheet size={16} />
-										Choose Files
-									</label>
-									<input id="manual-checker-upload" type="file" multiple accept=".csv,.xlsx,.xls" onChange={handleFileChange} className="hidden" />
-									<div className="text-xs text-slate-500">You can drop multiple files in one pass.</div>
-								</div>
-							</div>
-
-							{files.length > 0 ? (
-								<div className="mt-5 flex flex-wrap gap-2">
-									{files.map((file, index) => (
-										<div key={`${file.name}-${file.size}-${file.lastModified}`} className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-											<span className="truncate">{file.name}</span>
-											<button type="button" className="rounded-full px-2 py-0.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50" onClick={() => removeFile(index)}>Remove</button>
-										</div>
-									))}
-								</div>
-							) : (
-								<div className="mt-5 grid gap-3 text-sm text-slate-500 md:grid-cols-3">
-									<div className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3">Complete uploads go straight to violation review.</div>
-									<div className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3">Incomplete uploads stay in missing-report mode.</div>
-									<div className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3">Reconstruction controls are removed from this workflow.</div>
-								</div>
-							)}
-						</div>
+			<section className="space-y-6">
+				<div className="card space-y-5">
+					<div className="flex items-center gap-2">
+						<span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+							<BookCheck size={20} />
+						</span>
+						<h2 className="text-2xl font-bold">Manual Checker</h2>
 					</div>
 
-					<div className="rounded-[1.75rem] border border-slate-200 bg-white/80 p-5 shadow-[0_18px_55px_-35px_rgba(15,23,42,0.4)] backdrop-blur">
-						<div className="mb-4 flex items-center justify-between gap-3">
+					<div>
+						<div className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Upload Info</div>
+						<div className="mt-4 grid gap-4 md:grid-cols-3">
 							<div>
-								<div className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Upload setup</div>
-								<div className="mt-1 text-lg font-semibold text-slate-900">Checker metadata</div>
-							</div>
-							<div className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">{incompleteCount} incomplete upload(s)</div>
-						</div>
-						<div className="space-y-4">
-							<div>
-								<label className="mb-2 block text-sm font-medium text-slate-700">School Year</label>
-								<input type="number" value={academicYear} onChange={(e) => setAcademicYear(parseInt(e.target.value, 10))} className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white" />
+								<label className="mb-2 block text-sm font-medium text-slate-700">School Year (Start Year)</label>
+								<input
+									type="number"
+									value={academicYear}
+									onChange={(e) => setAcademicYear(parseInt(e.target.value, 10))}
+									className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
+								/>
 							</div>
 							<div>
 								<label className="mb-2 block text-sm font-medium text-slate-700">Semester</label>
-								<select value={semester} onChange={(e) => setSemester(parseInt(e.target.value, 10))} className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white">
+								<select
+									value={semester}
+									onChange={(e) => setSemester(parseInt(e.target.value, 10))}
+									className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
+								>
 									<option value={1}>First Semester</option>
 									<option value={2}>Second Semester</option>
 								</select>
 							</div>
 							<div>
 								<label className="mb-2 block text-sm font-medium text-slate-700">Uploaded By</label>
-								<input type="text" value={uploadedBy} onChange={(e) => setUploadedBy(e.target.value)} placeholder="Name or username" className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white" />
-							</div>
-							<button onClick={handleUpload} disabled={isUploading} className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-								<UploadCloud size={16} />
-								{isUploading ? 'Uploading...' : `Upload Raw Schedule${files.length ? ` (${files.length})` : ''}`}
-							</button>
-							<div className="grid gap-3 sm:grid-cols-2">
-								<div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-									<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Incomplete</div>
-									<div className="mt-1 text-lg font-semibold text-slate-900">{incompleteCount}</div>
-									<div className="mt-1">Missing-data reports available</div>
-								</div>
-								<div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-									<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Complete</div>
-									<div className="mt-1 text-lg font-semibold text-slate-900">{completeCount}</div>
-									<div className="mt-1">Violation review ready</div>
-								</div>
+								<input
+									type="text"
+									value={uploadedBy}
+									onChange={(e) => setUploadedBy(e.target.value)}
+									placeholder="Your name or username"
+									className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
+								/>
 							</div>
 						</div>
 					</div>
-				</div>
-			</section>
 
-			<section className="grid gap-4 lg:grid-cols-3">
-				{checkerSteps.map((step) => {
-					const Icon = step.icon
-					return (
-						<div key={step.title} className="rounded-[1.5rem] border border-slate-200 bg-white p-5 shadow-[0_14px_40px_-28px_rgba(15,23,42,0.35)]">
-							<div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
-								<Icon size={20} />
+					<div>
+						<div className="mb-2 text-sm font-medium text-slate-700">Upload Schedule File</div>
+						<div
+							onDrop={handleDrop}
+							onDragOver={handleDragOver}
+							onDragLeave={handleDragLeave}
+							onClick={openFilePicker}
+							onKeyDown={(e) => {
+								if (e.key === 'Enter' || e.key === ' ') {
+									e.preventDefault()
+									openFilePicker()
+								}
+							}}
+							role="button"
+							tabIndex={0}
+							className={`flex min-h-[12rem] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center transition-colors ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-white'}`}
+						>
+							<div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-500">
+								<UploadCloud size={24} />
 							</div>
-							<h2 className="text-base font-semibold text-slate-900">{step.title}</h2>
-							<p className="mt-2 text-sm leading-6 text-slate-600">{step.description}</p>
+							<div className="mt-4 text-sm font-semibold text-gray-800">Drop your schedule file here</div>
+							<div className="mt-1 text-xs text-gray-500">or click to browse</div>
+							<div className="mt-4 text-xs text-gray-400">Supports Excel (.xlsx, .xls) and CSV</div>
+
+							<input
+								ref={fileInputRef}
+								id="manual-checker-upload"
+								type="file"
+								multiple
+								accept=".csv,.xlsx,.xls"
+								onChange={handleFileChange}
+								className="hidden"
+							/>
 						</div>
-					)
-				})}
+
+						{files.length > 0 ? (
+							<div className="mt-4 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+								{files.map((file, index) => (
+									<div key={`${file.name}-${file.size}-${file.lastModified}`} className="inline-flex max-w-full items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-700">
+										<span className="truncate">{file.name}</span>
+										<button
+											type="button"
+											className="rounded-full px-2 py-0.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+											onClick={(e) => {
+												e.stopPropagation()
+												removeFile(index)
+											}}
+										>
+											Remove
+										</button>
+									</div>
+								))}
+							</div>
+						) : null}
+
+						<button
+							onClick={handleUpload}
+							disabled={isUploading}
+							className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+						>
+							<CheckCircle size={18} />
+							{isUploading ? 'Evaluating...' : 'Evaluate Schedule'}
+						</button>
+					</div>
+				</div>
 			</section>
 
 			<section className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-[0_18px_55px_-35px_rgba(15,23,42,0.35)]">

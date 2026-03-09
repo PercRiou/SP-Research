@@ -172,7 +172,7 @@ interface FormFieldProps {
 
 function FormField({ field, value, onChange }: FormFieldProps) {
   const baseClasses =
-    'w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500'
+    'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
@@ -297,7 +297,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           disabled={field.disabled}
         />
       ) : field.type === 'tiles' ? (
-        <div className={field.disabled ? 'grid grid-cols-2 gap-2 opacity-60' : 'grid grid-cols-2 gap-2'}>
+        <div className={field.disabled ? 'grid grid-cols-1 sm:grid-cols-2 gap-4 opacity-60' : 'grid grid-cols-1 sm:grid-cols-2 gap-4'}>
           {(field.options || []).map((opt) => {
             const selected = String(value) === String(opt.value)
             return (
@@ -308,17 +308,17 @@ function FormField({ field, value, onChange }: FormFieldProps) {
                 disabled={field.disabled}
                 className={
                   selected
-                    ? 'text-left p-3 border-2 border-blue-500 bg-blue-50 rounded-lg'
-                    : 'text-left p-3 border border-gray-300 bg-white rounded-lg hover:bg-gray-50'
+                    ? 'flex flex-col items-center justify-center text-center gap-2 p-6 border-2 border-blue-500 bg-blue-50 rounded-xl transition'
+                    : 'flex flex-col items-center justify-center text-center gap-2 p-6 border border-gray-300 bg-white rounded-xl hover:bg-gray-50 transition'
                 }
               >
                 {opt.icon ? (
-                  <div className="text-2xl leading-none font-mono text-gray-800 whitespace-pre select-none">
+                  <div className="text-3xl leading-none font-mono text-gray-900 whitespace-pre select-none">
                     {opt.icon}
                   </div>
                 ) : null}
                 <div className="font-semibold text-gray-900">{opt.label}</div>
-                {opt.subtext ? <div className="text-xs text-gray-600 mt-1">{opt.subtext}</div> : null}
+                {opt.subtext ? <div className="text-sm text-gray-600">{opt.subtext}</div> : null}
               </button>
             )
           })}
@@ -334,21 +334,96 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           className={`${baseClasses} min-h-24 resize-none`}
         />
       ) : field.type === 'select' ? (
-        <select
-          name={field.name}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          required={field.required}
-          disabled={field.disabled}
-          className={baseClasses}
-        >
-          <option value="">Select {field.label}</option>
-          {field.options?.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        (() => {
+          const opts = field.options || []
+          const hasGroups = opts.some((o) => Boolean(o.group && String(o.group).trim()))
+
+          if (!hasGroups) {
+            return (
+              <select
+                name={field.name}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                required={field.required}
+                disabled={field.disabled}
+                className={baseClasses}
+              >
+                <option value="">Select {field.label}</option>
+                {opts.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+
+          const groups = new Map<string, typeof opts>()
+          for (const opt of opts) {
+            const g = String(opt.group || 'Other').trim() || 'Other'
+            if (!groups.has(g)) groups.set(g, [])
+            groups.get(g)!.push(opt)
+          }
+
+          const groupOrderKey = (g: string): number => {
+            const gg = String(g || '').trim()
+
+            // Desired paired-day ordering (MW, TTh, FSa).
+            const pairOrder: Record<string, number> = {
+              'Mon/Wed': 0,
+              'Tue/Thu': 1,
+              'Fri/Sat': 2,
+            }
+            if (gg in pairOrder) return 10 + pairOrder[gg]
+
+            // Desired weekday ordering (Mon..Sat).
+            const dayOrder: Record<string, number> = {
+              Monday: 0,
+              Tuesday: 1,
+              Wednesday: 2,
+              Thursday: 3,
+              Friday: 4,
+              Saturday: 5,
+              Sunday: 6,
+            }
+            if (gg in dayOrder) return 100 + dayOrder[gg]
+
+            // Duration groups like "1.5h each".
+            const m = gg.match(/^\s*(\d+(?:\.\d+)?)h\s+each\s*$/i)
+            if (m) return 200 + Math.round(Number(m[1]) * 10)
+
+            if (gg.toLowerCase() === 'other') return 10_000
+            return 1000
+          }
+
+          const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+            const ka = groupOrderKey(a)
+            const kb = groupOrderKey(b)
+            if (ka !== kb) return ka - kb
+            return a.localeCompare(b)
+          })
+          return (
+            <select
+              name={field.name}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              required={field.required}
+              disabled={field.disabled}
+              className={baseClasses}
+            >
+              <option value="">Select {field.label}</option>
+              {groupLabels.map((g) => (
+                <optgroup key={g} label={g}>
+                  {(groups.get(g) || []).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          )
+        })()
       ) : field.type === 'multiselect' ? (
         <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
           {renderMultiSelectOptions()}

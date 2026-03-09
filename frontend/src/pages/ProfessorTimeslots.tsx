@@ -17,6 +17,33 @@ type ProfessorTimeslotRow = {
   created_at: string
 }
 
+type DayFilter = 'ALL' | 'MW' | 'TTH' | 'FSA' | Timeslot['day_of_week']
+
+const dayFilterToDays = (filter: DayFilter): Array<Timeslot['day_of_week']> | null => {
+  if (!filter || filter === 'ALL') return null
+  if (filter === 'MW') return ['Monday', 'Wednesday']
+  if (filter === 'TTH') return ['Tuesday', 'Thursday']
+  if (filter === 'FSA') return ['Friday', 'Saturday']
+  return [filter]
+}
+
+const pairingCodeFromDayFilter = (filter: DayFilter): 'ALL' | 'MW' | 'TTH' | 'FSA' => {
+  if (!filter || filter === 'ALL') return 'ALL'
+  if (filter === 'MW' || filter === 'TTH' || filter === 'FSA') return filter
+  if (filter === 'Monday' || filter === 'Wednesday') return 'MW'
+  if (filter === 'Tuesday' || filter === 'Thursday') return 'TTH'
+  if (filter === 'Friday' || filter === 'Saturday') return 'FSA'
+  return 'ALL'
+}
+
+const pairingGroupLabel = (daysKey: string): string => {
+  // daysKey format: "Monday__Wednesday"
+  const [a, b] = String(daysKey || '').split('__')
+  if (!a || !b) return 'Other'
+  const short = (d: string) => String(d).slice(0, 3)
+  return `${short(a)}/${short(b)}`
+}
+
 export default function ProfessorTimeslots() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
@@ -123,6 +150,22 @@ export default function ProfessorTimeslots() {
   }
 
   const days = useMemo(() => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const, [])
+
+  const dayFilterOptions: Array<{ value: DayFilter; label: string }> = useMemo(
+    () => [
+      { value: 'ALL', label: 'All days' },
+      { value: 'Monday', label: 'Monday' },
+      { value: 'Tuesday', label: 'Tuesday' },
+      { value: 'Wednesday', label: 'Wednesday' },
+      { value: 'Thursday', label: 'Thursday' },
+      { value: 'Friday', label: 'Friday' },
+      { value: 'Saturday', label: 'Saturday' },
+      { value: 'MW', label: 'MW (Mon/Wed)' },
+      { value: 'TTH', label: 'TTH (Tue/Thu)' },
+      { value: 'FSA', label: 'FSA (Fri/Sat)' },
+    ],
+    []
+  )
 
   const gridRows = useMemo(() => {
     type GridRow = {
@@ -389,7 +432,14 @@ export default function ProfessorTimeslots() {
       byTime.get(timeKey)!.set(ts.day_of_week, ts)
     }
 
-    const options: Array<{ value: string; label: string; timeslotIds: [number, number]; durationHours: number | null }> = []
+    const options: Array<{
+      value: string
+      label: string
+      timeslotIds: [number, number]
+      durationHours: number | null
+      daysKey: string
+      group: string
+    }> = []
     for (const [timeKey, byDay] of byTime.entries()) {
       for (const spec of pairSpecs) {
         const a = byDay.get(spec.a)
@@ -397,11 +447,15 @@ export default function ProfessorTimeslots() {
         if (!a || !b) continue
         const durA = Number((a as any).duration_hours)
         const value = `${spec.a}__${spec.b}__${timeKey}`
+        const daysKey = `${spec.a}__${spec.b}`
+        const group = pairingGroupLabel(daysKey)
         options.push({
           value,
           label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
           timeslotIds: [a.id, b.id],
           durationHours: Number.isFinite(durA) ? durA : null,
+          daysKey,
+          group,
         })
       }
     }
@@ -419,13 +473,35 @@ export default function ProfessorTimeslots() {
         value: o.value,
         label: `${durLabel}${o.label}`,
         timeslotIds: o.timeslotIds,
+        durationHours: o.durationHours,
+        daysKey: o.daysKey,
+        group: o.group,
       }
     })
   }, [timeslots])
 
-  const pairedTimeslotIdsByKey = useMemo(() => {
-    return new Map(pairedTimeslotOptions.map((o) => [o.value, o.timeslotIds] as const))
+  const paired15hOptions = useMemo(() => {
+    // Match CourseTimeslots behavior: paired-days dropdown only shows 1.5h pairings.
+    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(o.durationHours - 1.5) <= 0.01)
   }, [pairedTimeslotOptions])
+
+  const filteredPaired15hOptions = useMemo(() => {
+    const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
+    const pairingFilter = pairingCodeFromDayFilter(filter)
+    if (pairingFilter === 'ALL') return paired15hOptions
+
+    return paired15hOptions.filter((o: any) => {
+      const daysKey = String((o as any).daysKey || '')
+      if (pairingFilter === 'MW') return daysKey === 'Monday__Wednesday'
+      if (pairingFilter === 'TTH') return daysKey === 'Tuesday__Thursday'
+      if (pairingFilter === 'FSA') return daysKey === 'Friday__Saturday'
+      return true
+    })
+  }, [paired15hOptions, formValues.day_filter])
+
+  const pairedTimeslotIdsByKey = useMemo(() => {
+    return new Map(paired15hOptions.map((o) => [o.value, o.timeslotIds] as const))
+  }, [paired15hOptions])
 
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -468,9 +544,23 @@ export default function ProfessorTimeslots() {
       return {
         value: t.id,
         label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+        group: String(t.day_of_week || '').trim() || 'Other',
       }
     })
   }, [timeslots])
+
+  const filteredTimeslotOptions = useMemo(() => {
+    const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
+    const allowedDays = dayFilterToDays(filter)
+    if (!allowedDays) return timeslotOptions
+
+    const allowed = new Set(allowedDays)
+    return timeslotOptions.filter((o) => {
+      const ts = timeslotsById[Number(o.value)]
+      if (!ts) return false
+      return allowed.has(ts.day_of_week)
+    })
+  }, [timeslotOptions, formValues.day_filter, timeslotsById])
 
   const loadProfessorConstraints = async (professorId: number) => {
     try {
@@ -509,6 +599,7 @@ export default function ProfessorTimeslots() {
     setEditingId(null)
     setFormValues({
       entry_mode: 'single',
+      day_filter: 'ALL',
       timeslot_id: '',
       paired_timeslot_key: '',
       constraint_type: 'preferred',
@@ -519,7 +610,9 @@ export default function ProfessorTimeslots() {
 
   const handleEdit = (row: ProfessorTimeslotRow) => {
     setEditingId(row.id)
+    const ts = timeslotsById[Number(row.timeslot_id)]
     setFormValues({
+      day_filter: (ts?.day_of_week as DayFilter) || 'ALL',
       timeslot_id: row.timeslot_id,
       constraint_type: row.constraint_type,
     })
@@ -664,7 +757,7 @@ export default function ProfessorTimeslots() {
           const key = String(values.paired_timeslot_key || '')
           const pair = pairedTimeslotIdsByKey.get(key)
           if (!pair) {
-            throw new Error('Select a paired days timeslot')
+            throw new Error('Select a paired-days 1.5h timeslot')
           }
 
           const createdRaw = await Promise.all(
@@ -749,7 +842,8 @@ export default function ProfessorTimeslots() {
 
   const fields: FormField[] = editingId
     ? [
-        { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+        { name: 'day_filter', label: 'Day', type: 'select', options: dayFilterOptions },
+        { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: filteredTimeslotOptions },
         {
           name: 'constraint_type',
           label: 'Constraint Type',
@@ -773,18 +867,23 @@ export default function ProfessorTimeslots() {
             { value: 'paired', label: 'Paired Days' },
           ],
         },
+        { name: 'day_filter', label: 'Day', type: 'select', options: dayFilterOptions },
         ...(String(formValues.entry_mode || 'single') === 'paired'
           ? [
               {
                 name: 'paired_timeslot_key',
-                label: 'Paired Days Timeslot',
+                label: 'Paired Days Timeslot (1.5h)',
                 type: 'select',
                 required: true,
-                options: pairedTimeslotOptions.map((o) => ({ value: o.value, label: o.label })),
+                options: filteredPaired15hOptions.map((o: any) => ({
+                  value: o.value,
+                  label: o.label,
+                  group: pairingGroupLabel((o as any).daysKey),
+                })),
               } as FormField,
             ]
           : ([
-              { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
+              { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: filteredTimeslotOptions },
             ] as FormField[])),
         {
           name: 'constraint_type',

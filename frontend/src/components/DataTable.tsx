@@ -28,6 +28,12 @@ interface DataTableProps<T extends { id: string | number }> {
   fitToScreen?: boolean
 
   /**
+   * Use fixed table layout so the same columns align across separate tables.
+   * Helpful when rendering multiple tables with the same column definitions.
+   */
+  fixedLayout?: boolean
+
+  /**
    * Controls alignment of the actions (edit/delete) column.
     * Defaults to right alignment.
    */
@@ -43,6 +49,12 @@ interface DataTableProps<T extends { id: string | number }> {
    * Bulk actions (Edit All/Delete All) keep their labels.
    */
   rowActionsIconOnly?: boolean
+
+  /**
+   * Optional explicit width for the actions (edit/delete) column.
+   * Useful to keep tables within viewport on smaller screens.
+   */
+  actionsColumnWidth?: string
 
   /**
    * If true, prevent column headers from wrapping to multiple lines.
@@ -64,9 +76,11 @@ export default function DataTable<T extends { id: string | number }>({
   toolbarExtra,
   pageSize = 25,
   fitToScreen = false,
+  fixedLayout = false,
   actionsAlign,
   actionsHeader = null,
   rowActionsIconOnly = false,
+  actionsColumnWidth,
   nowrapHeaders = false,
 }: DataTableProps<T>) {
   const selectionEnabled = Boolean(onBulkEdit || onBulkDelete)
@@ -243,14 +257,27 @@ export default function DataTable<T extends { id: string | number }>({
       )}
 
       <div className="overflow-x-auto">
-        <table className={fitToScreen ? 'w-full min-w-full table-auto' : 'w-full min-w-max table-auto'}>
+        <table
+          className={
+            (fitToScreen ? 'w-full min-w-full' : 'w-full min-w-max')
+            + (fixedLayout ? ' table-fixed' : ' table-auto')
+          }
+        >
           <colgroup>
             {selectionEnabled && <col style={{ width: '48px' }} />}
             {columns.map((col) => (
               <col key={String(col.key)} style={col.width ? { width: col.width } : undefined} />
             ))}
             {(onEdit || onDelete) && (
-              <col style={rowActionsIconOnly ? { width: '120px' } : { width: '1%' }} />
+              <col
+                style={
+                  actionsColumnWidth
+                    ? { width: actionsColumnWidth }
+                    : rowActionsIconOnly
+                      ? { width: '120px' }
+                      : { width: '1%' }
+                }
+              />
             )}
           </colgroup>
           <thead>

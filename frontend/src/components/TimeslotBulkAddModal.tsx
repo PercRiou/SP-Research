@@ -207,8 +207,8 @@ export default function TimeslotBulkAddModal({
                 onClick={() => setMode('default')}
                 className={
                   mode === 'default'
-                    ? 'px-3 py-2 text-sm bg-blue-600 text-white'
-                    : 'px-3 py-2 text-sm bg-white text-gray-700 hover:bg-gray-50'
+                    ? 'px-3 py-2 text-sm bg-[#bfa545] text-white hover:opacity-90'
+                    : 'px-3 py-2 text-sm bg-white text-gray-700 hover:bg-[#bfa545]/10'
                 }
               >
                 Use default days
@@ -218,8 +218,8 @@ export default function TimeslotBulkAddModal({
                 onClick={() => setMode('custom')}
                 className={
                   mode === 'custom'
-                    ? 'px-3 py-2 text-sm bg-blue-600 text-white'
-                    : 'px-3 py-2 text-sm bg-white text-gray-700 hover:bg-gray-50'
+                    ? 'px-3 py-2 text-sm bg-[#bfa545] text-white hover:opacity-90'
+                    : 'px-3 py-2 text-sm bg-white text-gray-700 hover:bg-[#bfa545]/10'
                 }
               >
                 Use custom days
@@ -292,7 +292,7 @@ export default function TimeslotBulkAddModal({
                     className={
                       ranges.length === 1
                         ? 'p-2 rounded-lg border border-gray-200 text-gray-300 cursor-not-allowed'
-                        : 'p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50'
+                        : 'p-2 rounded-lg border border-gray-300 text-[var(--color-error)] hover:bg-gray-50'
                     }
                     title={ranges.length === 1 ? 'Add another range before removing' : 'Remove'}
                   >
@@ -305,7 +305,7 @@ export default function TimeslotBulkAddModal({
             <button
               type="button"
               onClick={addRange}
-              className="w-full btn btn-edit flex items-center justify-center gap-2"
+              className="w-full btn bg-[#bfa545]/85 text-white hover:bg-[#bfa545] flex items-center justify-center gap-2"
             >
               <Plus size={18} />
               Add another time

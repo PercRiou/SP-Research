@@ -50,6 +50,10 @@
   box-sizing: border-box;
 }
 
+html {
+  font-size: 15px;
+}
+
 html, body, #root {
   height: 100%;
   width: 100%;
@@ -67,6 +71,11 @@ button {
 
 input, select, textarea {
   font-family: inherit;
+}
+
+button, input, select, textarea {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
 }
 
 table {
@@ -184,7 +193,7 @@ tr:hover {
 }
 
 .btn-view-schedule {
-  background-color: #bfa545;
+  background-color: var(--color-apply-to-all);
   color: white;
 }
 
