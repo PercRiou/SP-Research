@@ -135,7 +135,7 @@ export default function ManualReconstruct() {
 	const [savingRowId, setSavingRowId] = useState<number | null>(null)
 	const [reconstructingUploadId, setReconstructingUploadId] = useState<number | null>(null)
 	const [downloadingUploadId, setDownloadingUploadId] = useState<number | null>(null)
-	const [solverChoice, setSolverChoice] = useState<'asp' | 'lp'>('asp')
+	const [solverChoice] = useState<'python'>('python')
 	const [handledAutoViewKey, setHandledAutoViewKey] = useState<string | null>(null)
 	const [selectedUploadIds, setSelectedUploadIds] = useState<number[]>([])
 	const [deletingUploadIds, setDeletingUploadIds] = useState<number[]>([])
@@ -290,7 +290,7 @@ export default function ManualReconstruct() {
 				addNotification?.('error', 'Reconstruction stopped with missing data still unresolved. Review the missing-fields report before running it again.')
 				await openCompleteness(uploadId)
 			} else {
-				addNotification?.('success', `Reconstruction completed with ${solverChoice.toUpperCase()}`)
+				addNotification?.('success', 'Python reconstruction completed')
 			}
 		} catch (err: any) {
 			addNotification?.('error', err?.response?.data?.detail || 'Reconstruction failed')
@@ -442,13 +442,13 @@ export default function ManualReconstruct() {
 			.filter((line) => line.startsWith('Row '))
 	}, [selectedUpload])
 
-	const usedUploadOnlyFallback = useMemo(() => {
-		return selectedUpload?.evaluation_mode === 'full' && String(selectedUpload?.error_summary || '').includes('Upload-only fallback rows:')
-	}, [selectedUpload])
-
 	const selectedMetrics = useMemo(() => {
 		return selectedUpload ? computeMetrics(selectedUpload) : null
 	}, [selectedUpload, sumRulePenalties])
+
+	const isUploadLocalEvaluation = (upload?: UploadRecord | null) => {
+		return String(upload?.error_summary || '').includes('Upload-local evaluation was used')
+	}
 
 	const selectedCheckerMetric = useMemo(() => getCheckerMetricSummary(selectedUpload), [selectedUpload])
 
@@ -550,7 +550,7 @@ export default function ManualReconstruct() {
 						</div>
 						<h1 className="text-3xl font-bold tracking-tight text-slate-900">Fix incomplete uploads, run reconstruction, and review exact results.</h1>
 						<p className="max-w-3xl text-sm leading-6 text-slate-600">
-							This page now handles everything after manual checking: missing-field repair, solver reconstruction, exact violations, metrics, and CSV download. Use the checker page only to upload raw data.
+							This page now handles everything after manual checking: missing-field repair, Python reconstruction, exact violations, metrics, and CSV download. Use the checker page only to upload raw data.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center gap-3">
@@ -568,7 +568,7 @@ export default function ManualReconstruct() {
 
 			<div className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-[0_18px_55px_-35px_rgba(15,23,42,0.35)]">
 				<div className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-					Reconstruction is isolated here so upload, review, and fixing missing fields do not compete for the same space. Solver reconstruction no longer relaxes hard constraints; any hard violations shown after reconstruction come from the evaluated schedule, not from a hard-constraint-relaxed solver mode.
+					Reconstruction is isolated here so upload, review, and fixing missing fields do not compete for the same space. Python reconstruction now fills only from the current upload plus current master data, and it no longer writes pseudo teachers, rooms, courses, or offerings back into the master tables.
 				</div>
 				<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 					<h2 className="text-lg font-semibold text-slate-900">Recent Uploads</h2>
@@ -593,17 +593,13 @@ export default function ManualReconstruct() {
 								{selectedUpload.evaluation_mode !== 'full' && canReconstruct(selectedUpload) ? (
 									<>
 										<button className="btn" onClick={() => openCompleteness(selectedUpload.upload_id)}>Missing Fields Report</button>
-										<select value={solverChoice} onChange={(e) => setSolverChoice(e.target.value as 'asp' | 'lp')} className="px-2 py-1 border rounded text-sm">
-											<option value="asp">ASP</option>
-											<option value="lp">LP</option>
-										</select>
 										<button className="btn btn-primary" disabled={reconstructingUploadId === selectedUpload.upload_id} onClick={() => reconstructUpload(selectedUpload.upload_id)}>
 											{reconstructingUploadId === selectedUpload.upload_id ? 'Reconstructing...' : 'Reconstruct'}
 										</button>
 									</>
 								) : (
 									<>
-										{selectedUpload.evaluation_mode === 'full' ? <button className="btn" onClick={() => openViolations(selectedUpload.upload_id)}>View Exact Violations</button> : null}
+										{selectedUpload.evaluation_mode === 'full' ? <button className="btn" onClick={() => openViolations(selectedUpload.upload_id)}>{isUploadLocalEvaluation(selectedUpload) ? 'View Upload Violations' : 'View Exact Violations'}</button> : null}
 										<button className="btn" onClick={() => openCompleteness(selectedUpload.upload_id)}>View Uploaded Rows</button>
 										<button className="btn btn-secondary" disabled={downloadingUploadId === selectedUpload.upload_id} onClick={() => downloadUploadCsv(selectedUpload.upload_id)}>{downloadingUploadId === selectedUpload.upload_id ? 'Downloading...' : 'Download CSV'}</button>
 									</>
@@ -641,11 +637,12 @@ export default function ManualReconstruct() {
 							</div>
 						) : null}
 
-						{usedUploadOnlyFallback ? (
+						{isUploadLocalEvaluation(selectedUpload) ? (
 							<div className="mt-4 rounded border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
-								This upload reached full evaluation using uploaded-row fallback data for unmatched offerings, rooms, or teachers, so the metrics reflect the uploaded schedule even when the DB had no exact offering match.
+								This upload was evaluated with upload-local offering reconstruction because the current master data does not have a safe 1:1 match for every offering. Metrics are computed without mutating master data.
 							</div>
 						) : null}
+
 					</div>
 				) : null}
 
@@ -693,7 +690,7 @@ export default function ManualReconstruct() {
 													<button type="button" className="btn btn-sm" onClick={() => openCompleteness(upload.upload_id)}>{upload.evaluation_mode === 'full' ? 'Rows' : 'Report'}</button>
 													{upload.evaluation_mode === 'full' ? (
 														<>
-															<button type="button" className="btn btn-sm btn-secondary" onClick={() => openViolations(upload.upload_id)}>Violations</button>
+															<button type="button" className="btn btn-sm btn-secondary" onClick={() => openViolations(upload.upload_id)}>{isUploadLocalEvaluation(upload) ? 'Upload Violations' : 'Violations'}</button>
 															<button type="button" className="btn btn-sm" disabled={downloadingUploadId === upload.upload_id} onClick={() => downloadUploadCsv(upload.upload_id)}>{downloadingUploadId === upload.upload_id ? '...' : 'Download'}</button>
 														</>
 													) : canReconstruct(upload) ? (
@@ -737,12 +734,8 @@ export default function ManualReconstruct() {
 
 							{completenessData?.evaluation_mode !== 'full' && canReconstruct(completenessData) ? (
 								<div className="flex gap-2 items-center mt-3">
-									<select value={solverChoice} onChange={(e) => setSolverChoice(e.target.value as 'asp' | 'lp')} className="px-2 py-1 border rounded text-sm">
-										<option value="asp">ASP</option>
-										<option value="lp">LP</option>
-									</select>
 									<button className="btn btn-primary" disabled={!completenessData || reconstructingUploadId === completenessData.upload_id} onClick={() => completenessData && reconstructUpload(completenessData.upload_id)}>
-										{reconstructingUploadId === completenessData?.upload_id ? 'Reconstructing...' : 'Reconstruct for Full Evaluation'}
+											{reconstructingUploadId === completenessData?.upload_id ? 'Reconstructing...' : 'Run Python Reconstruction'}
 									</button>
 								</div>
 							) : (
