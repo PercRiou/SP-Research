@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { RefreshCw, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
+import {
+	RefreshCw,
+	ChevronDown,
+	ChevronRight,
+	Building2,
+	GraduationCap,
+	Download,
+	Trash2,
+	Maximize2,
+	Minimize2,
+} from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
@@ -796,7 +806,7 @@ export default function Schedules() {
 			} else if (deleteScope.startsWith('run:')) {
 				const runId = Number(deleteScope.slice('run:'.length))
 				if (!Number.isFinite(runId)) {
-					setError('Invalid run selected for bulk delete.')
+					setError('Invalid run selected for delete all.')
 					return
 				}
 				params.solver_run_id = runId
@@ -809,7 +819,7 @@ export default function Schedules() {
 			await loadSchedules()
 			addNotification('success', `Deleted ${res?.deleted ?? 0} schedule(s).`)
 		} catch (err: any) {
-			const message = err?.response?.data?.detail || 'Failed to bulk delete generated schedules'
+			const message = err?.response?.data?.detail || 'Failed to delete all generated schedules'
 			setError(message)
 		} finally {
 			setIsLoading(false)
@@ -983,9 +993,9 @@ export default function Schedules() {
 							type="button"
 							onClick={() => void loadAll()}
 							disabled={isLoading}
-							className="btn btn-secondary flex items-center gap-2"
+							className="btn btn-sm btn-refresh flex items-center gap-2"
 						>
-							<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
+							<RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
 							Refresh
 						</button>
 
@@ -995,18 +1005,20 @@ export default function Schedules() {
 								type="button"
 								onClick={() => setAllGroupsExpanded(true)}
 								disabled={isLoading || grouped.length === 0}
-								className="btn btn-sm bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+								className="btn btn-sm bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
 								title="Expand all groups"
 							>
+								<Maximize2 size={14} className="text-gray-600" aria-hidden="true" />
 								Expand All
 							</button>
 							<button
 								type="button"
 								onClick={() => setAllGroupsExpanded(false)}
 								disabled={isLoading || grouped.length === 0}
-								className="btn btn-sm bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+								className="btn btn-sm bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
 								title="Collapse all groups"
 							>
+								<Minimize2 size={14} className="text-gray-600" aria-hidden="true" />
 								Collapse All
 							</button>
 						</div>
@@ -1036,8 +1048,9 @@ export default function Schedules() {
 								type="button"
 								onClick={() => void downloadExcel()}
 								disabled={isLoading}
-								className="btn btn-secondary"
+								className="btn btn-sm btn-primary flex items-center gap-2"
 							>
+								<Download size={14} />
 								Download Excel
 							</button>
 						</div>
@@ -1061,8 +1074,9 @@ export default function Schedules() {
 								type="button"
 								onClick={() => void downloadInstructorExcel()}
 								disabled={isLoading || !exportProfessorId}
-								className="btn btn-secondary"
+								className="btn btn-sm btn-primary flex items-center gap-2"
 							>
+								<Download size={14} />
 								Download Instructor Excel
 							</button>
 						</div>
@@ -1087,10 +1101,11 @@ export default function Schedules() {
 								type="button"
 								onClick={() => void bulkDeleteGenerated()}
 								disabled={isLoading}
-								className="btn btn-secondary text-red-600 hover:bg-red-50"
-								title="Bulk delete generated (automated) schedules"
+								className="btn btn-sm btn-danger btn-bulk-action flex items-center gap-2"
+								title="Delete All generated (automated) schedules"
 							>
-								Bulk Delete
+								<Trash2 size={14} />
+								Delete All
 							</button>
 						</div>
 

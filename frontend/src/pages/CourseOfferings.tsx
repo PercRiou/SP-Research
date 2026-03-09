@@ -132,6 +132,8 @@ export default function CourseOfferings() {
       is_professor_locked: row.is_professor_locked,
       professor_id: row.professor_id ?? '',
       eligible_professor_ids: row.eligible_professor_ids ?? [],
+      // Only used on create (query param). Keep a deterministic value for layout consistency.
+      auto_split: false,
       curriculum_note: row.curriculum_note ?? '',
       notes: row.notes ?? '',
     })
@@ -210,7 +212,7 @@ export default function CourseOfferings() {
         setPageError(`Deleted ${deleted.length}. Failed ${failed.length}. First error: ${failed[0].message}`)
       }
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete offerings'
+      const message = err?.response?.data?.detail || 'Failed to delete all offerings'
       setPageError(message)
     } finally {
       setIsMutating(false)
@@ -286,7 +288,7 @@ export default function CourseOfferings() {
         setBulkError(`Saved ${succeeded.length}. Failed ${failed.length}. First error: ${failed[0]}`)
       }
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit offerings'
+      const message = err?.response?.data?.detail || 'Failed to edit all offerings'
       setBulkError(message)
     } finally {
       setIsMutating(false)
@@ -427,66 +429,65 @@ export default function CourseOfferings() {
     },
   ]
 
-  const fields: FormField[] = editingId
-    ? [
-        { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-			{ name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions },
-        { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
-        {
-          name: 'semester',
-          label: 'Semester',
-          type: 'select',
-          required: true,
-          options: [
-            { value: 1, label: '1' },
-            { value: 2, label: '2' },
-          ],
-        },
-        { name: 'section_id', label: 'Section', type: 'text', required: true },
-        { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
-        { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
-        { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
-        {
-          name: 'eligible_professor_ids',
-          label: 'Eligible Professors',
-          type: 'multiselect',
-          options: eligibleProfessorOptions,
-        },
-        { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
-        { name: 'notes', label: 'Notes', type: 'textarea' },
-      ]
-    : [
-        { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-			{ name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions },
-        { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
-        {
-          name: 'semester',
-          label: 'Semester',
-          type: 'select',
-          required: true,
-          options: [
-            { value: 1, label: '1' },
-            { value: 2, label: '2' },
-          ],
-        },
-        { name: 'section_id', label: 'Section', type: 'text', required: true },
-        { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
-        { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
-        { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
-        {
-          name: 'eligible_professor_ids',
-          label: 'Eligible Professors',
-          type: 'multiselect',
-          options: eligibleProfessorOptions,
-        },
-        { name: 'auto_split', label: 'Auto-split if oversized', type: 'checkbox' },
-        { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
-        { name: 'notes', label: 'Notes', type: 'textarea' },
-      ]
+  const fields: FormField[] = [
+    // Program
+    { name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions, colSpan: 2 },
+
+    // Course
+    { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions, colSpan: 2 },
+
+    // Academic Year (Start) | Semester
+    { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
+    {
+      name: 'semester',
+      label: 'Semester',
+      type: 'select',
+      required: true,
+      options: [
+        { value: 1, label: '1' },
+        { value: 2, label: '2' },
+      ],
+    },
+
+    // Section | Expected Students
+    { name: 'section_id', label: 'Section', type: 'text', required: true },
+    { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
+
+    // Assigned Professor
+    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions, colSpan: 2 },
+
+    // ☐ Professor Locked
+    { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox', colSpan: 2, inlineLabel: true },
+
+    // Eligible Professors
+    {
+      name: 'eligible_professor_ids',
+      label: 'Eligible Professors',
+      type: 'multiselect',
+      options: eligibleProfessorOptions,
+      colSpan: 2,
+    },
+
+    // ☐ Auto-split if oversized (create-only)
+    {
+      name: 'auto_split',
+      label: 'Auto-split if oversized',
+      type: 'checkbox',
+      colSpan: 2,
+      inlineLabel: true,
+      disabled: editingId != null,
+    },
+
+    // Curriculum Note
+    { name: 'curriculum_note', label: 'Curriculum Note', type: 'text', colSpan: 2 },
+
+    // Notes
+    { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
+  ]
 
   const bulkFields: FormField[] = [
-    { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions },
-		{ name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions },
+    { name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions, colSpan: 2 },
+    { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions, colSpan: 2 },
     { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
     {
       name: 'semester',
@@ -500,16 +501,26 @@ export default function CourseOfferings() {
     },
     { name: 'section_id', label: 'Section', type: 'text', required: true },
     { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
-    { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox' },
-    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions },
+    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions, colSpan: 2 },
+    { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox', colSpan: 2, inlineLabel: true },
     {
       name: 'eligible_professor_ids',
       label: 'Eligible Professors',
       type: 'multiselect',
       options: eligibleProfessorOptions,
+      colSpan: 2,
     },
-    { name: 'curriculum_note', label: 'Curriculum Note', type: 'text' },
-    { name: 'notes', label: 'Notes', type: 'textarea' },
+    {
+      name: 'auto_split',
+      label: 'Auto-split if oversized',
+      type: 'checkbox',
+      colSpan: 2,
+      inlineLabel: true,
+      disabled: true,
+      defaultValue: false,
+    },
+    { name: 'curriculum_note', label: 'Curriculum Note', type: 'text', colSpan: 2 },
+    { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
   ]
 
   return (
@@ -602,6 +613,7 @@ export default function CourseOfferings() {
                                         columns={columns}
                                         onEdit={handleEdit}
                                         onDelete={(id) => handleDelete(Number(id))}
+                                        rowActionsIconOnly
                                         onBulkEdit={openBulkEdit}
                                         onBulkDelete={handleBulkDelete}
                                         isLoading={isLoading || isMutating}
@@ -633,10 +645,13 @@ export default function CourseOfferings() {
         isLoading={isLoading || isMutating}
         error={formError}
         onValueChange={handleFormValueChange}
+        fieldsLayout="grid"
+        gridColumns={2}
+        maxWidthClassName="max-w-3xl"
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Offerings (${bulkIds.length})` : 'Bulk Edit Offerings'}
+        title={bulkIds.length > 0 ? `Edit All Offerings (${bulkIds.length})` : 'Edit All Offerings'}
         isOpen={bulkShowModal}
         fields={bulkFields}
         rows={allOfferings.filter((o: OfferingRow) => bulkIds.includes(o.id)) as any}
@@ -645,6 +660,7 @@ export default function CourseOfferings() {
         isLoading={isLoading || isMutating}
         error={bulkError}
         rowLabel={(r: any) => `${r.course} (${r.section_id})`}
+        maxWidthClassName="max-w-4xl"
       />
     </div>
   )

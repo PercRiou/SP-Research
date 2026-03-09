@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
 import TimeSuggestionInput from './TimeSuggestionInput'
+import { useUIStore } from '../store'
 
 export interface FormField {
   name: string
@@ -14,6 +15,17 @@ export interface FormField {
   min?: number
   max?: number
   step?: number
+
+  /**
+   * When used with FormModal fieldsLayout='grid', controls the grid column span.
+   * Defaults to 1.
+   */
+  colSpan?: 1 | 2 | 3
+
+  /**
+   * Optional hint for compact rendering (currently used for checkbox to render label inline).
+   */
+  inlineLabel?: boolean
 }
 
 interface FormModalProps {
@@ -26,6 +38,24 @@ interface FormModalProps {
   isLoading?: boolean
   error?: string
   onValueChange: (name: string, value: any) => void
+
+  /**
+   * Optional layout override for the fields area.
+   * - 'stack' (default): single-column with vertical spacing
+   * - 'grid': responsive multi-column grid (still collapses to 1 col on small screens)
+   */
+  fieldsLayout?: 'stack' | 'grid'
+
+  /**
+   * Number of columns to use when fieldsLayout='grid' at md+ breakpoints.
+   */
+  gridColumns?: 1 | 2 | 3
+
+  /**
+   * Tailwind max-width class for the modal content.
+   * Defaults to 'max-w-md'.
+   */
+  maxWidthClassName?: string
 }
 
 export default function FormModal({
@@ -38,17 +68,28 @@ export default function FormModal({
   isLoading = false,
   error,
   onValueChange,
+  fieldsLayout = 'stack',
+  gridColumns = 2,
+  maxWidthClassName,
 }: FormModalProps) {
   if (!isOpen) return null
+
+  const sidebarOpen = useUIStore((s) => s.sidebarOpen)
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     onSubmit(values)
   }
 
+  const resolvedMaxWidthClassName = maxWidthClassName || 'max-w-md'
+  const gridColsClass =
+    gridColumns === 3 ? 'md:grid-cols-3' : gridColumns === 2 ? 'md:grid-cols-2' : 'md:grid-cols-1'
+
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-lg w-full max-w-md max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex">
+      {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+      <div className="flex-1 bg-black bg-opacity-50 flex items-center justify-center p-4">
+        <div className={`bg-white rounded-lg shadow-lg w-full ${resolvedMaxWidthClassName} max-h-[90vh] overflow-y-auto`}>
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
@@ -65,18 +106,38 @@ export default function FormModal({
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{error}</div>
           )}
 
-          {fields.map((field) => (
-            <FormField
-              key={field.name}
-              field={field}
-              value={
-                field.type === 'multiselect'
-                  ? values[field.name] ?? field.defaultValue ?? []
-                  : values[field.name] ?? field.defaultValue ?? ''
-              }
-              onChange={(value) => onValueChange(field.name, value)}
-            />
-          ))}
+          <div
+            className={
+              fieldsLayout === 'grid'
+                ? `grid grid-cols-1 ${gridColsClass} gap-3`
+                : 'space-y-4'
+            }
+          >
+            {fields.map((field) => (
+              <div
+                key={field.name}
+                className={
+                  fieldsLayout === 'grid'
+                    ? field.colSpan === 3
+                      ? 'md:col-span-3'
+                      : field.colSpan === 2
+                        ? 'md:col-span-2'
+                        : 'md:col-span-1'
+                    : undefined
+                }
+              >
+                <FormField
+                  field={field}
+                  value={
+                    field.type === 'multiselect'
+                      ? values[field.name] ?? field.defaultValue ?? []
+                      : values[field.name] ?? field.defaultValue ?? ''
+                  }
+                  onChange={(value) => onValueChange(field.name, value)}
+                />
+              </div>
+            ))}
+          </div>
 
           {/* Buttons */}
           <div className="flex gap-3 mt-6 pt-4 border-t border-gray-200">
@@ -97,6 +158,7 @@ export default function FormModal({
             </button>
           </div>
         </form>
+        </div>
       </div>
     </div>
   )
@@ -216,12 +278,16 @@ function FormField({ field, value, onChange }: FormFieldProps) {
     )
   }
 
+  const checkboxInline = field.type === 'checkbox' && field.inlineLabel
+
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
-        {field.label}
-        {field.required && <span className="text-red-500">*</span>}
-      </label>
+      {!checkboxInline && (
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500">*</span>}
+        </label>
+      )}
 
       {field.type === 'time' ? (
         <TimeSuggestionInput
@@ -288,14 +354,29 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           {renderMultiSelectOptions()}
         </div>
       ) : field.type === 'checkbox' ? (
-        <input
-          type="checkbox"
-          name={field.name}
-          checked={value}
-          onChange={(e) => onChange(e.target.checked)}
-          disabled={field.disabled}
-          className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-        />
+        checkboxInline ? (
+          <label className={field.disabled ? 'flex items-center gap-2 opacity-60 cursor-not-allowed' : 'flex items-center gap-2 cursor-pointer'}>
+            <input
+              type="checkbox"
+              name={field.name}
+              checked={value}
+              onChange={(e) => onChange(e.target.checked)}
+              disabled={field.disabled}
+              className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+            />
+            <span className="text-sm font-medium text-gray-700">{field.label}</span>
+            {field.required && <span className="text-red-500">*</span>}
+          </label>
+        ) : (
+          <input
+            type="checkbox"
+            name={field.name}
+            checked={value}
+            onChange={(e) => onChange(e.target.checked)}
+            disabled={field.disabled}
+            className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+          />
+        )
       ) : (
         <input
           type={field.type}
