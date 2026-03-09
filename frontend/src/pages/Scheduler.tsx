@@ -911,92 +911,133 @@ export default function Scheduler() {
                     </div>
                   )}
 
-                  {violationsModalMode === 'violations' && (!violationsData?.violations?.length ? (
-                    <div className="text-center py-4 text-gray-500">No violations found.</div>
-                  ) : (
-                    <>
-                  {/* Summary by rule */}
-                  <div className="mb-6">
-                    <h4 className="font-semibold mb-3">Summary by Constraint</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {(Array.isArray(violationsData?.summary) ? violationsData.summary : []).map((s: any) => (
-                        <div
-                          key={s.rule_code}
-                          className={`p-3 rounded-lg border ${
-                            s.constraint_type === 'hard'
-                              ? 'bg-red-50 border-red-200'
-                              : 'bg-yellow-50 border-yellow-200'
-                          }`}
-                        >
-                          <div className="font-mono text-sm font-semibold">
-                            {s.rule_code}
-                            <span
-                              className={`ml-2 px-2 py-0.5 rounded text-xs ${
-                                s.constraint_type === 'hard'
-                                  ? 'bg-red-200 text-red-800'
-                                  : 'bg-yellow-200 text-yellow-800'
-                              }`}
-                            >
-                              {s.constraint_type}
-                            </span>
-                          </div>
-                          <div className="text-sm text-gray-700">{s.rule_name}</div>
-                          <div className="text-lg font-bold mt-1">{s.count} violation(s)</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  {violationsModalMode === 'violations' && (() => {
+                    const allViolations = Array.isArray(violationsData?.violations) ? violationsData.violations : []
+                    if (!allViolations.length) {
+                      return <div className="text-center py-4 text-gray-500">No violations found.</div>
+                    }
+                    const allSummary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
+                    const isHard = (value: any) => String(value || '').toLowerCase() === 'hard'
 
-                  {/* Detailed violations table */}
-                  <div>
-                    <h4 className="font-semibold mb-3">
-                      All Violations ({violationsData.total_violations})
-                    </h4>
-                    <div className="overflow-x-auto border rounded-lg">
-                      <table className="w-full text-sm">
-                        <thead className="bg-gray-100">
-                          <tr>
-                            <th className="px-3 py-2 text-left">Rule</th>
-                            <th className="px-3 py-2 text-left">Type</th>
-                            <th className="px-3 py-2 text-left">Course</th>
-                            <th className="px-3 py-2 text-left">Day</th>
-                            <th className="px-3 py-2 text-left">Time</th>
-                            <th className="px-3 py-2 text-left">Details</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {violationsData.violations.map((v: any, idx: number) => (
-                            <tr key={idx} className="border-t hover:bg-gray-50">
-                              <td className="px-3 py-2 font-mono">
-                                {v.rule_code}
-                              </td>
-                              <td className="px-3 py-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded text-xs ${
-                                    v.constraint_type === 'hard'
-                                      ? 'bg-red-100 text-red-800'
-                                      : 'bg-yellow-100 text-yellow-800'
-                                  }`}
-                                >
-                                  {v.constraint_type}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2">{v.course_code}</td>
-                              <td className="px-3 py-2">{v.day_of_week}</td>
-                              <td className="px-3 py-2 font-mono text-xs">
-                                {v.start_time?.slice(0, 5)} - {v.end_time?.slice(0, 5)}
-                              </td>
-                              <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
-                                {v.violation_details}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                    </>
-                  ))}
+                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type))
+                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type))
+                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type))
+                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type))
+
+                    return (
+                      <>
+                        <div className="mb-6">
+                          <div className="flex items-center justify-between mb-3">
+                            <h4 className="font-semibold text-red-700">Hard Constraints</h4>
+                            <span className="text-xs text-gray-500">{hardViolations.length} violation(s)</span>
+                          </div>
+
+                          {hardSummary.length > 0 && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 mb-3">
+                              {hardSummary.map((s: any) => (
+                                <div key={s.rule_code} className="p-3 rounded-lg border bg-red-50 border-red-200">
+                                  <div className="font-mono text-sm font-semibold">
+                                    {s.rule_code}
+                                    <span className="ml-2 px-2 py-0.5 rounded text-xs bg-red-200 text-red-800">hard</span>
+                                  </div>
+                                  <div className="text-sm text-gray-700">{s.rule_name}</div>
+                                  <div className="text-lg font-bold mt-1">{s.count} violation(s)</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {hardViolations.length > 0 ? (
+                            <div className="overflow-x-auto border rounded-lg">
+                              <table className="w-full text-sm">
+                                <thead className="bg-gray-100">
+                                  <tr>
+                                    <th className="px-3 py-2 text-left">Rule</th>
+                                    <th className="px-3 py-2 text-left">Course</th>
+                                    <th className="px-3 py-2 text-left">Day</th>
+                                    <th className="px-3 py-2 text-left">Time</th>
+                                    <th className="px-3 py-2 text-left">Details</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {hardViolations.map((v: any, idx: number) => (
+                                    <tr key={`hard-${idx}`} className="border-t hover:bg-gray-50">
+                                      <td className="px-3 py-2 font-mono">{v.rule_code}</td>
+                                      <td className="px-3 py-2">{v.course_code}</td>
+                                      <td className="px-3 py-2">{v.day_of_week}</td>
+                                      <td className="px-3 py-2 font-mono text-xs">
+                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
+                                      </td>
+                                      <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
+                                        {v.violation_details}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <div className="text-sm text-gray-500">No hard-constraint violations.</div>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-3">
+                            <h4 className="font-semibold text-yellow-800">Soft Constraints</h4>
+                            <span className="text-xs text-gray-500">{softViolations.length} violation(s)</span>
+                          </div>
+
+                          {softSummary.length > 0 && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 mb-3">
+                              {softSummary.map((s: any) => (
+                                <div key={s.rule_code} className="p-3 rounded-lg border bg-yellow-50 border-yellow-200">
+                                  <div className="font-mono text-sm font-semibold">
+                                    {s.rule_code}
+                                    <span className="ml-2 px-2 py-0.5 rounded text-xs bg-yellow-200 text-yellow-800">soft</span>
+                                  </div>
+                                  <div className="text-sm text-gray-700">{s.rule_name}</div>
+                                  <div className="text-lg font-bold mt-1">{s.count} violation(s)</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {softViolations.length > 0 ? (
+                            <div className="overflow-x-auto border rounded-lg">
+                              <table className="w-full text-sm">
+                                <thead className="bg-gray-100">
+                                  <tr>
+                                    <th className="px-3 py-2 text-left">Rule</th>
+                                    <th className="px-3 py-2 text-left">Course</th>
+                                    <th className="px-3 py-2 text-left">Day</th>
+                                    <th className="px-3 py-2 text-left">Time</th>
+                                    <th className="px-3 py-2 text-left">Details</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {softViolations.map((v: any, idx: number) => (
+                                    <tr key={`soft-${idx}`} className="border-t hover:bg-gray-50">
+                                      <td className="px-3 py-2 font-mono">{v.rule_code}</td>
+                                      <td className="px-3 py-2">{v.course_code}</td>
+                                      <td className="px-3 py-2">{v.day_of_week}</td>
+                                      <td className="px-3 py-2 font-mono text-xs">
+                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
+                                      </td>
+                                      <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
+                                        {v.violation_details}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <div className="text-sm text-gray-500">No soft-constraint violations.</div>
+                          )}
+                        </div>
+                      </>
+                    )
+                  })()}
                 </>
               )}
             </div>

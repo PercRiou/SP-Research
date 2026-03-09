@@ -46,6 +46,10 @@ export default function CourseRooms() {
 
   // Search/filter
   const [courseSearch, setCourseSearch] = useState('')
+  const [filterProgram, setFilterProgram] = useState<string>('all')
+  const [filterYear, setFilterYear] = useState<string>('all')
+  const [filterSemester, setFilterSemester] = useState<string>('all')
+  const [sortBy, setSortBy] = useState<'program' | 'year' | 'semester' | 'course_code'>('course_code')
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -328,6 +332,43 @@ export default function CourseRooms() {
       })
   }, [offerings, selectedCourseId])
 
+  const getEffectiveYearLevel = (course: CourseWithRoomCount) => {
+    const direct = Number(course.year_level || 0)
+    if (direct > 0) return direct
+    const fallback = Number(coursesById[course.course_id]?.year_level || 0)
+    return fallback > 0 ? fallback : 0
+  }
+
+  const courseSemesterMap = useMemo(() => {
+    const map = new Map<number, Set<number>>()
+    for (const o of offerings) {
+      const cid = Number((o as any)?.course_id)
+      const sem = Number((o as any)?.semester)
+      if (!cid || !sem) continue
+      if (!map.has(cid)) map.set(cid, new Set<number>())
+      map.get(cid)?.add(sem)
+    }
+    return map
+  }, [offerings])
+
+  const minSemesterForCourse = (courseId: number) => {
+    const sems = courseSemesterMap.get(courseId)
+    if (!sems || sems.size === 0) return Number.MAX_SAFE_INTEGER
+    return Math.min(...Array.from(sems))
+  }
+
+  const availableYears = useMemo(() => {
+    return Array.from(new Set(coursesWithRooms.map((c) => getEffectiveYearLevel(c)))).sort((a, b) => a - b)
+  }, [coursesWithRooms, coursesById])
+
+  const availableSemesters = useMemo(() => {
+    return Array.from(new Set(
+      offerings
+        .map((o) => Number((o as any)?.semester || 0))
+        .filter((n) => n > 0)
+    )).sort((a, b) => a - b)
+  }, [offerings])
+
   // Group courses by Department -> Year Level
   const groupedCourses = useMemo(() => {
     const groups: Record<string, { deptName: string, deptCode: string, years: Record<number, CourseWithRoomCount[]> }> = {}
@@ -352,12 +393,26 @@ export default function CourseRooms() {
       )
     }
 
+    if (filterYear !== 'all') {
+      const selectedYear = Number(filterYear)
+      filtered = filtered.filter(c => getEffectiveYearLevel(c) === selectedYear)
+    }
+
+    if (filterSemester !== 'all') {
+      const selectedSem = Number(filterSemester)
+      filtered = filtered.filter(c => courseSemesterMap.get(c.course_id)?.has(selectedSem))
+    }
+
     for (const c of filtered) {
       const deptId = courseDeptMap.get(c.course_id)
       let targetDeptId = 'unassigned'
 
       if (deptId && deptMap.has(deptId)) {
         targetDeptId = deptId
+      }
+
+      if (filterProgram !== 'all' && targetDeptId !== filterProgram) {
+        continue
       }
 
       const dept = deptMap.get(targetDeptId)
@@ -367,7 +422,7 @@ export default function CourseRooms() {
         dept ? dept.department_code : 'N/A'
       )
 
-      const yl = c.year_level || 0
+      const yl = getEffectiveYearLevel(c)
       if (!group.years[yl]) group.years[yl] = []
       group.years[yl].push(c)
     }
@@ -375,21 +430,46 @@ export default function CourseRooms() {
     // Sort within years
     for (const d of Object.values(groups)) {
       for (const y of Object.keys(d.years)) {
-        d.years[Number(y)].sort((a, b) => a.course_code.localeCompare(b.course_code))
+        d.years[Number(y)].sort((a, b) => {
+          if (sortBy === 'semester') {
+            const semDiff = minSemesterForCourse(a.course_id) - minSemesterForCourse(b.course_id)
+            if (semDiff !== 0) return semDiff
+          }
+          if (sortBy === 'year') {
+            const yearDiff = Number(a.year_level || 0) - Number(b.year_level || 0)
+            if (yearDiff !== 0) return yearDiff
+          }
+          return a.course_code.localeCompare(b.course_code)
+        })
       }
     }
 
     return groups
-  }, [coursesWithRooms, courseDeptMap, departments, courseSearch])
+  }, [coursesWithRooms, courseDeptMap, departments, courseSearch, filterProgram, filterYear, filterSemester, sortBy, courseSemesterMap])
 
   // Sort department keys: real departments alphabetically, then unassigned at bottom
   const sortedDeptIds = useMemo(() => {
     return Object.keys(groupedCourses).sort((a, b) => {
       if (a === 'unassigned') return 1
       if (b === 'unassigned') return -1
+      if (sortBy === 'year') {
+        const minYearA = Math.min(...Object.keys(groupedCourses[a].years).map(Number))
+        const minYearB = Math.min(...Object.keys(groupedCourses[b].years).map(Number))
+        if (minYearA !== minYearB) return minYearA - minYearB
+      }
+      if (sortBy === 'semester') {
+        const minSemInGroup = (deptId: string) => {
+          const allCourses = Object.values(groupedCourses[deptId].years).flat()
+          if (!allCourses.length) return Number.MAX_SAFE_INTEGER
+          return Math.min(...allCourses.map((c) => minSemesterForCourse(c.course_id)))
+        }
+        const semA = minSemInGroup(a)
+        const semB = minSemInGroup(b)
+        if (semA !== semB) return semA - semB
+      }
       return groupedCourses[a].deptName.localeCompare(groupedCourses[b].deptName)
     })
-  }, [groupedCourses])
+  }, [groupedCourses, sortBy])
 
 
   const filteredAssignments = useMemo(() => {
@@ -461,6 +541,64 @@ export default function CourseRooms() {
                 onChange={(e) => setCourseSearch(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all shadow-sm"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <div className="relative">
+                <Filter className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
+                <select
+                  value={filterProgram}
+                  onChange={(e) => setFilterProgram(e.target.value)}
+                  className="w-full pl-7 pr-2 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  title="Filter by program"
+                >
+                  <option value="all">Program: All</option>
+                  {departments
+                    .slice()
+                    .sort((a, b) => a.department_name.localeCompare(b.department_name))
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>{d.department_code}</option>
+                    ))}
+                  <option value="unassigned">Unassigned</option>
+                </select>
+              </div>
+
+              <select
+                value={filterYear}
+                onChange={(e) => setFilterYear(e.target.value)}
+                className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                title="Filter by year"
+              >
+                <option value="all">Year: All</option>
+                {availableYears.map((year) => (
+                  <option key={year} value={String(year)}>
+                    {year === 0 ? 'Year: Elective/Other' : `Year ${year}`}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={filterSemester}
+                onChange={(e) => setFilterSemester(e.target.value)}
+                className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                title="Filter by semester"
+              >
+                <option value="all">Sem: All</option>
+                {availableSemesters.map((sem) => (
+                  <option key={sem} value={String(sem)}>{`Sem ${sem}`}</option>
+                ))}
+              </select>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'program' | 'year' | 'semester' | 'course_code')}
+                className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                title="Sort by"
+              >
+                <option value="course_code">Sort: Course Code</option>
+                <option value="program">Sort: Program</option>
+                <option value="year">Sort: Year</option>
+                <option value="semester">Sort: Semester</option>
+              </select>
             </div>
           </div>
 
