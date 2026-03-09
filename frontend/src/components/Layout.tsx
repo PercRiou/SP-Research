@@ -1,6 +1,6 @@
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useUIStore } from '../store'
-import { Menu, X, LayoutDashboard, Building2, Users, BookOpen, Calendar, Clock, FileText, Settings, Shield, AlertTriangle, Wrench } from 'lucide-react'
+import { Menu, X, LayoutDashboard, Building2, Users, BookOpen, Calendar, Clock, FileText, Settings, Shield, AlertTriangle } from 'lucide-react'
 
 export default function Layout() {
   const location = useLocation()
@@ -74,7 +74,6 @@ export default function Layout() {
             <NavItem to="/scheduler" icon={Calendar} label="Solver" />
             <NavItem to="/schedules" icon={LayoutDashboard} label="View Schedules" />
             <NavItem to="/manual-checker" icon={FileText} label="Manual Checker" />
-            <NavItem to="/manual-reconstruct" icon={Wrench} label="Manual Reconstruction" />
           </ul>
         </nav>
       </aside>

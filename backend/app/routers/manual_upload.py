@@ -16,7 +16,6 @@ from pathlib import Path
 import os
 import re
 from datetime import time
-from pydantic import BaseModel, Field
 
 from app.database import get_db
 from app import models, schemas
@@ -728,6 +727,22 @@ def _manual_upload_payload(
     return payload
 
 
+def _get_cached_upload_violation_counts(upload: models.ManualScheduleUpload) -> Optional[tuple[int, int]]:
+    summary = str(getattr(upload, 'error_summary', '') or '')
+    if not summary:
+        return None
+
+    hard_match = re.search(r'Hard violations:\s*(\d+)', summary, flags=re.IGNORECASE)
+    soft_match = re.search(r'Soft violations:\s*(\d+)', summary, flags=re.IGNORECASE)
+    if not hard_match or not soft_match:
+        return None
+
+    try:
+        return int(hard_match.group(1)), int(soft_match.group(1))
+    except Exception:
+        return None
+
+
 def _get_upload_violation_counts(db: Session, upload_id: int) -> tuple[int, int]:
     count_rows = (
         db.query(
@@ -909,8 +924,17 @@ def _compute_upload_local_report(
 
         meeting_type = _infer_meeting_type(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None), start_time, end_time)
         course = db.query(models.Course).filter(models.Course.course_code == subject_code).first()
+        offering = _resolve_upload_offering(db, upload, subject_code, section)
         room = _resolve_room(db, room_label) if room_label else None
         professor = _resolve_professor_by_teacher_name(db, teacher_name) if teacher_name else None
+        pay_units = _parse_pay_units_value(getattr(row, 'pay_units', None))
+        if pay_units is None:
+            pay_units = _derive_pay_units_from_lec_lab(getattr(row, 'lec_units', None), getattr(row, 'lab_units', None))
+        if pay_units is None and course is not None:
+            try:
+                pay_units = int(getattr(course, 'pay_units', 0) or getattr(course, 'units', 0) or 0) or None
+            except Exception:
+                pay_units = None
 
         for day_value in day_values:
             timeslot_id = _find_local_timeslot_id(db, validator, day_value, start_time, end_time)
@@ -926,6 +950,7 @@ def _compute_upload_local_report(
                 'teacher_name': teacher_name,
                 'teacher_key': _normalize_text(teacher_name),
                 'professor': professor,
+                'offering': offering,
                 'room_label': room_label,
                 'room_key': _normalize_text(room_label),
                 'room': room,
@@ -937,6 +962,7 @@ def _compute_upload_local_report(
                 'timeslot_id': timeslot_id,
                 'course': course,
                 'row': row,
+                'pay_units': pay_units,
                 'no_of_enlisted': _parse_optional_int(getattr(row, 'no_of_enlisted', None)),
                 'year_level': _parse_year_level_value(getattr(row, 'year_level', None)),
             })
@@ -1006,10 +1032,32 @@ def _compute_upload_local_report(
             'end_time': entry.get('end_time'),
         })
 
+    def entry_sort_key(entry: dict[str, object]) -> tuple[object, object, int]:
+        return (
+            entry.get('start_time'),
+            entry.get('end_time'),
+            int(entry.get('entry_id', 0) or 0),
+        )
+
+    def entry_kind(entry: dict[str, object]) -> str:
+        meeting_type = str(entry.get('meeting_type', '') or '').strip().lower()
+        return 'lab' if meeting_type.startswith('lab') else 'lecture'
+
+    def teacher_label(entry: dict[str, object]) -> str:
+        teacher_name = str(entry.get('teacher_name', '') or '').strip()
+        if teacher_name:
+            return teacher_name
+        professor = entry.get('professor')
+        if professor is not None:
+            return _format_professor_name(professor)
+        return 'Unknown'
+
     for entry in entries:
         room = entry.get('room')
         professor = entry.get('professor')
         course = entry.get('course')
+        offering = entry.get('offering')
+        meeting_type = str(entry.get('meeting_type', '') or '')
         room_id = int(getattr(room, 'room_id', 0) or 0) if room is not None else None
         professor_id = int(getattr(professor, 'professor_id', 0) or 0) if professor is not None else None
         timeslot_id = entry.get('timeslot_id')
@@ -1044,15 +1092,75 @@ def _compute_upload_local_report(
         if year_level == 1:
             cutoff = validator.check_first_year_late_rule
             if course is not None:
-                offering = db.query(models.CourseOffering).filter(models.CourseOffering.course_id == course.course_id).order_by(models.CourseOffering.academic_year.desc(), models.CourseOffering.semester.desc(), models.CourseOffering.offering_id.desc()).first()
-                if offering is not None:
-                    valid, msg, code = cutoff(int(offering.offering_id), entry['start_time'], entry['end_time'])
+                late_offering = db.query(models.CourseOffering).filter(models.CourseOffering.course_id == course.course_id).order_by(models.CourseOffering.academic_year.desc(), models.CourseOffering.semester.desc(), models.CourseOffering.offering_id.desc()).first()
+                if late_offering is not None:
+                    valid, msg, code = cutoff(int(late_offering.offering_id), entry['start_time'], entry['end_time'])
                     if not valid and code:
                         append_violation(entry, code, msg)
             else:
                 late_cutoff = time(18, 0)
                 if entry['start_time'] >= late_cutoff or entry['end_time'] > late_cutoff:
                     append_violation(entry, 'SC4', f"First-year course {entry['course_offering']} is scheduled {entry['start_time']}–{entry['end_time']} (cutoff {late_cutoff})")
+
+        if offering is not None:
+            offering_id = int(getattr(offering, 'offering_id', 0) or 0)
+            if offering_id and (
+                professor_id is not None
+                or (bool(getattr(offering, 'is_professor_locked', True)) and getattr(offering, 'professor_id', None) is None)
+            ):
+                valid, msg, code = validator.check_professor_mastery(offering_id, override_professor_id=professor_id)
+                if not valid and code:
+                    append_violation(entry, code, msg)
+
+            if offering_id and room_id is not None and meeting_type:
+                for valid, msg, code in validator.check_offering_room_timeslot_locks(
+                    offering_id,
+                    meeting_type=meeting_type,
+                    room_id=int(room_id),
+                    timeslot_id=int(timeslot_id) if timeslot_id is not None else None,
+                ):
+                    if not valid and code:
+                        append_violation(entry, code, msg)
+
+                valid, msg, code = validator.check_meeting_pattern(
+                    offering_id,
+                    meeting_type=meeting_type,
+                    day_of_week=str(entry['day_of_week']),
+                )
+                if not valid and code:
+                    append_violation(entry, code, msg)
+
+                course_obj = course if course is not None else getattr(offering, 'course', None)
+                course_code = str(getattr(course_obj, 'course_code', '') or getattr(offering, 'course_id', '') or '').strip()
+                allowed_rooms, preferred_rooms = validator._get_course_room_policy(int(getattr(offering, 'course_id', 0) or 0), meeting_type)
+                if allowed_rooms is not None and int(room_id) not in allowed_rooms:
+                    type_compatible = True
+                    if meeting_type == 'lab' and room is not None and not bool(getattr(room, 'is_lab', False)):
+                        type_compatible = False
+                    if type_compatible:
+                        append_violation(entry, 'CR2', f"Course {course_code or getattr(offering, 'course_id', '')} has preferred rooms configured; room {entry['room_code'] or entry['room_name'] or room_id} is not in the preferred list for {meeting_type}.")
+                    else:
+                        append_violation(entry, 'CR1', f"Course {course_code or getattr(offering, 'course_id', '')} has allowed rooms configured; room {entry['room_code'] or entry['room_name'] or room_id} is not allowed for {meeting_type} (room type incompatible).")
+                elif preferred_rooms and int(room_id) not in preferred_rooms:
+                    append_violation(entry, 'CR2', f"Course {course_code or getattr(offering, 'course_id', '')} has preferred rooms configured; room {entry['room_code'] or entry['room_name'] or room_id} is not preferred for {meeting_type}.")
+
+            if offering_id and timeslot_id is not None and meeting_type:
+                course_obj = course if course is not None else getattr(offering, 'course', None)
+                course_id = int(getattr(course_obj, 'course_id', 0) or 0) if course_obj is not None else 0
+                if course_id:
+                    covered_ids = validator._covered_timeslot_ids(int(timeslot_id), str(entry['day_of_week']), entry['start_time'], entry['end_time'])
+                    rows = db.query(models.CourseTimeslot).filter(
+                        models.CourseTimeslot.course_id == course_id,
+                        models.CourseTimeslot.meeting_type == meeting_type,
+                    ).all()
+                    if rows:
+                        required_ids = {int(r.timeslot_id) for r in rows if bool(getattr(r, 'is_required', False))}
+                        if required_ids:
+                            allowed_ids = {int(r.timeslot_id) for r in rows}
+                            if any(int(covered_id) not in allowed_ids for covered_id in covered_ids):
+                                append_violation(entry, 'HC16', f"Course {getattr(course_obj, 'course_code', course_id)} not allowed at one or more timeslots for {meeting_type}")
+                            elif not any(int(covered_id) in required_ids for covered_id in covered_ids):
+                                append_violation(entry, 'HC16', f"Course {getattr(course_obj, 'course_code', course_id)} must be scheduled in a required timeslot for {meeting_type}")
 
     for idx, left in enumerate(entries):
         for right in entries[idx + 1:]:
@@ -1085,6 +1193,198 @@ def _compute_upload_local_report(
         room_labels = sorted({str(e.get('room_code') or e.get('room_name') or e.get('room_label') or '') for e in bucket['entries'] if str(e.get('room_code') or e.get('room_name') or e.get('room_label') or '').strip()})
         for entry in bucket['entries']:
             append_violation(entry, 'HC1', f"Offering {entry['course_offering']} ({entry['meeting_type']}) is scheduled in multiple rooms on {day_value}: {room_labels}")
+
+    teacher_day_entries: dict[tuple[str, str], list[dict[str, object]]] = {}
+    teacher_entries_by_key: dict[str, list[dict[str, object]]] = {}
+    teacher_names: dict[str, str] = {}
+    section_day_entries: dict[tuple[str, str], list[dict[str, object]]] = {}
+
+    for entry in entries:
+        teacher_key = str(entry.get('teacher_key', '') or '').strip()
+        day_value = str(entry.get('day_of_week', '') or '').strip()
+        if teacher_key and day_value:
+            teacher_day_entries.setdefault((teacher_key, day_value), []).append(entry)
+            teacher_entries_by_key.setdefault(teacher_key, []).append(entry)
+            teacher_names.setdefault(teacher_key, teacher_label(entry))
+
+        section_value = str(entry.get('section', '') or '').strip()
+        if section_value and day_value:
+            section_day_entries.setdefault((section_value, day_value), []).append(entry)
+
+    try:
+        from app.solvers.shared import _build_consecutive_triplets
+    except Exception:
+        _build_consecutive_triplets = None
+
+    if _build_consecutive_triplets is not None and teacher_day_entries:
+        try:
+            sc5_max_gap_min = int((os.getenv('SC5_MAX_GAP_MINUTES', '90') or '90').strip())
+            sc5_max_gap_min = max(0, sc5_max_gap_min)
+        except Exception:
+            sc5_max_gap_min = 90
+
+        timeslots = db.query(models.Timeslot).filter(models.Timeslot.is_blocked == False).all()  # noqa: E712
+        ts_by_id = {int(t.timeslot_id): t for t in timeslots if t is not None and getattr(t, 'timeslot_id', None) is not None}
+        triplets_by_day: dict[str, list[tuple[int, int, int]]] = {}
+        for t1, t2, t3 in _build_consecutive_triplets(timeslots):
+            ts1 = ts_by_id.get(int(t1))
+            if ts1 is None:
+                continue
+            triplets_by_day.setdefault(str(ts1.day_of_week), []).append((int(t1), int(t2), int(t3)))
+
+        occupancy: set[tuple[str, str, int]] = set()
+        occupied_entry: dict[tuple[str, str, int], dict[str, object]] = {}
+        for entry in entries:
+            teacher_key = str(entry.get('teacher_key', '') or '').strip()
+            day_value = str(entry.get('day_of_week', '') or '').strip()
+            timeslot_id = entry.get('timeslot_id')
+            if not teacher_key or not day_value or timeslot_id is None:
+                continue
+            covered_ids = validator._covered_timeslot_ids(int(timeslot_id), day_value, entry['start_time'], entry['end_time'])
+            for covered_id in covered_ids:
+                key = (teacher_key, day_value, int(covered_id))
+                occupancy.add(key)
+                occupied_entry.setdefault(key, entry)
+
+        for (teacher_key, day_value), _items in teacher_day_entries.items():
+            for t1, t2, t3 in triplets_by_day.get(day_value, []):
+                left_key = (teacher_key, day_value, int(t1))
+                middle_key = (teacher_key, day_value, int(t2))
+                right_key = (teacher_key, day_value, int(t3))
+                if left_key not in occupancy or right_key not in occupancy or middle_key in occupancy:
+                    continue
+                middle_slot = ts_by_id.get(int(t2))
+                if middle_slot is None:
+                    continue
+                gap_minutes = ((int(middle_slot.end_time.hour) * 60 + int(middle_slot.end_time.minute)) - (int(middle_slot.start_time.hour) * 60 + int(middle_slot.start_time.minute)))
+                if gap_minutes <= int(sc5_max_gap_min):
+                    continue
+                rep_entry = occupied_entry.get(left_key) or occupied_entry.get(right_key)
+                if rep_entry is None:
+                    continue
+                append_violation(
+                    rep_entry,
+                    'SC5',
+                    (
+                        f"Professor {teacher_names.get(teacher_key, 'Unknown')} has a long gap on {day_value} between consecutive classes: "
+                        f"occupied {ts_by_id[int(t1)].start_time}-{ts_by_id[int(t1)].end_time}, "
+                        f"idle {middle_slot.start_time}-{middle_slot.end_time} ({int(gap_minutes)} min; max {int(sc5_max_gap_min)} min), "
+                        f"occupied {ts_by_id[int(t3)].start_time}-{ts_by_id[int(t3)].end_time}"
+                    ),
+                )
+
+    for (teacher_key, day_value), bucket in teacher_day_entries.items():
+        items = sorted(bucket, key=entry_sort_key)
+        for idx in range(len(items) - 2):
+            first = items[idx]
+            second = items[idx + 1]
+            third = items[idx + 2]
+            if not (first['end_time'] == second['start_time'] and second['end_time'] == third['start_time']):
+                continue
+            kinds = (entry_kind(first), entry_kind(second), entry_kind(third))
+            teacher_name = teacher_names.get(teacher_key, 'Unknown')
+            if kinds == ('lecture', 'lecture', 'lecture'):
+                for entry in (first, second, third):
+                    append_violation(entry, 'HC7', f"Professor {teacher_name} has 3 consecutive lectures on {day_value}")
+            elif kinds == ('lecture', 'lecture', 'lab'):
+                for entry in (first, second, third):
+                    append_violation(entry, 'HC7', f"Professor {teacher_name} has lecture-lecture-lab consecutive on {day_value}")
+
+        for idx in range(len(items) - 1):
+            first = items[idx]
+            second = items[idx + 1]
+            if first['end_time'] == second['start_time'] and entry_kind(first) == 'lab' and entry_kind(second) == 'lab':
+                append_violation(first, 'HC9', f"Two consecutive lab classes for professor_id={teacher_key} on {day_value}")
+                append_violation(second, 'HC9', f"Two consecutive lab classes for professor_id={teacher_key} on {day_value}")
+
+    for (section_value, day_value), bucket in section_day_entries.items():
+        items = sorted(bucket, key=entry_sort_key)
+        for idx in range(len(items) - 2):
+            first = items[idx]
+            second = items[idx + 1]
+            third = items[idx + 2]
+            if not (first['end_time'] == second['start_time'] and second['end_time'] == third['start_time']):
+                continue
+            kinds = (entry_kind(first), entry_kind(second), entry_kind(third))
+            if kinds == ('lecture', 'lecture', 'lecture'):
+                for entry in (first, second, third):
+                    append_violation(entry, 'HC8', f"Section {section_value} has 3 consecutive lectures on {day_value}")
+            elif kinds == ('lecture', 'lecture', 'lab'):
+                for entry in (first, second, third):
+                    append_violation(entry, 'HC8', f"Section {section_value} has lecture-lecture-lab consecutive on {day_value}")
+
+        for idx in range(len(items) - 1):
+            first = items[idx]
+            second = items[idx + 1]
+            if first['end_time'] == second['start_time'] and entry_kind(first) == 'lab' and entry_kind(second) == 'lab':
+                append_violation(first, 'HC9', f"Two consecutive lab classes for section_id={section_value} on {day_value}")
+                append_violation(second, 'HC9', f"Two consecutive lab classes for section_id={section_value} on {day_value}")
+
+    for teacher_key, teacher_entries in teacher_entries_by_key.items():
+        rep_entry = sorted(teacher_entries, key=entry_sort_key)[0]
+        professor = next((entry.get('professor') for entry in teacher_entries if entry.get('professor') is not None), None)
+        if professor is not None:
+            offering_units: dict[str, int] = {}
+            for entry in teacher_entries:
+                pay_units = entry.get('pay_units')
+                if pay_units is None:
+                    continue
+                offering_key = str(entry.get('offering_key', '') or '')
+                if not offering_key:
+                    continue
+                offering_units[offering_key] = max(offering_units.get(offering_key, 0), int(pay_units))
+            if offering_units:
+                total_units = sum(offering_units.values())
+                max_units = int(getattr(professor, 'max_teaching_units', 27) or 27)
+                if total_units > max_units:
+                    append_violation(rep_entry, 'SC2', f"{teacher_names.get(teacher_key, 'Unknown')} total teaching pay units {total_units} exceeds {max_units}")
+
+        day_idx = {
+            'Monday': 0,
+            'Tuesday': 1,
+            'Wednesday': 2,
+            'Thursday': 3,
+            'Friday': 4,
+            'Saturday': 5,
+            'Sunday': 6,
+        }
+        idx_day = {value: key for key, value in day_idx.items()}
+        day_indices = sorted({int(day_idx[day]) for (_key, day) in teacher_day_entries.keys() if _key == teacher_key and day in day_idx})
+        if not day_indices:
+            continue
+
+        distinct_days = len(day_indices)
+        span = int(day_indices[-1] - day_indices[0] + 1)
+        gaps = int(max(0, span - distinct_days))
+        teacher_name = teacher_names.get(teacher_key, 'Unknown')
+
+        if distinct_days > 4:
+            excess = int(distinct_days - 4)
+            for offset in range(excess):
+                day_name = idx_day.get(day_indices[-1 - offset])
+                rep_day_entries = teacher_day_entries.get((teacher_key, str(day_name)), teacher_entries)
+                rep_entry = sorted(rep_day_entries, key=entry_sort_key)[0]
+                append_violation(
+                    rep_entry,
+                    'SC6',
+                    (
+                        f"Professor {teacher_name} teaches on {distinct_days} distinct days ({', '.join(idx_day.get(index, str(index)) for index in day_indices)}); "
+                        f"prefer no more than 4 teaching days (excess: {excess})."
+                    ),
+                )
+
+        if gaps > 0:
+            rep_entry = sorted(teacher_entries, key=entry_sort_key)[0]
+            missing_days = [idx_day.get(index, str(index)) for index in range(day_indices[0], day_indices[-1] + 1) if index not in set(day_indices)]
+            for missing_day in missing_days:
+                append_violation(
+                    rep_entry,
+                    'SC6',
+                    (
+                        f"Professor {teacher_name} teaching days are non-consecutive ({', '.join(idx_day.get(index, str(index)) for index in day_indices)}); "
+                        f"missing day inside span: {missing_day}."
+                    ),
+                )
 
     summary = sorted(
         list(summary_by_rule.values()),
@@ -1129,10 +1429,19 @@ def _compute_upload_local_report(
 def _get_upload_counts_with_local_fallback(
     upload: models.ManualScheduleUpload,
     db: Session,
+    *,
+    force_local_report: bool = False,
 ) -> tuple[int, int, Optional[dict[str, object]]]:
     hard_count, soft_count = _get_upload_violation_counts(db, int(upload.upload_id))
-    if hard_count > 0 or soft_count > 0:
+    if (hard_count > 0 or soft_count > 0) and not force_local_report:
         return hard_count, soft_count, None
+
+    if str(getattr(upload, 'evaluation_mode', 'partial') or 'partial') != 'full':
+        return hard_count, soft_count, None
+
+    cached_counts = _get_cached_upload_violation_counts(upload)
+    if cached_counts is not None and not force_local_report:
+        return int(cached_counts[0]), int(cached_counts[1]), None
 
     has_generated_schedules = db.query(models.GeneratedSchedule.schedule_id).filter(
         models.GeneratedSchedule.upload_id == int(upload.upload_id)
@@ -2156,119 +2465,6 @@ def get_upload_completeness(upload_id: int, db: Session = Depends(get_db)):
 
     return _manual_upload_payload(upload, raw_rows=raw_rows)
 
-
-@router.patch("/uploads/{upload_id}/raw/{raw_row_id}", response_model=schemas.ManualScheduleRawRowResponse)
-def patch_raw_row(
-    upload_id: int,
-    raw_row_id: int,
-    patch_data: schemas.ManualScheduleRawRowPatch,
-    db: Session = Depends(get_db)
-):
-    upload = db.query(models.ManualScheduleUpload).filter(
-        models.ManualScheduleUpload.upload_id == upload_id
-    ).first()
-    if not upload:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload not found")
-
-    row = db.query(models.ManualScheduleRawRow).filter(
-        models.ManualScheduleRawRow.raw_row_id == raw_row_id,
-        models.ManualScheduleRawRow.upload_id == upload_id,
-    ).first()
-    if not row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Raw row not found")
-
-    update_data = patch_data.model_dump(exclude_unset=True)
-    if 'section' in update_data:
-        update_data['section'] = _normalize_section_value(update_data['section']) or None
-
-    for key, value in update_data.items():
-        setattr(row, key, value)
-
-    missing = []
-    if not row.subject_code: missing.append('Course Code')
-    if not row.section: missing.append('Section')
-    if not row.day: missing.append('Day')
-    if not row.time_from: missing.append('Time From')
-    if not row.time_to: missing.append('Time To')
-    if not row.room: missing.append('Room')
-    if not row.teacher: missing.append('Teacher')
-
-    row.is_valid = len(missing) == 0
-    row.validation_status = 'pass' if row.is_valid else 'not_checkable'
-    row.status_message = f"Missing fields: {', '.join(missing)}" if missing else 'Row data complete. Pending full evaluation.'
-    db.commit()
-    db.refresh(row)
-
-    raw_rows = db.query(models.ManualScheduleRawRow).filter(
-        models.ManualScheduleRawRow.upload_id == upload_id
-    ).all()
-    stats = _raw_row_completeness_stats(raw_rows)
-    upload.total_raw_rows = stats['total_rows']
-    upload.completeness_score = (float(stats['complete_rows']) / float(stats['total_rows']) * 100.0) if stats['total_rows'] > 0 else 0.0
-
-    if stats['total_rows'] > 0 and stats['complete_rows'] == stats['total_rows']:
-        _evaluate_full_upload(upload, db)
-    else:
-        _clear_upload_evaluation(upload.upload_id, db)
-        upload.evaluation_mode = 'partial'
-        upload.validation_status = 'pending'
-        upload.total_entries = 0
-        upload.total_violations = 0
-        upload.total_penalty_points = 0
-        upload.error_summary = 'Upload remains in partial mode because some rows still have missing required fields.'
-    db.commit()
-
-    return row
-
-
-class ReconstructRequest(BaseModel):
-    solver: str = Field(default='python', pattern='^(python|asp|lp)$')
-
-
-@router.post("/uploads/{upload_id}/reconstruct", response_model=schemas.ManualUploadResponse)
-def reconstruct_schedule(
-    upload_id: int,
-    request: ReconstructRequest,
-    db: Session = Depends(get_db)
-):
-    upload = db.query(models.ManualScheduleUpload).filter(
-        models.ManualScheduleUpload.upload_id == upload_id
-    ).first()
-    if not upload:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload not found")
-
-    raw_rows = db.query(models.ManualScheduleRawRow).filter(
-        models.ManualScheduleRawRow.upload_id == upload_id
-    ).order_by(models.ManualScheduleRawRow.row_index.asc()).all()
-    if not raw_rows:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No raw rows found for this upload.")
-
-    if _attempt_heuristic_reconstruction(upload, raw_rows, db):
-        db.commit()
-        db.refresh(upload)
-        return get_upload(upload_id, db)
-
-    stats = _raw_row_completeness_stats(raw_rows)
-    upload.total_raw_rows = stats['total_rows']
-    upload.completeness_score = (float(stats['complete_rows']) / float(stats['total_rows']) * 100.0) if stats['total_rows'] > 0 else 0.0
-    upload.evaluation_mode = 'partial'
-    upload.validation_status = 'pending'
-    upload.total_entries = 0
-    upload.total_violations = 0
-    upload.total_penalty_points = 0
-    upload.error_summary = _build_partial_upload_summary(
-        upload,
-        raw_rows,
-        prefix_lines=[
-            'Python reconstruction could not complete the remaining rows from the current master data.',
-            'Pseudo or historical teachers, rooms, courses, and offerings stay inside the upload only and are not written into the master tables.',
-        ],
-    )
-    db.commit()
-    db.refresh(upload)
-
-    return get_upload(upload_id, db)
-
 @router.get("/uploads", response_model=List[schemas.ManualUploadResponse])
 def list_uploads(
     academic_year: Optional[int] = Query(None),
@@ -2295,8 +2491,18 @@ def list_uploads(
     upload_ids = [int(u.upload_id) for u in uploads if getattr(u, 'upload_id', None) is not None]
     hard_counts: dict[int, int] = {}
     soft_counts: dict[int, int] = {}
+    generated_upload_ids: set[int] = set()
 
     if upload_ids:
+        generated_upload_ids = {
+            int(upload_id_value)
+            for (upload_id_value,) in db.query(models.GeneratedSchedule.upload_id)
+            .filter(models.GeneratedSchedule.upload_id.in_(upload_ids))
+            .distinct()
+            .all()
+            if upload_id_value is not None
+        }
+
         count_rows = (
             db.query(
                 models.GeneratedSchedule.upload_id,
@@ -2321,7 +2527,12 @@ def list_uploads(
 
     payload = []
     for u in uploads:
-        hard_count, soft_count, _local_report = _get_upload_counts_with_local_fallback(u, db)
+        upload_id = int(getattr(u, 'upload_id', 0) or 0)
+        if upload_id in generated_upload_ids:
+            hard_count = int(hard_counts.get(upload_id, 0))
+            soft_count = int(soft_counts.get(upload_id, 0))
+        else:
+            hard_count, soft_count, _local_report = _get_upload_counts_with_local_fallback(u, db)
         payload.append(_manual_upload_payload(
             u,
             hard_violation_count=int(hard_count),
@@ -2386,7 +2597,7 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
     )
 
     if not schedules:
-        hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(upload, db)
+        hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(upload, db, force_local_report=True)
         if local_report is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

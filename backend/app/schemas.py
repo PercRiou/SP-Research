@@ -641,20 +641,3 @@ class ManualScheduleUploadCompletenessResponse(ManualUploadResponse):
 
     class Config:
         from_attributes = True
-
-
-class ManualScheduleRawRowPatch(BaseModel):
-    program: Optional[str] = None
-    year_level: Optional[str] = None
-    subject_code: Optional[str] = None
-    section: Optional[str] = None
-    subject_title: Optional[str] = None
-    room: Optional[str] = None
-    teacher: Optional[str] = None
-    day: Optional[str] = None
-    time_from: Optional[str] = None
-    time_to: Optional[str] = None
-    lec_units: Optional[str] = None
-    lab_units: Optional[str] = None
-    pay_units: Optional[str] = None
-    no_of_enlisted: Optional[str] = None
