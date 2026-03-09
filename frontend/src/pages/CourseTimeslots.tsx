@@ -4,6 +4,7 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Course, Department, Professor, Timeslot } from '../api/types'
+import { BookOpen, Clock } from 'lucide-react'
 
 type CourseTimeslotRow = {
   id: number
@@ -1016,49 +1017,15 @@ export default function CourseTimeslots() {
       )}
 
       <div className="card">
-        <h2 className="text-2xl font-bold mb-4">📌 Course Timeslot Requirements</h2>
+        <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+            <BookOpen size={20} />
+          </span>
+          <span>Course Timeslot Requirements</span>
+        </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Program</label>
-            <select
-              value={selectedDepartmentId}
-              onChange={(e) => {
-                setSelectedDepartmentId(e.target.value || '')
-                // Clear course selection if it no longer matches the filter.
-                setSelectedCourseId('')
-              }}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-            >
-              <option value="">All Programs</option>
-              {departmentsSorted.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.department_code} - {d.department_name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Year Level</label>
-            <select
-              value={selectedYearLevel}
-              onChange={(e) => {
-                setSelectedYearLevel(e.target.value ? Number(e.target.value) : '')
-                setSelectedCourseId('')
-              }}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-            >
-              <option value="">All Year Levels</option>
-              {[1, 2, 3, 4, 5].map((y) => (
-                <option key={y} value={y}>
-                  Year {y}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Course</label>
+          <div className="md:col-span-2 grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Course</label>
             <select
               value={selectedCourseId}
               onChange={(e) => setSelectedCourseId(e.target.value ? Number(e.target.value) : '')}
@@ -1083,8 +1050,47 @@ export default function CourseTimeslots() {
             </select>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">School Year (Start Year)</label>
+          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Program</label>
+            <select
+              value={selectedDepartmentId}
+              onChange={(e) => {
+                setSelectedDepartmentId(e.target.value || '')
+                // Clear course selection if it no longer matches the filter.
+                setSelectedCourseId('')
+              }}
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            >
+              <option value="">All Programs</option>
+              {departmentsSorted.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.department_code} - {d.department_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Year Level</label>
+            <select
+              value={selectedYearLevel}
+              onChange={(e) => {
+                setSelectedYearLevel(e.target.value ? Number(e.target.value) : '')
+                setSelectedCourseId('')
+              }}
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+            >
+              <option value="">All Year Levels</option>
+              {[1, 2, 3, 4, 5].map((y) => (
+                <option key={y} value={y}>
+                  Year {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">School Year (Start Year)</label>
             <div className="flex items-center gap-2">
               <input
                 type="number"
@@ -1096,8 +1102,8 @@ export default function CourseTimeslots() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Semester</label>
+          <div className="grid grid-cols-[auto,1fr] items-center gap-3">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Semester</label>
             <select
               value={semester}
               onChange={(e) => setSemester(parseInt(e.target.value))}
@@ -1154,7 +1160,12 @@ export default function CourseTimeslots() {
       </div>
 
       <DataTable
-        title="⏱️ Timeslot Requirements"
+        title={(
+          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+            <Clock size={18} className="text-indigo-700" />
+            <span>Timeslot Requirements</span>
+          </span>
+        )}
         data={rows}
         columns={columns}
         onAdd={handleAdd}

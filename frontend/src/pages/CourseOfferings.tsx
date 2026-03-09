@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, ChevronDown, ChevronRight, Building2, GraduationCap } from 'lucide-react'
+import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
@@ -529,12 +529,21 @@ export default function CourseOfferings() {
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{pageError || error}</div>
       )}
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold">📚 Course Offerings</h2>
-        <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
-          <Plus size={20} />
-          Add New
-        </button>
+      <div className="card">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-2xl font-bold flex items-center gap-2">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+              <FileText size={20} />
+            </span>
+            <span>Course Offerings</span>
+          </h2>
+          <div className="flex items-center gap-2">
+            <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
+              <Plus size={20} />
+              Add New
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="space-y-6">
@@ -561,7 +570,7 @@ export default function CourseOfferings() {
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       {deptExpanded ? <ChevronDown size={20} className="text-gray-500" /> : <ChevronRight size={20} className="text-gray-500" />}
-                      <Building2 size={24} className="text-blue-600" />
+                      <Landmark size={24} className="text-blue-600" />
                       <div>
                         <div className="text-lg font-bold text-gray-800">{deptGroup.department_label}</div>
                         <div className="text-sm text-gray-500">

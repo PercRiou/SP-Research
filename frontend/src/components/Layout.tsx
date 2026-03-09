@@ -1,10 +1,60 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, type UIEventHandler } from 'react'
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useUIStore } from '../store'
-import { Menu, X, LayoutDashboard, Building2, Users, BookOpen, Calendar, Clock, FileText, Settings, Shield, AlertTriangle } from 'lucide-react'
+import { Menu, X, LayoutDashboard, Landmark, BookCheck, Eye, Building2, Users, BookOpen, Calendar, Clock, FileText, Shield, AlertTriangle } from 'lucide-react'
 
 export default function Layout() {
   const location = useLocation()
   const { sidebarOpen, toggleSidebar } = useUIStore()
+
+  const sidebarScrollStorageKey = 'ui.sidebarNav.scrollTop'
+  const navRef = useRef<HTMLElement | null>(null)
+  const pendingSaveRafId = useRef<number | null>(null)
+  const lastSavedScrollTop = useRef<number | null>(null)
+
+  const restoreNavScrollTop = useCallback(() => {
+    const nav = navRef.current
+    if (!nav) return
+
+    const raw = sessionStorage.getItem(sidebarScrollStorageKey)
+    if (!raw) return
+    const parsed = Number.parseInt(raw, 10)
+    if (!Number.isFinite(parsed) || parsed < 0) return
+
+    nav.scrollTop = parsed
+  }, [sidebarScrollStorageKey])
+
+  useLayoutEffect(() => {
+    restoreNavScrollTop()
+  }, [restoreNavScrollTop])
+
+  useEffect(() => {
+    restoreNavScrollTop()
+  }, [location.pathname, restoreNavScrollTop])
+
+  useEffect(() => {
+    return () => {
+      if (pendingSaveRafId.current != null) {
+        cancelAnimationFrame(pendingSaveRafId.current)
+        pendingSaveRafId.current = null
+      }
+    }
+  }, [])
+
+  const handleNavScroll: UIEventHandler<HTMLElement> = (e) => {
+    const nextScrollTop = e.currentTarget.scrollTop
+    if (lastSavedScrollTop.current === nextScrollTop) return
+    lastSavedScrollTop.current = nextScrollTop
+
+    if (pendingSaveRafId.current != null) return
+    pendingSaveRafId.current = requestAnimationFrame(() => {
+      pendingSaveRafId.current = null
+      try {
+        sessionStorage.setItem(sidebarScrollStorageKey, String(lastSavedScrollTop.current ?? 0))
+      } catch {
+      }
+    })
+  }
 
   const NavItem = ({ to, icon: Icon, label }: { to: string; icon: any; label: string }) => {
     const isActive = location.pathname === to
@@ -51,29 +101,29 @@ export default function Layout() {
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
+        <nav ref={navRef} onScroll={handleNavScroll} className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
           <ul className="space-y-1">
             <NavItem to="/" icon={LayoutDashboard} label="Dashboard" />
 
             <NavHeader label="Master Data" />
-            <NavItem to="/departments" icon={Building2} label="Programs" />
+            <NavItem to="/departments" icon={Landmark} label="Programs" />
             <NavItem to="/professors" icon={Users} label="Professors" />
-            <NavItem to="/rooms" icon={Settings} label="Rooms" />
+            <NavItem to="/rooms" icon={Building2} label="Rooms" />
             <NavItem to="/courses" icon={BookOpen} label="Courses" />
             <NavItem to="/offerings" icon={FileText} label="Course Offerings" />
             <NavItem to="/timeslots" icon={Clock} label="Timeslots" />
 
             <NavHeader label="Constraints & Scoring" />
-            <NavItem to="/custodians" icon={Shield} label="Custodians" />
-            <NavItem to="/professor-timeslots" icon={Users} label="Prof. Timeslots" />
+            <NavItem to="/custodians" icon={Shield} label="Custodian Timeslots" />
+            <NavItem to="/professor-timeslots" icon={Users} label="Professor Timeslots" />
             <NavItem to="/course-timeslots" icon={BookOpen} label="Course Timeslots" />
             <NavItem to="/course-rooms" icon={Building2} label="Course Rooms" />
             <NavItem to="/violation-rules" icon={AlertTriangle} label="Violation Rules" />
 
             <NavHeader label="Scheduling Tools" />
-            <NavItem to="/scheduler" icon={Calendar} label="Solver" />
-            <NavItem to="/schedules" icon={LayoutDashboard} label="View Schedules" />
-            <NavItem to="/manual-checker" icon={FileText} label="Manual Checker" />
+            <NavItem to="/scheduler" icon={Calendar} label="Scheduler" />
+            <NavItem to="/schedules" icon={Eye} label="View Schedules" />
+            <NavItem to="/manual-checker" icon={BookCheck} label="Manual Checker" />
           </ul>
         </nav>
       </aside>
@@ -91,15 +141,11 @@ export default function Layout() {
                 {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
               </button>
               <h2 className="text-xl font-semibold text-gray-800 hidden sm:block">
-                College of Science, Engineering and Architecture
+                College of Science, Engineering, and Architecture
               </h2>
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-full text-sm font-medium border border-blue-100">
-                <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-                est. 2026 v1.0
-              </div>
               <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 font-bold border border-gray-300">
                 A
               </div>

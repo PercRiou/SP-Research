@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Eye, FileSpreadsheet, ShieldAlert, Sparkles, Trash2, UploadCloud } from 'lucide-react'
+import { AlertTriangle, BookCheck, Eye, FileSpreadsheet, ShieldAlert, Trash2, UploadCloud } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
 import { useUIStore } from '../store'
@@ -523,7 +523,7 @@ export default function ManualUpload() {
 				<div className="relative grid gap-8 px-6 py-8 lg:grid-cols-[1.2fr_0.8fr] lg:px-10 lg:py-10">
 					<div className="space-y-6">
 						<div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">
-							<Sparkles size={14} />
+							<BookCheck size={14} />
 							Manual Checker
 						</div>
 						<div className="space-y-3">

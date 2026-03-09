@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Building, BookOpen, Check, X, ChevronDown, ChevronRight, Search, Layers, Filter } from 'lucide-react'
+import { Plus, Trash2, Building2, BookOpen, Check, X, ChevronDown, ChevronRight, Search, Layers } from 'lucide-react'
 import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
 import { Course, Room, Department, CourseOffering } from '../api/types'
 
@@ -502,15 +502,19 @@ export default function CourseRooms() {
 
   return (
     <div className="p-6 h-[calc(100vh-64px)] overflow-hidden flex flex-col bg-gray-50/50">
-      <div className="flex items-center justify-between mb-6 flex-shrink-0">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Building className="text-blue-600" />
-            Course Room Assignments
-          </h1>
-          <p className="text-gray-500 text-sm mt-1">
-            Restrict courses to specific rooms. Unassigned courses will use any compatible room.
-          </p>
+      <div className="card mb-6 flex-shrink-0">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+                <Building2 size={20} />
+              </span>
+              Course Room Assignments
+            </h1>
+            <p className="text-gray-500 text-sm mt-1">
+              Restrict courses to specific rooms. Unassigned courses will use any compatible room.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -543,24 +547,21 @@ export default function CourseRooms() {
               />
             </div>
             <div className="grid grid-cols-2 gap-2 mt-3">
-              <div className="relative">
-                <Filter className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
-                <select
-                  value={filterProgram}
-                  onChange={(e) => setFilterProgram(e.target.value)}
-                  className="w-full pl-7 pr-2 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  title="Filter by program"
-                >
-                  <option value="all">Program: All</option>
-                  {departments
-                    .slice()
-                    .sort((a, b) => a.department_name.localeCompare(b.department_name))
-                    .map((d) => (
-                      <option key={d.id} value={d.id}>{d.department_code}</option>
-                    ))}
-                  <option value="unassigned">Unassigned</option>
-                </select>
-              </div>
+              <select
+                value={filterProgram}
+                onChange={(e) => setFilterProgram(e.target.value)}
+                className="w-full px-2 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                title="Filter by program"
+              >
+                <option value="all">Program: All</option>
+                {departments
+                  .slice()
+                  .sort((a, b) => a.department_name.localeCompare(b.department_name))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>{d.department_code}</option>
+                  ))}
+                <option value="unassigned">Unassigned</option>
+              </select>
 
               <select
                 value={filterYear}
@@ -900,7 +901,6 @@ export default function CourseRooms() {
               <div className="flex-1 overflow-y-auto bg-gray-50/30">
                 {filteredAssignments.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-64 text-gray-400">
-                    <Filter size={32} className="mb-3 text-gray-300" />
                     <p className="font-medium">No assignments found</p>
                     <p className="text-xs mt-1">This course currently has no {selectedMeetingType !== 'any' ? selectedMeetingType : ''} room restrictions.</p>
                   </div>

@@ -4,10 +4,10 @@ import {
 	RefreshCw,
 	ChevronDown,
 	ChevronRight,
-	Building2,
+	Landmark,
 	GraduationCap,
 	Download,
-	Trash2,
+	Eye,
 	Maximize2,
 	Minimize2,
 } from 'lucide-react'
@@ -83,7 +83,6 @@ export default function Schedules() {
 	// Selected run to display. Defaulted once solver runs are loaded.
 	const [selectedRunId, setSelectedRunId] = useState<string>('')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
-	const [deleteScope, setDeleteScope] = useState<string>('run:latest')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 
@@ -92,7 +91,6 @@ export default function Schedules() {
 		const runId = Number(nextRunId)
 		if (Number.isFinite(runId) && runId > 0) {
 			setExportScope(`run:${runId}`)
-			setDeleteScope(`run:${runId}`)
 		}
 	}
 
@@ -220,7 +218,6 @@ export default function Schedules() {
 		const exists = runOptions.some((r: any) => Number(r?.id) === runIdFromUrl)
 		if (!exists) return
 		setSelectedRunId(String(runIdFromUrl))
-		setDeleteScope(`run:${runIdFromUrl}`)
 		setExportScope(`run:${runIdFromUrl}`)
 	}, [runIdFromUrl, runOptions, selectedRunId])
 
@@ -276,7 +273,6 @@ export default function Schedules() {
 		if (selectedRunId) return
 		if (!latestRunnableRun?.id) return
 		setSelectedRunId(String(latestRunnableRun.id))
-		setDeleteScope(`run:${latestRunnableRun.id}`)
 		setExportScope(`run:${latestRunnableRun.id}`)
 	}, [latestRunnableRun?.id, selectedRunId])
 
@@ -786,46 +782,6 @@ export default function Schedules() {
 		})
 	}
 
-	const bulkDeleteGenerated = async () => {
-		try {
-			setError('')
-
-			const params: any = {}
-			let label = 'all generated schedules'
-
-			if (deleteScope === 'all_generated') {
-				// no filters
-			} else if (deleteScope === 'run:latest') {
-				const latest = latestRunnableRun || runOptions[0]
-				if (!latest?.id) {
-					setError('No solver runs available to target latest run.')
-					return
-				}
-				params.solver_run_id = latest.id
-				label = `generated schedules from latest run (#${latest.id})`
-			} else if (deleteScope.startsWith('run:')) {
-				const runId = Number(deleteScope.slice('run:'.length))
-				if (!Number.isFinite(runId)) {
-					setError('Invalid run selected for delete all.')
-					return
-				}
-				params.solver_run_id = runId
-				label = `generated schedules from run #${runId}`
-			}
-
-			if (!window.confirm(`Delete ${label}? This will not delete manual schedules.`)) return
-			setIsLoading(true)
-			const res = await scheduleAPI.deleteGenerated(params)
-			await loadSchedules()
-			addNotification('success', `Deleted ${res?.deleted ?? 0} schedule(s).`)
-		} catch (err: any) {
-			const message = err?.response?.data?.detail || 'Failed to delete all generated schedules'
-			setError(message)
-		} finally {
-			setIsLoading(false)
-		}
-	}
-
 	const { addNotification } = useUIStore()
 
 	const downloadExcel = async () => {
@@ -948,8 +904,10 @@ export default function Schedules() {
 				<div className="flex flex-col gap-4">
 					{/* Title row */}
 					<div className="flex items-center gap-2">
-						<span className="text-2xl">📅</span>
-						<h2 className="text-xl font-bold">View Schedules</h2>
+						<span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-100 bg-teal-50 text-teal-700">
+							<Eye size={20} />
+						</span>
+						<h2 className="text-2xl font-bold">View Schedules</h2>
 					</div>
 
 					{/* Controls – wrap nicely */}
@@ -1024,7 +982,7 @@ export default function Schedules() {
 						</div>
 					</div>
 
-					{/* Export & Delete row */}
+					{/* Export row */}
 					<div className="flex flex-wrap items-center gap-3 pt-3 border-t border-gray-200">
 						{/* Export scope dropdown + button */}
 						<div className="flex items-center gap-2">
@@ -1081,34 +1039,6 @@ export default function Schedules() {
 							</button>
 						</div>
 
-						{/* Delete scope dropdown + button */}
-						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700 whitespace-nowrap">Delete:</label>
-							<select
-								value={deleteScope}
-								onChange={(e) => setDeleteScope(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
-							>
-								<option value="run:latest">Generated (Latest Run)</option>
-								{runOptions.map((r: any) => (
-									<option key={`del-${r.id}`} value={`run:${r.id}`}>
-										Generated (Run #{r.id})
-									</option>
-								))}
-								<option value="all_generated">Generated (All)</option>
-							</select>
-							<button
-								type="button"
-								onClick={() => void bulkDeleteGenerated()}
-								disabled={isLoading}
-								className="btn btn-sm btn-danger btn-bulk-action flex items-center gap-2"
-								title="Delete All generated (automated) schedules"
-							>
-								<Trash2 size={14} />
-								Delete All
-							</button>
-						</div>
-
 					</div>
 				</div>
 			</div>
@@ -1149,7 +1079,7 @@ export default function Schedules() {
 								<div className="flex items-center justify-between gap-3">
 									<div className="flex items-center gap-3">
 										{deptExpanded ? <ChevronDown size={20} className="text-gray-500" /> : <ChevronRight size={20} className="text-gray-500" />}
-										<Building2 size={24} className="text-blue-600" />
+										<Landmark size={24} className="text-blue-600" />
 										<div>
 											<div className="text-lg font-bold text-gray-800">{dept.department}</div>
 											<div className="text-sm text-gray-500">
