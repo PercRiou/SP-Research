@@ -148,7 +148,7 @@ export default function Custodians() {
       await Promise.all(normalized.map((id) => custodianAPI.delete(id)))
       setCustodians((prev) => prev.filter((c) => !normalized.includes(c.id)))
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete custodians'
+      const message = err?.response?.data?.detail || 'Failed to delete all custodians'
       setError(message)
     } finally {
       setIsLoading(false)
@@ -178,7 +178,7 @@ export default function Custodians() {
       setCustodians((prev) => prev.map((c) => updatedById.get(c.id) ?? c))
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk edit custodians'
+      const message = err?.response?.data?.detail || 'Failed to edit all custodians'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -213,14 +213,25 @@ export default function Custodians() {
   }))
 
   const fields: FormField[] = [
-    { name: 'employee_id', label: 'Employee ID', type: 'text', required: true },
+    // Employee ID
+    { name: 'employee_id', label: 'Employee ID', type: 'text', required: true, colSpan: 2 },
+
+    // First Name | Last Name
     { name: 'first_name', label: 'First Name', type: 'text', required: true },
     { name: 'last_name', label: 'Last Name', type: 'text', required: true },
-    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions },
+
+    // Program
+    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions, colSpan: 2 },
+
+    // Work Start | Work End
     { name: 'work_start_time', label: 'Work Start Time (HH:MM:SS)', type: 'text', required: true },
     { name: 'work_end_time', label: 'Work End Time (HH:MM:SS)', type: 'text', required: true },
-    { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true },
-    { name: 'notes', label: 'Notes', type: 'textarea' },
+
+    // Max Daily Hours
+    { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true, colSpan: 2 },
+
+    // Notes
+    { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
   ]
 
   return (
@@ -236,6 +247,7 @@ export default function Custodians() {
         onAdd={handleAdd}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -251,10 +263,13 @@ export default function Custodians() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+        fieldsLayout="grid"
+        gridColumns={2}
+        maxWidthClassName="max-w-2xl"
       />
 
       <BulkEditModal
-        title={bulkIds.length > 0 ? `Bulk Edit Custodians (${bulkIds.length})` : 'Bulk Edit Custodians'}
+        title={bulkIds.length > 0 ? `Edit All Custodians (${bulkIds.length})` : 'Edit All Custodians'}
         isOpen={bulkShowModal}
         fields={fields}
         rows={custodians.filter((c) => bulkIds.includes(c.id)) as any}
@@ -263,6 +278,7 @@ export default function Custodians() {
         isLoading={isLoading}
         error={bulkError}
         rowLabel={(r: any) => `${r.first_name} ${r.last_name}`.trim() || `#${r.id}`}
+        maxWidthClassName="max-w-3xl"
       />
     </div>
   )

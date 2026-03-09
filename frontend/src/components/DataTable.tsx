@@ -18,7 +18,31 @@ interface DataTableProps<T extends { id: string | number }> {
   onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
   isLoading?: boolean
   title?: string
+  headerExtra?: React.ReactNode
+  toolbarExtra?: React.ReactNode
   pageSize?: number
+  /**
+   * Opt-in tighter layout to avoid horizontal overflow (wraps action buttons,
+   * reduces cell padding, and avoids forcing min-content table width).
+   */
+  fitToScreen?: boolean
+
+  /**
+   * Controls alignment of the actions (edit/delete) column.
+    * Defaults to right alignment.
+   */
+  actionsAlign?: 'left' | 'right'
+
+  /**
+   * Label for the actions column header. Set to null to render an empty header.
+   */
+  actionsHeader?: React.ReactNode
+
+  /**
+   * If true, per-row Edit/Delete actions render as icon-only buttons.
+   * Bulk actions (Edit All/Delete All) keep their labels.
+   */
+  rowActionsIconOnly?: boolean
 }
 
 export default function DataTable<T extends { id: string | number }>({
@@ -31,9 +55,16 @@ export default function DataTable<T extends { id: string | number }>({
   onBulkDelete,
   isLoading = false,
   title,
+  headerExtra,
+  toolbarExtra,
   pageSize = 25,
+  fitToScreen = false,
+  actionsAlign,
+  actionsHeader = null,
+  rowActionsIconOnly = false,
 }: DataTableProps<T>) {
   const selectionEnabled = Boolean(onBulkEdit || onBulkDelete)
+  const resolvedActionsAlign: 'left' | 'right' = actionsAlign ?? 'right'
   const [selectedIds, setSelectedIds] = useState<Set<T['id']>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
 
@@ -129,48 +160,76 @@ export default function DataTable<T extends { id: string | number }>({
   return (
     <div className="card">
       {title && (
-        <div className="flex items-center justify-between mb-6">
+        <div
+          className={
+            fitToScreen
+              ? 'flex flex-wrap items-center justify-between gap-3 mb-6'
+              : 'flex items-center justify-between mb-6'
+          }
+        >
           <h2 className="text-2xl font-bold">{title}</h2>
-          {onAdd && (
-            <button
-              onClick={onAdd}
-              className="btn btn-primary flex items-center gap-2"
-            >
-              <Plus size={20} />
-              Add New
-            </button>
-          )}
+          <div
+            className={
+              fitToScreen
+                ? 'flex flex-wrap items-center justify-end gap-2'
+                : 'flex items-center gap-2'
+            }
+          >
+            {headerExtra}
+            {onAdd && (
+              <button
+                onClick={onAdd}
+                className="btn btn-primary flex items-center gap-2"
+              >
+                <Plus size={20} />
+                Add New
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {selectionEnabled && (
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="text-sm text-gray-600">
-            {selectedCount > 0 ? `${selectedCount} selected` : 'Select rows to bulk edit/delete'}
+        <div
+          className={
+            fitToScreen
+              ? 'flex flex-wrap items-center justify-between gap-3 mb-4'
+              : 'flex items-center justify-between gap-3 mb-4'
+          }
+        >
+          <div className={fitToScreen ? 'min-w-0 text-sm text-gray-600' : 'text-sm text-gray-600'}>
+            {selectedCount > 0 ? `${selectedCount} selected` : 'Select rows to edit all/delete all'}
           </div>
-          <div className="flex gap-2">
+          <div
+            className={
+              fitToScreen
+                ? 'flex flex-wrap items-center justify-end gap-2'
+                : 'flex gap-2'
+            }
+          >
+            {toolbarExtra}
             {onBulkEdit && (
               <button
                 type="button"
                 onClick={() => void handleBulkEdit()}
-                className="btn btn-sm btn-secondary flex items-center gap-1"
+                className="btn btn-sm btn-edit btn-bulk-action flex items-center gap-1"
                 disabled={isLoading || selectedCount === 0}
-                title="Bulk Edit"
+                title="Edit All"
               >
-                <Edit2 size={16} />
-                Bulk Edit
+                <Edit2 size={14} />
+                Edit All
               </button>
             )}
             {onBulkDelete && (
               <button
                 type="button"
                 onClick={() => void handleBulkDelete()}
-                className="btn btn-sm btn-danger flex items-center gap-1"
+                className="btn btn-sm btn-danger btn-bulk-action flex items-center gap-1"
                 disabled={isLoading || selectedCount === 0}
-                title="Bulk Delete"
+                title="Delete All"
               >
-                <Trash2 size={16} />
-                Bulk Delete
+                <Trash2 size={14} />
+                Delete All
               </button>
             )}
           </div>
@@ -178,7 +237,14 @@ export default function DataTable<T extends { id: string | number }>({
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full">
+        <table className={fitToScreen ? 'w-full min-w-full table-auto' : 'w-full min-w-max table-auto'}>
+          <colgroup>
+            {selectionEnabled && <col style={{ width: '48px' }} />}
+            {columns.map((col) => (
+              <col key={String(col.key)} style={col.width ? { width: col.width } : undefined} />
+            ))}
+            {(onEdit || onDelete) && <col />}
+          </colgroup>
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
               {selectionEnabled && (
@@ -196,15 +262,26 @@ export default function DataTable<T extends { id: string | number }>({
               {columns.map((col) => (
                 <th
                   key={String(col.key)}
-                  className="px-6 py-3 text-left text-sm font-semibold text-gray-700"
+                  className={fitToScreen ? 'px-4 py-3 text-left text-sm font-semibold text-gray-700' : 'px-6 py-3 text-left text-sm font-semibold text-gray-700'}
                   style={{ width: col.width }}
                 >
                   {col.header}
                 </th>
               ))}
               {(onEdit || onDelete) && (
-                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">
-                  Actions
+                <th
+                  className={(() => {
+                    if (fitToScreen) {
+                      return resolvedActionsAlign === 'right'
+                        ? 'px-4 py-3 text-right text-sm font-semibold text-gray-700'
+                        : 'px-4 py-3 text-left text-sm font-semibold text-gray-700'
+                    }
+                    return resolvedActionsAlign === 'right'
+                      ? 'px-6 py-3 text-right text-sm font-semibold text-gray-700'
+                      : 'px-6 py-3 text-left text-sm font-semibold text-gray-700'
+                  })()}
+                >
+                  {actionsHeader}
                 </th>
               )}
             </tr>
@@ -248,7 +325,8 @@ export default function DataTable<T extends { id: string | number }>({
                   {columns.map((col) => (
                     <td
                       key={String(col.key)}
-                      className="px-6 py-4 text-sm text-gray-900"
+                      className={fitToScreen ? 'px-4 py-4 text-sm text-gray-900' : 'px-6 py-4 text-sm text-gray-900'}
+                      style={{ width: col.width }}
                     >
                       {col.render
                         ? col.render(row[col.key], row)
@@ -256,16 +334,32 @@ export default function DataTable<T extends { id: string | number }>({
                     </td>
                   ))}
                   {(onEdit || onDelete) && (
-                    <td className="px-6 py-4 text-sm">
-                      <div className="flex gap-2">
+                    <td className={fitToScreen ? 'px-4 py-4 text-sm' : 'px-6 py-4 text-sm'}>
+                      <div
+                        className={(() => {
+                          if (fitToScreen) {
+                            return resolvedActionsAlign === 'right'
+                              ? 'flex flex-wrap items-center justify-end gap-2'
+                              : 'flex flex-wrap items-center justify-start gap-2'
+                          }
+                          return resolvedActionsAlign === 'right'
+                            ? 'flex items-center justify-end gap-2'
+                            : 'flex gap-2'
+                        })()}
+                      >
                         {onEdit && (
                           <button
                             onClick={() => onEdit(row)}
-                            className="btn btn-sm btn-secondary flex items-center gap-1"
+                            className={
+                              rowActionsIconOnly
+                                ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-edit)] focus-visible:ring-offset-2'
+                                : 'btn btn-sm btn-edit flex items-center gap-1'
+                            }
                             title="Edit"
+                            aria-label="Edit"
                           >
                             <Edit2 size={16} />
-                            Edit
+                            {!rowActionsIconOnly && 'Edit'}
                           </button>
                         )}
                         {onDelete && (
@@ -279,11 +373,16 @@ export default function DataTable<T extends { id: string | number }>({
                                 onDelete(row.id)
                               }
                             }}
-                            className="btn btn-sm btn-danger flex items-center gap-1"
+                            className={
+                              rowActionsIconOnly
+                                ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error)] focus-visible:ring-offset-2'
+                                : 'btn btn-sm btn-danger flex items-center gap-1'
+                            }
                             title="Delete"
+                            aria-label="Delete"
                           >
                             <Trash2 size={16} />
-                            Delete
+                            {!rowActionsIconOnly && 'Delete'}
                           </button>
                         )}
                       </div>

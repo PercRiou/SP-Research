@@ -753,7 +753,7 @@ export default function CourseRooms() {
                         setAddIsPreferred(false)
                         setShowAddModal(true)
                       }}
-                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-sm transition-all text-sm font-medium"
+                      className="flex items-center gap-2 px-4 py-2 bg-[color:var(--color-primary)] hover:opacity-90 text-white rounded-lg shadow-sm transition-all text-sm font-medium"
                     >
                       <Plus size={16} /> Add Assignment
                     </button>
@@ -778,7 +778,7 @@ export default function CourseRooms() {
                     {assignments.length > 0 && (
                       <button
                         onClick={handleClearAllRooms}
-                        className="text-xs text-red-600 hover:text-red-800 hover:underline flex items-center gap-1"
+                        className="text-xs text-[color:var(--color-error)] hover:opacity-80 hover:underline flex items-center gap-1"
                       >
                         <Trash2 size={12} /> Clear All
                       </button>
@@ -912,7 +912,7 @@ export default function CourseRooms() {
                         <th className="px-6 py-3">Room Type</th>
                         <th className="px-6 py-3">For Meeting</th>
                         <th className="px-6 py-3 text-center">Preferred</th>
-                        <th className="px-6 py-3 text-right">Actions</th>
+                        <th className="px-6 py-3 text-right"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 bg-white">
@@ -955,7 +955,7 @@ export default function CourseRooms() {
                             <td className="px-6 py-3 text-right">
                               <button
                                 onClick={() => handleDeleteAssignment(a.course_room_id)}
-                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors opacity-0 group-hover:opacity-100"
+                                className="p-1.5 text-gray-400 hover:text-[color:var(--color-error)] hover:bg-red-50 rounded transition-colors opacity-0 group-hover:opacity-100"
                               >
                                 <Trash2 size={16} />
                               </button>
@@ -1089,7 +1089,7 @@ export default function CourseRooms() {
               <button
                 onClick={handleBulkAssign}
                 disabled={addRoomIds.length === 0 || isLoading}
-                className="px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
+                className="px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-primary)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
               >
                 {isLoading ? 'Saving...' : `Add ${addRoomIds.length} Assignment${addRoomIds.length !== 1 ? 's' : ''}`}
               </button>

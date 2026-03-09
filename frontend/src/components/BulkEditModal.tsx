@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import type { FormField } from './FormModal'
 import TimeSuggestionInput from './TimeSuggestionInput'
+import { useUIStore } from '../store'
 
 export interface BulkEditRow {
   id: string | number
@@ -18,6 +19,9 @@ interface BulkEditModalProps {
   isLoading?: boolean
   error?: string
   rowLabel?: (row: BulkEditRow) => string
+
+  /** Tailwind max-width class for the modal content. Defaults to 'max-w-3xl'. */
+  maxWidthClassName?: string
 }
 
 export default function BulkEditModal({
@@ -30,7 +34,9 @@ export default function BulkEditModal({
   isLoading = false,
   error,
   rowLabel,
+  maxWidthClassName,
 }: BulkEditModalProps) {
+  const sidebarOpen = useUIStore((s) => s.sidebarOpen)
   const initialValuesById = useMemo(() => {
     const init: Record<string | number, Record<string, any>> = {}
     for (const r of rows) {
@@ -91,12 +97,15 @@ export default function BulkEditModal({
     }))
   }
 
-  const anyBulkEnabled = fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode)).some((f) => Boolean(bulkEnabled[f.name]))
+  const anyBulkEnabled = fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode))
+    .filter((f) => !f.disabled)
+    .some((f) => Boolean(bulkEnabled[f.name]))
 
   const applyBulkToAll = () => {
     if (rows.length === 0) return
     const overrides: Record<string, any> = {}
     for (const f of fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode))) {
+      if (f.disabled) continue
       if (!bulkEnabled[f.name]) continue
       overrides[f.name] = bulkValues[f.name]
     }
@@ -110,10 +119,13 @@ export default function BulkEditModal({
   }
 
   const bulkMode = normalizeSharingMode(bulkValues.sharing_mode)
+  const resolvedMaxWidthClassName = maxWidthClassName || 'max-w-3xl'
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-lg w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex">
+      {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+      <div className="flex-1 bg-black bg-opacity-50 flex items-center justify-center p-4">
+        <div className={`bg-white rounded-lg shadow-lg w-full ${resolvedMaxWidthClassName} max-h-[90vh] overflow-y-auto`}>
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
@@ -122,7 +134,7 @@ export default function BulkEditModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{error}</div>
           )}
@@ -133,7 +145,7 @@ export default function BulkEditModal({
                 <div className="text-sm font-semibold text-gray-700">Apply same values to all selected</div>
                 <button
                   type="button"
-                  className="btn btn-sm btn-secondary"
+                  className="btn btn-sm btn-apply-to-all"
                   disabled={isLoading || !anyBulkEnabled}
                   onClick={applyBulkToAll}
                   title="Apply enabled fields to all selected rows"
@@ -142,22 +154,33 @@ export default function BulkEditModal({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {fieldsForMode(bulkMode).map((field) => {
                   const enabled = Boolean(bulkEnabled[field.name])
+                  const fieldDisabled = Boolean(field.disabled)
                   return (
-                    <div key={field.name} className="flex gap-3 items-start">
-                      <label className="flex items-center gap-2 pt-7 select-none">
+                    <div
+                      key={field.name}
+                      className={
+                        field.colSpan === 2
+                          ? 'flex gap-3 items-start md:col-span-2'
+                          : 'flex gap-3 items-start'
+                      }
+                    >
+                      <label className="flex items-center gap-2 pt-6 select-none">
                         <input
                           type="checkbox"
                           checked={enabled}
                           onChange={(e) =>
                             setBulkEnabled((prev) => ({ ...prev, [field.name]: e.target.checked }))
                           }
+                          disabled={fieldDisabled || isLoading}
                           className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
                           aria-label={`Enable bulk set for ${field.label}`}
                         />
-                        <span className="text-sm text-gray-600">Set</span>
+                        <span className={fieldDisabled ? 'text-sm text-gray-600 opacity-60' : 'text-sm text-gray-600'}>
+                          Set
+                        </span>
                       </label>
 
                       <div className={enabled ? 'flex-1' : 'flex-1 opacity-60'}>
@@ -165,7 +188,7 @@ export default function BulkEditModal({
                           field={field}
                           value={bulkValues[field.name]}
                           onChange={(v) => setBulkValues((prev) => ({ ...prev, [field.name]: v }))}
-                          disabled={!enabled || isLoading}
+                          disabled={fieldDisabled || !enabled || isLoading}
                           idPrefix="bulk"
                         />
                       </div>
@@ -186,18 +209,26 @@ export default function BulkEditModal({
                     {rowLabel ? rowLabel(row) : `#${String(row.id)}`}
                   </div>
 
-                  <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                     {fieldsForMode(
                       normalizeSharingMode((valuesById[row.id] ?? {})?.sharing_mode ?? (row as any)?.sharing_mode)
                     ).map((field) => (
-                      <FieldControl
+                      <div
                         key={field.name}
-                        field={field}
-                        value={(valuesById[row.id] ?? {})[field.name]}
-                        onChange={(v) => setValue(row.id, field.name, v)}
-                        disabled={isLoading}
-                        idPrefix={`row-${String(row.id)}`}
-                      />
+                        className={
+                          field.colSpan === 2
+                            ? 'md:col-span-2'
+                            : undefined
+                        }
+                      >
+                        <FieldControl
+                          field={field}
+                          value={(valuesById[row.id] ?? {})[field.name]}
+                          onChange={(v) => setValue(row.id, field.name, v)}
+                          disabled={Boolean(field.disabled) || isLoading}
+                          idPrefix={`row-${String(row.id)}`}
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -214,6 +245,7 @@ export default function BulkEditModal({
             </button>
           </div>
         </form>
+        </div>
       </div>
     </div>
   )
@@ -417,20 +449,45 @@ function FieldControl({
 
   if (field.type === 'checkbox') {
     const inputId = `${idPrefix || 'chk'}-${field.name}`
+    const inline = Boolean(field.inlineLabel)
     return (
       <div>
-        <label htmlFor={inputId} className="block text-sm font-medium text-gray-700 mb-1">
-          {field.label}
-          {field.required && <span className="text-red-500">*</span>}
-        </label>
-        <input
-          id={inputId}
-          type="checkbox"
-          checked={Boolean(value)}
-          onChange={(e) => onChange(e.target.checked)}
-          disabled={disabled}
-          className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-        />
+        {inline ? (
+          <label
+            htmlFor={inputId}
+            className={
+              disabled
+                ? 'flex items-center gap-2 opacity-60 cursor-not-allowed select-none'
+                : 'flex items-center gap-2 cursor-pointer select-none'
+            }
+          >
+            <input
+              id={inputId}
+              type="checkbox"
+              checked={Boolean(value)}
+              onChange={(e) => onChange(e.target.checked)}
+              disabled={disabled}
+              className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+            />
+            <span className="text-sm font-medium text-gray-700">{field.label}</span>
+            {field.required && <span className="text-red-500">*</span>}
+          </label>
+        ) : (
+          <>
+            <label htmlFor={inputId} className="block text-sm font-medium text-gray-700 mb-1">
+              {field.label}
+              {field.required && <span className="text-red-500">*</span>}
+            </label>
+            <input
+              id={inputId}
+              type="checkbox"
+              checked={Boolean(value)}
+              onChange={(e) => onChange(e.target.checked)}
+              disabled={disabled}
+              className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+            />
+          </>
+        )}
       </div>
     )
   }

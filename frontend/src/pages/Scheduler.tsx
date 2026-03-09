@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
-import { Play, Trash2, TrendingDown } from 'lucide-react'
+import { Download, Eye, Play, Trash2, TrendingDown } from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
@@ -138,7 +138,7 @@ export default function Scheduler() {
         addNotification('success', `Deleted ${succeeded.length} solver run(s).`)
       }
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to bulk delete runs'
+      const message = err?.response?.data?.detail || 'Failed to delete all runs'
       addNotification('error', message)
     } finally {
       setIsLoading(false)
@@ -393,7 +393,7 @@ export default function Scheduler() {
 
         {/* Trigger Panel */}
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
-          <h3 className="text-lg font-semibold mb-4">Trigger New Solver Run</h3>
+          <h3 className="text-lg font-semibold mb-4">Generate New Schedule</h3>
 
           <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
             <div>
@@ -503,16 +503,17 @@ export default function Scheduler() {
                 <div className="text-sm text-gray-600">
                   {selectedRunIds.size > 0
                     ? `${selectedRunIds.size} selected`
-                    : 'Select runs to bulk delete'}
+                    : 'Select runs to delete all'}
                 </div>
                 <button
                   type="button"
                   onClick={() => void bulkDeleteRuns()}
                   disabled={isLoading || selectedRunIds.size === 0}
-                  className="btn btn-secondary text-red-600 hover:bg-red-50"
-                  title="Bulk delete selected solver runs"
+                  className="btn btn-sm btn-danger btn-bulk-action flex items-center gap-2"
+                  title="Delete All selected solver runs"
                 >
-                  Bulk Delete Runs
+                  <Trash2 size={16} />
+                  Delete All
                 </button>
               </div>
 
@@ -538,7 +539,7 @@ export default function Scheduler() {
                     <th className="px-4 py-2 text-left">Penalty Points</th>
                     <th className="px-4 py-2 text-left">Time (sec)</th>
                     <th className="px-4 py-2 text-left">Created</th>
-                    <th className="px-4 py-2 text-left">Actions</th>
+                    <th className="px-4 py-2 text-right"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -608,13 +609,13 @@ export default function Scheduler() {
                       <td className="px-4 py-2 text-sm text-gray-600">
                         {formatPhilippineDate(run.created_at)}
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-4 py-2 text-right">
                         <button
                           onClick={(e) => {
                             e.stopPropagation()
                             handleDeleteRun(run.id)
                           }}
-                          className="text-red-600 hover:text-red-800 transition"
+                          className="text-[color:var(--color-error)] hover:opacity-80 transition"
                           title="Delete run"
                         >
                           <Trash2 size={18} />
@@ -639,16 +640,18 @@ export default function Scheduler() {
                   type="button"
                   onClick={() => navigate(`/schedules?runId=${selectedRun}`)}
                   disabled={schedulesLoading}
-                  className="btn btn-secondary"
+                  className="btn btn-view-schedule flex items-center gap-2"
                 >
+                  <Eye size={18} />
                   View Schedule
                 </button>
                 <button
                   type="button"
                   onClick={() => void downloadExcel()}
                   disabled={schedulesLoading}
-                  className="btn btn-secondary"
+                  className="btn btn-primary flex items-center gap-2"
                 >
+                  <Download size={18} />
                   Download Excel
                 </button>
               </div>
