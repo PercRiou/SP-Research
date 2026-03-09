@@ -11,7 +11,6 @@ import Timeslots from './pages/Timeslots'
 import Scheduler from './pages/Scheduler'
 import Schedules from './pages/Schedules'
 import ManualUpload from './pages/ManualUpload'
-import ManualReconstruct from './pages/ManualReconstruct'
 import Custodians from './pages/Custodians'
 import ViolationRules from './pages/ViolationRules'
 import ProfessorTimeslots from './pages/ProfessorTimeslots'
@@ -38,7 +37,7 @@ function App() {
           <Route path="scheduler" element={<Scheduler />} />
           <Route path="schedules" element={<Schedules />} />
           <Route path="manual-checker" element={<ManualUpload />} />
-          <Route path="manual-reconstruct" element={<ManualReconstruct />} />
+          <Route path="manual-reconstruct" element={<Navigate to="/manual-checker" replace />} />
           <Route path="manual-upload" element={<Navigate to="/manual-checker" replace />} />
 
           {/* Constraints & Scoring */}

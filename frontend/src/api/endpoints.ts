@@ -1000,14 +1000,6 @@ export const uploadAPI = {
     const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/completeness`)
     return data
   },
-  patchRawRow: async (upload_id: number, raw_row_id: number, payload: Record<string, unknown>) => {
-    const { data } = await axiosInstance.patch(`/manual-upload/uploads/${upload_id}/raw/${raw_row_id}`, payload)
-    return data
-  },
-  reconstructUpload: async (upload_id: number, solver: 'python' | 'asp' | 'lp' = 'python') => {
-    const { data } = await axiosInstance.post(`/manual-upload/uploads/${upload_id}/reconstruct`, { solver })
-    return data
-  },
   getUploadSchedules: async (upload_id: number) => {
     const { data } = await axiosInstance.get(`/manual-upload/uploads/${upload_id}/schedules`)
     return data
