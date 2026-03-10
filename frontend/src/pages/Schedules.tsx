@@ -14,6 +14,7 @@ import {
 import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
+import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 import {
 	courseAPI,
 	custodianAPI,
@@ -787,7 +788,6 @@ export default function Schedules() {
 	const downloadExcel = async () => {
 		try {
 			setError('')
-			setIsLoading(true)
 
 			const params: any = {}
 			let label = 'all'
@@ -803,7 +803,7 @@ export default function Schedules() {
 			} else if (exportScope === 'run:latest') {
 				const latest = latestRunnableRun || runOptions[0]
 				if (!latest?.id) {
-					setError('No solver runs available to export.')
+					setError('No schedules available to export.')
 					setIsLoading(false)
 					return
 				}
@@ -820,15 +820,16 @@ export default function Schedules() {
 				label = `run-${runId}`
 			}
 
-			const { blob, filename } = await scheduleAPI.exportExcel(params)
-			const url = window.URL.createObjectURL(blob)
-			const a = document.createElement('a')
-			a.href = url
-			a.download = filename || `schedules_${label}.xlsx`
-			document.body.appendChild(a)
-			a.click()
-			a.remove()
-			window.URL.revokeObjectURL(url)
+			const target = await chooseSaveTarget({
+				suggestedName: `schedules_${label}.xlsx`,
+				types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
+			})
+			if (!target) return
+
+			setIsLoading(true)
+
+			const { blob } = await scheduleAPI.exportExcel(params)
+			await saveBlobToTarget(blob, target)
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to download Excel'
 			setError(message)
@@ -846,8 +847,6 @@ export default function Schedules() {
 				return
 			}
 
-			setIsLoading(true)
-
 			const params: any = {}
 			let label = 'all'
 
@@ -862,7 +861,7 @@ export default function Schedules() {
 			} else if (exportScope === 'run:latest') {
 				const latest = latestRunnableRun || runOptions[0]
 				if (!latest?.id) {
-					setError('No solver runs available to export.')
+					setError('No schedules available to export.')
 					setIsLoading(false)
 					return
 				}
@@ -879,15 +878,16 @@ export default function Schedules() {
 				label = `run-${runId}`
 			}
 
-			const { blob, filename } = await scheduleAPI.exportInstructorExcel(profIdNum, params)
-			const url = window.URL.createObjectURL(blob)
-			const a = document.createElement('a')
-			a.href = url
-			a.download = filename || `instructor_schedule_prof-${profIdNum}_${label}.xlsx`
-			document.body.appendChild(a)
-			a.click()
-			a.remove()
-			window.URL.revokeObjectURL(url)
+			const target = await chooseSaveTarget({
+				suggestedName: `instructor_schedule_prof-${profIdNum}_${label}.xlsx`,
+				types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
+			})
+			if (!target) return
+
+			setIsLoading(true)
+
+			const { blob } = await scheduleAPI.exportInstructorExcel(profIdNum, params)
+			await saveBlobToTarget(blob, target)
 			addNotification('success', 'Instructor schedule downloaded')
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to download instructor schedule'
@@ -932,7 +932,7 @@ export default function Schedules() {
 
 						{/* Run picker */}
 						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700 whitespace-nowrap">Run:</label>
+							<label className="text-sm text-gray-700 whitespace-nowrap">Schedule:</label>
 							<select
 								value={selectedRunId}
 								onChange={(e) => handleRunChange(e.target.value)}
@@ -940,7 +940,7 @@ export default function Schedules() {
 							>
 								{runOptions.map((r: any) => (
 									<option key={r.id} value={String(r.id)}>
-										Run #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
+										Schedule #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
 									</option>
 								))}
 							</select>
@@ -951,10 +951,11 @@ export default function Schedules() {
 							type="button"
 							onClick={() => void loadAll()}
 							disabled={isLoading}
-							className="btn btn-sm btn-refresh flex items-center gap-2"
+							className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-[color:var(--color-refresh)] transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+							aria-label="Refresh"
+							title={isLoading ? 'Refreshing...' : 'Refresh'}
 						>
-							<RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-							Refresh
+							<RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
 						</button>
 
 						{/* Expand/collapse helpers (applies to the sections below) */}
@@ -992,10 +993,10 @@ export default function Schedules() {
 								onChange={(e) => setExportScope(e.target.value)}
 								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
-								<option value="run:latest">Latest Run</option>
+								<option value="run:latest">Latest Schedule</option>
 								{runOptions.map((r: any) => (
 									<option key={`exp-${r.id}`} value={`run:${r.id}`}>
-										Run #{r.id}
+										Schedule #{r.id}
 									</option>
 								))}
 								<option value="generated">Generated (All)</option>
@@ -1006,10 +1007,11 @@ export default function Schedules() {
 								type="button"
 								onClick={() => void downloadExcel()}
 								disabled={isLoading}
-								className="btn btn-sm btn-primary flex items-center gap-2"
+								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+								aria-label="Download Excel"
+								title="Download Excel"
 							>
-								<Download size={14} />
-								Download Excel
+								<Download size={18} />
 							</button>
 						</div>
 
@@ -1032,10 +1034,11 @@ export default function Schedules() {
 								type="button"
 								onClick={() => void downloadInstructorExcel()}
 								disabled={isLoading || !exportProfessorId}
-								className="btn btn-sm btn-primary flex items-center gap-2"
+								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+								aria-label="Download Instructor Excel"
+								title="Download Instructor Excel"
 							>
-								<Download size={14} />
-								Download Instructor Excel
+								<Download size={18} />
 							</button>
 						</div>
 
@@ -1060,8 +1063,8 @@ export default function Schedules() {
 					<h3 className="text-xl font-semibold text-gray-700 mb-2">No Schedules Found</h3>
 					<p className="text-gray-500">
 						{runOptions.length === 0
-							? 'No solver runs with schedules are available yet. Run the solver first on the Scheduler page.'
-							: 'No schedules found for the selected run.'}
+							? 'No schedules are available yet. Generate one first on the Scheduler page.'
+							: 'No schedules found for the selected schedule.'}
 					</p>
 				</div>
 			) : (

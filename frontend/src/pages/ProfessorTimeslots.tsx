@@ -964,6 +964,24 @@ export default function ProfessorTimeslots() {
         </div>
       </div>
 
+      <DataTable
+        title={(
+          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+            <Clock size={18} className="text-indigo-700" />
+            <span>Timeslot Constraints</span>
+          </span>
+        )}
+        data={rows}
+        columns={columns}
+        onAdd={handleAdd}
+        onEdit={handleEdit}
+        onDelete={(id) => handleDelete(Number(id))}
+        rowActionsIconOnly
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
+        isLoading={isLoading}
+      />
+
       <div className="card">
         <div className="space-y-4">
           <div>
@@ -1134,24 +1152,6 @@ export default function ProfessorTimeslots() {
           </div>
         </div>
       </div>
-
-      <DataTable
-        title={(
-          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
-            <Clock size={18} className="text-indigo-700" />
-            <span>Timeslot Constraints</span>
-          </span>
-        )}
-        data={rows}
-        columns={columns}
-        onAdd={handleAdd}
-        onEdit={handleEdit}
-        onDelete={(id) => handleDelete(Number(id))}
-        rowActionsIconOnly
-        onBulkEdit={openBulkEdit}
-        onBulkDelete={handleBulkDelete}
-        isLoading={isLoading}
-      />
 
       <FormModal
         title={editingId ? 'Edit Constraint' : 'Add Constraint'}

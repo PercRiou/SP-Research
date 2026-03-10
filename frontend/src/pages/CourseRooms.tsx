@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2, Building2, BookOpen, Check, X, ChevronDown, ChevronRight, Search, Layers } from 'lucide-react'
 import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
 import { Course, Room, Department, CourseOffering } from '../api/types'
+import { useUIStore } from '../store'
 
 type MeetingType = 'lecture' | 'lab' | 'any'
 
@@ -12,6 +13,8 @@ const roomMatchesMeetingType = (room: Room, meetingType: MeetingType) => {
 }
 
 export default function CourseRooms() {
+  const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+
   // Lookup data
   const [courses, setCourses] = useState<Course[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
@@ -975,16 +978,15 @@ export default function CourseRooms() {
 
       {/* MODAL: Add Room */}
       {showAddModal && selectedCourse && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col animate-in fade-in zoom-in duration-200">
+        <div className="fixed inset-0 z-50 flex">
+          {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+          <div className="flex-1 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col animate-in fade-in zoom-in duration-200">
             <div className="p-5 border-b border-gray-200 flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-bold text-gray-900">Add Room Assignments</h3>
                 <p className="text-sm text-gray-500">Select rooms for <span className="font-medium text-gray-900">{selectedCourse.course_code}</span></p>
               </div>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X size={20} />
-              </button>
             </div>
 
             <div className="p-5 overflow-y-auto flex-1 space-y-6">
@@ -1093,6 +1095,7 @@ export default function CourseRooms() {
               >
                 {isLoading ? 'Saving...' : `Add ${addRoomIds.length} Assignment${addRoomIds.length !== 1 ? 's' : ''}`}
               </button>
+            </div>
             </div>
           </div>
         </div>

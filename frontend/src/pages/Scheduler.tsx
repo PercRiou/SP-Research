@@ -1,11 +1,26 @@
-import { useState, useEffect } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
-import { Calendar, Download, Eye, Play, Trash2, TrendingDown } from 'lucide-react'
+import {
+  AlertTriangle,
+  Calendar,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Eye,
+  GraduationCap,
+  Landmark,
+  Play,
+  Trash2,
+  TrendingDown,
+  Award,
+  Shapes,
+} from 'lucide-react'
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
+import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 
 type RunScheduleRow = {
   schedule_id: number
@@ -38,6 +53,7 @@ type CollapsedRunScheduleRow = Omit<EnrichedRunScheduleRow, 'day_of_week'> & {
 
 export default function Scheduler() {
   const navigate = useNavigate()
+  const sidebarOpen = useUIStore((s) => s.sidebarOpen)
   const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
   const [semester, setSemester] = useState(1)
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
@@ -53,6 +69,9 @@ export default function Scheduler() {
   const [violationsModalMode, setViolationsModalMode] = useState<'violations' | 'penalty'>('violations')
   const [violationsData, setViolationsData] = useState<any>(null)
   const [violationsLoading, setViolationsLoading] = useState(false)
+  const [penaltyProgramFilter, setPenaltyProgramFilter] = useState<string>('all')
+  const [penaltyCourseSearch, setPenaltyCourseSearch] = useState<string>('')
+  const [penaltyProgramByScheduleId, setPenaltyProgramByScheduleId] = useState<Record<number, string>>({})
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -61,6 +80,8 @@ export default function Scheduler() {
   const [roomsById, setRoomsById] = useState<Record<number, any>>({})
   const [coursesById, setCoursesById] = useState<Record<number, any>>({})
   const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
+
+  const [expandedPreviewGroups, setExpandedPreviewGroups] = useState<Record<string, boolean>>({})
 
   const {
     runs,
@@ -102,12 +123,12 @@ export default function Scheduler() {
   const bulkDeleteRuns = async () => {
     const ids = Array.from(selectedRunIds)
     if (ids.length === 0) {
-      addNotification('error', 'Select runs to delete first.')
+      addNotification('error', 'Select schedules to delete first.')
       return
     }
 
     const ok = window.confirm(
-      `Delete ${ids.length} selected solver run(s)? This also deletes their generated schedules and violations.`
+      `Delete ${ids.length} selected schedule(s)? This also deletes their generated schedules and violations.`
     )
     if (!ok) return
 
@@ -135,7 +156,7 @@ export default function Scheduler() {
       if (failed.length > 0) {
         addNotification('error', `Deleted ${succeeded.length} run(s), failed to delete ${failed.length}.`)
       } else {
-        addNotification('success', `Deleted ${succeeded.length} solver run(s).`)
+        addNotification('success', `Deleted ${succeeded.length} schedule(s).`)
       }
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all runs'
@@ -210,13 +231,53 @@ export default function Scheduler() {
     }
   }
 
+  const loadPenaltyProgramMapForRun = async (runId: number) => {
+    const run = runs.find((r) => r.id === runId) || (currentRun?.id === runId ? currentRun : null)
+    if (!run?.academic_year || !run?.semester) {
+      setPenaltyProgramByScheduleId({})
+      return
+    }
+
+    try {
+      const [deps, offs, sched] = await Promise.all([
+        departmentAPI.list(0, 500),
+        offeringAPI.list(0, 10000, { academic_year: run.academic_year, semester: run.semester }),
+        schedulerAPI.getSchedules(runId),
+      ])
+
+      const depList = normalizeList(deps)
+      const offList = normalizeList(offs)
+      const scheduleList = Array.isArray(sched) ? sched : []
+
+      const depsById = Object.fromEntries(depList.map((d: any) => [String(d.id), d])) as Record<string, any>
+      const offsById = Object.fromEntries(offList.map((o: any) => [o.offering_id ?? o.id, o])) as Record<number, any>
+
+      const next: Record<number, string> = {}
+      for (const s of scheduleList) {
+        const sid = Number(s?.schedule_id)
+        const oid = Number(s?.offering_id)
+        if (!Number.isFinite(sid) || sid <= 0) continue
+        if (!Number.isFinite(oid) || oid <= 0) continue
+
+        const offering = offsById[oid]
+        const dep = offering?.department_id ? depsById[String(offering.department_id)] : null
+        next[sid] = dep
+          ? `${dep.department_code} - ${dep.department_name}`
+          : 'Unknown Program'
+      }
+      setPenaltyProgramByScheduleId(next)
+    } catch {
+      setPenaltyProgramByScheduleId({})
+    }
+  }
+
   const loadRuns = async () => {
     try {
       setIsLoading(true)
       const response = await schedulerAPI.listRuns(0, 50)
       setRuns((response as any).items || response || [])
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to load solver runs'
+      const message = err.response?.data?.detail || 'Failed to load schedules'
       setError(message)
       addNotification('error', message)
     } finally {
@@ -295,7 +356,7 @@ export default function Scheduler() {
       }
     } catch (err: any) {
       const message =
-        err.response?.data?.detail || 'Failed to trigger solver run'
+        err.response?.data?.detail || 'Failed to generate schedule'
       setError(message)
       addNotification('error', message)
     } finally {
@@ -323,8 +384,20 @@ export default function Scheduler() {
     }
   }
 
+  useEffect(() => {
+    if (!showViolationsModal) return
+    if (violationsModalMode !== 'penalty') return
+    setPenaltyProgramFilter('all')
+    setPenaltyCourseSearch('')
+    setPenaltyProgramByScheduleId({})
+
+    const runId = Number((violationsData as any)?.solver_run_id)
+    if (!Number.isFinite(runId) || runId <= 0) return
+    void loadPenaltyProgramMapForRun(runId)
+  }, [showViolationsModal, violationsModalMode, (violationsData as any)?.solver_run_id])
+
   const handleDeleteRun = async (runId: number) => {
-    if (!window.confirm('Are you sure you want to delete this run?')) return
+    if (!window.confirm('Are you sure you want to delete this schedule?')) return
 
     try {
       await schedulerAPI.deleteRun(runId)
@@ -333,9 +406,9 @@ export default function Scheduler() {
         setSelectedRun(null)
         setCurrentRun(null)
       }
-      addNotification('success', 'Solver run deleted')
+      addNotification('success', 'Schedule deleted')
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to delete run'
+      const message = err.response?.data?.detail || 'Failed to delete schedule'
       addNotification('error', message)
     }
   }
@@ -345,22 +418,21 @@ export default function Scheduler() {
       const params: any = {}
 
       if (!selectedRun) {
-        addNotification('error', 'Select a run first.')
+        addNotification('error', 'Select a schedule first.')
         return
       }
+
+      const target = await chooseSaveTarget({
+        suggestedName: 'schedules.xlsx',
+        types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
+      })
+      if (!target) return
 
       params.solver_run_id = selectedRun
 
       setSchedulesLoading(true)
-      const { blob, filename } = await scheduleAPI.exportExcel(params)
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename || 'schedules.xlsx'
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      window.URL.revokeObjectURL(url)
+      const { blob } = await scheduleAPI.exportExcel(params)
+      await saveBlobToTarget(blob, target)
       addNotification('success', 'Excel downloaded')
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to download Excel'
@@ -379,13 +451,174 @@ export default function Scheduler() {
       const updated = await schedulerAPI.cancelRun(currentRun.id)
       setCurrentRun(updated)
       setRuns(runs.map((r) => (r.id === updated.id ? updated : r)))
-      addNotification('success', 'Solver run cancelled')
+      addNotification('success', 'Schedule generation cancelled')
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to cancel solver run'
+      const message = err.response?.data?.detail || 'Failed to cancel schedule generation'
       addNotification('error', message)
     } finally {
       setIsLoading(false)
     }
+  }
+
+  useEffect(() => {
+    // Reset preview collapse state when switching selected schedule.
+    setExpandedPreviewGroups({})
+  }, [selectedRun])
+
+  type PreviewRow = CollapsedRunScheduleRow
+
+  type PreviewYearGroup = {
+    key: string
+    year_level: number | null
+    offering_count: number
+    items: PreviewRow[]
+  }
+
+  type PreviewDepartmentGroup = {
+    key: string
+    department: string
+    offering_count: number
+    years: PreviewYearGroup[]
+    total_schedules: number
+  }
+
+  const previewGrouped = useMemo(() => {
+    if (!selectedRun) return [] as PreviewDepartmentGroup[]
+    if (!runSchedules || runSchedules.length === 0) return [] as PreviewDepartmentGroup[]
+
+    const enriched: EnrichedRunScheduleRow[] = runSchedules.map((s) => {
+      const offering = offeringsById[s.offering_id]
+      const course = offering ? coursesById[offering.course_id] : null
+      const professor = offering ? professorsById[offering.professor_id] : null
+      const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
+      const room = roomsById[s.room_id]
+
+      const deptLabel = department
+        ? `${department.department_code} - ${department.department_name}`
+        : 'Unknown Program'
+
+      return {
+        ...s,
+        department: deptLabel,
+        year_level: course?.year_level ?? null,
+        course_code: course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`,
+        course_name: course?.course_name ?? '',
+        pay_units: (course as any)?.pay_units ?? (course as any)?.units ?? null,
+        section: offering?.section_id ?? '',
+        professor: professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`,
+        room: room?.room_code ?? `ROOM#${s.room_id}`,
+        academic_year: offering?.academic_year ?? null,
+        semester: offering?.semester ?? null,
+      }
+    })
+
+    // Collapse duplicates that only differ by day_of_week (e.g., M + W same time)
+    const collapsedMap = new Map<string, { base: EnrichedRunScheduleRow; days: string[] }>()
+    for (const row of enriched) {
+      const key = [
+        row.offering_id,
+        row.room,
+        row.start_time,
+        row.end_time,
+        row.meeting_type ?? '',
+      ].join('||')
+
+      if (!collapsedMap.has(key)) {
+        collapsedMap.set(key, { base: row, days: [row.day_of_week] })
+      } else {
+        collapsedMap.get(key)!.days.push(row.day_of_week)
+      }
+    }
+
+    const collapsed: PreviewRow[] = Array.from(collapsedMap.values()).map((b) => ({
+      ...b.base,
+      day_of_week: formatDayPairing(b.days),
+    }))
+
+    // Group by Department -> Year Level
+    const deptMap = new Map<string, Map<string, PreviewRow[]>>()
+    for (const row of collapsed) {
+      const dept = row.department || 'Unknown Program'
+      const year = row.year_level ?? null
+      const yearKey = year == null ? 'NA' : String(year)
+
+      if (!deptMap.has(dept)) deptMap.set(dept, new Map())
+      const yearMap = deptMap.get(dept)!
+      if (!yearMap.has(yearKey)) yearMap.set(yearKey, [])
+      yearMap.get(yearKey)!.push(row)
+    }
+
+    const departments: PreviewDepartmentGroup[] = []
+    for (const [dept, yearMap] of deptMap.entries()) {
+      const years: PreviewYearGroup[] = []
+      for (const [yearKey, items] of yearMap.entries()) {
+        const uniqueOfferings = new Set<number>()
+        for (const it of items) {
+          const oid = Number((it as any)?.offering_id)
+          if (Number.isFinite(oid) && oid > 0) uniqueOfferings.add(oid)
+        }
+        years.push({
+          key: `preview::year::${dept}||${yearKey}`,
+          year_level: yearKey === 'NA' ? null : Number(yearKey),
+          offering_count: uniqueOfferings.size,
+          items,
+        })
+      }
+      years.sort((a, b) => (a.year_level ?? 999) - (b.year_level ?? 999))
+
+      const deptOfferings = new Set<number>()
+      let totalSchedules = 0
+      for (const yr of years) {
+        totalSchedules += yr.items.length
+        for (const it of yr.items) {
+          const oid = Number((it as any)?.offering_id)
+          if (Number.isFinite(oid) && oid > 0) deptOfferings.add(oid)
+        }
+      }
+
+      departments.push({
+        key: `preview::dept::${dept}`,
+        department: dept,
+        offering_count: deptOfferings.size,
+        years,
+        total_schedules: totalSchedules,
+      })
+    }
+    departments.sort((a, b) => a.department.localeCompare(b.department))
+    return departments
+  }, [coursesById, departmentsById, offeringsById, professorsById, roomsById, runSchedules, selectedRun])
+
+  useEffect(() => {
+    if (!selectedRun) return
+    if (!previewGrouped || previewGrouped.length === 0) return
+
+    setExpandedPreviewGroups((prev) => {
+      let changed = false
+      const next: Record<string, boolean> = { ...prev }
+
+      for (const dept of previewGrouped) {
+        if (next[dept.key] === undefined) {
+          next[dept.key] = true
+          changed = true
+        }
+        for (const yr of dept.years) {
+          if (next[yr.key] === undefined) {
+            next[yr.key] = true
+            changed = true
+          }
+        }
+      }
+
+      return changed ? next : prev
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewGrouped, selectedRun])
+
+  const togglePreviewGroup = (key: string, defaultExpanded = false) => {
+    setExpandedPreviewGroups((prev) => {
+      const current = prev[key] ?? defaultExpanded
+      return { ...prev, [key]: !current }
+    })
   }
 
   return (
@@ -509,21 +742,21 @@ export default function Scheduler() {
           </h3>
 
           {runs.length === 0 ? (
-            <p className="text-gray-500 text-center py-8">No solver runs yet</p>
+            <p className="text-gray-500 text-center py-8">No schedules yet</p>
           ) : (
             <>
               <div className="flex items-center justify-between gap-3 mb-3">
                 <div className="text-sm text-gray-600">
                   {selectedRunIds.size > 0
                     ? `${selectedRunIds.size} selected`
-                    : 'Select runs to delete all'}
+                    : 'Select schedules to delete all'}
                 </div>
                 <button
                   type="button"
                   onClick={() => void bulkDeleteRuns()}
                   disabled={isLoading || selectedRunIds.size === 0}
                   className="btn btn-sm btn-danger btn-bulk-action flex items-center gap-2"
-                  title="Delete All selected solver runs"
+                  title="Delete all selected schedules"
                 >
                   <Trash2 size={16} />
                   Delete All
@@ -543,7 +776,7 @@ export default function Scheduler() {
                         className="w-4 h-4 border border-gray-300 rounded"
                       />
                     </th>
-                    <th className="px-4 py-2 text-left">ID</th>
+                    <th className="px-4 py-2 text-left">Schedule #</th>
                     <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
                     <th className="px-4 py-2 text-left">Solver</th>
@@ -575,11 +808,11 @@ export default function Scheduler() {
                           checked={selectedRunIds.has(run.id)}
                           onClick={(e) => e.stopPropagation()}
                           onChange={() => toggleRunSelection(run.id)}
-                          aria-label={`Select run ${run.id}`}
+                          aria-label={`Select schedule ${run.id}`}
                           className="w-4 h-4 border border-gray-300 rounded"
                         />
                       </td>
-                      <td className="px-4 py-2 font-mono text-sm">{run.id}</td>
+                      <td className="px-4 py-2 font-mono text-sm">Schedule #{run.id}</td>
                       <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
                       <td className="px-4 py-2">{run.semester}</td>
                       <td className="px-4 py-2">
@@ -629,7 +862,7 @@ export default function Scheduler() {
                             handleDeleteRun(run.id)
                           }}
                           className="text-[color:var(--color-error)] hover:opacity-80 transition"
-                          title="Delete run"
+                          title="Delete schedule"
                         >
                           <Trash2 size={18} />
                         </button>
@@ -647,7 +880,12 @@ export default function Scheduler() {
         {selectedRun && (
           <div className="mt-8">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
-              <h3 className="text-lg font-semibold">Generated Schedules (Run #{selectedRun})</h3>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+                  <Eye size={18} />
+                </span>
+                <h3 className="text-lg font-semibold">Schedule Preview (Schedule #{selectedRun})</h3>
+              </div>
               <div className="self-end flex items-center gap-2">
                 <button
                   type="button"
@@ -662,10 +900,11 @@ export default function Scheduler() {
                   type="button"
                   onClick={() => void downloadExcel()}
                   disabled={schedulesLoading}
-                  className="btn btn-primary flex items-center gap-2"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label="Download Excel"
+                  title="Download Excel"
                 >
                   <Download size={18} />
-                  Download Excel
                 </button>
               </div>
             </div>
@@ -685,121 +924,108 @@ export default function Scheduler() {
             {schedulesLoading || lookupLoading ? (
               <p className="text-gray-500">Loading schedules…</p>
             ) : runSchedules.length === 0 ? (
-              <p className="text-gray-500">No schedules found for this run.</p>
+              <p className="text-gray-500">No schedules found for this schedule.</p>
             ) : (
-              (() => {
-                const enriched: EnrichedRunScheduleRow[] = runSchedules.map((s) => {
-                  const offering = offeringsById[s.offering_id]
-                  const course = offering ? coursesById[offering.course_id] : null
-                  const professor = offering ? professorsById[offering.professor_id] : null
-                  const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
-                  const room = roomsById[s.room_id]
+              <div className="space-y-4">
+                {previewGrouped.map((dept) => {
+                  const deptExpanded = expandedPreviewGroups[dept.key] ?? false
+                  return (
+                    <div key={dept.key} className="rounded-lg border border-gray-200 bg-white px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => togglePreviewGroup(dept.key, false)}
+                        className="w-full text-left"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            {deptExpanded ? (
+                              <ChevronDown size={20} className="text-gray-500" />
+                            ) : (
+                              <ChevronRight size={20} className="text-gray-500" />
+                            )}
+                            <Landmark size={20} className="text-blue-600" />
+                            <div>
+                              <div className="text-base font-semibold text-gray-800">{dept.department}</div>
+                              <div className="text-xs text-gray-500">
+                                {dept.years.length} year level(s) • {dept.offering_count} offering(s) • {dept.total_schedules} schedule(s)
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </button>
 
-                  const deptLabel = department
-                    ? `${department.department_code} - ${department.department_name}`
-                    : 'Unknown Program'
+                      {deptExpanded && (
+                        <div className="mt-4 ml-6 space-y-4">
+                          {dept.years.map((yr) => {
+                            const yrExpanded = expandedPreviewGroups[yr.key] ?? false
+                            return (
+                              <div key={yr.key} className="border-l-2 border-l-purple-300 pl-4">
+                                <button
+                                  type="button"
+                                  onClick={() => togglePreviewGroup(yr.key, false)}
+                                  className="w-full text-left mb-3"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {yrExpanded ? (
+                                      <ChevronDown size={16} className="text-gray-400" />
+                                    ) : (
+                                      <ChevronRight size={16} className="text-gray-400" />
+                                    )}
+                                    <GraduationCap size={18} className="text-purple-600" />
+                                    <span className="font-medium text-gray-700">Year {yr.year_level ?? 'N/A'}</span>
+                                    <span className="text-xs text-gray-500">({yr.offering_count} offerings • {yr.items.length} schedules)</span>
+                                  </div>
+                                </button>
 
-                  return {
-                    ...s,
-                    department: deptLabel,
-                    year_level: course?.year_level ?? null,
-                    course_code: course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`,
-                    course_name: course?.course_name ?? '',
-                    pay_units: (course as any)?.pay_units ?? (course as any)?.units ?? null,
-                    section: offering?.section_id ?? '',
-                    professor: professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`,
-                    room: room?.room_code ?? `ROOM#${s.room_id}`,
-                    academic_year: offering?.academic_year ?? null,
-                    semester: offering?.semester ?? null,
-                  }
-                })
-
-                // Collapse duplicates that only differ by day_of_week (e.g., M + W same time)
-                const collapsedMap = new Map<string, { base: EnrichedRunScheduleRow; days: string[] }>()
-                for (const row of enriched) {
-                  // Use offering_id as primary key to avoid collapsing different offerings
-                  const key = [
-                    row.offering_id,
-                    row.room,
-                    row.start_time,
-                    row.end_time,
-                    row.meeting_type ?? '',
-                  ].join('||')
-
-                  if (!collapsedMap.has(key)) {
-                    collapsedMap.set(key, { base: row, days: [row.day_of_week] })
-                  } else {
-                    collapsedMap.get(key)!.days.push(row.day_of_week)
-                  }
-                }
-
-                const collapsed: CollapsedRunScheduleRow[] = Array.from(collapsedMap.values()).map((b) => ({
-                  ...b.base,
-                  day_of_week: formatDayPairing(b.days),
-                }))
-
-                const groups = new Map<string, { department: string; year_level: number | null; items: CollapsedRunScheduleRow[] }>()
-                for (const row of collapsed) {
-                  const dept = row.department || 'Unknown Program'
-                  const year = row.year_level ?? null
-                  const key = `${dept}||${year ?? 'NA'}`
-                  if (!groups.has(key)) groups.set(key, { department: dept, year_level: year, items: [] })
-                  groups.get(key)!.items.push(row)
-                }
-
-                const sortedGroups = Array.from(groups.values()).sort((a, b) => {
-                  if (a.department !== b.department) return a.department.localeCompare(b.department)
-                  return (a.year_level ?? 999) - (b.year_level ?? 999)
-                })
-
-                return (
-                  <div className="space-y-6">
-                    {sortedGroups.map((g) => (
-                      <div key={`${g.department}-${g.year_level ?? 'NA'}`} className="overflow-x-auto">
-                        <h4 className="text-md font-semibold mb-2">
-                          {g.department} — Year {g.year_level ?? 'N/A'}
-                        </h4>
-                        <table className="w-full">
-                          <thead className="bg-gray-100">
-                            <tr>
-                              <th className="px-4 py-2 text-left">Course</th>
-                              <th className="px-4 py-2 text-left">Course Name</th>
-                              <th className="px-4 py-2 text-left">Pay Units</th>
-                              <th className="px-4 py-2 text-left">Section</th>
-                              <th className="px-4 py-2 text-left">Professor</th>
-                              <th className="px-4 py-2 text-left">Room</th>
-                              <th className="px-4 py-2 text-left">Sem</th>
-                              <th className="px-4 py-2 text-left">Day(s)</th>
-                              <th className="px-4 py-2 text-left">Start</th>
-                              <th className="px-4 py-2 text-left">End</th>
-                              <th className="px-4 py-2 text-left">Type</th>
-                              <th className="px-4 py-2 text-left">Source</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {g.items.map((r) => (
-                              <tr key={r.schedule_id} className="border-t">
-                                <td className="px-4 py-2 font-mono text-sm">{r.course_code}</td>
-                                <td className="px-4 py-2">{r.course_name || '-'}</td>
-                                <td className="px-4 py-2">{r.pay_units ?? '-'}</td>
-                                <td className="px-4 py-2">{r.section || '-'}</td>
-                                <td className="px-4 py-2">{r.professor}</td>
-                                <td className="px-4 py-2">{r.room}</td>
-                                <td className="px-4 py-2">{r.semester ?? '-'}</td>
-                                <td className="px-4 py-2">{r.day_of_week}</td>
-                                <td className="px-4 py-2 font-mono text-sm">{r.start_time}</td>
-                                <td className="px-4 py-2 font-mono text-sm">{r.end_time}</td>
-                                <td className="px-4 py-2">{r.meeting_type || '-'}</td>
-                                <td className="px-4 py-2">{r.schedule_source || '-'}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))}
-                  </div>
-                )
-              })()
+                                {yrExpanded && (
+                                  <div className="overflow-x-auto rounded-lg border border-gray-200 bg-gray-50">
+                                    <table className="w-full text-sm">
+                                      <thead className="bg-gray-100">
+                                        <tr>
+                                          <th className="px-3 py-2 text-left">Course</th>
+                                          <th className="px-3 py-2 text-left">Course Name</th>
+                                          <th className="px-3 py-2 text-left">Pay Units</th>
+                                          <th className="px-3 py-2 text-left">Section</th>
+                                          <th className="px-3 py-2 text-left">Professor</th>
+                                          <th className="px-3 py-2 text-left">Room</th>
+                                          <th className="px-3 py-2 text-left">Sem</th>
+                                          <th className="px-3 py-2 text-left">Day(s)</th>
+                                          <th className="px-3 py-2 text-left">Start</th>
+                                          <th className="px-3 py-2 text-left">End</th>
+                                          <th className="px-3 py-2 text-left">Type</th>
+                                          <th className="px-3 py-2 text-left">Source</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {yr.items.map((r) => (
+                                          <tr key={r.schedule_id} className="border-t bg-white">
+                                            <td className="px-3 py-2 font-mono text-xs text-slate-900">{r.course_code}</td>
+                                            <td className="px-3 py-2">{r.course_name || '-'}</td>
+                                            <td className="px-3 py-2">{r.pay_units ?? '-'}</td>
+                                            <td className="px-3 py-2">{r.section || '-'}</td>
+                                            <td className="px-3 py-2">{r.professor}</td>
+                                            <td className="px-3 py-2">{r.room}</td>
+                                            <td className="px-3 py-2">{r.semester ?? '-'}</td>
+                                            <td className="px-3 py-2">{r.day_of_week}</td>
+                                            <td className="px-3 py-2 font-mono text-xs">{r.start_time}</td>
+                                            <td className="px-3 py-2 font-mono text-xs">{r.end_time}</td>
+                                            <td className="px-3 py-2">{r.meeting_type || '-'}</td>
+                                            <td className="px-3 py-2">{r.schedule_source || '-'}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
             )}
           </div>
         )}
@@ -807,18 +1033,21 @@ export default function Scheduler() {
 
       {/* Violations Modal */}
       {showViolationsModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b">
-              <h3 className="text-lg font-semibold">
-                {violationsModalMode === 'penalty' ? '📉 Penalty Points' : '🚨 Violations'} for Run #{violationsData?.solver_run_id}
-              </h3>
-              <button
-                onClick={() => setShowViolationsModal(false)}
-                className="text-gray-500 hover:text-gray-700"
-              >
-                ✕
-              </button>
+        <div className="fixed inset-0 z-50 flex">
+          {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+          <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center">
+            <div className="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[80vh] flex flex-col">
+            <div className="flex items-center p-4 border-b">
+              <div className="flex items-center gap-2">
+                {violationsModalMode === 'penalty' ? (
+                  <TrendingDown size={18} className="text-blue-600" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle size={18} className="text-red-600" aria-hidden="true" />
+                )}
+                <h3 className="text-lg font-semibold">
+                  {violationsModalMode === 'penalty' ? 'Penalty Points' : 'Violations'} for Schedule #{violationsData?.solver_run_id}
+                </h3>
+              </div>
             </div>
 
             <div className="p-4 overflow-y-auto flex-1">
@@ -832,17 +1061,20 @@ export default function Scheduler() {
 
                   {violationsModalMode === 'penalty' && (
                     <div className="mb-6">
-                      <h4 className="font-semibold mb-3">Overall Points</h4>
+                      <div className="flex items-center gap-2 mb-3">
+                        <Award size={16} className="text-amber-700" aria-hidden="true" />
+                        <h4 className="font-semibold">Overall Points</h4>
+                      </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                        <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
-                          <div className="text-sm text-gray-700">Maximum Points</div>
-                          <div className="text-lg font-bold">
+                        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50">
+                          <div className="text-sm text-amber-900">Maximum Points</div>
+                          <div className="text-lg font-bold text-amber-900">
                             {Number(violationsData?.overall_max_penalty_points ?? 0) || 0}
                           </div>
                         </div>
-                        <div className="p-3 rounded-lg border bg-gray-50 border-gray-200">
-                          <div className="text-sm text-gray-700">Penalty Points</div>
-                          <div className="text-lg font-bold">
+                        <div className="p-3 rounded-lg border border-red-200 bg-red-50">
+                          <div className="text-sm text-red-900">Penalty Points</div>
+                          <div className="text-lg font-bold text-red-900">
                             {Number(violationsData?.overall_total_penalty_points ?? 0) || 0}
                           </div>
                         </div>
@@ -852,76 +1084,131 @@ export default function Scheduler() {
 
                   {violationsModalMode === 'penalty' && (
                     <div className="mb-6">
-                      <div className="flex items-center justify-between mb-3">
-                        <h4 className="font-semibold">By Course</h4>
-                        <div className="text-xs text-gray-500">
-                          {Array.isArray(violationsData?.course_reports)
-                            ? `${violationsData.course_reports.length} entries`
-                            : 'Not available'}
-                        </div>
-                      </div>
+                      {Array.isArray(violationsData?.course_reports) ? (() => {
+                        const reports: any[] = Array.isArray(violationsData?.course_reports) ? violationsData.course_reports : []
+                        const normalizedSearch = penaltyCourseSearch.trim().toLowerCase()
 
-                      {Array.isArray(violationsData?.course_reports) ? (
-                        <div className="overflow-x-auto border rounded-lg">
-                          <table className="w-full text-sm">
-                            <thead className="bg-gray-100">
-                              <tr>
-                                <th className="px-3 py-2 text-left">Course</th>
-                                <th className="px-3 py-2 text-left">Day</th>
-                                <th className="px-3 py-2 text-left">Time</th>
-                                <th className="px-3 py-2 text-left">Type</th>
-                                <th className="px-3 py-2 text-left">Violated HC</th>
-                                <th className="px-3 py-2 text-left">Violated SC</th>
-                                <th className="px-3 py-2 text-left">Respected HC</th>
-                                <th className="px-3 py-2 text-left">Respected SC</th>
-                                <th className="px-3 py-2 text-left">Points</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {violationsData.course_reports.map((r: any) => {
-                                const vHC = Array.isArray(r?.violated_hc) ? r.violated_hc : []
-                                const vSC = Array.isArray(r?.violated_sc) ? r.violated_sc : []
-                                const sHC = Array.isArray(r?.respected_hc) ? r.respected_hc : []
-                                const sSC = Array.isArray(r?.respected_sc) ? r.respected_sc : []
-                                const points = Number(r?.total_penalty_points ?? 0)
-                                const maxPoints = Number(r?.max_penalty_points ?? 0)
-                                const compliance = Number(r?.compliance_percentage ?? 0)
+                        const programOptions: string[] = Array.from(
+                          new Set<string>(
+                            reports
+                              .map((r: any) => {
+                                const sid = Number(r?.schedule_id)
+                                return penaltyProgramByScheduleId[sid] || 'Unknown Program'
+                              })
+                              .filter((v: string) => Boolean(v))
+                          )
+                        )
+                        programOptions.sort((a, b) => a.localeCompare(b))
 
-                                const join = (arr: any[]) => arr.map(String).join(', ')
+                        const filtered = reports.filter((r: any) => {
+                          const courseCode = String(r?.course_code || '').trim()
+                          const sid = Number(r?.schedule_id)
+                          const program = penaltyProgramByScheduleId[sid] || 'Unknown Program'
 
-                                return (
-                                  <tr key={String(r?.schedule_id || '')} className="border-t hover:bg-gray-50">
-                                    <td className="px-3 py-2 font-mono">{String(r?.course_code || '')}</td>
-                                    <td className="px-3 py-2">{String(r?.day_of_week || '')}</td>
-                                    <td className="px-3 py-2 font-mono text-xs">
-                                      {String(r?.start_time || '').slice(0, 5)} - {String(r?.end_time || '').slice(0, 5)}
-                                    </td>
-                                    <td className="px-3 py-2">{String(r?.meeting_type || '-')}</td>
-                                    <td className="px-3 py-2 font-mono text-xs text-red-700" title={join(vHC)}>
-                                      {vHC.length ? join(vHC) : '-'}
-                                    </td>
-                                    <td className="px-3 py-2 font-mono text-xs text-yellow-800" title={join(vSC)}>
-                                      {vSC.length ? join(vSC) : '-'}
-                                    </td>
-                                    <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sHC)}>
-                                      {sHC.length ? join(sHC) : '-'}
-                                    </td>
-                                    <td className="px-3 py-2 font-mono text-xs text-green-700" title={join(sSC)}>
-                                      {sSC.length ? join(sSC) : '-'}
-                                    </td>
-                                    <td className="px-3 py-2">
-                                      <div className="font-semibold">{isNaN(points) ? 0 : points}</div>
-                                      <div className="text-xs text-gray-500">
-                                        max {isNaN(maxPoints) ? 0 : maxPoints} • {isNaN(compliance) ? 0 : compliance}%
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
+                          const matchSearch = !normalizedSearch || courseCode.toLowerCase().includes(normalizedSearch)
+                          const matchProgram = penaltyProgramFilter === 'all' || program === penaltyProgramFilter
+                          return matchSearch && matchProgram
+                        })
+
+                        const join = (arr: any[]) => arr.map(String).join(', ')
+
+                        return (
+                          <>
+                            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                                <input
+                                  value={penaltyCourseSearch}
+                                  onChange={(e) => setPenaltyCourseSearch(e.target.value)}
+                                  placeholder="Search course…"
+                                  className="w-full sm:w-[220px] px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                />
+                                <div className="flex items-center gap-2">
+                                  <label className="text-sm text-gray-700 whitespace-nowrap">Program:</label>
+                                  <select
+                                    value={penaltyProgramFilter}
+                                    onChange={(e) => setPenaltyProgramFilter(e.target.value)}
+                                    className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[240px]"
+                                  >
+                                    <option value="all">All programs</option>
+                                    {programOptions.map((p) => (
+                                      <option key={`penalty-program-${p}`} value={p}>{p}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                {filtered.length} entr{filtered.length === 1 ? 'y' : 'ies'}
+                              </div>
+                            </div>
+
+                            {filtered.length === 0 ? (
+                              <div className="text-sm text-gray-500">No entries for the selected course.</div>
+                            ) : (
+                              <div className="border rounded-lg overflow-hidden">
+                                <div className="overflow-x-auto">
+                                  <table className="w-full table-fixed text-sm">
+                                    <thead className="bg-gray-100">
+                                      <tr>
+                                        <th className="px-3 py-2 text-left w-[110px]">Course</th>
+                                        <th className="px-3 py-2 text-left w-[120px]">Day</th>
+                                        <th className="px-3 py-2 text-left w-[140px]">Time</th>
+                                        <th className="px-3 py-2 text-left w-[80px]">Type</th>
+                                        <th className="px-3 py-2 text-left w-[180px]">HC Violations</th>
+                                        <th className="px-3 py-2 text-left w-[180px]">SC Violations</th>
+                                        <th className="px-3 py-2 text-left w-[80px]">Points</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {filtered.map((r: any) => {
+                                        const vHC = Array.isArray(r?.violated_hc) ? r.violated_hc : []
+                                        const vSC = Array.isArray(r?.violated_sc) ? r.violated_sc : []
+                                        const points = Number(r?.total_penalty_points ?? 0)
+                                        const hcText = vHC.length ? join(vHC) : '-'
+                                        const scText = vSC.length ? join(vSC) : '-'
+
+                                        const hasViolations = (vHC.length + vSC.length) > 0 || (Number.isFinite(points) && points > 0)
+
+                                        const dayText = String(r?.day_of_week || '')
+                                        const timeText = `${String(r?.start_time || '').slice(0, 5)} - ${String(r?.end_time || '').slice(0, 5)}`
+                                        const typeText = String(r?.meeting_type || '-')
+
+                                        return (
+                                          <tr
+                                            key={String(r?.schedule_id || '')}
+                                            className={
+                                              `border-t hover:bg-gray-50 ` +
+                                              (hasViolations ? 'bg-red-100 border-l-4 border-l-red-500' : '')
+                                            }
+                                          >
+                                            <td className="px-3 py-2 font-mono text-xs truncate" title={String(r?.course_code || '')}>{String(r?.course_code || '')}</td>
+                                            <td className="px-3 py-2 whitespace-nowrap" title={dayText}>{dayText}</td>
+                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap" title={timeText}>{timeText}</td>
+                                            <td className="px-3 py-2 whitespace-nowrap" title={typeText}>{typeText}</td>
+                                            <td className="px-3 py-2 font-mono text-xs text-red-700 truncate" title={hcText}>{hcText}</td>
+                                            <td className="px-3 py-2 font-mono text-xs text-yellow-800 truncate" title={scText}>{scText}</td>
+                                            <td className="px-3 py-2">
+                                              <span
+                                                className={
+                                                  'inline-flex min-w-[3rem] justify-center rounded-md border px-2 py-0.5 text-xs font-semibold ' +
+                                                  (Number.isFinite(points) && points > 0
+                                                    ? 'border-red-300 bg-red-200 text-red-800'
+                                                    : 'border-green-200 bg-green-50 text-green-700')
+                                                }
+                                              >
+                                                {isNaN(points) ? 0 : points}
+                                              </span>
+                                            </td>
+                                          </tr>
+                                        )
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        )
+                      })() : (
                         <div className="text-sm text-gray-500">Backend didn&apos;t return per-course constraint report.</div>
                       )}
                     </div>
@@ -944,7 +1231,10 @@ export default function Scheduler() {
                       <>
                         <div className="mb-6">
                           <div className="flex items-center justify-between mb-3">
-                            <h4 className="font-semibold text-red-700">Hard Constraints</h4>
+                            <div className="flex items-center gap-2">
+                              <Shapes size={16} className="text-red-700" aria-hidden="true" />
+                              <h4 className="font-semibold text-red-700">Hard Constraints</h4>
+                            </div>
                             <span className="text-xs text-gray-500">{hardViolations.length} violation(s)</span>
                           </div>
 
@@ -999,7 +1289,10 @@ export default function Scheduler() {
 
                         <div>
                           <div className="flex items-center justify-between mb-3">
-                            <h4 className="font-semibold text-yellow-800">Soft Constraints</h4>
+                            <div className="flex items-center gap-2">
+                              <Shapes size={16} className="text-yellow-800" aria-hidden="true" />
+                              <h4 className="font-semibold text-yellow-800">Soft Constraints</h4>
+                            </div>
                             <span className="text-xs text-gray-500">{softViolations.length} violation(s)</span>
                           </div>
 
@@ -1065,6 +1358,7 @@ export default function Scheduler() {
               >
                 Close
               </button>
+            </div>
             </div>
           </div>
         </div>
