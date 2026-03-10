@@ -215,7 +215,7 @@ export default function Dashboard() {
             <h3 className="font-bold text-lg mb-4">System Status</h3>
             <div className="space-y-4">
               <div className="flex justify-between items-center border-b border-gray-700 pb-3">
-                <span className="text-gray-400">Solver Runs</span>
+              <span className="text-gray-400">Schedules</span>
                 <span className="font-mono font-bold text-xl">{stats.runs}</span>
               </div>
               <div className="flex justify-between items-center border-b border-gray-700 pb-3">

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookCheck, CheckCircle, Eye, FileSpreadsheet, ShieldAlert, Trash2, UploadCloud } from 'lucide-react'
+import { AlertTriangle, BookCheck, CheckCircle, Download, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
+import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 import { useUIStore } from '../store'
 
 type UploadRecord = {
@@ -205,12 +206,6 @@ const timeRangeLabel = (violation: ViolationItem) => {
 	return start || end || '-'
 }
 
-const parseDownloadFilename = (contentDisposition?: string | null, fallbackUploadId?: number) => {
-	const match = String(contentDisposition || '').match(/filename="?([^";]+)"?/i)
-	if (match?.[1]) return match[1]
-	return `manual_upload_${fallbackUploadId || 'export'}.csv`
-}
-
 export default function ManualUpload() {
 	const [files, setFiles] = useState<File[]>([])
 	const [isDragOver, setIsDragOver] = useState(false)
@@ -231,7 +226,7 @@ export default function ManualUpload() {
 	const [downloadingUploadId, setDownloadingUploadId] = useState<number | null>(null)
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-	const { addNotification } = useUIStore()
+	const { addNotification, sidebarOpen } = useUIStore()
 
 	useEffect(() => {
 		void loadUploads()
@@ -347,18 +342,18 @@ export default function ManualUpload() {
 	}
 
 	const downloadUploadCsv = async (uploadId: number) => {
+		const target = await chooseSaveTarget({
+			suggestedName: `manual_upload_${uploadId}.csv`,
+			types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
+		})
+		if (!target) return
+
 		setDownloadingUploadId(uploadId)
 		try {
-			const { data, headers } = await uploadAPI.downloadUploadCsv(uploadId)
-			const blob = new Blob([data], { type: 'text/csv;charset=utf-8;' })
-			const url = window.URL.createObjectURL(blob)
-			const link = document.createElement('a')
-			link.href = url
-			link.download = parseDownloadFilename(headers?.['content-disposition'], uploadId)
-			document.body.appendChild(link)
-			link.click()
-			link.remove()
-			window.URL.revokeObjectURL(url)
+			const { data } = await uploadAPI.downloadUploadCsv(uploadId)
+			const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
+			await saveBlobToTarget(blob, target)
+			addNotification?.('success', 'CSV downloaded')
 		} catch (err: any) {
 			addNotification?.('error', err?.response?.data?.detail || 'Failed to download checked upload')
 		} finally {
@@ -503,140 +498,171 @@ export default function ManualUpload() {
 	)
 
 	return (
-		<div className="space-y-8">
-			<section className="space-y-6">
-				<div className="card space-y-5">
-					<div className="flex items-center gap-2">
-						<span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
-							<BookCheck size={20} />
-						</span>
-						<h2 className="text-2xl font-bold">Manual Checker</h2>
-					</div>
+		<>
+			<div className="space-y-6">
+			<div className="card">
+				<h2 className="text-2xl font-bold flex items-center gap-2">
+					<span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+						<BookCheck size={20} />
+					</span>
+					<span>Manual Checker</span>
+				</h2>
+				<p className="mt-2 w-full text-sm leading-6 text-slate-600">
+					Upload manually created schedules to evaluate them. The system will check the schedule and inspect any missing data or review violations and point metrics.
+				</p>
+			</div>
 
+			<div className="card space-y-5">
+				<div className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+					<UploadCloud size={20} className="text-gray-700" aria-hidden="true" />
+					<span>Upload Info</span>
+				</div>
+				<div className="grid gap-4 md:grid-cols-3">
 					<div>
-						<div className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Upload Info</div>
-						<div className="mt-4 grid gap-4 md:grid-cols-3">
-							<div>
-								<label className="mb-2 block text-sm font-medium text-slate-700">School Year (Start Year)</label>
-								<input
-									type="number"
-									value={academicYear}
-									onChange={(e) => setAcademicYear(parseInt(e.target.value, 10))}
-									className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
-								/>
-							</div>
-							<div>
-								<label className="mb-2 block text-sm font-medium text-slate-700">Semester</label>
-								<select
-									value={semester}
-									onChange={(e) => setSemester(parseInt(e.target.value, 10))}
-									className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
-								>
-									<option value={1}>First Semester</option>
-									<option value={2}>Second Semester</option>
-								</select>
-							</div>
-							<div>
-								<label className="mb-2 block text-sm font-medium text-slate-700">Uploaded By</label>
-								<input
-									type="text"
-									value={uploadedBy}
-									onChange={(e) => setUploadedBy(e.target.value)}
-									placeholder="Your name or username"
-									className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
-								/>
-							</div>
-						</div>
+						<label className="mb-2 block text-sm font-medium text-slate-700">School Year (Start Year)</label>
+						<input
+							type="number"
+							value={academicYear}
+							onChange={(e) => setAcademicYear(parseInt(e.target.value, 10))}
+							className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
+						/>
 					</div>
-
 					<div>
-						<div className="mb-2 text-sm font-medium text-slate-700">Upload Schedule File</div>
-						<div
-							onDrop={handleDrop}
-							onDragOver={handleDragOver}
-							onDragLeave={handleDragLeave}
-							onClick={openFilePicker}
-							onKeyDown={(e) => {
-								if (e.key === 'Enter' || e.key === ' ') {
-									e.preventDefault()
-									openFilePicker()
-								}
-							}}
-							role="button"
-							tabIndex={0}
-							className={`flex min-h-[12rem] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center transition-colors ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-white'}`}
+						<label className="mb-2 block text-sm font-medium text-slate-700">Semester</label>
+						<select
+							value={semester}
+							onChange={(e) => setSemester(parseInt(e.target.value, 10))}
+							className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
 						>
-							<div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-500">
-								<UploadCloud size={24} />
-							</div>
-							<div className="mt-4 text-sm font-semibold text-gray-800">Drop your schedule file here</div>
-							<div className="mt-1 text-xs text-gray-500">or click to browse</div>
-							<div className="mt-4 text-xs text-gray-400">Supports Excel (.xlsx, .xls) and CSV</div>
-
-							<input
-								ref={fileInputRef}
-								id="manual-checker-upload"
-								type="file"
-								multiple
-								accept=".csv,.xlsx,.xls"
-								onChange={handleFileChange}
-								className="hidden"
-							/>
-						</div>
-
-						{files.length > 0 ? (
-							<div className="mt-4 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-								{files.map((file, index) => (
-									<div key={`${file.name}-${file.size}-${file.lastModified}`} className="inline-flex max-w-full items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-700">
-										<span className="truncate">{file.name}</span>
-										<button
-											type="button"
-											className="rounded-full px-2 py-0.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
-											onClick={(e) => {
-												e.stopPropagation()
-												removeFile(index)
-											}}
-										>
-											Remove
-										</button>
-									</div>
-								))}
-							</div>
-						) : null}
-
-						<button
-							onClick={handleUpload}
-							disabled={isUploading}
-							className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-						>
-							<CheckCircle size={18} />
-							{isUploading ? 'Evaluating...' : 'Evaluate Schedule'}
-						</button>
+							<option value={1}>First Semester</option>
+							<option value={2}>Second Semester</option>
+						</select>
+					</div>
+					<div>
+						<label className="mb-2 block text-sm font-medium text-slate-700">Uploaded By</label>
+						<input
+							type="text"
+							value={uploadedBy}
+							onChange={(e) => setUploadedBy(e.target.value)}
+							placeholder="Your name or username"
+							className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
+						/>
 					</div>
 				</div>
-			</section>
 
-			<section className="rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-[0_18px_55px_-35px_rgba(15,23,42,0.35)]">
+				<div>
+					<div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+						<div className="text-sm font-semibold text-slate-700">Upload Format Sample (Headers)</div>
+						<p className="mt-1 text-xs leading-5 text-slate-600">
+							Uploaded Excel/CSV should include the following column headers.
+						</p>
+						<div className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
+							<div className="font-mono text-xs leading-5 text-slate-700 break-words">
+								PROGRAM | YEAR_LEVEL | SUBJ_CODE | SECTION | SUBJECT_TITLE | UNITS | PAY_UNITS | LEC | LAB | DAY | TIMEFROM | TIMETO | ROOM | TEACHER | NO_OF_ENLISTED
+							</div>
+						</div>
+					</div>
+					<div
+						onDrop={handleDrop}
+						onDragOver={handleDragOver}
+						onDragLeave={handleDragLeave}
+						onClick={openFilePicker}
+						onKeyDown={(e) => {
+							if (e.key === 'Enter' || e.key === ' ') {
+								e.preventDefault()
+								openFilePicker()
+							}
+						}}
+						role="button"
+						tabIndex={0}
+						className={`flex min-h-[12rem] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center transition-colors ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-slate-50 hover:bg-slate-100'}`}
+					>
+						<div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-500">
+							<UploadCloud size={24} />
+						</div>
+						<div className="mt-4 text-sm font-semibold text-gray-800">Drop Schedule file/s here</div>
+						<div className="mt-1 text-xs text-gray-500">or click to browse</div>
+						<div className="mt-4 text-xs text-gray-400">Supports Excel (.xlsx, .xls) and CSV</div>
+
+						<input
+							ref={fileInputRef}
+							id="manual-checker-upload"
+							type="file"
+							multiple
+							accept=".csv,.xlsx,.xls"
+							onChange={handleFileChange}
+							className="hidden"
+						/>
+					</div>
+
+					{files.length > 0 ? (
+						<div className="mt-4 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+							{files.map((file, index) => (
+								<div key={`${file.name}-${file.size}-${file.lastModified}`} className="inline-flex max-w-full items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-700">
+									<span className="truncate">{file.name}</span>
+									<button
+										type="button"
+										className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-200 hover:text-slate-700"
+										onClick={(e) => {
+											e.stopPropagation()
+											removeFile(index)
+										}}
+										aria-label={`Remove ${file.name}`}
+										title="Remove"
+									>
+										<X size={14} />
+									</button>
+								</div>
+							))}
+						</div>
+					) : null}
+
+					<button
+						onClick={handleUpload}
+						disabled={isUploading}
+						className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+					>
+						<CheckCircle size={18} />
+						{isUploading ? 'Evaluating...' : 'Evaluate Schedule'}
+					</button>
+				</div>
+			</div>
+
+			<div className="card">
 				<div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
 					<div>
-						<div className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Recent uploads</div>
-						<h2 className="mt-1 text-2xl font-semibold text-slate-900">Recent uploads</h2>
-						<p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Incomplete uploads expose the missing report. Complete uploads expose violation review and the checked metrics.</p>
+						<span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+							<FileSpreadsheet size={20} className="text-gray-700" aria-hidden="true" />
+							<span>Recent uploads</span>
+						</span>
+						<p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Incomplete uploads expose the missing report. Complete uploads expose violation review and the point metrics.</p>
 					</div>
-					<div className="flex flex-wrap items-center gap-2">
-						<button type="button" onClick={toggleSelectAllRecent} className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
-							{allRecentSelected ? 'Clear recent selection' : 'Select recent uploads'}
-						</button>
-						<button type="button" onClick={deleteSelectedUploads} disabled={!selectedUploadIds.length || isDeletingBatch} className="inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50">
+					<div className="flex flex-wrap items-center gap-4">
+						<label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+							<input
+								type="checkbox"
+								checked={allRecentSelected}
+								onChange={toggleSelectAllRecent}
+								className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+								aria-label="Select all recent uploads"
+							/>
+							<span>{allRecentSelected ? 'Selected all' : 'Select all'}</span>
+						</label>
+						<button
+							type="button"
+							onClick={deleteSelectedUploads}
+							disabled={!selectedUploadIds.length || isDeletingBatch}
+							className="inline-flex items-center gap-2 rounded-md border border-red-300 bg-transparent px-3 py-2 text-sm font-semibold text-red-500 transition hover:border-red-400 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+						>
 							<Trash2 size={16} />
-							{isDeletingBatch ? 'Deleting...' : `Delete selected${selectedUploadIds.length ? ` (${selectedUploadIds.length})` : ''}`}
+							{isDeletingBatch ? 'Deleting...' : 'Delete all'}
 						</button>
 					</div>
 				</div>
 
 				{recentUploads.length === 0 ? (
-					<div className="mt-6 rounded-[1.5rem] border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center text-sm text-slate-500">
-						No uploads yet. Start with the checker drop zone above.
+					<div className="mt-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center text-sm text-slate-500">
+						No uploads yet. Upload a file to get started with the manual checker.
 					</div>
 				) : (
 					<div className="mt-6 space-y-3">
@@ -646,16 +672,25 @@ export default function ManualUpload() {
 							const isSelected = selectedUploadIds.includes(upload.upload_id)
 							const isDeleting = deletingUploadIds.includes(upload.upload_id)
 							return (
-								<div key={upload.upload_id} className="rounded-[1.25rem] border border-slate-200 bg-slate-50/70 p-4">
-									<div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-										<div className="min-w-0 flex-1 space-y-3">
+								<div key={upload.upload_id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+									<div className="space-y-3">
 											<div className="flex flex-wrap items-center gap-2">
-												<label className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-600">
-													<input type="checkbox" checked={isSelected} onChange={() => toggleSelectedUpload(upload.upload_id)} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
-													Select
-												</label>
-												<div className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-600">#{upload.upload_id}</div>
-												<div className={`rounded-full px-3 py-1 text-xs font-semibold ${complete ? 'bg-blue-50 text-blue-700' : 'bg-amber-100 text-amber-800'}`}>
+												<input
+													type="checkbox"
+													checked={isSelected}
+													onChange={() => toggleSelectedUpload(upload.upload_id)}
+													className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+													aria-label={`Select upload #${upload.upload_id}`}
+												/>
+												<div className="inline-flex items-center rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">#{upload.upload_id}</div>
+												<div
+													className={
+														'inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ' +
+														(complete
+															? 'border-blue-200 bg-blue-50 text-blue-700'
+															: 'border-amber-200 bg-amber-50 text-amber-800')
+													}
+												>
 													{complete ? 'Complete upload' : 'Incomplete upload'}
 												</div>
 											</div>
@@ -669,7 +704,7 @@ export default function ManualUpload() {
 												</div>
 											</div>
 
-											<div className={`rounded-2xl border px-4 py-3 text-sm ${complete ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+											<div className={`rounded-lg border px-4 py-3 text-sm ${complete ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
 												<div className="text-xs font-semibold uppercase tracking-[0.16em]">{complete ? 'Checked result' : 'Missing-data summary'}</div>
 												<div className="mt-1 font-medium">{complete ? 'All required fields are present. Review the violations and metrics for this upload.' : gapSummary.summary}</div>
 												{!complete && gapSummary.details.length > 0 ? (
@@ -683,49 +718,59 @@ export default function ManualUpload() {
 
 											{complete ? (
 												<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-													<div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
-														<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Entries</div>
-														<div className="mt-1 text-lg font-semibold text-slate-900">{Number(upload.total_entries ?? 0).toLocaleString()}</div>
+													<div className="bg-gray-100 rounded-lg p-4 border border-gray-200">
+														<p className="text-gray-600 text-sm font-medium mb-2">Entries</p>
+														<p className="text-2xl font-bold text-blue-600">{Number(upload.total_entries ?? 0).toLocaleString()}</p>
 													</div>
-													<div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
-														<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Hard Violations</div>
-														<div className={`mt-1 text-lg font-semibold ${Number(upload.hard_violation_count ?? 0) === 0 ? 'text-green-700' : 'text-red-700'}`}>{Number(upload.hard_violation_count ?? 0).toLocaleString()}</div>
+													<div className="bg-gray-100 rounded-lg p-4 border border-gray-200">
+														<p className="text-gray-600 text-sm font-medium mb-2">Hard Violations</p>
+														<p className="text-2xl font-bold text-red-600">{Number(upload.hard_violation_count ?? 0).toLocaleString()}</p>
 													</div>
-													<div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
-														<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Soft Violations</div>
-														<div className="mt-1 text-lg font-semibold text-slate-900">{Number(upload.soft_violation_count ?? 0).toLocaleString()}</div>
+													<div className="bg-gray-100 rounded-lg p-4 border border-gray-200">
+														<p className="text-gray-600 text-sm font-medium mb-2">Soft Violations</p>
+														<p className="text-2xl font-bold text-yellow-600">{Number(upload.soft_violation_count ?? 0).toLocaleString()}</p>
 													</div>
-													<div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
-														<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Penalty Points</div>
-														<div className="mt-1 text-lg font-semibold text-slate-900">{Number(upload.total_penalty_points ?? 0).toLocaleString()}</div>
+													<div className="bg-gray-100 rounded-lg p-4 border border-gray-200">
+														<p className="text-gray-600 text-sm font-medium mb-2">Penalty Points</p>
+														<p className="text-2xl font-bold text-amber-600">{Number(upload.total_penalty_points ?? 0).toLocaleString()}</p>
 													</div>
 												</div>
 											) : null}
-										</div>
-										<div className="flex shrink-0 items-center">
-											<div className="flex flex-wrap items-center gap-2">
-												{complete ? (
-													<>
-														<button type="button" onClick={() => void openViolations(upload.upload_id)} className="inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700">
-															<Eye size={16} />
-															View violations
-														</button>
-														<button type="button" onClick={() => void downloadUploadCsv(upload.upload_id)} disabled={downloadingUploadId === upload.upload_id} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
-															<FileSpreadsheet size={16} />
-															{downloadingUploadId === upload.upload_id ? 'Downloading...' : 'Download CSV'}
-														</button>
-													</>
-												) : (
-													<button type="button" onClick={() => void openCompleteness(upload.upload_id)} className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">
-														<AlertTriangle size={16} />
-														View missing report
+
+										<div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
+											{complete ? (
+												<>
+													<button type="button" onClick={() => void openViolations(upload.upload_id)} className="btn btn-sm btn-apply-to-all flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
+														<Eye size={16} />
+														View violations
 													</button>
-												)}
-												<button type="button" onClick={() => void deleteOneUpload(upload)} disabled={isDeleting || isDeletingBatch} className="inline-flex items-center gap-2 rounded-full border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">
-													<Trash2 size={16} />
-													{isDeleting ? 'Deleting...' : 'Delete'}
+													<button
+														type="button"
+														onClick={() => void downloadUploadCsv(upload.upload_id)}
+														disabled={downloadingUploadId === upload.upload_id}
+														className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+														aria-label="Download CSV"
+														title={downloadingUploadId === upload.upload_id ? 'Downloading...' : 'Download CSV'}
+													>
+														<Download size={18} />
+													</button>
+												</>
+											) : (
+												<button type="button" onClick={() => void openCompleteness(upload.upload_id)} className="btn btn-sm btn-warning flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
+													<AlertTriangle size={16} />
+													View missing report
 												</button>
-											</div>
+											)}
+											<button
+												type="button"
+												onClick={() => void deleteOneUpload(upload)}
+												disabled={isDeleting || isDeletingBatch}
+												className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-red-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+												aria-label={`Delete upload #${upload.upload_id}`}
+												title={isDeleting ? 'Deleting...' : 'Delete'}
+											>
+												<Trash2 size={18} />
+											</button>
 										</div>
 									</div>
 								</div>
@@ -733,26 +778,29 @@ export default function ManualUpload() {
 						})}
 					</div>
 				)}
-			</section>
+			</div>
+		</div>
 
 			{showCompletenessModal && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-8">
-					<div className="flex max-h-[85vh] w-full max-w-7xl flex-col overflow-hidden rounded-[1.5rem] border border-slate-200 bg-white shadow-2xl">
-						<div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+				<div className="fixed inset-0 z-50 flex">
+					{sidebarOpen ? <div className="w-72 shrink-0" /> : null}
+					<div className="flex-1 bg-black/45 backdrop-blur-[2px] overflow-y-auto">
+						<div className="min-h-full flex items-center justify-center px-4 py-8">
+							<div className="flex max-h-[85vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+							<div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
 							<div>
-								<h3 className="text-lg font-semibold text-slate-900">Missing-data report for upload #{completenessData?.upload_id}</h3>
+									<h3 className="text-lg font-semibold text-slate-900">Missing Data Report for Upload #{completenessData?.upload_id}</h3>
 								<p className="mt-1 text-sm text-slate-500">{completenessData?.filename}</p>
 							</div>
-							<button onClick={() => setShowCompletenessModal(false)} className="text-gray-500 hover:text-gray-700">X</button>
 						</div>
 
 						<div className="border-b border-slate-200 bg-slate-50 p-4">
 							<div className="grid gap-3 text-sm md:grid-cols-5">
-								<div className="rounded-xl border border-slate-200 bg-white p-3"><div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Mode</div><div className="mt-1 font-semibold uppercase text-slate-900">{completenessData?.evaluation_mode || 'partial'}</div></div>
-								<div className="rounded-xl border border-slate-200 bg-white p-3"><div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Complete Rows</div><div className="mt-1 font-semibold text-slate-900">{completenessStats.completeRows} / {completenessStats.totalRows}</div></div>
-								<div className="rounded-xl border border-slate-200 bg-white p-3"><div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Missing Rooms</div><div className="mt-1 font-semibold text-slate-900">{completenessStats.missingRooms}</div></div>
-								<div className="rounded-xl border border-slate-200 bg-white p-3"><div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Missing Teachers</div><div className="mt-1 font-semibold text-slate-900">{completenessStats.missingTeachers}</div></div>
-								<div className="rounded-xl border border-slate-200 bg-white p-3"><div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Completeness</div><div className="mt-1 font-semibold text-slate-900">{Number(completenessData?.completeness_score ?? 0).toFixed(2)}%</div></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Mode</p><p className="text-xl font-bold text-blue-600 uppercase">{completenessData?.evaluation_mode || 'partial'}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Complete Rows</p><p className="text-xl font-bold text-amber-600">{completenessStats.completeRows} / {completenessStats.totalRows}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Missing Rooms</p><p className="text-xl font-bold text-red-600">{completenessStats.missingRooms}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Missing Teachers</p><p className="text-xl font-bold text-red-600">{completenessStats.missingTeachers}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Completeness</p><p className="text-xl font-bold text-green-600">{Number(completenessData?.completeness_score ?? 0).toFixed(2)}%</p></div>
 							</div>
 						</div>
 
@@ -779,7 +827,7 @@ export default function ManualUpload() {
 										</thead>
 										<tbody>
 											{(completenessData?.raw_rows || []).map((row) => (
-												<tr key={row.raw_row_id} className={`border-t ${row.is_valid ? 'bg-white' : 'bg-amber-50'}`}>
+													<tr key={row.raw_row_id} className={`border-t ${row.is_valid ? 'bg-white' : 'bg-red-50'}`}>
 													<td className="px-3 py-2">{row.row_index}</td>
 													<td className="px-3 py-2">{row.subject_code || '-'}</td>
 													<td className="px-3 py-2">{row.section || '-'}</td>
@@ -801,23 +849,29 @@ export default function ManualUpload() {
 						</div>
 
 						<div className="flex justify-end border-t border-slate-200 p-4">
-							<button onClick={() => setShowCompletenessModal(false)} className="btn btn-secondary">Close</button>
+							<button
+								onClick={() => setShowCompletenessModal(false)}
+								className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors"
+							>
+								Close
+							</button>
+						</div>
+							</div>
 						</div>
 					</div>
 				</div>
 			)}
 
 			{showViolationsModal && (
-				<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-8">
-					<div className="flex max-h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-[1.5rem] border border-slate-200 bg-white shadow-2xl">
+				<div className="fixed inset-0 z-50 flex">
+					{sidebarOpen ? <div className="w-72 shrink-0" /> : null}
+					<div className="flex-1 bg-black/45 backdrop-blur-[2px] overflow-y-auto">
+						<div className="min-h-full flex items-center justify-center px-4 py-8">
+							<div className="flex max-h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
 						<div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
 							<div>
-								<h3 className="text-lg font-semibold text-slate-900">Violations for upload #{violationsData?.upload_id}</h3>
+								<h3 className="text-lg font-semibold text-slate-900">Violations for Upload #{violationsData?.upload_id}</h3>
 								<p className="mt-1 text-sm text-slate-500">Complete uploads expose hard and soft constraints together with their scoring metrics.</p>
-							</div>
-							<div className="flex items-center gap-2">
-								{violationsData?.upload_id ? <button className="btn btn-sm btn-secondary" disabled={downloadingUploadId === violationsData.upload_id} onClick={() => void downloadUploadCsv(violationsData.upload_id)}>{downloadingUploadId === violationsData.upload_id ? 'Downloading...' : 'Download CSV'}</button> : null}
-								<button onClick={() => setShowViolationsModal(false)} className="text-gray-500 hover:text-gray-700">X</button>
 							</div>
 						</div>
 
@@ -828,10 +882,38 @@ export default function ManualUpload() {
 								<>
 									{violationsData?.metrics ? (
 										<div className="mb-6 grid gap-3 text-sm md:grid-cols-2 xl:grid-cols-4">
-											<div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">CSR</div><div className="mt-2 text-2xl font-semibold text-slate-900">{Number(violationsData.metrics.csr ?? 0).toFixed(2)}%</div></div>
-											<div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">Violation Points</div><div className="mt-2 text-2xl font-semibold text-slate-900">{Number(violationsData.metrics.total_penalty_points ?? 0).toLocaleString()}</div><div className="mt-1 text-xs text-slate-500">of {Number(violationsData.metrics.max_penalty_points ?? 0).toLocaleString()} max points</div></div>
-											<div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">Hard Violations</div><div className={`mt-2 text-2xl font-semibold ${Number(violationsData.metrics.hard_violation_count ?? 0) === 0 ? 'text-green-700' : 'text-red-700'}`}>{Number(violationsData.metrics.hard_violation_count ?? 0).toLocaleString()}</div><div className="mt-1 text-xs text-slate-500">Soft: {Number(violationsData.metrics.soft_violation_count ?? 0).toLocaleString()}</div></div>
-											<div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">Remaining Points</div><div className="mt-2 text-2xl font-semibold text-slate-900">{Number(violationsData.metrics.points ?? 0).toLocaleString()}</div><div className="mt-1 text-xs text-slate-500">Completeness: {Number(violationsData.metrics.completeness_score ?? 0).toFixed(2)}%</div></div>
+											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
+												<p className="text-gray-600 text-sm font-medium mb-2">Penalty Points</p>
+												<p className="text-2xl font-bold text-amber-600">{Number(violationsData.metrics.total_penalty_points ?? 0).toLocaleString()}</p>
+												<p className="text-gray-600 text-sm mt-1">of {Number(violationsData.metrics.max_penalty_points ?? 0).toLocaleString()} max points</p>
+											</div>
+											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
+												<p className="text-gray-600 text-sm font-medium mb-2">Total Violations</p>
+												<p
+													className={
+														`text-2xl font-bold ` +
+														(Number(violationsData.metrics.hard_violation_count ?? 0) + Number(violationsData.metrics.soft_violation_count ?? 0) === 0
+															? 'text-green-600'
+															: 'text-yellow-600')
+													}
+												>
+													{(
+														Number(violationsData.metrics.hard_violation_count ?? 0) +
+														Number(violationsData.metrics.soft_violation_count ?? 0)
+													).toLocaleString()}
+												</p>
+												<p className="text-red-600 text-sm mt-1">Hard: {Number(violationsData.metrics.hard_violation_count ?? 0).toLocaleString()}</p>
+												<p className="text-yellow-700 text-sm">Soft: {Number(violationsData.metrics.soft_violation_count ?? 0).toLocaleString()}</p>
+											</div>
+											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
+												<p className="text-gray-600 text-sm font-medium mb-2">Remaining Points</p>
+												<p className="text-2xl font-bold text-gray-800">{Number(violationsData.metrics.points ?? 0).toLocaleString()}</p>
+												<p className="text-gray-600 text-sm mt-1">Completeness: {Number(violationsData.metrics.completeness_score ?? 0).toFixed(2)}%</p>
+											</div>
+											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
+												<p className="text-gray-600 text-sm font-medium mb-2">Constraint Satisfaction Rate</p>
+												<p className="text-2xl font-bold text-green-600">{Number(violationsData.metrics.csr ?? 0).toFixed(2)}%</p>
+											</div>
 										</div>
 									) : null}
 
@@ -881,11 +963,18 @@ export default function ManualUpload() {
 						</div>
 
 						<div className="flex justify-end border-t border-slate-200 p-4">
-							<button onClick={() => setShowViolationsModal(false)} className="btn btn-secondary">Close</button>
+							<button
+								onClick={() => setShowViolationsModal(false)}
+								className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors"
+							>
+								Close
+							</button>
+						</div>
+							</div>
 						</div>
 					</div>
 				</div>
 			)}
-		</div>
+		</>
 	)
 }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { X, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import type { Timeslot } from '../api/types'
 import TimeSuggestionInput from './TimeSuggestionInput'
+import { useUIStore } from '../store'
 
 type DayOfWeek = Timeslot['day_of_week']
 
@@ -56,6 +57,8 @@ export default function TimeslotBulkAddModal({
   onClose,
   onSubmit,
 }: TimeslotBulkAddModalProps) {
+  const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+
   const [mode, setMode] = useState<'default' | 'custom'>('default')
   const [selectedDays, setSelectedDays] = useState<Set<DayOfWeek>>(new Set(['Monday', 'Wednesday']))
   const [ranges, setRanges] = useState<TimeRange[]>([{ start_time: '', end_time: '' }])
@@ -169,13 +172,12 @@ export default function TimeslotBulkAddModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex">
+      {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+      <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+        <div className="bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-lg transition" disabled={isLoading}>
-            <X size={24} className="text-gray-500" />
-          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -247,7 +249,7 @@ export default function TimeslotBulkAddModal({
                 })}
               </div>
             ) : (
-              <div className="grid grid-cols-7 gap-2">
+              <div className="grid grid-cols-6 gap-2">
                 {ALL_DAYS.map((d) => {
                   const selected = selectedDays.has(d.key)
                   return (
@@ -257,8 +259,8 @@ export default function TimeslotBulkAddModal({
                       onClick={() => toggleDay(d.key)}
                       className={
                         selected
-                          ? 'px-2 py-2 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-800 font-semibold'
-                          : 'px-2 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold'
+                          ? 'w-full px-2 py-2 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-800 font-semibold'
+                          : 'w-full px-2 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold'
                       }
                     >
                       {d.short}
@@ -305,7 +307,7 @@ export default function TimeslotBulkAddModal({
             <button
               type="button"
               onClick={addRange}
-              className="w-full btn bg-[#bfa545]/85 text-white hover:bg-[#bfa545] flex items-center justify-center gap-2"
+              className="w-full btn btn-primary flex items-center justify-center gap-2"
             >
               <Plus size={18} />
               Add another time
@@ -322,15 +324,16 @@ export default function TimeslotBulkAddModal({
             Blocked
           </label>
 
-          <div className="flex gap-3 mt-6 pt-4 border-t border-gray-200">
-            <button type="button" onClick={onClose} className="flex-1 btn btn-secondary" disabled={isLoading}>
+          <div className="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
+            <button type="button" onClick={onClose} className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled={isLoading}>
               Cancel
             </button>
-            <button type="submit" className="flex-1 btn btn-primary" disabled={isLoading}>
+            <button type="submit" className="px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-primary)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all" disabled={isLoading}>
               {isLoading ? 'Saving…' : 'Save'}
             </button>
           </div>
         </form>
+        </div>
       </div>
     </div>
   )

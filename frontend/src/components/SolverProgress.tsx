@@ -14,6 +14,8 @@ export default function SolverProgress({ run }: Props) {
   const isFailed = run.status === 'failed'
   const hasMessage = Boolean((run.error_message || '').trim())
 
+  const formatNumber = (value: number | null | undefined) => Number(value ?? 0).toLocaleString()
+
   const [stats, setStats] = useState<SolverStatistics | null>(null)
   const [loadingStats, setLoadingStats] = useState(false)
 
@@ -44,7 +46,7 @@ export default function SolverProgress({ run }: Props) {
     <div className="bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 rounded-lg p-6 mb-6">
       <div className="flex items-start justify-between mb-6">
         <div>
-          <h3 className="text-xl font-bold mb-2">Solver Run #{run.id}</h3>
+          <h3 className="text-xl font-bold mb-2">Schedule #{run.id}</h3>
           <p className="text-gray-600">
             {run.academic_year}-{run.academic_year + 1}, Semester {run.semester}
           </p>
@@ -113,8 +115,15 @@ export default function SolverProgress({ run }: Props) {
             <p className={`text-2xl font-bold ${
               (stats?.total_violations || run.total_violations || 0) === 0 ? 'text-green-600' : 'text-yellow-600'
             }`}>
-              {stats?.total_violations ?? run.total_violations ?? 0}
+              {formatNumber(stats?.total_violations ?? run.total_violations ?? 0)}
             </p>
+
+            {stats ? (
+              <>
+                <p className="text-red-600 text-sm mt-1">Hard: {formatNumber(stats.hard_violations)}</p>
+                <p className="text-yellow-700 text-sm">Soft: {formatNumber(stats.soft_violations)}</p>
+              </>
+            ) : null}
           </div>
 
           <div className="bg-white rounded-lg p-4 border border-gray-200">
@@ -122,14 +131,18 @@ export default function SolverProgress({ run }: Props) {
             <p className={`text-2xl font-bold ${
               (stats?.total_penalty_points || run.total_penalty_points || 0) === 0 ? 'text-green-600' : 'text-red-600'
             }`}>
-              {stats?.total_penalty_points ?? run.total_penalty_points ?? 0}
+              {formatNumber(stats?.total_penalty_points ?? run.total_penalty_points ?? 0)}
             </p>
+
+            {(stats?.max_penalty_points ?? 0) > 0 ? (
+              <p className="text-gray-600 text-sm mt-1">of {formatNumber(stats?.max_penalty_points)} max points</p>
+            ) : null}
           </div>
 
           <div className="bg-white rounded-lg p-4 border border-gray-200">
             <p className="text-gray-600 text-sm font-medium mb-2">Maximum Points</p>
             <p className="text-2xl font-bold text-gray-800">
-              {stats?.max_penalty_points ?? 0}
+              {formatNumber(stats?.max_penalty_points ?? 0)}
             </p>
           </div>
 

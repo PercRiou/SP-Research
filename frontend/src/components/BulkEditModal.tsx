@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { X } from 'lucide-react'
 import type { FormField } from './FormModal'
 import TimeSuggestionInput from './TimeSuggestionInput'
 import { useUIStore } from '../store'
@@ -124,14 +123,11 @@ export default function BulkEditModal({
   return (
     <div className="fixed inset-0 z-50 flex">
       {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
-      <div className="flex-1 bg-black bg-opacity-50 flex items-center justify-center p-4">
+      <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
         <div className={`bg-white rounded-lg shadow-lg w-full ${resolvedMaxWidthClassName} max-h-[90vh] overflow-y-auto`}>
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-lg transition">
-            <X size={24} className="text-gray-500" />
-          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -236,11 +232,11 @@ export default function BulkEditModal({
             </div>
           )}
 
-          <div className="flex gap-3 mt-6 pt-4 border-t border-gray-200">
-            <button type="button" onClick={onClose} className="flex-1 btn btn-secondary" disabled={isLoading}>
+          <div className="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
+            <button type="button" onClick={onClose} className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed" disabled={isLoading}>
               Cancel
             </button>
-            <button type="submit" className="flex-1 btn btn-primary" disabled={isLoading || rows.length === 0}>
+            <button type="submit" className="px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-primary)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all" disabled={isLoading || rows.length === 0}>
               {isLoading ? 'Saving...' : 'Save All'}
             </button>
           </div>
