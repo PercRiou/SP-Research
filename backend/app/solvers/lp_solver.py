@@ -610,6 +610,55 @@ def run_lp_solver_from_db(
             return False
         return bool(can_use_consecutive_double and _near(r, 2.0 * float(base_slot_hours)))
 
+    def _pack_with_exact_timeslots(total_hours: float) -> list[float] | None:
+        """Return an exact packing using only single-timeslot durations when possible.
+
+        Prefer fewer meetings, then larger blocks, so a 6-hour lab becomes 3+3 when
+        exact 3-hour timeslots exist instead of falling back to smaller chunks.
+        """
+
+        try:
+            target_minutes = int(round(float(total_hours) * 60.0))
+        except Exception:
+            return None
+        if target_minutes <= 0:
+            return None
+
+        candidate_minutes = sorted(
+            {
+                int(round(float(d) * 60.0))
+                for d in available_durations
+                if float(d) > 0 and int(round(float(d) * 60.0)) <= target_minutes
+            },
+            reverse=True,
+        )
+        if not candidate_minutes:
+            return None
+
+        best: dict[int, tuple[int, tuple[int, ...], tuple[int, ...]]] = {
+            0: (0, tuple(), tuple())
+        }
+        for used_minutes in range(target_minutes + 1):
+            current = best.get(int(used_minutes))
+            if current is None:
+                continue
+            count_so_far, _key_so_far, parts_so_far = current
+            for dur_minutes in candidate_minutes:
+                next_minutes = int(used_minutes) + int(dur_minutes)
+                if next_minutes > target_minutes:
+                    continue
+                next_parts = tuple(sorted(parts_so_far + (int(dur_minutes),), reverse=True))
+                next_key = tuple(-int(part) for part in next_parts)
+                candidate_state = (count_so_far + 1, next_key, next_parts)
+                existing_state = best.get(next_minutes)
+                if existing_state is None or candidate_state[:2] < existing_state[:2]:
+                    best[next_minutes] = candidate_state
+
+        packed = best.get(target_minutes)
+        if packed is None or not packed[2]:
+            return None
+        return [float(minutes) / 60.0 for minutes in packed[2]]
+
     def _split_lecture_hours_for_grid(total_hours: float) -> list[float]:
         """Split lecture hours into meeting durations that match the current timeslot grid.
 
@@ -706,6 +755,13 @@ def run_lp_solver_from_db(
         except Exception:
             block = 3.0
 
+        if _supports_duration(h):
+            return [h]
+
+        exact_pack = _pack_with_exact_timeslots(h)
+        if exact_pack:
+            return exact_pack
+
         # Prefer packing into 2*base-slot blocks when possible (e.g., 1.5h base -> 3h blocks).
         try:
             if can_use_consecutive_double and block > 0 and h >= block:
@@ -714,9 +770,6 @@ def run_lp_solver_from_db(
                     return [block] * k
         except Exception:
             pass
-
-        if _supports_duration(h):
-            return [h]
 
         # Fallback: pack into base-slot chunks (ceil).
         try:
