@@ -680,8 +680,13 @@ export const custodianAPI = {
 // ============================================================================
 export const offeringAPI = {
   list: async (skip = 0, limit = 100, filters?: any) => {
+    const nextFilters = { ...(filters || {}) }
+    if (Array.isArray(nextFilters.department_ids) && nextFilters.department_ids.length > 0) {
+      nextFilters.department_ids_csv = nextFilters.department_ids.join(',')
+      delete nextFilters.department_ids
+    }
     const { data } = await axiosInstance.get('/offerings', {
-      params: { skip, limit, ...filters }
+      params: { skip, limit, ...nextFilters }
     })
     return data
   },

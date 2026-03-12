@@ -130,6 +130,29 @@ def test_list_course_offerings_supports_department_filter():
         session.close()
 
 
+def test_list_course_offerings_supports_grouped_department_filter():
+    session = _build_session()
+    try:
+        _seed_offerings(session)
+
+        offerings = list_course_offerings(
+            skip=0,
+            limit=50,
+            academic_year=2025,
+            semester=1,
+            course_id=None,
+            professor_id=None,
+            department_id=None,
+            department_ids_csv="CPE,ECE",
+            db=session,
+        )
+
+        assert len(offerings) == 2
+        assert {offering.department_id for offering in offerings} == {"CPE", "ECE"}
+    finally:
+        session.close()
+
+
 def test_trigger_solver_run_records_optional_department_scope():
     session = _build_session()
     try:

@@ -134,6 +134,15 @@ export default function Scheduler() {
     [selectedDepartmentId, visibleDepartments]
   )
 
+  const selectedChairDepartments = useMemo(() => {
+    return visibleDepartments.filter((department: any) => allowedDepartmentIds.includes(String(department.id)))
+  }, [allowedDepartmentIds, visibleDepartments])
+
+  const selectedChairDepartmentLabel = useMemo(() => {
+    if (selectedChairDepartments.length === 0) return CHAIR_MODE_LABELS[chairMode]
+    return selectedChairDepartments.map((department: any) => department.department_code).join('/')
+  }, [chairMode, selectedChairDepartments])
+
   const formatRunScope = (run: { department_id?: string | null; department_ids?: string[] | null }) => {
     if (Array.isArray(run.department_ids) && run.department_ids.length > 1) {
       const labels = run.department_ids
@@ -298,6 +307,7 @@ export default function Scheduler() {
           academic_year,
           semester: semesterVal,
           ...(departmentId ? { department_id: departmentId } : {}),
+          ...(departmentIds && departmentIds.length > 0 ? { department_ids: departmentIds } : {}),
         }),
       ])
 
@@ -348,6 +358,7 @@ export default function Scheduler() {
           academic_year: run.academic_year,
           semester: run.semester,
           ...(run.department_id ? { department_id: run.department_id } : {}),
+          ...((run as any).department_ids && (run as any).department_ids.length > 0 ? { department_ids: (run as any).department_ids } : {}),
         }),
         schedulerAPI.getSchedules(runId),
       ])
@@ -893,7 +904,7 @@ export default function Scheduler() {
           <div className="mt-4 space-y-3">
             {selectedDepartmentId === CHAIR_SCOPE_VALUE && canGenerateChairScope && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                This run will solve the whole {CHAIR_MODE_LABELS[chairMode]} chair grouping while the current all-departments scheduler remains unchanged.
+                This run will solve the whole {selectedChairDepartmentLabel} grouping while the current all-departments scheduler remains unchanged.
               </div>
             )}
 
@@ -904,8 +915,8 @@ export default function Scheduler() {
             )}
 
             {selectedDepartmentId === 'all' && chairMode !== 'all' && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                Scheduler is constrained to the {CHAIR_MODE_LABELS[chairMode]} chair view. Pick one program or the whole department grouping to run a draft.
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                Chair view is set to {CHAIR_MODE_LABELS[chairMode]}. Selecting All Departments will still run the full-school scheduler; the chair view only changes defaults and filtered page views.
               </div>
             )}
           </div>

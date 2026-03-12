@@ -250,6 +250,7 @@ def list_course_offerings(
     course_id: Optional[int] = Query(None),
     professor_id: Optional[int] = Query(None),
     department_id: Optional[str] = Query(None),
+    department_ids_csv: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """Get all course offerings with optional filters"""
@@ -269,6 +270,10 @@ def list_course_offerings(
 
     if department_id is not None:
         query = query.filter(models.CourseOffering.department_id == department_id)
+    elif department_ids_csv:
+        department_ids = [str(item).strip() for item in str(department_ids_csv).split(',') if str(item).strip()]
+        if department_ids:
+            query = query.filter(models.CourseOffering.department_id.in_(department_ids))
     
     offerings = query.offset(skip).limit(limit).all()
     return offerings
