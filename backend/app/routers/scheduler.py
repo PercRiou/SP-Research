@@ -251,6 +251,25 @@ def _query_offerings_for_term(
     return query.all()
 
 
+def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
+    return schemas.SolverRunResponse(
+        solver_run_id=run.solver_run_id,
+        academic_year=run.academic_year,
+        semester=run.semester,
+        department_id=run.department_id,
+        department_ids=run.department_ids,
+        solver_type=run.solver_type,
+        run_timestamp=run.run_timestamp,
+        solver_time_seconds=float(run.solver_time_seconds) if run.solver_time_seconds is not None else None,
+        total_violations=int(run.total_violations or 0),
+        total_penalty_points=int(run.total_penalty_points or 0),
+        status=run.status,
+        error_message=run.error_message,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
+
+
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
     """Validate HC10 mastery for offerings.
 
@@ -919,7 +938,7 @@ def trigger_solver_run(
             bool(relax_hard_constraints),
         )
         db.refresh(solver_run)
-        return solver_run
+        return _serialize_solver_run(solver_run)
 
     # Fallback: synchronous execution (should rarely happen)
     try:
@@ -973,7 +992,7 @@ def trigger_solver_run(
 
             # Treat this as a normal (expected) failure and still return the run record.
             db.refresh(solver_run)
-            return solver_run
+            return _serialize_solver_run(solver_run)
 
         mastery_errors = _validate_offerings_mastery(db, offerings)
         if mastery_errors:
@@ -983,7 +1002,7 @@ def trigger_solver_run(
             solver_run.error_message = "Offerings violate professor mastery/curriculum mapping: " + preview + extra
             db.commit()
             db.refresh(solver_run)
-            return solver_run
+            return _serialize_solver_run(solver_run)
 
         # Auto-repair: fill missing expected students (conservative default) if missing.
         # Note: Oversize splitting (HC11) is disabled. Oversize offerings will be attempted "as is".
@@ -1005,7 +1024,7 @@ def trigger_solver_run(
                 solver_run.error_message = "Missing dependency 'pulp'. Install it in the backend environment (pip install pulp) to run the LP solver."
                 db.commit()
                 db.refresh(solver_run)
-                return solver_run
+                return _serialize_solver_run(solver_run)
             # Use a DB-driven LP solver so produced schedules map to real DB IDs/codes.
             return _run_lp_solver_from_db(
                 db,
@@ -1039,7 +1058,7 @@ def trigger_solver_run(
             db.commit()
             db.refresh(solver_run)
 
-            return solver_run
+            return _serialize_solver_run(solver_run)
 
         # Execute the runner (it is responsible for reading templates / LP files in its folder)
         import time as _time
@@ -1389,12 +1408,12 @@ def trigger_solver_run(
                     solver_run.status = "completed"
                     db.commit()
                     db.refresh(solver_run)
-                    return solver_run
+                    return _serialize_solver_run(solver_run)
 
                 solver_run.status = "completed"
                 db.commit()
                 db.refresh(solver_run)
-                return solver_run
+                return _serialize_solver_run(solver_run)
             else:
                 solver_run.status = "failed"
                 # store stderr for debugging
@@ -1411,7 +1430,7 @@ def trigger_solver_run(
             solver_run.error_message = str(getattr(e, "detail", "")) or "Solver failed"
             db.commit()
             db.refresh(solver_run)
-            return solver_run
+            return _serialize_solver_run(solver_run)
         except Exception as e:
             solver_run.status = "failed"
             solver_run.error_message = f"{type(e).__name__}: {e}" if str(e) else f"{type(e).__name__}"
@@ -1428,7 +1447,7 @@ def trigger_solver_run(
         solver_run.error_message = str(getattr(e, "detail", "")) or "Solver failed"
         db.commit()
         db.refresh(solver_run)
-        return solver_run
+        return _serialize_solver_run(solver_run)
 
 
 @router.post("/runs/{solver_run_id}/cancel", response_model=schemas.SolverRunResponse)
@@ -1443,13 +1462,13 @@ def cancel_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solver run not found")
 
     if run.status in ("completed", "failed"):
-        return run
+        return _serialize_solver_run(run)
 
     run.status = "failed"
     run.error_message = "Cancelled by user."
     db.commit()
     db.refresh(run)
-    return run
+    return _serialize_solver_run(run)
 
 @router.get("/runs", response_model=List[schemas.SolverRunResponse])
 def list_solver_runs(
@@ -1477,7 +1496,7 @@ def list_solver_runs(
         query = query.filter(models.SolverRun.status == status)
     
     runs = query.order_by(models.SolverRun.run_timestamp.desc()).offset(skip).limit(limit).all()
-    return runs
+    return [_serialize_solver_run(run) for run in runs]
 
 @router.get("/runs/{solver_run_id}", response_model=schemas.SolverRunResponse)
 def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
@@ -1492,7 +1511,7 @@ def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
             detail=f"Solver run with id {solver_run_id} not found"
         )
     
-    return run
+    return _serialize_solver_run(run)
 
 @router.get("/runs/{solver_run_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
 def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):

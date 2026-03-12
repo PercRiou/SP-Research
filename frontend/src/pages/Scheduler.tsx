@@ -117,7 +117,10 @@ export default function Scheduler() {
   useEffect(() => {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous === CHAIR_SCOPE_VALUE ? 'all' : previous
-      if (previous === 'all') return previous
+      if (previous === 'all') {
+        if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
+        return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+      }
       if (previous === CHAIR_SCOPE_VALUE && canGenerateChairScope) return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
       if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
@@ -144,12 +147,13 @@ export default function Scheduler() {
   }, [chairMode, selectedChairDepartments])
 
   const formatRunScope = (run: { department_id?: string | null; department_ids?: string[] | null }) => {
-    if (Array.isArray(run.department_ids) && run.department_ids.length > 1) {
+    if (Array.isArray(run.department_ids) && run.department_ids.length > 0) {
       const labels = run.department_ids
         .map((departmentId) => availableDepartments.find((item: any) => String(item.id) === String(departmentId)))
         .filter(Boolean)
         .map((department: any) => department.department_code)
-      return labels.length > 0 ? labels.join('/') : run.department_ids.join(', ')
+      if (labels.length > 0) return labels.join('/')
+      return run.department_ids.join('/')
     }
     if (!run.department_id) return 'All Departments'
     const department = availableDepartments.find((item: any) => String(item.id) === String(run.department_id))

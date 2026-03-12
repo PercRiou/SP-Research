@@ -794,6 +794,24 @@ export const violationAPI = {
 // ============================================================================
 // Scheduler (Solver)
 // ============================================================================
+const normalizeSolverRun = (data: any) => ({
+  id: data.solver_run_id,
+  academic_year: data.academic_year,
+  semester: data.semester,
+  department_id: data.department_id ?? null,
+  department_ids: Array.isArray(data.department_ids)
+    ? data.department_ids.map(String)
+    : (data.department_id ? [String(data.department_id)] : null),
+  solver_type: data.solver_type,
+  status: data.status,
+  solver_time_seconds: data.solver_time_seconds,
+  total_violations: data.total_violations,
+  total_penalty_points: data.total_penalty_points,
+  error_message: data.error_message,
+  created_at: data.created_at,
+  updated_at: data.updated_at,
+})
+
 export const schedulerAPI = {
   triggerRun: async (
     academic_year: number,
@@ -830,76 +848,22 @@ export const schedulerAPI = {
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
       },
     })
-    return {
-      id: data.solver_run_id,
-      academic_year: data.academic_year,
-      semester: data.semester,
-      department_id: data.department_id ?? null,
-      department_ids: Array.isArray(data.department_ids) ? data.department_ids.map(String) : null,
-      solver_type: data.solver_type,
-      status: data.status,
-      solver_time_seconds: data.solver_time_seconds,
-      total_violations: data.total_violations,
-      total_penalty_points: data.total_penalty_points,
-      error_message: data.error_message,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
+    return normalizeSolverRun(data)
   },
   listRuns: async (skip = 0, limit = 100) => {
     const { data } = await axiosInstance.get('/scheduler/runs', { params: { skip, limit } })
-    return (data || []).map((r: any) => ({
-      id: r.solver_run_id,
-      academic_year: r.academic_year,
-      semester: r.semester,
-      department_id: r.department_id ?? null,
-      department_ids: Array.isArray(r.department_ids) ? r.department_ids.map(String) : null,
-      solver_type: r.solver_type,
-      status: r.status,
-      solver_time_seconds: r.solver_time_seconds,
-      total_violations: r.total_violations,
-      total_penalty_points: r.total_penalty_points,
-      error_message: r.error_message,
-      created_at: r.created_at,
-      updated_at: r.updated_at,
-    }))
+    return (data || []).map((run: any) => normalizeSolverRun(run))
   },
   getRun: async (run_id: number) => {
     const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}`)
-    return {
-      id: data.solver_run_id,
-      academic_year: data.academic_year,
-      semester: data.semester,
-      department_id: data.department_id ?? null,
-      department_ids: Array.isArray(data.department_ids) ? data.department_ids.map(String) : null,
-      solver_type: data.solver_type,
-      status: data.status,
-      solver_time_seconds: data.solver_time_seconds,
-      total_violations: data.total_violations,
-      total_penalty_points: data.total_penalty_points,
-      error_message: data.error_message,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
+    return normalizeSolverRun(data)
   },
   deleteRun: async (run_id: number) => {
     await axiosInstance.delete(`/scheduler/runs/${run_id}`)
   },
   cancelRun: async (run_id: number) => {
     const { data } = await axiosInstance.post(`/scheduler/runs/${run_id}/cancel`)
-    return {
-      id: data.solver_run_id,
-      academic_year: data.academic_year,
-      semester: data.semester,
-      solver_type: data.solver_type,
-      status: data.status,
-      solver_time_seconds: data.solver_time_seconds,
-      total_violations: data.total_violations,
-      total_penalty_points: data.total_penalty_points,
-      error_message: data.error_message,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
+    return normalizeSolverRun(data)
   },
   getSchedules: async (run_id: number) => {
     const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/schedules`)

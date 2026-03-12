@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 from app import models
 from app.database import Base
 from app.routers.offerings import list_course_offerings
-from app.routers.scheduler import _query_offerings_for_term, trigger_solver_run
+from app.routers.scheduler import _query_offerings_for_term, _serialize_solver_run, list_solver_runs, trigger_solver_run
 
 
 def _build_session():
@@ -216,5 +216,58 @@ def test_trigger_solver_run_records_department_group_scope():
         assert grouped_run.department_ids == ["CPE", "ECE"]
         assert grouped_run.status == "running"
         assert len(grouped_tasks.tasks) == 1
+    finally:
+        session.close()
+
+
+def test_list_solver_runs_serializes_grouped_department_scope():
+    session = _build_session()
+    try:
+        session.add_all([
+            models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"),
+            models.Department(department_id="ECE", department_code="ECE", department_name="Electronics Engineering"),
+        ])
+        session.add(
+            models.SolverRun(
+                academic_year=2025,
+                semester=1,
+                department_id=None,
+                department_scope_json='["CPE", "ECE"]',
+                solver_type="lp",
+                status="completed",
+            )
+        )
+        session.commit()
+
+        runs = list_solver_runs(db=session)
+
+        assert len(runs) == 1
+        assert runs[0].department_id is None
+        assert runs[0].department_ids == ["CPE", "ECE"]
+    finally:
+        session.close()
+
+
+def test_serialize_solver_run_includes_single_department_scope():
+    session = _build_session()
+    try:
+        session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
+        session.commit()
+
+        run = models.SolverRun(
+            academic_year=2025,
+            semester=1,
+            department_id="CPE",
+            solver_type="lp",
+            status="completed",
+        )
+        session.add(run)
+        session.commit()
+        session.refresh(run)
+
+        serialized = _serialize_solver_run(run)
+
+        assert serialized.department_id == "CPE"
+        assert serialized.department_ids == ["CPE"]
     finally:
         session.close()
