@@ -1,0 +1,58 @@
+Program,Academic Year,Year Level,Section,Course Code,Course Name,Curriculum Version,Semester,Lab,Credit Units,Pay Units,Pay Units Lec,Pay Units Lab ,Professor Name,Room,Number of Enlisted
+Architecture,2025-2026,1st,KT11Am,ARCH111,History of Architecture 1,2017,1st,No,2,2,2,0,"BAÑAGA, YOBERT",D415,37
+Architecture,2025-2026,1st,KT11Af,ARCH112,Theory of Architecture 1,2017,1st,Yes,2,4,1,3,"OLIVA, CHERRY",D415,35
+Architecture,2025-2026,1st,KT12Am,ARCH112,Theory of Architecture 1,2017,1st,Yes,2,4,1,3,"OLIVA, CHERRY",EB114,6
+Architecture,2025-2026,1st,KT11Af,ARCH113,Architectural Design 1 - Introduction to Design,2017,1st,Yes,2,4,1,3,"OLIVA, CHERRY",EB114,35
+Architecture,2025-2026,1st,KT12Am,ARCH113,Architectural Design 1 - Introduction to Design,2017,1st,Yes,2,4,1,3,"OLIVA, CHERRY",D411,5
+Architecture,2025-2026,1st,KT11Af,ARCH114,Architectural Visual Communications 1 - Graphics 1,2017,1st,Yes,3,7,1,6,"BAÑAGA, YOBERT",D415,34
+Architecture,2025-2026,1st,KT12Am,ARCH114,Architectural Visual Communications 1 - Graphics 1,2017,1st,Yes,3,7,1,6,"DE VILLA, ALYANNA MARYA TRICIA",EB114,6
+Architecture,2025-2026,1st,KT11Af,ARCH115,Architectural Visual Communications 2 - Visual Techniques 1,2017,1st,Yes,2,4,1,3,"AVILA, ROLITO",EB114,35
+Architecture,2025-2026,1st,KT12Am,ARCH115,Architectural Visual Communications 2 - Visual Techniques 1,2017,1st,Yes,2,4,1,3,"AVILA, ROLITO",EB114,5
+Architecture,2025-2026,1st,KT11Am,MATH111,Solid Mensuration,2017,1st,No,2,2,2,0,"SARIBA, MARIA ALLYSA JENICA",AL316,41
+Architecture,2025-2026,1st,KT11Am,MTHS101,Mathematics in the Modern World,2017,1st,No,3,3,3,0,"BONITA, SALVADOR",P211,37
+Architecture,2025-2026,1st,KT12Am,ARCH121,Architectural Interiors,2017,2nd,Yes,2,4,1,3,"AVILA, ROLITO",EB114,21
+Architecture,2025-2026,1st,KT11Am,ARCH122,Theory of Architecture 2,2017,2nd,No,2,2,2,0,"OLIVA, CHERRY",D415,20
+Architecture,2025-2026,1st,KT11Am,ARCH123,Architectural Design 2 - Creative Design and Fundamentals,2017,2nd,Yes,2,4,1,3,"OLIVA, CHERRY",D411,22
+Architecture,2025-2026,1st,KT11Am,ARCH124,Architectural Visual Communications 3 - Graphics 2,2017,2nd,Yes,3,7,1,6,"AVILA, ROLITO",D415,31
+Architecture,2025-2026,1st,KT12Am,ARCH124,Architectural Visual Communications 3 - Graphics 2,2017,2nd,Yes,3,7,1,6,"COLLADA, KEANE ALEJO",D411,1
+Architecture,2025-2026,1st,KT11Am,ARCH125,Architectural Visual Communications 4 - Visual Techniques 2,2017,2nd,Yes,2,4,1,3,"AVILA, ROLITO",EB114,27
+Architecture,2025-2026,1st,KT12Am,ARCH125,Architectural Visual Communications 4 - Visual Techniques 2,2017,2nd,Yes,2,4,1,3,"AVILA, ROLITO",EB114,2
+Architecture,2025-2026,1st,KT11Am,ARCH126,Building Technology 1 - Building Materials,2017,2nd,No,3,3,3,0,"BAÑAGA, YOBERT",D415,30
+Architecture,2025-2026,1st,KT11Am,GEMT103,Differential & Integral Calculus,2017,2nd,No,3,3,3,0,"DELLORO, MARIVIC",P211,34
+Architecture,2025-2026,2nd,KT21Am,ARCH211,History of Architecture 2,2017,1st,No,2,2,2,0,"OLIVA, CHERRY",D411,14
+Architecture,2025-2026,2nd,KT21Af,ARCH213,Architectural Design 3 - Creative Design in Architectural Interiors,2017,1st,Yes,3,7,1,6,"AVILA, ROLITO",EB114,15
+Architecture,2025-2026,2nd,KT21Af,ARCH215,Architectural Visual Communications 5 - Visual Techniques 3,2017,1st,Yes,2,4,1,3,"AVILA, ROLITO",EB114,14
+Architecture,2025-2026,2nd,KT21Af,ARCH216,Building Utilities 1 (BU 1) - Plumbing and Sanitary Systems,2017,1st,Yes,3,5,2,3,"BAÑAGA, YOBERT",D411,19
+Architecture,2025-2026,2nd,KT21Af,ARCH217,Surveying,2017,1st,Yes,4,6,3,3,"BIEN, FERDINAND",EB111,21
+Architecture,2025-2026,2nd,KT21Am,ARCH218,Statics of Rigid Bodies,2017,1st,No,3,3,3,0,"GESMUNDO, GEORGETTE",AL316,25
+Architecture,2025-2026,2nd,KTN1Am,ARCH218,Statics of Rigid Bodies,2017,1st,No,3,3,3,0,"DANABAR, KIM EDUARD",D318,15
+Architecture,2025-2026,2nd,KT21Am,ARCH221,History of Architecture 3,2017,2nd,No,2,2,2,0,"PEREZ, LEMUEL",D418,13
+Architecture,2025-2026,2nd,KT21Am,ARCH223,Architectural Design 4 - Space planning 1,2017,2nd,Yes,3,7,1,6,"AVILA, ROLITO",EB114,16
+Architecture,2025-2026,2nd,KT21Am,ARCH226,"Building Technology 2 - Construction Drawings in Wood, Steel and Concrete (1- Storey)",2017,2nd,Yes,3,5,2,3,"BAÑAGA, YOBERT",AL314,18
+Architecture,2025-2026,2nd,KT21Am,ARCH228,Strength of Materials,2017,2nd,No,3,3,3,0,"GESMUNDO, GEORGETTE",AL316,13
+Architecture,2025-2026,2nd,KT21Am,ARCH229,Tropical Design,2017,2nd,No,2,2,2,0,"ENCINARES, MARK FRANCIS",AL313,13
+Architecture,2025-2026,3rd,KT31Am,ARCH311,History of Architecture 4,2017,1st,No,2,2,2,0,"ENCINARES, MARK FRANCIS",EB114,26
+Architecture,2025-2026,3rd,KT31Am,ARCH312,"Building Utilities 2 (BU 2) - electrical, Electronics and Mechanical Systems",2017,1st,Yes,3,5,2,3,"COLLADA, KEANE ALEJO",EB114,21
+Architecture,2025-2026,3rd,KT31Am,ARCH313,Architectural Design 5 - Space Planning 2,2017,1st,Yes,4,10,1,9,"PEREZ, LEMUEL",EB114,26
+Architecture,2025-2026,3rd,KT31Am,ARCH315,Computer-Aided Design & Drafting for Architecture 1,2017,1st,Yes,2,4,1,3,"BAÑAGA, YOBERT",D313,26
+Architecture,2025-2026,3rd,KT31Am,ARCH316,"Building technology 3 - Construction Drawings in wood, Steel and Concrete (2 Storey res. Structure)",2017,1st,Yes,3,5,2,3,"ENCINARES, MARK FRANCIS",D411,17
+Architecture,2025-2026,3rd,KT31Am,ARCH318,Theory of Structures,2017,1st,No,3,3,3,0,"CEDILLA, PHILIP ARTHUR",AL314,18
+Architecture,2025-2026,3rd,N1Am,NSCS101,"Science, Technology & Society",2017,1st,No,3,3,3,0,NATSCI_Prof01,AL314,14
+Architecture,2025-2026,3rd,KT31Am,ARCH320,Special Design - Collaborative work with CE students,2017,2nd,Yes,1,3,0,3,"COLLADA, KEANE ALEJO",D313,22
+Architecture,2025-2026,3rd,KT31Am,ARCH322,Building Utilities 3 (BU 3) - Acoustic and Lighting Systems,2017,2nd,Yes,3,5,2,3,"ENCINARES, MARK FRANCIS",D411,7
+Architecture,2025-2026,3rd,KT31Am,ARCH323,Architectural design 6- Site Development Planning and Landscaping,2017,2nd,Yes,4,10,1,9,"PEREZ, LEMUEL",EB114,22
+Architecture,2025-2026,3rd,KT31Am,ARCH325,Computer-Aided Design & Drafting for Architecture 2,2017,2nd,Yes,2,4,1,3,"BAÑAGA, YOBERT",D313,19
+Architecture,2025-2026,3rd,KT31Am,ARCH326,Building Technology 4 - Specification Writing and Quantity Surveying,2017,2nd,Yes,3,5,2,3,"COLLADA, KEANE ALEJO",D313,11
+Architecture,2025-2026,3rd,KT31Am,ARCH327,Planning 1 - Site Planning and Landscape Architecture,2017,2nd,No,3,3,3,0,"ENCINARES, MARK FRANCIS",D411,20
+Architecture,2025-2026,3rd,KT31Am,ARCH328,Steel and Timber Design,2017,2nd,No,3,3,3,0,"BIEN, FERDINAND",D418,18
+Architecture,2025-2026,3rd,KT31Am,ARCH329,Professional Practice 1 (Laws affecting the Practice of Architecture),2017,2nd,No,3,3,3,0,"PEREZ, LEMUEL",EB213,26
+Architecture,2025-2026,4th,KT41Am,ARCH410,Building Information Modelling,2017,1st,Yes,1,3,0,3,"PEREZ, LEMUEL",D313,27
+Architecture,2025-2026,4th,KT41Am,ARCH413,Architectural Design 7 - Community Architecture and Urban design,2017,1st,Yes,5,13,1,12,"COLLADA, KEANE ALEJO",D313,23
+Architecture,2025-2026,4th,KT41Am,ARCH416,Building Technology 5 - Alternative Building Construction Systems,2017,1st,Yes,3,5,2,3,"COLLADA, KEANE ALEJO",EB114,24
+Architecture,2025-2026,4th,KT41Am,ARCH417,Planning 2 - Fundamentals of urban design & Community Architecture,2017,1st,No,3,3,3,0,"ENCINARES, MARK FRANCIS",D418,27
+Architecture,2025-2026,4th,KT41Am,ARCH419,Professional Practice 2 (Administering the Regular Services of an Architect),2017,1st,No,3,3,3,0,"OLIVA, CHERRY",AL316,22
+Architecture,2025-2026,4th,KT41Am,ARCH422,Research Methods for Architecture,2017,2nd,No,3,3,3,0,"OREA, JOEL",D313,25
+Architecture,2025-2026,4th,KT41Am,ARCH423,Architectural Design 8 - Design of Complex Structures,2017,2nd,Yes,5,13,1,12,"DE VILLA, ALYANNA MARYA TRICIA",D313,22
+Architecture,2025-2026,4th,KT41Am,ARCH427,Planning 3 - Introduction to Urban Planning & Regional Planning,2017,2nd,No,3,3,3,0,"BAÑAGA, YOBERT",D418,23
+Architecture,2025-2026,4th,KT41Am,ARCH429,Professional Practice 3 (Global Practice in the 21st Century),2017,2nd,No,3,3,3,0,"OLIVA, CHERRY",D314,19
+Architecture,2025-2026,4th,KT41Am,ARCHS1,Specialization 1,2017,2nd,No,3,3,3,0,"OREA, JOEL",D314,25
