@@ -1,0 +1,136 @@
+Program,Academic Year,Year Level,Section,Course Code,Course Name,Curriculum Version,Semester,Lab,Credit Units,Pay Units,Pay Units Lec,Pay Units Lab ,Professor Name,Room,Number of Enlisted
+Civil Engineering,2025-2026,1st,GC12Am*,NSCS101,"Science, Technology & Society",2024-2025,1st,No,3,3,3,0,NATSCI_Prof01*,AL314*,14*
+Civil Engineering,2025-2026,1st,GC11Am,GESC111,Chemistry for Engineers (Lecture),2024-2025,1st,No,3,3,3,0,"REGONDOLA, MARLINDA",D415,39
+Civil Engineering,2025-2026,1st,GC12Am,GESC111,Chemistry for Engineers (Lecture),2024-2025,1st,No,3,3,3,0,"REGONDOLA, MARLINDA",D415,31
+Civil Engineering,2025-2026,1st,GC13Am,GESC111,Chemistry for Engineers (Lecture),2024-2025,1st,No,3,3,3,0,"REGONDOLA, MARLINDA",D415,13
+Civil Engineering,2025-2026,1st,GC11Af,GESC112,Chemistry for Engineers (Laboratory),2024-2025,1st,Yes,1,3,0,3,"REGONDOLA, MARLINDA",CHLAB1,38
+Civil Engineering,2025-2026,1st,GC12Af,GESC112,Chemistry for Engineers (Laboratory),2024-2025,1st,Yes,1,3,0,3,"OJEDA, CELESTE",CHLAB2,33
+Civil Engineering,2025-2026,1st,GC13Af,GESC112,Chemistry for Engineers (Laboratory),2024-2025,1st,Yes,1,3,0,3,"OJEDA, CELESTE",CHLAB2,13
+Civil Engineering,2025-2026,1st,GC11Am,GEMT100,Basic Engineering Mathematics,2024-2025,1st,No,5,5,5,0,"CUETO, FRANCISCO",AL313,38
+Civil Engineering,2025-2026,1st,GC11Am,GEMT100,Basic Engineering Mathematics,2024-2025,1st,No,5,5,5,0,"CUETO, FRANCISCO",AL313,38
+Civil Engineering,2025-2026,1st,GC12Am,GEMT100,Basic Engineering Mathematics,2024-2025,1st,No,5,5,5,0,"CUETO, FRANCISCO",AL314,40
+Civil Engineering,2025-2026,1st,GC12Am,GEMT100,Basic Engineering Mathematics,2024-2025,1st,No,5,5,5,0,"CUETO, FRANCISCO",AL314,40
+Civil Engineering,2025-2026,1st,GC13Am,GEMT100,Basic Engineering Mathematics,2024-2025,1st,No,5,5,5,0,"CUETO, FRANCISCO",AL316,41
+Civil Engineering,2025-2026,1st,GC13Am,GEMT100,Basic Engineering Mathematics,2024-2025,1st,No,5,5,5,0,"CUETO, FRANCISCO",AL316,41
+Civil Engineering,2025-2026,1st,GC13Am,GEMT101,Engineering Calculus 1: Differential Calculus,2024-2026,1st,No,3,3,3,0,"GESMUNDO, GEORGETTE",AL316,35
+Civil Engineering,2025-2026,1st,GC11Am,GEMT101,Engineering Calculus 1: Differential Calculus,2024-2027,1st,No,3,3,3,0,"PAJE, JEAN PAUL",D313,39
+Civil Engineering,2025-2026,1st,GC12Am,GEMT101,Engineering Calculus 1: Differential Calculus,2024-2028,1st,No,3,3,3,0,"PAJE, JEAN PAUL",D415,39
+Civil Engineering,2025-2026,1st,GC11Am,CENG113,Civil Engineering Orientation,2024-2025,1st,No,2,2,2,0,"CUETO, FRANCISCO",AL313,38
+Civil Engineering,2025-2026,1st,GC12Am,CENG113,Civil Engineering Orientation,2024-2025,1st,No,2,2,2,0,"GESMUNDO, GEORGETTE",D415,33
+Civil Engineering,2025-2026,1st,GC13Am,CENG113,Civil Engineering Orientation,2024-2025,1st,No,2,2,2,0,"GESMUNDO, GEORGETTE",AL316,9
+Civil Engineering,2025-2026,1st,GC11Am,MTHS101,Mathematics in the Modern World,2018-2019,2nd,No,3,3,3,0,"BONITA, SALVADOR",AL313,34
+Civil Engineering,2025-2026,1st,GC12Am,MTHS101,Mathematics in the Modern World,2018-2019,2nd,No,3,3,3,0,"QUINTO, GLENDA",AL314,22
+Civil Engineering,2025-2026,1st,GC13Am,MTHS101,Mathematics in the Modern World,2018-2019,2nd,No,3,3,3,0,"SARIBA, MARIA ALLYSA JENICA",AL316,0
+Civil Engineering,2025-2026,1st,GC11Am,CENG123,Engineering Drawings and Plans,2024-2025,2nd,Yes,1,3,0,3,"CUETO, FRANCISCO",D411,40
+Civil Engineering,2025-2026,1st,GC12Am,CENG123,Engineering Drawings and Plans,2024-2025,2nd,Yes,1,3,0,3,"CUETO, FRANCISCO",D411,28
+Civil Engineering,2025-2026,1st,GC13Am,CENG123,Engineering Drawings and Plans,2024-2025,2nd,Yes,1,3,0,3,"CUETO, FRANCISCO",D411,7
+Civil Engineering,2025-2026,1st,GC11Am,GESC211,Engineering Physics 1 (Lecture),2024-2025,2nd,No,3,3,3,0,"LABRADOR, CORNELIO",AL313,35
+Civil Engineering,2025-2026,1st,GC12Am,GESC211,Engineering Physics 1 (Lecture),2024-2025,2nd,No,3,3,3,0,"PAJE, JEAN PAUL",AL314,10
+Civil Engineering,2025-2026,1st,GC13Am,GESC211,Engineering Physics 1 (Lecture),2024-2025,2nd,No,3,3,3,0,ENGINEERING_PROF01*,AL316,35
+Civil Engineering,2025-2026,1st,GC11Am,GESC212,Engineering Physics 1 (Laboratory),2024-2025,2nd,Yes,1,3,0,3,"LABRADOR, CORNELIO",PSLAB1,32
+Civil Engineering,2025-2026,1st,GC12Am,GESC212,Engineering Physics 1 (Laboratory),2024-2025,2nd,Yes,1,3,0,3,"LABRADOR, CORNELIO",PSLAB1,18
+Civil Engineering,2025-2026,1st,GC13Am,GESC212,Engineering Physics 1 (Laboratory),2024-2025,2nd,Yes,1,3,0,3,ENGINEERING_PROF01*,PSLAB1,15
+Civil Engineering,2025-2026,1st,GC11Am,GEMT102,Engineering Calculus 2: Integral Calculus,2024-2025,2nd,No,3,3,3,0,"PAJE, JEAN PAUL",AL313,40
+Civil Engineering,2025-2026,1st,GC12Am,GEMT102,Engineering Calculus 2: Integral Calculus,2024-2025,2nd,No,3,3,3,0,ENGINEERING_PROF01*,D415,19
+Civil Engineering,2025-2026,1st,GC11Am,COMP124,CE: Computer Fundamentals and Programming,2024-2025,2nd,Yes,2,6,0,6,"SOBREVILLA, Karla Louissa Marie",D314,35
+Civil Engineering,2025-2026,1st,GC12Am,COMP124,CE: Computer Fundamentals and Programming,2024-2025,2nd,Yes,2,6,0,6,"CANING, MARIAM ANGELA*",D314,35
+Civil Engineering,2025-2026,1st,GC13Am,COMP124,CE: Computer Fundamentals and Programming,2024-2025,2nd,Yes,2,6,0,6,"SOBREVILLA, Karla Louissa Marie *",D314,13
+Civil Engineering,2025-2026,2nd,GC21Am,GEAL101,Engineering Data Analysis,2024-2025,1st,No,3,3,3,0,"NOCHE, JOEL",EB213*,33
+Civil Engineering,2025-2026,2nd,GC22Am,GEAL101,Engineering Data Analysis,2024-2025,1st,No,3,3,3,0,"NOCHE, JOEL",EB213,28
+Civil Engineering,2025-2026,2nd,GC21Am,CENG213,Statics of Rigid Bodies,2024-2025,1st,No,3,3,3,0,"GESMUNDO, GEORGETTE",D418,45
+Civil Engineering,2025-2026,2nd,GC22Am,CENG213,Statics of Rigid Bodies,2024-2025,1st,No,3,3,3,0,"GESMUNDO, GEORGETTE",AL316,45
+Civil Engineering,2025-2026,2nd,GC21Am,CENG217,Hydrology,2024-2025,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,39
+Civil Engineering,2025-2026,2nd,GC22Am,CENG217,Hydrology,2024-2025,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,42
+Civil Engineering,2025-2026,2nd,GC21Am,CENG313,Geology for Civil Engineering,2024-2025,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,31
+Civil Engineering,2025-2026,2nd,GC22Am,CENG313,Geology for Civil Engineering,2024-2025,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,35
+Civil Engineering,2025-2026,2nd,GC21Am,GEMT103,Differential Equations,2024-2025,1st,No,3,3,3,0,"PAJE, JEAN PAUL",D415,45
+Civil Engineering,2025-2026,2nd,GC22Am,GEMT103,Differential Equations,2024-2025,1st,No,3,3,3,0,"PAJE, JEAN PAUL",D418,44
+Civil Engineering,2025-2026,2nd,GCN1Am,CENG223,Dynamics of Rigid Bodies,2024-2025,2nd,No,2,2,2,0,"GESMUNDO, GEORGETTE",D415,41
+Civil Engineering,2025-2026,2nd,GCN2Am,CENG223,Dynamics of Rigid Bodies,2024-2025,2nd,No,2,2,2,0,ENGINEERING_PROF01*,D418,40
+Civil Engineering,2025-2026,2nd,GC21Am,CENG224,Mechanics of Deformable Bodies,2024-2025,2nd,No,4,4,4,0,"GESMUNDO, GEORGETTE",AL316,45
+Civil Engineering,2025-2026,2nd,GC22Am,CENG224,Mechanics of Deformable Bodies,2024-2025,2nd,No,4,4,4,0,"GESMUNDO, GEORGETTE",D418,45
+Civil Engineering,2025-2026,2nd,GC23Am,CENG224,Mechanics of Deformable Bodies,2024-2025,2nd,No,4,4,4,0,ENGINEERING_PROF01*,AL316,7
+Civil Engineering,2025-2026,2nd,GC21Am,CENG226,Computer Aided Drafting,2024-2025,2nd,Yes,1,3,0,3,"CUETO, FRANCISCO",D314,35
+Civil Engineering,2025-2026,2nd,GC22Am,CENG226,Computer Aided Drafting,2024-2025,2nd,Yes,1,3,0,3,"CUETO, FRANCISCO",D314,35
+Civil Engineering,2025-2026,2nd,GC23Am,CENG226,Computer Aided Drafting,2024-2025,2nd,Yes,1,3,0,3,"CUETO, FRANCISCO",EB213,35
+Civil Engineering,2025-2026,2nd,GC21Am,CENG227,Fundamentals of Surveying (Lec),2024-2025,2nd,No,3,3,3,0,"BIEN, FERDINAND",D418,32
+Civil Engineering,2025-2026,2nd,GC22Am,CENG227,Fundamentals of Surveying (Lec),2024-2025,2nd,No,3,3,3,0,"BIEN, FERDINAND",D418,35
+Civil Engineering,2025-2026,2nd,GC23Am,CENG227,Fundamentals of Surveying (Lec),2024-2025,2nd,No,3,3,3,0,ENGINEERING_PROF01*,D415,38
+Civil Engineering,2025-2026,2nd,GC21Am,CENG228,Fundamentals of Surveying (Lab),2024-2025,2nd,Yes,1,3,0,3,"BIEN, FERDINAND",EB111,26
+Civil Engineering,2025-2026,2nd,GC22Am,CENG228,Fundamentals of Surveying (Lab),2024-2025,2nd,Yes,1,3,0,3,"BIEN, FERDINAND",EB111,32
+Civil Engineering,2025-2026,2nd,GC23Am,CENG228,Fundamentals of Surveying (Lab),2024-2025,2nd,Yes,1,3,0,3,ENGINEERING_PROF01*,EB111,40
+Civil Engineering,2025-2026,2nd,GC21Am,GEAL102,Engineering Economics,2024-2025,2nd,No,3,3,3,0,"REAL, MICHAEL",D415,43
+Civil Engineering,2025-2026,2nd,GC22Am,GEAL102,Engineering Economics,2024-2025,2nd,No,3,3,3,0,"REAL, MICHAEL",D415,43
+Civil Engineering,2025-2026,3rd,GC31Am,CENG313,Geology for Civil Engineering,2024-2025,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,40
+Civil Engineering,2025-2026,3rd,GC32Am,CENG313,Geology for Civil Engineering,2024-2025,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,28
+Civil Engineering,2025-2026,3rd,GC31Am,CENG311,Structural Theory LEC,2018-2019,1st,No,3,3,3,0,"CEDILLA, PHILIP ARTHUR",AL316,20
+Civil Engineering,2025-2026,3rd,GC32Am,CENG311,Structural Theory LEC,2018-2019,1st,No,3,3,3,0,"CEDILLA, PHILIP ARTHUR",AL316,31
+Civil Engineering,2025-2026,3rd,GC31Af,CENG312,Structural Theory Computation,2018-2019,1st,Yes,1,3,0,3,"CEDILLA, PHILIP ARTHUR",EB213,20
+Civil Engineering,2025-2026,3rd,GC32Af,CENG312,Structural Theory Computation,2018-2019,1st,Yes,1,3,0,3,"CEDILLA, PHILIP ARTHUR",EB213,30
+Civil Engineering,2025-2026,3rd,GC31Am,CENG314,Construction Materials and Testing LEC,2018-2019,1st,No,2,2,2,0,"FULGENTES, JORDAN PIERRE",EB111,19
+Civil Engineering,2025-2026,3rd,GC32Am,CENG314,Construction Materials and Testing LEC,2018-2019,1st,No,2,2,2,0,"FULGENTES, JORDAN PIERRE",EB111,31
+Civil Engineering,2025-2026,3rd,GC31Af,CENG315,Construction Materials and Testing LAB,2018-2019,1st,Yes,1,3,0,3,"FULGENTES, JORDAN PIERRE",EB111,20
+Civil Engineering,2025-2026,3rd,GC32Af,CENG315,Construction Materials and Testing LAB,2018-2019,1st,Yes,1,3,0,3,"FULGENTES, JORDAN PIERRE",EB111,30
+Civil Engineering,2025-2026,3rd,GC31Am,CENG316,Highway and Railroad Engineering,2018-2019,1st,No,3,3,3,0,"BIEN, FERDINAND",D418,36
+Civil Engineering,2025-2026,3rd,GC32Am,CENG316,Highway and Railroad Engineering,2018-2019,1st,No,3,3,3,0,"BIEN, FERDINAND",D418,29
+Civil Engineering,2025-2026,3rd,GC31Am,CENG317,Numerical Solutions to CE Problems LEC,2018-2019,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,21
+Civil Engineering,2025-2026,3rd,GC32Am,CENG317,Numerical Solutions to CE Problems LEC,2018-2019,1st,No,2,2,2,0,"REAL, MICHAEL",EB213,33
+Civil Engineering,2025-2026,3rd,GC31Af,CENG318,Numerical Solutions to CE Problems LAB,2018-2019,1st,Yes,1,3,0,3,"REAL, MICHAEL",EB213,15
+Civil Engineering,2025-2026,3rd,GC32Af,CENG318,Numerical Solutions to CE Problems LAB,2018-2019,1st,Yes,1,3,0,3,"REAL, MICHAEL",EB213,39
+Civil Engineering,2025-2026,3rd,GC31Am,CENG319,Hydraulics LEC,2018-2019,1st,No,4,4,4,0,"BIEN, FERDINAND",EB111,22
+Civil Engineering,2025-2026,3rd,GC32Am,CENG319,Hydraulics LEC,2018-2019,1st,No,4,4,4,0,"BIEN, FERDINAND",AL314,34
+Civil Engineering,2025-2026,3rd,GC31Af,CENG320,Hydraulics LAB,2018-2019,1st,Yes,1,3,0,3,"BIEN, FERDINAND",EB111,17
+Civil Engineering,2025-2026,3rd,GC32Af,CENG320,Hydraulics LAB,2018-2019,1st,Yes,1,3,0,3,"BIEN, FERDINAND",EB111,34
+Civil Engineering,2025-2026,3rd,GC31Am,CENG321,Building Systems Design LEC,2018-2019,2nd,No,2,2,2,0,"CEDILLA, PHILIP ARTHUR",D415,26
+Civil Engineering,2025-2026,3rd,GC32Am,CENG321,Building Systems Design LEC,2018-2019,2nd,No,2,2,2,0,"CEDILLA, PHILIP ARTHUR",D415,36
+Civil Engineering,2025-2026,3rd,GC31Am,CENG322,Building Systems Design LAB,2018-2019,2nd,Yes,1,3,0,3,"CEDILLA, PHILIP ARTHUR",EB213,30
+Civil Engineering,2025-2026,3rd,GC32Am,CENG322,Building Systems Design LAB,2018-2019,2nd,Yes,1,3,0,3,"CEDILLA, PHILIP ARTHUR",EB213,36
+Civil Engineering,2025-2026,3rd,GC31Am,CENG323,Principles of Steel Design LEC,2018-2019,2nd,No,2,2,2,0,"BIEN, FERDINAND",D415,18
+Civil Engineering,2025-2026,3rd,GC32Am,CENG323,Principles of Steel Design LEC,2018-2019,2nd,No,2,2,2,0,"BIEN, FERDINAND",D415,35
+Civil Engineering,2025-2026,3rd,GC31Am,CENG324,Principles of Steel Design Computation,2018-2019,2nd,Yes,1,3,0,3,"BIEN, FERDINAND",D418,18
+Civil Engineering,2025-2026,3rd,GC32Am,CENG324,Principles of Steel Design Computation,2018-2019,2nd,Yes,1,3,0,3,"BIEN, FERDINAND",D415,33
+Civil Engineering,2025-2026,3rd,GC31Am,CENG325,Principles of Reinforced/Prestressed Concrete LEC,2018-2019,2nd,No,3,3,3,0,"ALDECOA, SALVADOR",D418,18
+Civil Engineering,2025-2026,3rd,GC32Am,CENG325,Principles of Reinforced/Prestressed Concrete LEC,2018-2019,2nd,No,3,3,3,0,"ALDECOA, SALVADOR",D415,33
+Civil Engineering,2025-2026,3rd,GC31Am,CENG326,Principles of Reinforced/Prestressed Concrete Computation,2018-2019,2nd,Yes,1,3,0,3,"ALDECOA, SALVADOR",AL316,18
+Civil Engineering,2025-2026,3rd,GC32Am,CENG326,Principles of Reinforced/Prestressed Concrete Computation,2018-2019,2nd,Yes,1,3,0,3,"ALDECOA, SALVADOR",AL316,33
+Civil Engineering,2025-2026,3rd,GC31Am,CENG327,Engineering Management,2018-2019,2nd,No,2,2,2,0,"REAL, MICHAEL",D415,34
+Civil Engineering,2025-2026,3rd,GC32Am,CENG327,Engineering Management,2018-2019,2nd,No,2,2,2,0,"REAL, MICHAEL",D415,42
+Civil Engineering,2025-2026,3rd,GC31Am,CENG328,Engineering Utilities 1,2018-2019,2nd,No,3,3,3,0,"CUETO, FRANCISCO",D418,40
+Civil Engineering,2025-2026,3rd,GC32Am,CENG328,Engineering Utilities 1,2018-2019,2nd,No,3,3,3,0,"CUETO, FRANCISCO",D418,41
+Civil Engineering,2025-2026,3rd,GC31Am,CENG329,Engineering Utilities 2,2018-2019,2nd,No,3,3,3,0,ENGINEERING_PROF02*,EB213,25
+Civil Engineering,2025-2026,3rd,GC32Am,CENG329,Engineering Utilities 2,2018-2019,2nd,No,3,3,3,0,ENGINEERING_PROF02*,EB213,41
+Civil Engineering,2025-2026,4th,GC41Af,CENG410,Building Information Modelling (BIM),2018-2019,1st,Yes,1,3,0,3,"REGLOS, REGINE",EB213,40
+Civil Engineering,2025-2026,4th,GC42Af,CENG410,Building Information Modelling (BIM),2018-2019,1st,Yes,1,3,0,3,"REGLOS, REGINE",EB213,39
+Civil Engineering,2025-2026,4th,GC41Am,CENG411,Technopreneurship,2018-2019,1st,No,3,3,3,0,"MERCADO, Ryan Alvin",AL316,32
+Civil Engineering,2025-2026,4th,GC42Am,CENG411,Technopreneurship,2018-2019,1st,No,3,3,3,0,"MERCADO, Ryan Alvin",AL313,39
+Civil Engineering,2025-2026,4th,GC41Am,CENG412,Geotechnical Engineering 1 (Soil Mechanics) LEC,2018-2019,1st,No,3,3,3,0,"DE VILLA, ALYANNA MARI TRINA",AL314,19
+Civil Engineering,2025-2026,4th,GC42Am,CENG412,Geotechnical Engineering 1 (Soil Mechanics) LEC,2018-2019,1st,No,3,3,3,0,"DE VILLA, ALYANNA MARI TRINA",AL314,28
+Civil Engineering,2025-2026,4th,GC41Af,CENG413,Geotechnical Engineering 1 (Soil Mechanics) LAB,2018-2019,1st,Yes,1,3,0,3,"DE VILLA, ALYANNA MARI TRINA",EB111,19
+Civil Engineering,2025-2026,4th,GC42Af,CENG413,Geotechnical Engineering 1 (Soil Mechanics) LAB,2018-2019,1st,Yes,1,3,0,3,"DE VILLA, ALYANNA MARI TRINA",EB111,28
+Civil Engineering,2025-2026,4th,GC41Am,CENG414,CE Project 1 LEC,2018-2019,1st,No,1,1,1,0,"REAL, MICHAEL",AL313,36
+Civil Engineering,2025-2026,4th,GC42Am,CENG414,CE Project 1 LEC,2018-2019,1st,No,1,1,1,0,"REAL, MICHAEL",AL313,11
+Civil Engineering,2025-2026,4th,GC41Am,CENG416,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,2018-2019,1st,No,3,3,3,0,"BIEN, FERDINAND",D418,18
+Civil Engineering,2025-2026,4th,GC42Am,CENG416,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,2018-2019,1st,No,3,3,3,0,"BIEN, FERDINAND",D418,28
+Civil Engineering,2025-2026,4th,GCN1Am,CENG416,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,2018-2019,1st,No,3,3,3,0,"CEDILLA, PHILIP ARTHUR",DEPT R,1
+Civil Engineering,2025-2026,4th,GC41Am,CENG417,Professional Course-Specialized: REINFORCED CONCRETE DESIGN,2018-2019,1st,No,3,3,3,0,"ALDECOA, SALVADOR",D415,33
+Civil Engineering,2025-2026,4th,GC42Am,CENG417,Professional Course-Specialized: REINFORCED CONCRETE DESIGN,2018-2019,1st,No,3,3,3,0,"ALDECOA, SALVADOR",D415,14
+Civil Engineering,2025-2026,4th,GC41Am,CENG418,Professional Course-Specialized: PRESTRESSED CONCRETE DESIGN,2018-2019,1st,No,3,3,3,0,"ALDECOA, SALVADOR",EB213,23
+Civil Engineering,2025-2026,4th,GC42Am,CENG418,Professional Course-Specialized: PRESTRESSED CONCRETE DESIGN,2018-2019,1st,No,3,3,3,0,"ALDECOA, SALVADOR",D415,24
+Civil Engineering,2025-2026,4th,GC41Am,CENG419,"CE Law, Ethics and Contracts",2018-2019,1st,No,2,2,2,0,"MANGAMPO, ABHEGAIL",B113,32
+Civil Engineering,2025-2026,4th,GC42Am,CENG419,"CE Law, Ethics and Contracts",2018-2019,1st,No,2,2,2,0,"MANGAMPO, ABHEGAIL",D212,38
+Civil Engineering,2025-2026,4th,GC41Am,CENG421,CE Project 2 LEC,2018-2019,2nd,No,1,1,1,0,"REAL, MICHAEL",EB213,13
+Civil Engineering,2025-2026,4th,GC42Am,CENG421,CE Project 2 LEC,2018-2019,2nd,No,1,1,1,0,"REAL, MICHAEL",EB213,35
+Civil Engineering,2025-2026,4th,GC41Am,CENG423,Quantity Surveying LEC,2018-2019,2nd,No,1,1,1,0,"DE VILLA, ALYANNA MARI TRINA",EB213,29
+Civil Engineering,2025-2026,4th,GC42Am,CENG423,Quantity Surveying LEC,2018-2019,2nd,No,1,1,1,0,"DE VILLA, ALYANNA MARI TRINA",EB213,40
+Civil Engineering,2025-2026,4th,GC41Am,CENG424,Quantity Surveying Computation,2018-2019,2nd,Yes,1,3,0,3,"DE VILLA, ALYANNA MARI TRINA",EB213,29
+Civil Engineering,2025-2026,4th,GC42Am,CENG424,Quantity Surveying Computation,2018-2019,2nd,Yes,1,3,0,3,"DE VILLA, ALYANNA MARI TRINA",EB213,40
+Civil Engineering,2025-2026,4th,GC41Am,CENG425,Professional Course-Specialized: EARTHQUAKE ENGINEERING,2018-2019,2nd,No,3,3,3,0,ENGINEERING_PROF02*,AL313,47
+Civil Engineering,2025-2026,4th,GC42Am,CENG425,Professional Course-Specialized: EARTHQUAKE ENGINEERING,2018-2019,2nd,No,3,3,3,0,"BIEN, FERDINAND",AL314,0
+Civil Engineering,2025-2026,4th,GC41Am,CENG426,Professional Course-Specialized: FOUNDATION AND RETAINING WALL DESIGN,2018-2019,2nd,No,3,3,3,0,ENGINEERING_PROF02*,AL313,47
+Civil Engineering,2025-2026,4th,GC41Am,CENG427,Construction Methods and Project Management LEC,2018-2019,2nd,No,3,3,3,0,"FULGENTES, JORDAN PIERRE",EB213,26
+Civil Engineering,2025-2026,4th,GC42Am,CENG427,Construction Methods and Project Management LEC,2018-2019,2nd,No,3,3,3,0,"FULGENTES, JORDAN PIERRE",EB213,25
+Civil Engineering,2025-2026,4th,GC41Am,CENG428,Construction Methods and Project Management LAB,2018-2019,2nd,Yes,1,3,0,3,"FULGENTES, JORDAN PIERRE",EB213,26
+Civil Engineering,2025-2026,4th,GC42Am,CENG428,Construction Methods and Project Management LAB,2018-2019,2nd,Yes,1,3,0,3,"FULGENTES, JORDAN PIERRE",EB213,25
+Civil Engineering,2025-2026,4th,GC41Am,CENG429,Principles of Transportation Engineering,2018-2019,2nd,No,3,3,3,0,"REAL, MICHAEL",AL316,23
+Civil Engineering,2025-2026,4th,GC42Am,CENG429,Principles of Transportation Engineering,2018-2019,2nd,No,3,3,3,0,"REAL, MICHAEL",AL316,40
+Civil Engineering,2025-2026,4th,GCN1Am,CENG429,Principles of Transportation Engineering,2018-2019,2nd,No,3,3,3,0,"REAL, MICHAEL",AL316*,1

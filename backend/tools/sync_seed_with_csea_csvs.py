@@ -1,9 +1,10 @@
-"""Sync backend/seed_data/final_seed_snapshot.json with CPE/ECE department CSVs.
+"""Sync backend/seed_data/final_seed_snapshot.json with department CSVs.
 
 Goal
 - Make the seed snapshot align with:
   - backend/seed_data/csea_department/CPE_dept.csv
   - backend/seed_data/csea_department/ECE_dept.csv
+    - cpe_ece_department/Archi Dept.csv
 - Do NOT modify snapshot['timeslots'] (guideline).
 
 CSV room parsing rules (per user guidance)
@@ -24,7 +25,7 @@ Run from repo root:
   python backend/tools/sync_seed_with_csea_csvs.py
 
 Optionally write to a different file:
-  python backend/tools/sync_seed_with_csea_csvs.py --out backend/seed_data/final_seed_snapshot.json
+    python backend/tools/sync_seed_with_csea_csvs.py --out backend/seed_data/final_seed_snapshot.json
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_PATH = REPO_ROOT / "backend" / "seed_data" / "final_seed_snapshot.json"
 DEFAULT_CPE_CSV = REPO_ROOT / "backend" / "seed_data" / "csea_department" / "CPE_dept.csv"
 DEFAULT_ECE_CSV = REPO_ROOT / "backend" / "seed_data" / "csea_department" / "ECE_dept.csv"
+DEFAULT_ARCH_CSV = REPO_ROOT / "cpe_ece_department" / "Archi Dept.csv"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -170,6 +172,13 @@ class CsvRow:
     lab_hours: int
     professor_raw: str | None
     room_raw: str | None
+    expected_student_count: int | None
+
+
+def _strip_cell_markers(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("*", "").strip()
+    return value
 
 
 def _normalize_course_code(base_code: str, course_name: str) -> str:
@@ -245,7 +254,7 @@ def _read_department_csv(path: Path, dept_id: str) -> list[CsvRow]:
 
         rows: list[CsvRow] = []
         for raw in reader:
-            r = {field_map.get(k, k): v for k, v in raw.items()}
+            r = {field_map.get(k, k): _strip_cell_markers(v) for k, v in raw.items()}
 
             academic_year = _parse_academic_year(r.get("Academic Year"))
             year_level = _parse_year_level(r.get("Year Level"))
@@ -274,6 +283,7 @@ def _read_department_csv(path: Path, dept_id: str) -> list[CsvRow]:
 
             professor_raw = str(r.get("Professor Name") or "").strip() or None
             room_raw = str(r.get("Room") or "").strip() or None
+            expected_student_count = _parse_int(r.get("Number of Enlisted"))
 
             rows.append(
                 CsvRow(
@@ -292,6 +302,7 @@ def _read_department_csv(path: Path, dept_id: str) -> list[CsvRow]:
                     lab_hours=lab_hours,
                     professor_raw=professor_raw,
                     room_raw=room_raw,
+                    expected_student_count=expected_student_count,
                 )
             )
 
@@ -305,20 +316,32 @@ def _course_code_for(base_code: str, dept_id: str, *, shared_codes: set[str]) ->
     return base, None
 
 
-def sync_seed(*, seed_path: Path, cpe_csv: Path, ece_csv: Path, out_path: Path | None) -> Path:
+def sync_seed(
+    *,
+    seed_path: Path,
+    cpe_csv: Path,
+    ece_csv: Path,
+    arch_csv: Path | None,
+    out_path: Path | None,
+) -> Path:
     snapshot = _load_json(seed_path)
 
     timeslots_before = json.dumps(snapshot.get("timeslots", []), sort_keys=True)
 
     cpe_rows = _read_department_csv(cpe_csv, "CPE")
     ece_rows = _read_department_csv(ece_csv, "ECE")
-    all_rows = cpe_rows + ece_rows
+    arch_rows = _read_department_csv(arch_csv, "ARCH") if arch_csv else []
+    all_rows = cpe_rows + ece_rows + arch_rows
 
-    base_codes_by_dept: dict[str, set[str]] = {"CPE": set(), "ECE": set()}
+    base_codes_by_dept: dict[str, set[str]] = {}
     for r in all_rows:
         base_codes_by_dept.setdefault(r.dept_id, set()).add(r.base_course_code)
 
-    shared_codes = base_codes_by_dept.get("CPE", set()).intersection(base_codes_by_dept.get("ECE", set()))
+    shared_codes: set[str] = set()
+    dept_sets = list(base_codes_by_dept.values())
+    for index, codes in enumerate(dept_sets):
+        for other_codes in dept_sets[index + 1 :]:
+            shared_codes.update(codes.intersection(other_codes))
 
     # ------------------------------------------------------------------
     # Professors
@@ -352,7 +375,7 @@ def sync_seed(*, seed_path: Path, cpe_csv: Path, ece_csv: Path, out_path: Path |
                     "max_teaching_units": 27,
                     "min_teaching_units": 18,
                     "max_consecutive_classes": 3,
-                    "notes": "Synced from CSEA department CSV",
+                    "notes": "Synced from department CSV",
                 }
             )
 
@@ -382,7 +405,7 @@ def sync_seed(*, seed_path: Path, cpe_csv: Path, ece_csv: Path, out_path: Path |
             "pay_units": int(r.pay_units) if r.pay_units is not None else (int(r.units or 0) or 3),
             "lecture_hours": int(r.lecture_hours or 0),
             "lab_hours": int(r.lab_hours or 0),
-            "description": "Synced from CSEA department CSV",
+            "description": "Synced from department CSV",
         }
         if original_code is not None:
             payload["original_code"] = original_code
@@ -445,7 +468,7 @@ def sync_seed(*, seed_path: Path, cpe_csv: Path, ece_csv: Path, out_path: Path |
                     "capacity": 40,
                     "is_lab": bool(re.search(r"lab", rc, flags=re.IGNORECASE)),
                     "custodian_employee_id": None,
-                    "notes": "Auto-added from CSEA department CSV sync",
+                    "notes": "Auto-added from department CSV sync",
                 }
             )
         snapshot["rooms"] = sorted(rooms, key=lambda rm: str(rm.get("room_code")))
@@ -518,7 +541,7 @@ def sync_seed(*, seed_path: Path, cpe_csv: Path, ece_csv: Path, out_path: Path |
                 "lecture_pattern": None,
                 "lab_pattern": None,
                 "curriculum_note": str(r.curriculum_version) if r.curriculum_version is not None else None,
-                "expected_student_count": None,
+                "expected_student_count": r.expected_student_count,
                 "notes": notes,
             }
         )
@@ -564,6 +587,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", default=str(DEFAULT_SEED_PATH), help="Input seed snapshot JSON path")
     p.add_argument("--cpe", default=str(DEFAULT_CPE_CSV), help="CPE CSV path")
     p.add_argument("--ece", default=str(DEFAULT_ECE_CSV), help="ECE CSV path")
+    p.add_argument("--arch", default=str(DEFAULT_ARCH_CSV), help="Architecture CSV path")
     p.add_argument("--out", default="", help="Output path (defaults to overwrite seed)")
     return p
 
@@ -574,9 +598,10 @@ def main(argv: list[str] | None = None) -> int:
     seed = Path(args.seed)
     cpe = Path(args.cpe)
     ece = Path(args.ece)
+    arch = Path(args.arch) if args.arch else None
     out = Path(args.out) if args.out else None
 
-    out_path = sync_seed(seed_path=seed, cpe_csv=cpe, ece_csv=ece, out_path=out)
+    out_path = sync_seed(seed_path=seed, cpe_csv=cpe, ece_csv=ece, arch_csv=arch, out_path=out)
     print(f"Wrote synced seed snapshot: {out_path}")
     return 0
 
