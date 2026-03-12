@@ -1,0 +1,28 @@
+{
+  "solver_run": {
+    "solver_run_id": 10,
+    "academic_year": 2025,
+    "semester": 2,
+    "solver_type": "lp",
+    "status": "failed",
+    "total_violations": 6,
+    "total_penalty_points": 115,
+    "error_message": "Invalid schedule: 2 hard constraint violation(s) detected. Schedules were discarded.\nTop hard violations:\n- HC9 No Two Consecutive Labs: 2\n  • Track B2 – Professional Elective 2 (Section GO31) [lab] – ELMER CLAVERIA @ D317 (Comm Laboratory), cap=20, lab / Thursday 13:30-16:30\n  • QCPP360 – Computer Networks and Security (Section GO41) [lab] – ELMER CLAVERIA @ D413 (CISCO Laboratory), cap=35, lab / Thursday 16:30-19:30",
+    "run_timestamp": "2026-03-12 07:37:32",
+    "solver_time_seconds": "191.82"
+  },
+  "counts": {
+    "timeslots_blocked": 0,
+    "course_timeslots_total": 0,
+    "course_timeslots_required": 0,
+    "total_offerings": 56,
+    "has_professor": 56,
+    "professor_locked": 56,
+    "locked_lecture_timeslot": 0,
+    "locked_lab_timeslot": 0,
+    "locked_lecture_room": 0,
+    "locked_lab_room": 0,
+    "course_timeslots_rows_for_term_courses": 0
+  },
+  "top_restricted_term_courses": []
+}

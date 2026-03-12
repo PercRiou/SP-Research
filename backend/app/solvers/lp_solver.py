@@ -2344,12 +2344,20 @@ def run_lp_solver_from_db(
     # ------------------------------------------------------------------
     blocks_by_prof_day: dict[tuple[int, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
     blocks_by_section_day: dict[tuple[str, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
+    lab_blocks_by_prof_day: dict[tuple[int, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
+    lab_blocks_by_section_day: dict[tuple[str, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
 
     def _add_block_for_prof(prof_id: int, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
         blocks_by_prof_day.setdefault((int(prof_id), str(day)), {}).setdefault((st, et), []).append(var)
 
     def _add_block_for_section(section_id: str, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
         blocks_by_section_day.setdefault((str(section_id), str(day)), {}).setdefault((st, et), []).append(var)
+
+    def _add_lab_block_for_prof(prof_id: int, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
+        lab_blocks_by_prof_day.setdefault((int(prof_id), str(day)), {}).setdefault((st, et), []).append(var)
+
+    def _add_lab_block_for_section(section_id: str, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
+        lab_blocks_by_section_day.setdefault((str(section_id), str(day)), {}).setdefault((st, et), []).append(var)
 
     # x-vars: one block
     for (off_id, mtype, _room_id, ts_id), var in x.items():
@@ -2361,11 +2369,16 @@ def run_lp_solver_from_db(
         st = ts.start_time
         et = ts.end_time
         prof_id = meeting_professor.get(mk)
+        is_lab_block = _base_mtype(str(mtype)) == "lab"
         if prof_id is not None:
             _add_block_for_prof(int(prof_id), day, st, et, var)
+            if is_lab_block:
+                _add_lab_block_for_prof(int(prof_id), day, st, et, var)
         sid = str(meeting_section.get(mk) or "")
         if sid:
             _add_block_for_section(sid, day, st, et, var)
+            if is_lab_block:
+                _add_lab_block_for_section(sid, day, st, et, var)
 
     # y-vars: two separate blocks (same decision variable)
     for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
@@ -2374,18 +2387,27 @@ def run_lp_solver_from_db(
         ts2 = timeslot_by_id.get(int(ts2_id))
         prof_id = meeting_professor.get(mk)
         sid = str(meeting_section.get(mk) or "")
+        is_lab_block = _base_mtype(str(mtype)) == "lab"
         if ts1:
             day1 = str(ts1.day_of_week)
             if prof_id is not None:
                 _add_block_for_prof(int(prof_id), day1, ts1.start_time, ts1.end_time, var)
+                if is_lab_block:
+                    _add_lab_block_for_prof(int(prof_id), day1, ts1.start_time, ts1.end_time, var)
             if sid:
                 _add_block_for_section(sid, day1, ts1.start_time, ts1.end_time, var)
+                if is_lab_block:
+                    _add_lab_block_for_section(sid, day1, ts1.start_time, ts1.end_time, var)
         if ts2:
             day2 = str(ts2.day_of_week)
             if prof_id is not None:
                 _add_block_for_prof(int(prof_id), day2, ts2.start_time, ts2.end_time, var)
+                if is_lab_block:
+                    _add_lab_block_for_prof(int(prof_id), day2, ts2.start_time, ts2.end_time, var)
             if sid:
                 _add_block_for_section(sid, day2, ts2.start_time, ts2.end_time, var)
+                if is_lab_block:
+                    _add_lab_block_for_section(sid, day2, ts2.start_time, ts2.end_time, var)
 
     # z-vars: one merged block spanning two adjacent base slots
     for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
@@ -2400,11 +2422,16 @@ def run_lp_solver_from_db(
         st = ts1.start_time
         et = ts2.end_time
         prof_id = meeting_professor.get(mk)
+        is_lab_block = _base_mtype(str(mtype)) == "lab"
         if prof_id is not None:
             _add_block_for_prof(int(prof_id), day, st, et, var)
+            if is_lab_block:
+                _add_lab_block_for_prof(int(prof_id), day, st, et, var)
         sid = str(meeting_section.get(mk) or "")
         if sid:
             _add_block_for_section(sid, day, st, et, var)
+            if is_lab_block:
+                _add_lab_block_for_section(sid, day, st, et, var)
 
     def _tname(t: dt_time) -> str:
         return str(t).replace(":", "")
@@ -2470,6 +2497,55 @@ def run_lp_solver_from_db(
                 if relax_hard_constraints:
                     s = lp.LpVariable(
                         f"slack_hc20_sect_{sid}_{str(day)}_{_tname(st1)}{_tname(et1)}_{_tname(st2)}{_tname(et2)}",
+                        lowBound=0,
+                    )
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vv) <= 1 + s
+                else:
+                    model += lp.lpSum(vv) <= 1
+
+    # HC9 (strict interpretation): No two consecutive LAB meetings by actual time blocks.
+    # This mirrors validator behavior and catches mixed-duration cases that the base-slot
+    # occupancy approximation can miss.
+    for (prof_id, day), blocks in lab_blocks_by_prof_day.items():
+        if not blocks:
+            continue
+        start_index: dict[dt_time, list[tuple[dt_time, dt_time]]] = {}
+        for (st, et) in blocks.keys():
+            start_index.setdefault(st, []).append((st, et))
+
+        for (st1, et1), v1 in blocks.items():
+            for (st2, et2) in start_index.get(et1, []) or []:
+                v2 = blocks.get((st2, et2), []) or []
+                vv = _dedupe_vars(list(v1) + list(v2))
+                if not vv:
+                    continue
+                if relax_hard_constraints:
+                    s = lp.LpVariable(
+                        f"slack_hc9_meet_prof_{prof_id}_{str(day)}_{_tname(st1)}{_tname(et1)}_{_tname(st2)}{_tname(et2)}",
+                        lowBound=0,
+                    )
+                    relax_terms.append(int(RELAX_PENALTY) * s)
+                    model += lp.lpSum(vv) <= 1 + s
+                else:
+                    model += lp.lpSum(vv) <= 1
+
+    for (sid, day), blocks in lab_blocks_by_section_day.items():
+        if not blocks:
+            continue
+        start_index: dict[dt_time, list[tuple[dt_time, dt_time]]] = {}
+        for (st, et) in blocks.keys():
+            start_index.setdefault(st, []).append((st, et))
+
+        for (st1, et1), v1 in blocks.items():
+            for (st2, et2) in start_index.get(et1, []) or []:
+                v2 = blocks.get((st2, et2), []) or []
+                vv = _dedupe_vars(list(v1) + list(v2))
+                if not vv:
+                    continue
+                if relax_hard_constraints:
+                    s = lp.LpVariable(
+                        f"slack_hc9_meet_sect_{sid}_{str(day)}_{_tname(st1)}{_tname(et1)}_{_tname(st2)}{_tname(et2)}",
                         lowBound=0,
                     )
                     relax_terms.append(int(RELAX_PENALTY) * s)
