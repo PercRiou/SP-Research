@@ -4,7 +4,7 @@ This is intended to replace the old "final snapshot" seed.
 
 What it seeds
 - departments: CPE, ECE (upsert)
-- timeslots: generated deterministic set (upsert)
+- timeslots: loaded from cleaned_timeslot_data_v2.csv when present, otherwise generated fallback set (upsert)
 - violation_rules: via backend/ensure_violation_rules.py logic (upsert)
 - professors: derived from CSV Professor Name (upsert)
 - rooms + room_department: derived from CSV Room (upsert)
@@ -180,6 +180,41 @@ def _clean_text(value: str | None) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
+def _parse_clock_time(value: str | None) -> time:
+    raw = str(value or "").strip()
+    if not raw:
+        raise ValueError("Missing clock time value")
+    parts = raw.split(":")
+    if len(parts) != 2:
+        raise ValueError(f"Invalid clock time: {raw}")
+    return time(int(parts[0]), int(parts[1]))
+
+
+def _iter_cleaned_timeslot_rows(path: Path) -> Iterable[tuple[str, time, time, float, str | None]]:
+    data = path.read_bytes()
+
+    text_stream: io.StringIO | None = None
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text_stream = io.StringIO(data.decode(enc), newline="")
+            break
+        except UnicodeDecodeError:
+            continue
+    if text_stream is None:
+        text_stream = io.StringIO(data.decode("latin-1", errors="replace"), newline="")
+
+    reader = csv.DictReader(text_stream)
+    for raw in reader:
+        day = _clean_text(raw.get("Day"))
+        if not day:
+            continue
+        start = _parse_clock_time(raw.get("Time Start"))
+        end = _parse_clock_time(raw.get("Time End"))
+        duration = float(str(raw.get("Duration") or "0").strip() or 0)
+        notes = _clean_text(raw.get("Notes:")) or None
+        yield day, start, end, duration, notes
+
+
 def _iter_csv_rows(path: Path) -> Iterable[CsvRow]:
     data = path.read_bytes()
 
@@ -338,13 +373,51 @@ def ensure_departments(db: Session) -> None:
     db.flush()
 
 
-def ensure_timeslots(db: Session) -> None:
-    """Create a deterministic set of timeslots.
+def ensure_timeslots(db: Session, csv_dir: Path) -> None:
+    """Ensure the DB contains the cleaned timeslot grid.
 
-    This avoids relying on a captured snapshot JSON so seeds are portable.
+    When cleaned_timeslot_data_v2.csv is present, it is the source of truth.
+    Otherwise fall back to the older deterministic generator.
     """
 
     from app import models
+
+    cleaned_csv = csv_dir / "cleaned_timeslot_data_v2.csv"
+
+    def add_slot(day: str, start: time, end: time, *, duration_hours: float | None = None, notes: str | None = None) -> None:
+        existing = (
+            db.query(models.Timeslot)
+            .filter_by(day_of_week=day, start_time=start, end_time=end)
+            .one_or_none()
+        )
+        if duration_hours is None:
+            seconds = (
+                (end.hour * 3600 + end.minute * 60 + end.second)
+                - (start.hour * 3600 + start.minute * 60 + start.second)
+            )
+            duration_hours = round(seconds / 3600.0, 2)
+
+        if existing is None:
+            db.add(
+                models.Timeslot(
+                    day_of_week=day,
+                    start_time=start,
+                    end_time=end,
+                    duration_hours=duration_hours,
+                    is_blocked=False,
+                    notes=notes,
+                )
+            )
+        else:
+            existing.duration_hours = duration_hours
+            existing.is_blocked = False
+            existing.notes = notes
+
+    if cleaned_csv.exists():
+        for day, start, end, duration_hours, notes in _iter_cleaned_timeslot_rows(cleaned_csv):
+            add_slot(day, start, end, duration_hours=duration_hours, notes=notes)
+        db.flush()
+        return
 
     days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
@@ -366,29 +439,6 @@ def ensure_timeslots(db: Session) -> None:
     # Lab blocks (3 hours) often start at 08:00 or 13:30.
     lab_starts = [time(8, 0), time(13, 30)]
 
-    def add_slot(day: str, start: time, end: time) -> None:
-        existing = (
-            db.query(models.Timeslot)
-            .filter_by(day_of_week=day, start_time=start, end_time=end)
-            .one_or_none()
-        )
-        if existing is None:
-            seconds = (
-                (end.hour * 3600 + end.minute * 60 + end.second)
-                - (start.hour * 3600 + start.minute * 60 + start.second)
-            )
-            duration_hours = round(seconds / 3600.0, 2)
-            db.add(
-                models.Timeslot(
-                    day_of_week=day,
-                    start_time=start,
-                    end_time=end,
-                    duration_hours=duration_hours,
-                    is_blocked=False,
-                    notes=None,
-                )
-            )
-
     for day in days:
         for st in start_times:
             for d in durations:
@@ -397,13 +447,13 @@ def ensure_timeslots(db: Session) -> None:
                 if end_minutes > 20 * 60:
                     continue
                 end = time(end_minutes // 60, end_minutes % 60)
-                add_slot(day, st, end)
+                add_slot(day, st, end, notes=None)
 
         for st in lab_starts:
             end_minutes = st.hour * 60 + st.minute + 180
             if end_minutes <= 20 * 60:
                 end = time(end_minutes // 60, end_minutes % 60)
-                add_slot(day, st, end)
+                add_slot(day, st, end, notes=None)
 
     db.flush()
 
@@ -441,7 +491,7 @@ def seed_from_csv(
     from app import models
 
     ensure_departments(db)
-    ensure_timeslots(db)
+    ensure_timeslots(db, csv_dir)
     ensure_violation_rules(db)
 
     dept_files = [

@@ -28,10 +28,10 @@ services:
       DB_PORT: "3306"
       DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
       UPLOAD_DIRECTORY: /data/uploads
-      # Auto-seed on startup: 1 = apply final_seed_snapshot.json, 0 = skip
+      # Auto-seed on startup: 1 = seed when DB is empty, 0 = skip
       AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-1}
-      # Force startup seeding to use final snapshot.
-      AUTO_SEED_SOURCE: final
+      # Default startup seed source uses CSV curriculum data and cleaned_timeslot_data_v2.csv.
+      AUTO_SEED_SOURCE: ${AUTO_SEED_SOURCE:-csv}
       AUTO_SEED_CSV_DIR: ${AUTO_SEED_CSV_DIR:-/app/cpe_ece_department}
       # Keep purge disabled by default; enable manually when you explicitly want a reset.
       AUTO_SEED_PURGE_ALL: ${AUTO_SEED_PURGE_ALL:-0}
@@ -45,6 +45,8 @@ services:
       # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
       LP_FIRST_YEAR_LATE_HARD: "1"
       LP_FIRST_YEAR_LATE_CUTOFF: "18:00"
+      # Number of parallel search threads for the ASP (clingo) solver.
+      ASP_THREADS: ${ASP_THREADS:-6}
     ports:
       - "8000:8000"
     volumes:

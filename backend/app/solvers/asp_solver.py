@@ -460,6 +460,8 @@ def run_asp_solver_from_db(
         mt = str(mtype or "")
         if mt.startswith("lecture_"):
             return "lecture"
+        if mt.startswith("lab_"):
+            return "lab"
         return mt
 
     def _lecture_instance(mtype: str) -> int:
@@ -773,6 +775,7 @@ def run_asp_solver_from_db(
     facts: list[str] = []
     meeting_keys: list[tuple[int, str]] = []
     lecture_type_labels: set[str] = {"lecture"}
+    lab_type_labels: set[str] = set()
 
     meeting_required_hours: dict[tuple[int, str], float] = {}
 
@@ -963,20 +966,31 @@ def run_asp_solver_from_db(
             if lecture_parts:
                 facts.append(f"lab_course({int(off.offering_id)}).")
 
-            meeting_keys.append((off.offering_id, "lab"))
-            facts.append(f"meeting({off.offering_id},lab,{prof_key},{students},{section_key},0).")
+            # Split lab hours into multiple 3-hour blocks when lab_hours > 2*base_slot.
+            # E.g., 12h lab -> [3.0, 3.0, 3.0, 3.0]; 6h -> [3.0, 3.0]; 3h -> [3.0]
+            lab_block = 2.0 * float(base_slot_hours)  # typically 3.0h
+            if float(lab_hours) > lab_block + 1e-6:
+                n_blocks = int(round(float(lab_hours) / lab_block))
+                if n_blocks < 1:
+                    n_blocks = 1
+                lab_parts: list[float] = [lab_block] * n_blocks
+            else:
+                lab_parts = [float(lab_hours)]
 
-            lab_slots = 1
-            try:
-                lab_slots = 2 if float(lab_hours) >= (2.0 * float(base_slot_hours) - 1e-6) else 1
-            except Exception:
-                lab_slots = 1
-            facts.append(f"lab_slots({off.offering_id},{lab_slots}).")
+            for li, lab_dur in enumerate(lab_parts, start=1):
+                lab_mtype = f"lab_{li}" if len(lab_parts) > 1 else "lab"
+                lab_type_labels.add(lab_mtype)
+                meeting_keys.append((off.offering_id, lab_mtype))
+                meeting_required_hours[(int(off.offering_id), str(lab_mtype))] = float(lab_dur)
+                facts.append(f"meeting({off.offering_id},{lab_mtype},{prof_key},{students},{section_key},0).")
 
-            if getattr(off, "locked_lab_room_id", None):
-                facts.append(f"locked_room({off.offering_id},lab,{int(off.locked_lab_room_id)}).")
-            if getattr(off, "locked_lab_timeslot_id", None):
-                facts.append(f"locked_ts({off.offering_id},lab,{int(off.locked_lab_timeslot_id)}).")
+                lab_slots_val = 2 if float(lab_dur) >= (2.0 * float(base_slot_hours) - 1e-6) else 1
+                facts.append(f"lab_slots({off.offering_id},{lab_mtype},{lab_slots_val}).")
+
+                if getattr(off, "locked_lab_room_id", None):
+                    facts.append(f"locked_room({off.offering_id},{lab_mtype},{int(off.locked_lab_room_id)}).")
+                if getattr(off, "locked_lab_timeslot_id", None) and li == 1:
+                    facts.append(f"locked_ts({off.offering_id},{lab_mtype},{int(off.locked_lab_timeslot_id)}).")
 
         if not lecture_parts and lab_hours == 0:
             # Fallback: treat pay_units as lecture-hours.
@@ -996,7 +1010,8 @@ def run_asp_solver_from_db(
 
         # Apply CourseTimeslot restrictions to ALL lecture instances.
         lecture_labels_for_off = [m for (oid, m) in meeting_keys if int(oid) == int(off.offering_id) and _base_mtype(m) == "lecture"]
-        for mtype in ("lab", *lecture_labels_for_off):
+        lab_labels_for_off = [m for (oid, m) in meeting_keys if int(oid) == int(off.offering_id) and _base_mtype(m) == "lab"]
+        for mtype in (*lab_labels_for_off, *lecture_labels_for_off):
             base_m = _base_mtype(mtype)
             ts_rows = course_ts_map.get((off.course_id, base_m), [])
             if not ts_rows:
@@ -1007,7 +1022,7 @@ def run_asp_solver_from_db(
                 facts.append(f"allowed_ts({off.offering_id},{mtype},{ts_id}).")
 
         # Apply CourseRoom restrictions to ALL lecture instances.
-        for mtype in ("lab", *lecture_labels_for_off):
+        for mtype in (*lab_labels_for_off, *lecture_labels_for_off):
             base_m = _base_mtype(mtype)
             cr_key = (int(off.course_id), str(base_m))
             cr_key_any = (int(off.course_id), "any")
@@ -1027,6 +1042,13 @@ def run_asp_solver_from_db(
                 for rid in sorted(preferred_rooms):
                     facts.append(f"room_pref({int(off.offering_id)},{mtype},{int(rid)}).")
 
+    # ------------------------------------------------------------------
+    # Precompute room/timeslot data structures but DEFER emitting ASP
+    # facts until after candidate generation so we can prune to only
+    # timeslots and rooms actually referenced by candidates.  This
+    # dramatically shrinks the ground program (overlap/adj/triple/quad).
+    # ------------------------------------------------------------------
+    room_data_by_id: dict[int, str] = {}
     for room in rooms:
         has_cust = 1 if room.custodian_id else 0
         cust_st = 0
@@ -1034,23 +1056,26 @@ def run_asp_solver_from_db(
         if room.custodian_id and room.custodian:
             cust_st = int(room.custodian.work_start_time.hour) * 60 + int(room.custodian.work_start_time.minute)
             cust_et = int(room.custodian.work_end_time.hour) * 60 + int(room.custodian.work_end_time.minute)
-        facts.append(f"room({room.room_id},{int(room.capacity or 0)},{1 if bool(room.is_lab) else 0},{has_cust},{cust_st},{cust_et}).")
+        room_data_by_id[int(room.room_id)] = f"room({room.room_id},{int(room.capacity or 0)},{1 if bool(room.is_lab) else 0},{has_cust},{cust_st},{cust_et})."
 
     # SC4: late timeslots for first-year offerings.
     # A timeslot is considered "late" if it starts at/after the cutoff OR ends after the cutoff.
     # (We don't allow a slot that spills past 18:00, e.g., 16:30–18:30.)
     sc4_late_ts_ids: set[int] = set()
 
+    # Build per-timeslot fact strings but don't emit yet.
+    ts_fact_by_id: dict[int, str] = {}
+    late_ts_fact_by_id: dict[int, str] = {}
     for ts in timeslots:
         st = int(ts.start_time.hour) * 60 + int(ts.start_time.minute)
         et = int(ts.end_time.hour) * 60 + int(ts.end_time.minute)
         dur = int(round(float(ts.duration_hours) * 60))
         day = str(ts.day_of_week)
-        facts.append(f'ts({ts.timeslot_id},"{day}",{st},{et},{dur}).')
+        ts_fact_by_id[int(ts.timeslot_id)] = f'ts({ts.timeslot_id},"{day}",{st},{et},{dur}).'
 
         if apply_sc4 and (st >= int(sc4_cutoff_minutes) or et > int(sc4_cutoff_minutes)):
             sc4_late_ts_ids.add(int(ts.timeslot_id))
-            facts.append(f"late_ts({int(ts.timeslot_id)}).")
+            late_ts_fact_by_id[int(ts.timeslot_id)] = f"late_ts({int(ts.timeslot_id)})."
 
     # For Python-side candidate filtering (duration-aware), keep a quick lookup.
     ts_duration_by_id: dict[int, float] = {}
@@ -1061,26 +1086,8 @@ def run_asp_solver_from_db(
         except Exception:
             ts_duration_by_id[int(ts.timeslot_id)] = float(base_slot_hours)
 
-    for t1_id, t2_id in overlap_pairs:
-        facts.append(f"overlap({t1_id},{t2_id}).")
-        facts.append(f"overlap({t2_id},{t1_id}).")
-
-    for t1_id, t2_id in adjacent_pairs:
-        facts.append(f"adj({t1_id},{t2_id}).")
-
-    for t1_id, t2_id, t3_id in triplets:
-        facts.append(f"triple({t1_id},{t2_id},{t3_id}).")
-
-    for prof_id, ts_id in forbidden_set:
-        facts.append(f"forbidden({prof_id},{ts_id}).")
-
-    for prof_id, fixed_ids in fixed_map.items():
-        for ts_id in fixed_ids:
-            facts.append(f"fixed({prof_id},{ts_id}).")
-
-    for prof_id, prefs in preferred_map.items():
-        for ts_id in prefs:
-            facts.append(f"pref({prof_id},{ts_id}).")
+    # forbidden/fixed/pref facts are deferred too (pruned after candidate gen).
+    # Keep the raw data; we'll emit only entries whose timeslot is in the used set.
 
     # Many timeslots share the same start_time (mixed durations), so a given t1 can have
     # multiple valid adjacent successors. Keep all of them and filter by duration as needed.
@@ -1089,17 +1096,6 @@ def run_asp_solver_from_db(
         adjacent_nexts.setdefault(int(a), []).append(int(b))
     for a in list(adjacent_nexts.keys()):
         adjacent_nexts[a] = sorted(set(adjacent_nexts[a]))
-
-    # Precompute 4-long consecutive chains (quadruples) for HC19 (6-hour consecutive runs).
-    # This is more robust than the session-based check because long runs can be formed
-    # by multiple shorter meetings back-to-back.
-    quads: list[tuple[int, int, int, int]] = []
-    for t1, t2, t3 in triplets:
-        for t4 in adjacent_nexts.get(int(t3), []):
-            quads.append((int(t1), int(t2), int(t3), int(t4)))
-    quads = sorted(set(quads))
-    for t1, t2, t3, t4 in quads:
-        facts.append(f"quad({int(t1)},{int(t2)},{int(t3)},{int(t4)}).")
     lect2_starts_by_off: dict[int, set[int]] = {}
     lab2_starts_by_off: dict[int, set[int]] = {}
 
@@ -1158,17 +1154,17 @@ def run_asp_solver_from_db(
             allowed_ts_ids = allowed_ts_ids.intersection(fixed_allowed)
 
         locked_ts = None
-        if mtype == "lecture":
+        if _base_mtype(mtype) == "lecture":
             locked_ts = getattr(off, "locked_lecture_timeslot_id", None)
-        elif mtype == "lab":
+        elif _base_mtype(mtype) == "lab":
             locked_ts = getattr(off, "locked_lab_timeslot_id", None)
         if locked_ts:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
 
         locked_room = None
-        if mtype == "lecture":
+        if _base_mtype(mtype) == "lecture":
             locked_room = getattr(off, "locked_lecture_room_id", None)
-        elif mtype == "lab":
+        elif _base_mtype(mtype) == "lab":
             locked_room = getattr(off, "locked_lab_room_id", None)
 
         # Course-room restrictions (meeting-type specific with 'any' fallback)
@@ -1193,7 +1189,7 @@ def run_asp_solver_from_db(
             # Lab meetings normally require lab-capable rooms (HC5). However, if the
             # offering explicitly locks the lab to a specific room, allow that room
             # even if it is not marked as a lab room in the DB.
-            if mtype == "lab" and not bool(r.is_lab) and not locked_room:
+            if base_m == "lab" and not bool(r.is_lab) and not locked_room:
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
@@ -1246,7 +1242,7 @@ def run_asp_solver_from_db(
                 # incorrectly select a 3.0-hour slot + an adjacent 1.5-hour slot, yielding a
                 # 4.5-hour block (e.g., 13:30–18:00) even though lab_hours=3.
                 try:
-                    req_h = float(getattr(off.course, "lab_hours", 0) or 0)
+                    req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), 0))
                 except Exception:
                     req_h = 0.0
 
@@ -1362,9 +1358,9 @@ def run_asp_solver_from_db(
             allowed_ts_ids = allowed_ts_ids.intersection(fixed_allowed)
 
         locked_ts = None
-        if mtype == "lecture":
+        if _base_mtype(mtype) == "lecture":
             locked_ts = getattr(off, "locked_lecture_timeslot_id", None)
-        elif mtype == "lab":
+        elif _base_mtype(mtype) == "lab":
             locked_ts = getattr(off, "locked_lab_timeslot_id", None)
         if locked_ts:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
@@ -1408,10 +1404,13 @@ def run_asp_solver_from_db(
                     continue
             elif base_m == "lab":
                 # Labs are either:
-                # - a single block whose duration matches lab_hours (fallback), OR
+                # - a single block whose duration matches this lab meeting's hours, OR
                 # - a 2-slot consecutive block of base-slot durations (typical 3h lab = 2x1.5h).
+                # Use per-meeting duration from meeting_required_hours (set during lab splitting).
                 try:
-                    req_h = float(getattr(off.course, "lab_hours", 0) or 0)
+                    req_h = float(meeting_required_hours.get((int(off_id), str(mtype)), 0) or 0)
+                    if req_h <= 0:
+                        req_h = float(getattr(off.course, "lab_hours", 0) or 0)
                 except Exception:
                     req_h = 0.0
                 needs_two = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
@@ -1485,9 +1484,9 @@ def run_asp_solver_from_db(
                     lect2_starts_by_off.setdefault(int(off_id), set()).add(int(t1))
 
         locked_room = None
-        if mtype == "lecture":
+        if _base_mtype(mtype) == "lecture":
             locked_room = getattr(off, "locked_lecture_room_id", None)
-        elif mtype == "lab":
+        elif _base_mtype(mtype) == "lab":
             locked_room = getattr(off, "locked_lab_room_id", None)
 
         base_m = _base_mtype(mtype)
@@ -1507,7 +1506,7 @@ def run_asp_solver_from_db(
             # scheduled in a laboratory room unless explicitly locked otherwise.
             if base_m == "lecture" and bool(getattr(getattr(off, "course", None), "lab_hours", 0) or 0) > 0 and not bool(r.is_lab) and not locked_room:
                 continue
-            if mtype == "lab" and not bool(r.is_lab) and not locked_room:
+            if base_m == "lab" and not bool(r.is_lab) and not locked_room:
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
@@ -1516,12 +1515,14 @@ def run_asp_solver_from_db(
             facts.append(f"cand_room({off_id},{mtype},{int(r.room_id)}).")
 
         # Precompute 2-slot lab candidates to avoid quadratic grounding.
-        if mtype == "lab":
+        if base_m == "lab":
             try:
-                lab_hours = float(getattr(off.course, "lab_hours", 0) or 0)
+                this_lab_h = float(meeting_required_hours.get((int(off_id), str(mtype)), 0) or 0)
+                if this_lab_h <= 0:
+                    this_lab_h = float(getattr(off.course, "lab_hours", 0) or 0)
             except Exception:
-                lab_hours = 0.0
-            needs_two = bool(lab_hours >= (2.0 * float(base_slot_hours) - 1e-6))
+                this_lab_h = 0.0
+            needs_two = bool(this_lab_h >= (2.0 * float(base_slot_hours) - 1e-6))
             if needs_two:
                 # Only allow true base-slot + base-slot consecutive blocks.
                 for t1 in sorted(lab2_start_candidates):
@@ -1536,7 +1537,7 @@ def run_asp_solver_from_db(
                             t2_dur = float(base_slot_hours)
                         if abs(t2_dur - float(base_slot_hours)) > 0.01:
                             continue
-                        facts.append(f"cand_lab2_time({off_id},{int(t1)},{int(t2)}).")
+                        facts.append(f"cand_lab2_time({off_id},{mtype},{int(t1)},{int(t2)}).")
                         lab2_starts_by_off.setdefault(int(off_id), set()).add(int(t1))
 
     # Basic program size stats for diagnostics (especially timeouts).
@@ -1544,11 +1545,125 @@ def run_asp_solver_from_db(
     cand_room_count = sum(1 for f in facts if f.startswith("cand_room("))
     cand_pair_count = sum(1 for f in facts if f.startswith("cand_lect_pair("))
     cand_lab2_count = sum(1 for f in facts if f.startswith("cand_lab2_time("))
+
+    # ------------------------------------------------------------------
+    # POST-CANDIDATE PRUNING: only emit structural facts (ts, overlap,
+    # adj, triple, quad, room, forbidden, fixed, pref) for timeslots and
+    # rooms actually referenced by at least one candidate.  This prevents
+    # the ground program from exploding when the DB contains many
+    # timeslots/rooms that no meeting can use (e.g., 583 → ~200).
+    # ------------------------------------------------------------------
+    used_ts_ids: set[int] = set()
+    used_room_ids: set[int] = set()
+    for f in facts:
+        # Extract timeslot ids from candidate facts.
+        if f.startswith("cand_time("):
+            # cand_time(off_id, mtype, ts_id).
+            parts = f.rstrip(").").split(",")
+            if len(parts) >= 3:
+                try:
+                    used_ts_ids.add(int(parts[-1]))
+                except Exception:
+                    pass
+        elif f.startswith("cand_lect_pair("):
+            # cand_lect_pair(off_id, mtype, ts1, ts2, "pattern").
+            parts = f.rstrip(").").split(",")
+            if len(parts) >= 5:
+                try:
+                    used_ts_ids.add(int(parts[2]))
+                    used_ts_ids.add(int(parts[3]))
+                except Exception:
+                    pass
+        elif f.startswith("cand_lect2_time("):
+            # cand_lect2_time(off_id, mtype, ts1, ts2).
+            parts = f.rstrip(").").split(",")
+            if len(parts) >= 4:
+                try:
+                    used_ts_ids.add(int(parts[-2]))
+                    used_ts_ids.add(int(parts[-1]))
+                except Exception:
+                    pass
+        elif f.startswith("cand_lab2_time("):
+            # cand_lab2_time(off_id, mtype, ts1, ts2).
+            parts = f.rstrip(").").split(",")
+            if len(parts) >= 4:
+                try:
+                    used_ts_ids.add(int(parts[-2]))
+                    used_ts_ids.add(int(parts[-1]))
+                except Exception:
+                    pass
+        elif f.startswith("cand_room("):
+            # cand_room(off_id, mtype, room_id).
+            parts = f.rstrip(").").split(",")
+            if len(parts) >= 3:
+                try:
+                    used_room_ids.add(int(parts[-1]))
+                except Exception:
+                    pass
+
+    # Emit only used room facts.
+    for rid in sorted(used_room_ids):
+        if rid in room_data_by_id:
+            facts.append(room_data_by_id[rid])
+
+    # Emit only used timeslot facts.
+    for tid in sorted(used_ts_ids):
+        if tid in ts_fact_by_id:
+            facts.append(ts_fact_by_id[tid])
+        if tid in late_ts_fact_by_id:
+            facts.append(late_ts_fact_by_id[tid])
+
+    # Emit overlap/adj/triple only for used timeslots.
+    pruned_overlap_pairs: list[tuple[int, int]] = []
+    for t1_id, t2_id in overlap_pairs:
+        if int(t1_id) in used_ts_ids and int(t2_id) in used_ts_ids:
+            facts.append(f"overlap({t1_id},{t2_id}).")
+            facts.append(f"overlap({t2_id},{t1_id}).")
+            pruned_overlap_pairs.append((t1_id, t2_id))
+
+    pruned_adjacent_pairs: list[tuple[int, int]] = []
+    for t1_id, t2_id in adjacent_pairs:
+        if int(t1_id) in used_ts_ids and int(t2_id) in used_ts_ids:
+            facts.append(f"adj({t1_id},{t2_id}).")
+            pruned_adjacent_pairs.append((t1_id, t2_id))
+
+    pruned_triplets: list[tuple[int, int, int]] = []
+    for t1_id, t2_id, t3_id in triplets:
+        if int(t1_id) in used_ts_ids and int(t2_id) in used_ts_ids and int(t3_id) in used_ts_ids:
+            facts.append(f"triple({t1_id},{t2_id},{t3_id}).")
+            pruned_triplets.append((t1_id, t2_id, t3_id))
+
+    # Quads (HC19) — build from pruned triplets.
+    pruned_adjacent_nexts: dict[int, list[int]] = {}
+    for a, b in pruned_adjacent_pairs:
+        pruned_adjacent_nexts.setdefault(int(a), []).append(int(b))
+    quads: list[tuple[int, int, int, int]] = []
+    for t1, t2, t3 in pruned_triplets:
+        for t4 in pruned_adjacent_nexts.get(int(t3), []):
+            quads.append((int(t1), int(t2), int(t3), int(t4)))
+    quads = sorted(set(quads))
+    for t1, t2, t3, t4 in quads:
+        facts.append(f"quad({int(t1)},{int(t2)},{int(t3)},{int(t4)}).")
+
+    # Emit forbidden/fixed/pref only for used timeslots.
+    for pid, ts_id in forbidden_set:
+        if int(ts_id) in used_ts_ids:
+            facts.append(f"forbidden({pid},{ts_id}).")
+    for pid, fixed_ids in fixed_map.items():
+        for ts_id in fixed_ids:
+            if int(ts_id) in used_ts_ids:
+                facts.append(f"fixed({pid},{ts_id}).")
+    for pid, prefs in preferred_map.items():
+        for ts_id in prefs:
+            if int(ts_id) in used_ts_ids:
+                facts.append(f"pref({pid},{ts_id}).")
+
     diag_stats = (
-        f"meetings={len(meeting_keys)}, rooms={len(rooms)}, timeslots={len(timeslots)}, "
+        f"meetings={len(meeting_keys)}, rooms={len(used_room_ids)}/{len(rooms)}, "
+        f"timeslots={len(used_ts_ids)}/{len(timeslots)}, "
         f"base_slot_hours={float(base_slot_hours):g}, "
         f"cand_time={cand_time_count}, cand_room={cand_room_count}, cand_lect_pair={cand_pair_count}, "
-        f"cand_lab2_time={cand_lab2_count}, overlap_pairs={len(overlap_pairs)}, triplets={len(triplets)}"
+        f"cand_lab2_time={cand_lab2_count}, overlap_pairs={len(pruned_overlap_pairs)}, triplets={len(pruned_triplets)}"
     )
 
     # Lecture day-pattern constraints (applies to offerings with multiple lecture meetings).
@@ -1556,7 +1671,6 @@ def run_asp_solver_from_db(
     # - For 3 lecture meetings: allow MTW (and a couple common alternatives), but do not require same time block.
     lecture_count_by_off: dict[int, int] = {}
     lab_count_by_off: dict[int, int] = {}
-    lab_type_labels: set[str] = set()
 
     for oid, mt in meeting_keys:
         base = _base_mtype(mt)
@@ -1572,7 +1686,21 @@ def run_asp_solver_from_db(
         lc = lecture_count_by_off.get(oid, 0)
         bc = lab_count_by_off.get(oid, 0)
         if lc == 1 and bc == 1:
-            mixed_single_facts.append(f"mixed_single_pair({oid}).")
+            lecture_hours = [
+                float(meeting_required_hours.get((int(off_id), str(mt)), 0.0) or 0.0)
+                for off_id, mt in meeting_keys
+                if int(off_id) == int(oid) and _base_mtype(str(mt)) == "lecture"
+            ]
+            lab_hours = [
+                float(meeting_required_hours.get((int(off_id), str(mt)), 0.0) or 0.0)
+                for off_id, mt in meeting_keys
+                if int(off_id) == int(oid) and _base_mtype(str(mt)) == "lab"
+            ]
+            # Only apply the strict lecture/lab pairing policy when both sides occupy
+            # the same duration block. Real ARCH schedules use 1h lectures with 3h labs,
+            # which cannot satisfy a same-block pairing rule.
+            if lecture_hours and lab_hours and abs(float(lecture_hours[0]) - float(lab_hours[0])) <= 0.01:
+                mixed_single_facts.append(f"mixed_single_pair({oid}).")
 
     pattern_facts: list[str] = []
     for n in (2, 3):
@@ -1628,26 +1756,29 @@ def run_asp_solver_from_db(
             "1 { choose_room(O,M,R) : cand_room(O,M,R) } 1 :- meeting(O,M,_,_,_,_).",
             # If an offering has both lecture and lab components, force all lecture meetings
             # to use the same room as the lab meeting.
-            ":- lab_course(O), lecture_type(M), choose_room(O,M,R1), choose_room(O,lab,R2), R1 != R2.",
+            ":- lab_course(O), lecture_type(M), lab_type(L), choose_room(O,M,R1), choose_room(O,L,R2), R1 != R2.",
+            # All lab meetings of the same offering share the same room.
+            ":- lab_type(L1), lab_type(L2), L1 < L2, choose_room(O,L1,R1), choose_room(O,L2,R2), R1 != R2.",
             "has_allowed_room(O,M) :- allowed_room(O,M,_).",
             ":- choose_room(O,M,R), has_allowed_room(O,M), not allowed_room(O,M,R).",
             "has_room_pref(O,M) :- room_pref(O,M,_).",
             "has_lect2_time(O,M) :- cand_lect2_time(O,M,_,_).",
             "1 { choose_lect2_time(O,M,T1,T2) : cand_lect2_time(O,M,T1,T2) } 1 :- meeting(O,M,_,_,_,_), lecture_type(M), lect_slots(O,M,2), has_lect2_time(O,M).",
             "1 { choose_lect_single(O,M,T) : cand_time(O,M,T); choose_lect_pair(O,M,T1,T2,P) : cand_lect_pair(O,M,T1,T2,P) } 1 :- meeting(O,M,_,_,_,_), lecture_type(M), not lect_slots(O,M,2).",
-            "lab_slots(O,1) :- meeting(O,lab,_,_,_,_), not lab_slots(O,_).",
-            "has_lab2_time(O) :- cand_lab2_time(O,_,_).",
-            "1 { choose_lab2_time(O,T1,T2) : cand_lab2_time(O,T1,T2) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,2), has_lab2_time(O).",
-            "1 { choose_lab_single(O,T) : cand_time(O,lab,T) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,2), not has_lab2_time(O).",
-            "1 { choose_lab_single(O,T) : cand_time(O,lab,T) } 1 :- meeting(O,lab,_,_,_,_), lab_slots(O,1).",
+            "lab_slots_val(O,M,1) :- meeting(O,M,_,_,_,_), lab_type(M), not lab_slots(O,M,_).",
+            "lab_slots_val(O,M,N) :- lab_slots(O,M,N).",
+            "has_lab2_time(O,M) :- cand_lab2_time(O,M,_,_).",
+            "1 { choose_lab2_time(O,M,T1,T2) : cand_lab2_time(O,M,T1,T2) } 1 :- meeting(O,M,_,_,_,_), lab_type(M), lab_slots_val(O,M,2), has_lab2_time(O,M).",
+            "1 { choose_lab_single(O,M,T) : cand_time(O,M,T) } 1 :- meeting(O,M,_,_,_,_), lab_type(M), lab_slots_val(O,M,2), not has_lab2_time(O,M).",
+            "1 { choose_lab_single(O,M,T) : cand_time(O,M,T) } 1 :- meeting(O,M,_,_,_,_), lab_type(M), lab_slots_val(O,M,1).",
             "assign(O,M,T,R) :- lecture_type(M), choose_room(O,M,R), choose_lect_single(O,M,T).",
             "assign(O,M,T1,R) :- lecture_type(M), choose_room(O,M,R), choose_lect_pair(O,M,T1,T2,_).",
             "assign(O,M,T2,R) :- lecture_type(M), choose_room(O,M,R), choose_lect_pair(O,M,T1,T2,_).",
             "assign(O,M,T1,R) :- lecture_type(M), choose_room(O,M,R), choose_lect2_time(O,M,T1,T2).",
             "assign(O,M,T2,R) :- lecture_type(M), choose_room(O,M,R), choose_lect2_time(O,M,T1,T2).",
-            "assign(O,lab,T,R) :- choose_room(O,lab,R), choose_lab_single(O,T).",
-            "assign(O,lab,T1,R) :- choose_room(O,lab,R), choose_lab2_time(O,T1,T2).",
-            "assign(O,lab,T2,R) :- choose_room(O,lab,R), choose_lab2_time(O,T1,T2).",
+            "assign(O,M,T,R) :- lab_type(M), choose_room(O,M,R), choose_lab_single(O,M,T).",
+            "assign(O,M,T1,R) :- lab_type(M), choose_room(O,M,R), choose_lab2_time(O,M,T1,T2).",
+            "assign(O,M,T2,R) :- lab_type(M), choose_room(O,M,R), choose_lab2_time(O,M,T1,T2).",
 
             # ------------------------------------------------------------
             # Generalized Lecture-Lab Pairing for Linked Courses
@@ -1789,8 +1920,8 @@ def run_asp_solver_from_db(
             "sess(O,M,T1,T1,lecture) :- lecture_type(M), choose_lect_pair(O,M,T1,_,_).",
             "sess(O,M,T2,T2,lecture) :- lecture_type(M), choose_lect_pair(O,M,_,T2,_).",
             "sess(O,M,T1,T2,lecture) :- lecture_type(M), choose_lect2_time(O,M,T1,T2).",
-            "sess(O,lab,T,T,lab) :- choose_lab_single(O,T).",
-            "sess(O,lab,T1,T2,lab) :- choose_lab2_time(O,T1,T2).",
+            "sess(O,M,T,T,lab) :- lab_type(M), choose_lab_single(O,M,T).",
+            "sess(O,M,T1,T2,lab) :- lab_type(M), choose_lab2_time(O,M,T1,T2).",
 
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
@@ -1862,13 +1993,20 @@ def run_asp_solver_from_db(
             "sess_dur(O,M,D) :- sess(O,M,T,T,_), ts(T,_,_,_,D).",
             "sess_dur(O,M,D1+D2) :- sess(O,M,T1,T2,_), T1 != T2, ts(T1,_,_,_,D1), ts(T2,_,_,_,D2).",
 
+            # Preserve offering identity for consecutive diagnostics so split lab parts
+            # from the same course offering can be treated as one larger block.
+            "p_sess_o(P,O,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
+            "s_sess_o(S,O,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
+
             # ------------------------------------------------------------
             # HC9: No two consecutive laboratory classes (professor + section)
             # Default behavior: SOFT (penalize) to avoid global infeasibility.
             # Toggle with ASP_HC9_HARD=1.
+            # Consecutive lab parts belonging to the SAME offering are allowed so
+            # high-hour courses can consume larger daily blocks when needed.
             # ------------------------------------------------------------
-            "hc9_prof_violation(P,D,TE1,TS2) :- p_sess(P,D,_,TE1,lab), p_sess(P,D,TS2,_,lab), adj(TE1,TS2).",
-            "hc9_sect_violation(S,D,TE1,TS2) :- s_sess(S,D,_,TE1,lab), s_sess(S,D,TS2,_,lab), adj(TE1,TS2).",
+            "hc9_prof_violation(P,D,TE1,TS2) :- p_sess_o(P,O1,D,_,TE1,lab), p_sess_o(P,O2,D,TS2,_,lab), O1 != O2, adj(TE1,TS2).",
+            "hc9_sect_violation(S,D,TE1,TS2) :- s_sess_o(S,O1,D,_,TE1,lab), s_sess_o(S,O2,D,TS2,_,lab), O1 != O2, adj(TE1,TS2).",
             *(
                 [
                     ":- hc9_prof_violation(P,D,TE1,TS2).",
@@ -2158,12 +2296,20 @@ def run_asp_solver_from_db(
         except Exception:
             pass
 
+        # Multi-threading: use ASP_THREADS env var (default 4) to speed up search.
+        try:
+            asp_threads = int((os.getenv("ASP_THREADS", "4") or "4").strip())
+            asp_threads = max(1, asp_threads)
+        except Exception:
+            asp_threads = 4
+
         base_args = [
             "--warn=none",
             "--outf=2",
             "--opt-mode=opt",
             "--stats=2",
             f"--time-limit={clingo_limit}",
+            *([] if asp_threads <= 1 else [f"--parallel-mode={asp_threads},compete"]),
             *rand_args,
             "-",
         ]
@@ -2604,24 +2750,24 @@ def run_asp_solver_from_db(
                 allowed_ts_ids = allowed_ts_ids.intersection(fixed_allowed)
 
             locked_ts = None
-            if mtype == "lecture":
+            if _base_mtype(mtype) == "lecture":
                 locked_ts = getattr(off, "locked_lecture_timeslot_id", None)
-            elif mtype == "lab":
+            elif _base_mtype(mtype) == "lab":
                 locked_ts = getattr(off, "locked_lab_timeslot_id", None)
             if locked_ts:
                 allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
 
             locked_room = None
-            if mtype == "lecture":
+            if _base_mtype(mtype) == "lecture":
                 locked_room = getattr(off, "locked_lecture_room_id", None)
-            elif mtype == "lab":
+            elif _base_mtype(mtype) == "lab":
                 locked_room = getattr(off, "locked_lab_room_id", None)
 
             candidate_rooms = []
             for r in rooms:
                 if locked_room and r.room_id != int(locked_room):
                     continue
-                if mtype == "lab" and not bool(r.is_lab) and not locked_room:
+                if _base_mtype(mtype) == "lab" and not bool(r.is_lab) and not locked_room:
                     continue
                 if students and int(r.capacity or 0) < students:
                     continue
@@ -2730,25 +2876,32 @@ def run_asp_solver_from_db(
         section_meeting_counts: dict[str, int] = {}
         section_lab_counts: dict[str, int] = {}
         section_lecture_counts: dict[str, int] = {}
+        lecture_count_by_off_diag: dict[int, int] = {}
+        lab_count_by_off_diag: dict[int, int] = {}
         for off_id, mtype in meeting_keys:
             off = offering_by_id.get(off_id)
             if not off:
                 continue
             prof_id = getattr(off, "professor_id", None)
+            base_mt = _base_mtype(str(mtype))
             section_id = (str(getattr(off, "section_id", "")) or "").strip()
             if prof_id is not None:
                 pid = int(prof_id)
                 prof_meeting_counts[pid] = prof_meeting_counts.get(pid, 0) + 1
-                if str(mtype) == "lab":
+                if base_mt == "lab":
                     prof_lab_counts[pid] = prof_lab_counts.get(pid, 0) + 1
-                elif str(mtype) == "lecture":
+                elif base_mt == "lecture":
                     prof_lecture_counts[pid] = prof_lecture_counts.get(pid, 0) + 1
             if section_id:
                 section_meeting_counts[section_id] = section_meeting_counts.get(section_id, 0) + 1
-                if str(mtype) == "lab":
+                if base_mt == "lab":
                     section_lab_counts[section_id] = section_lab_counts.get(section_id, 0) + 1
-                elif str(mtype) == "lecture":
+                elif base_mt == "lecture":
                     section_lecture_counts[section_id] = section_lecture_counts.get(section_id, 0) + 1
+            if base_mt == "lecture":
+                lecture_count_by_off_diag[int(off_id)] = lecture_count_by_off_diag.get(int(off_id), 0) + 1
+            elif base_mt == "lab":
+                lab_count_by_off_diag[int(off_id)] = lab_count_by_off_diag.get(int(off_id), 0) + 1
 
         prof_required_slots_if_lab_double: dict[int, int] = {
             pid: int(prof_lecture_counts.get(pid, 0) + 2 * prof_lab_counts.get(pid, 0)) for pid in prof_meeting_counts.keys()
@@ -2766,6 +2919,61 @@ def run_asp_solver_from_db(
             for label, cnt, cap in over[:limit]:
                 out.append(f"- {label}: meetings={cnt} > capacity={cap}")
             return out
+
+        def _offering_diag_label(off: models.CourseOffering) -> str:
+            course_code = str(getattr(getattr(off, "course", None), "course_code", "") or f"offering_id={int(off.offering_id)}")
+            lect_cnt = int(lecture_count_by_off_diag.get(int(off.offering_id), 0))
+            lab_cnt = int(lab_count_by_off_diag.get(int(off.offering_id), 0))
+            occupied_slots = int(lect_cnt + 2 * lab_cnt)
+            return f"{course_code}[lect={lect_cnt},lab={lab_cnt},min_slots={occupied_slots}]"
+
+        def _section_pressure_lines(limit: int = 5) -> list[str]:
+            ranked: list[tuple[str, int, int, int]] = []
+            for sid, total in section_meeting_counts.items():
+                lab_cnt = int(section_lab_counts.get(sid, 0))
+                occupied = int(section_required_slots_if_lab_double.get(sid, total))
+                ranked.append((sid, int(total), lab_cnt, occupied))
+            if not ranked:
+                return []
+            ranked.sort(key=lambda it: (it[3], it[1], it[2], it[0]), reverse=True)
+            lines = ["Highest-pressure sections (meeting load after lecture/lab expansion):"]
+            for sid, total, lab_cnt, occupied in ranked[:limit]:
+                lines.append(
+                    f"- section_id={sid}: meetings={total}, labs={lab_cnt}, min_slots_if_labs_double={occupied}, HC7/HC8cap={hc7_capacity_week}, HC9labcap={hc9_lab_capacity_week}"
+                )
+                members = [
+                    _offering_diag_label(off)
+                    for off in offerings
+                    if str(getattr(off, 'section_id', '') or '').strip() == sid
+                ]
+                if members:
+                    lines.append(f"  offerings: {', '.join(sorted(members))}")
+            return lines
+
+        def _professor_pressure_lines(limit: int = 5) -> list[str]:
+            ranked: list[tuple[int, int, int, int]] = []
+            for pid, total in prof_meeting_counts.items():
+                lab_cnt = int(prof_lab_counts.get(pid, 0))
+                occupied = int(prof_required_slots_if_lab_double.get(pid, total))
+                ranked.append((int(pid), int(total), lab_cnt, occupied))
+            if not ranked:
+                return []
+            ranked.sort(key=lambda it: (it[3], it[1], it[2], it[0]), reverse=True)
+            lines = ["Highest-pressure professors (meeting load after lecture/lab expansion):"]
+            for pid, total, lab_cnt, occupied in ranked[:limit]:
+                prof = next((p for p in professors if int(getattr(p, 'professor_id', 0) or 0) == pid), None)
+                prof_label = _fmt_professor_name(prof)
+                lines.append(
+                    f"- professor_id={pid} ({prof_label}): meetings={total}, labs={lab_cnt}, min_slots_if_labs_double={occupied}, HC7/HC8cap={hc7_capacity_week}, HC9labcap={hc9_lab_capacity_week}"
+                )
+                assigned = [
+                    _offering_diag_label(off)
+                    for off in offerings
+                    if int(getattr(off, 'professor_id', 0) or 0) == pid
+                ]
+                if assigned:
+                    lines.append(f"  offerings: {', '.join(sorted(assigned))}")
+            return lines
 
         capacity_lines = [
             "Consecutive-constraint capacity diagnostics (necessary conditions):",
@@ -2800,6 +3008,8 @@ def run_asp_solver_from_db(
             [(f"section_id={sid}", cnt, hc9_lab_capacity_week) for sid, cnt in section_lab_counts.items()],
             "Necessary infeasibility: section lab meetings exceed HC9 capacity",
         )
+        capacity_lines += _section_pressure_lines()
+        capacity_lines += _professor_pressure_lines()
 
         details += "\n" + "\n".join(capacity_lines)
 
@@ -2876,7 +3086,15 @@ def run_asp_solver_from_db(
     }
 
     base_slot_hours = _compute_base_slot_hours()
-    lab_slots_by_offering_id: dict[int, int] = {}
+    lab_slots_by_offering_mtype: dict[tuple[int, str], int] = {}
+    for (oid, mt), dur_h in meeting_required_hours.items():
+        try:
+            if _base_mtype(str(mt)) != "lab":
+                continue
+            lab_slots_by_offering_mtype[(int(oid), str(mt))] = 2 if float(dur_h) >= (2.0 * float(base_slot_hours) - 1e-6) else 1
+        except Exception:
+            continue
+    # Legacy fallback for single-lab offerings that didn't go through meeting_required_hours.
     for off in offerings:
         try:
             lh = float(getattr(off.course, "lab_hours", 0) or 0) if off and off.course else 0.0
@@ -2884,7 +3102,9 @@ def run_asp_solver_from_db(
             lh = 0.0
         if lh <= 0:
             continue
-        lab_slots_by_offering_id[int(off.offering_id)] = 2 if lh >= (2.0 * float(base_slot_hours) - 1e-6) else 1
+        key = (int(off.offering_id), "lab")
+        if key not in lab_slots_by_offering_mtype:
+            lab_slots_by_offering_mtype[key] = 2 if lh >= (2.0 * float(base_slot_hours) - 1e-6) else 1
 
     lect2_by_offering_mtype: dict[tuple[int, str], bool] = {}
     for (oid, mt), dur_h in meeting_required_hours.items():
@@ -2897,15 +3117,15 @@ def run_asp_solver_from_db(
             continue
 
     grouped: dict[tuple[int, str, int, dt_time, dt_time], list[tuple[int, models.Timeslot]]] = {}
-    grouped_lab2: dict[tuple[int, int, str], list[tuple[int, models.Timeslot]]] = {}
+    grouped_lab2: dict[tuple[int, str, int, str], list[tuple[int, models.Timeslot]]] = {}
     grouped_lect2: dict[tuple[int, str, int, str], list[tuple[int, models.Timeslot]]] = {}
     for off_id, mtype, ts_id, room_id in model_atoms:
         ts = timeslot_by_id.get(ts_id)
         room = room_by_id.get(room_id)
         if not ts or not room:
             continue
-        if str(mtype) == "lab" and int(lab_slots_by_offering_id.get(int(off_id), 1)) == 2:
-            key2 = (int(off_id), int(room_id), str(ts.day_of_week))
+        if _base_mtype(str(mtype)) == "lab" and int(lab_slots_by_offering_mtype.get((int(off_id), str(mtype)), 1)) == 2:
+            key2 = (int(off_id), str(mtype), int(room_id), str(ts.day_of_week))
             grouped_lab2.setdefault(key2, []).append((int(ts_id), ts))
         elif _base_mtype(str(mtype)) == "lecture" and lect2_by_offering_mtype.get((int(off_id), str(mtype)), False):
             key3 = (int(off_id), str(mtype), int(room_id), str(ts.day_of_week))
@@ -2945,7 +3165,7 @@ def run_asp_solver_from_db(
             db.add(sched)
             created.append(sched)
 
-    for (off_id, room_id, day), entries in grouped_lab2.items():
+    for (off_id, lab_mt, room_id, day), entries in grouped_lab2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
         snapshot = get_offering_snapshot(off_obj)
