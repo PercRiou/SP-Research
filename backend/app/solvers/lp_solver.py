@@ -90,6 +90,7 @@ def run_lp_solver_from_db(
     # enforce same room + same time block across the paired lecture meetings.
     # This is NOT part of the paper's hard constraints; it improves schedule consistency but
     # can make some real datasets infeasible. We allow disabling via env var or auto-retry.
+    pair_same_room_time_param_was_none = enforce_lecture_pair_same_room_time is None
     if enforce_lecture_pair_same_room_time is None:
         enforce_lecture_pair_same_room_time = (os.getenv("LP_LECTURE_PAIR_SAME_ROOM_TIME", "1") or "1").strip().lower() not in {
             "0",
@@ -100,6 +101,7 @@ def run_lp_solver_from_db(
     # Lecture day-pattern constraints (MW/TTh/FriSat style patterns).
     # These are schedule-shaping guidelines rather than thesis hard constraints; some datasets
     # become infeasible under strict patterns, so allow disabling via env var or auto-retry.
+    lecture_day_patterns_param_was_none = enforce_lecture_day_patterns is None
     if enforce_lecture_day_patterns is None:
         enforce_lecture_day_patterns = (os.getenv("LP_ENFORCE_LECTURE_DAY_PATTERNS", "1") or "1").strip().lower() not in {
             "0",
@@ -152,6 +154,13 @@ def run_lp_solver_from_db(
     # Soft penalty for HC9 (no consecutive labs) - lower than RELAX_PENALTY since this
     # is a quality preference, not a hard constraint.
     HC9_SOFT_PENALTY = int(os.getenv("LP_HC9_SOFT_PENALTY", "500") or 500)
+    enforce_same_day_lab_break = os.getenv("LP_ENFORCE_SAME_DAY_LAB_BREAK", "1").strip().lower() not in {"0", "false", "no"}
+    try:
+        lab_same_day_break_minutes = int(os.getenv("LP_LAB_SAME_DAY_BREAK_MINUTES", "90") or 90)
+    except Exception:
+        lab_same_day_break_minutes = 90
+    if lab_same_day_break_minutes < 1:
+        lab_same_day_break_minutes = 1
     relax_terms: list = []
 
     # Additional objective terms for soft preferences not modeled as per-assignment penalties.
@@ -261,6 +270,36 @@ def run_lp_solver_from_db(
     if _tick("loaded_offerings"):
         return solver_run
     _mark_stage("loaded_offerings")
+
+    scope_department_ids: set[str] = {
+        str(getattr(off, "department_id", "") or "").strip().upper()
+        for off in offerings
+        if str(getattr(off, "department_id", "") or "").strip()
+    }
+    arch_only_scope = bool(scope_department_ids) and scope_department_ids == {"ARCH"}
+    arch_ignore_sc3_sc4 = arch_only_scope and (os.getenv("LP_ARCH_IGNORE_SC3_SC4", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    if arch_only_scope:
+        # ARCH preference: reduce split-induced lecture triplets and keep day-pair split
+        # shaping as low priority unless explicitly set by caller/env.
+        if os.getenv("LP_3H_POLICY") is None and lp_3h_policy == "split":
+            lp_3h_policy = "block"
+        if pair_same_room_time_param_was_none and os.getenv("LP_LECTURE_PAIR_SAME_ROOM_TIME") is None:
+            enforce_lecture_pair_same_room_time = False
+        if lecture_day_patterns_param_was_none and os.getenv("LP_ENFORCE_LECTURE_DAY_PATTERNS") is None:
+            enforce_lecture_day_patterns = False
+
+        # ARCH policy: keep HC7/HC8/HC9 strict by default. The LP model encodes these as
+        # hard constraints, but auto-relax can convert hard conflicts into slack penalties.
+        # Disable that behavior for ARCH unless explicitly re-enabled via env.
+        arch_allow_auto_relax = (os.getenv("LP_ARCH_ALLOW_AUTO_RELAX", "0") or "0").strip().lower() in {"1", "true", "yes"}
+        if not arch_allow_auto_relax:
+            auto_relax_on_infeasible = False
+            if os.getenv("LP_RELAX_HARD_CONSTRAINTS") is None:
+                relax_hard_constraints = False
 
     # HC14 (schema-backed): offerings may be unlocked from a fixed professor.
     # The current LP model assumes professor is fixed per offering, so we do a minimal
@@ -406,6 +445,13 @@ def run_lp_solver_from_db(
                 sc3_penalty_points = sc3_pen
         except Exception:
             pass
+
+    if arch_ignore_sc3_sc4:
+        # Department-specific policy: for ARCH runs, ignore SC3 while preserving
+        # all other hard/soft constraints.
+        sc3_enabled = False
+        sc3_is_hard = False
+        sc3_penalty_points = 0
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
 
@@ -2360,6 +2406,7 @@ def run_lp_solver_from_db(
     blocks_by_section_day: dict[tuple[str, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
     lab_blocks_by_prof_day: dict[tuple[int, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
     lab_blocks_by_section_day: dict[tuple[str, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
+    lab_blocks_by_offering_day: dict[tuple[int, str], dict[tuple[dt_time, dt_time], list[lp.LpVariable]]] = {}
 
     def _add_block_for_prof(prof_id: int, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
         blocks_by_prof_day.setdefault((int(prof_id), str(day)), {}).setdefault((st, et), []).append(var)
@@ -2372,6 +2419,9 @@ def run_lp_solver_from_db(
 
     def _add_lab_block_for_section(section_id: str, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
         lab_blocks_by_section_day.setdefault((str(section_id), str(day)), {}).setdefault((st, et), []).append(var)
+
+    def _add_lab_block_for_offering(offering_id: int, day: str, st: dt_time, et: dt_time, var: lp.LpVariable) -> None:
+        lab_blocks_by_offering_day.setdefault((int(offering_id), str(day)), {}).setdefault((st, et), []).append(var)
 
     # x-vars: one block
     for (off_id, mtype, _room_id, ts_id), var in x.items():
@@ -2393,6 +2443,8 @@ def run_lp_solver_from_db(
             _add_block_for_section(sid, day, st, et, var)
             if is_lab_block:
                 _add_lab_block_for_section(sid, day, st, et, var)
+        if is_lab_block:
+            _add_lab_block_for_offering(int(off_id), day, st, et, var)
 
     # y-vars: two separate blocks (same decision variable)
     for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
@@ -2412,6 +2464,8 @@ def run_lp_solver_from_db(
                 _add_block_for_section(sid, day1, ts1.start_time, ts1.end_time, var)
                 if is_lab_block:
                     _add_lab_block_for_section(sid, day1, ts1.start_time, ts1.end_time, var)
+            if is_lab_block:
+                _add_lab_block_for_offering(int(off_id), day1, ts1.start_time, ts1.end_time, var)
         if ts2:
             day2 = str(ts2.day_of_week)
             if prof_id is not None:
@@ -2422,6 +2476,8 @@ def run_lp_solver_from_db(
                 _add_block_for_section(sid, day2, ts2.start_time, ts2.end_time, var)
                 if is_lab_block:
                     _add_lab_block_for_section(sid, day2, ts2.start_time, ts2.end_time, var)
+            if is_lab_block:
+                _add_lab_block_for_offering(int(off_id), day2, ts2.start_time, ts2.end_time, var)
 
     # z-vars: one merged block spanning two adjacent base slots
     for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
@@ -2446,12 +2502,17 @@ def run_lp_solver_from_db(
             _add_block_for_section(sid, day, st, et, var)
             if is_lab_block:
                 _add_lab_block_for_section(sid, day, st, et, var)
+        if is_lab_block:
+            _add_lab_block_for_offering(int(off_id), day, st, et, var)
 
     def _tname(t: dt_time) -> str:
         return str(t).replace(":", "")
 
     def _block_minutes(st: dt_time, et: dt_time) -> int:
         return (int(et.hour) * 60 + int(et.minute)) - (int(st.hour) * 60 + int(st.minute))
+
+    def _gap_minutes(et: dt_time, st: dt_time) -> int:
+        return (int(st.hour) * 60 + int(st.minute)) - (int(et.hour) * 60 + int(et.minute))
 
     def _add_no3_consecutive_constraints(
         problem: lp.LpProblem,
@@ -2566,6 +2627,34 @@ def run_lp_solver_from_db(
                     model += lp.lpSum(vv) <= 1 + s
                 else:
                     model += lp.lpSum(vv) <= 1
+
+    # Same-offering same-day split labs must include a break between sessions.
+    if enforce_same_day_lab_break and int(lab_same_day_break_minutes) > 0:
+        for (off_id, day), blocks in lab_blocks_by_offering_day.items():
+            if not blocks:
+                continue
+            intervals = sorted(blocks.keys(), key=lambda k: (k[0], k[1]))
+            for i, (st1, et1) in enumerate(intervals):
+                v1 = blocks.get((st1, et1), []) or []
+                for (st2, et2) in intervals[i + 1 :]:
+                    gap = _gap_minutes(et1, st2)
+                    if gap < 0:
+                        continue
+                    if int(gap) >= int(lab_same_day_break_minutes):
+                        continue
+                    v2 = blocks.get((st2, et2), []) or []
+                    vv = _dedupe_vars(list(v1) + list(v2))
+                    if not vv:
+                        continue
+                    if relax_hard_constraints:
+                        s = lp.LpVariable(
+                            f"slack_hc9_sameoff_{int(off_id)}_{str(day)}_{_tname(st1)}{_tname(et1)}_{_tname(st2)}{_tname(et2)}",
+                            lowBound=0,
+                        )
+                        relax_terms.append(int(RELAX_PENALTY) * s)
+                        model += lp.lpSum(vv) <= 1 + s
+                    else:
+                        model += lp.lpSum(vv) <= 1
 
     # HC9: No 2 consecutive labs for professors (paper hard)
     for prof_id in prof_ids:
@@ -2776,6 +2865,12 @@ def run_lp_solver_from_db(
                     FIRST_YEAR_LATE_PENALTY = sc4_pen
         except Exception:
             pass
+
+    if arch_ignore_sc3_sc4:
+        # Department-specific policy: for ARCH runs, ignore SC4 while preserving
+        # the rest of the model's hard/soft constraints.
+        FIRST_YEAR_LATE_PENALTY = 0
+        FIRST_YEAR_LATE_HARD = False
 
     first_year_off_ids: set[int] = set()
     if FIRST_YEAR_LATE_PENALTY > 0 or FIRST_YEAR_LATE_HARD:

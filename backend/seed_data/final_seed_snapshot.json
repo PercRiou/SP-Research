@@ -739,6 +739,30 @@
       "notes": "Canonical"
     },
     {
+      "day_of_week": "Tuesday",
+      "start_time": "07:30:00",
+      "end_time": "12:00:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 12h lab split support (4.5+4.5+3)"
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "12:00:00",
+      "end_time": "16:30:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 12h lab split support (4.5+4.5+3)"
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "16:30:00",
+      "end_time": "21:00:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 4.5-hour blocks ending at 9:00 PM"
+    },
+    {
       "day_of_week": "Wednesday",
       "start_time": "07:30:00",
       "end_time": "08:30:00",
@@ -1427,6 +1451,30 @@
       "notes": "Canonical"
     },
     {
+      "day_of_week": "Thursday",
+      "start_time": "07:30:00",
+      "end_time": "12:00:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 12h lab split support (4.5+4.5+3)"
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "12:00:00",
+      "end_time": "16:30:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 12h lab split support (4.5+4.5+3)"
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "16:30:00",
+      "end_time": "21:00:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 4.5-hour blocks ending at 9:00 PM"
+    },
+    {
       "day_of_week": "Friday",
       "start_time": "08:00:00",
       "end_time": "09:00:00",
@@ -1932,6 +1980,14 @@
     },
     {
       "day_of_week": "Saturday",
+      "start_time": "09:30:00",
+      "end_time": "12:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Minimal staggered add to avoid forced back-to-back lab blocks"
+    },
+    {
+      "day_of_week": "Saturday",
       "start_time": "11:00:00",
       "end_time": "14:00:00",
       "duration_hours": 3.0,
@@ -1940,11 +1996,35 @@
     },
     {
       "day_of_week": "Saturday",
+      "start_time": "12:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Minimal anti-consecutive add for ARCH lab placement"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "12:30:00",
+      "end_time": "15:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Minimal staggered add to avoid forced back-to-back lab blocks"
+    },
+    {
+      "day_of_week": "Saturday",
       "start_time": "14:00:00",
       "end_time": "17:00:00",
       "duration_hours": 3.0,
       "is_blocked": false,
       "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "15:30:00",
+      "end_time": "18:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Minimal staggered add to avoid forced back-to-back lab blocks"
     },
     {
       "day_of_week": "Saturday",
@@ -1977,6 +2057,30 @@
       "duration_hours": 4.0,
       "is_blocked": false,
       "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "08:00:00",
+      "end_time": "12:30:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 12h lab split support (4.5+4.5+3)"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "12:00:00",
+      "end_time": "16:30:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 12h lab split support (4.5+4.5+3)"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "16:30:00",
+      "end_time": "21:00:00",
+      "duration_hours": 4.5,
+      "is_blocked": false,
+      "notes": "Minimal add for 4.5-hour blocks ending at 9:00 PM"
     }
   ],
   "custodians": [

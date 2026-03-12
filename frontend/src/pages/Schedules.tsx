@@ -600,54 +600,78 @@ export default function Schedules() {
 										) : (
 											dayEvents.map((ev) => {
 												const top = (ev.startMin - timeBounds.startMin) * PX_PER_MINUTE
-												const height = Math.max(18, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
-												const showSectionLine = height >= 62
-												const showRoomAndTypeLine = height >= 34
-												const showProfessorOwnLine = height >= 48
+												const baseHeight = Math.max(34, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
 												const cols = Math.max(1, ev.cols || 1)
 												const col = Math.max(0, ev.col || 0)
 												const widthPct = 100 / cols
 												const leftPct = col * widthPct
 												const gapPx = 4
+
+												// If events share the exact same timeslot, stack them vertically at full width.
+												// This prevents side-by-side squeezing where details become unreadable.
+												const sameSlotSiblings = dayEvents
+													.filter((x) => x.startMin === ev.startMin && x.endMin === ev.endMin)
+													.sort((a, b) => {
+														const aKey = `${a.item.course_code}|${a.item.section}|${a.item.room}`
+														const bKey = `${b.item.course_code}|${b.item.section}|${b.item.room}`
+														return aKey.localeCompare(bKey)
+													})
+												const isExactSameSlotOverlap = sameSlotSiblings.length > 1
+												const sameSlotIndex = sameSlotSiblings.findIndex((x) => x.id === ev.id)
+
+												const stackedHeight = isExactSameSlotOverlap
+													? Math.max(24, Math.floor(baseHeight / sameSlotSiblings.length) - 1)
+													: baseHeight
+												const topAdjusted = isExactSameSlotOverlap
+													? top + Math.max(0, sameSlotIndex) * stackedHeight
+													: top
+												const leftStyle = isExactSameSlotOverlap
+													? '4px'
+													: `calc(${leftPct}% + ${col * gapPx}px)`
+												const widthStyle = isExactSameSlotOverlap
+													? 'calc(100% - 8px)'
+													: `calc(${widthPct}% - ${gapPx}px)`
+												const showProfessorOwnLine = stackedHeight >= 54
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
 												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
-												const roomAndType = `${ev.item.room} • ${String(ev.item.meeting_type || '').toLowerCase()}`
-												const compactLine = ev.item.professor ? `${roomAndType} • ${ev.item.professor}` : roomAndType
+												const sectionLabel = ev.item.section ? `Sec ${ev.item.section}` : ''
+												const roomAndType = sectionLabel
+													? `${sectionLabel} • ${ev.item.room} • ${String(ev.item.meeting_type || '').toLowerCase()}`
+													: `${ev.item.room} • ${String(ev.item.meeting_type || '').toLowerCase()}`
+												const summaryLine = sectionLabel ? `${sectionLabel} • ${ev.item.course_code}` : ev.item.course_code
+												const detailTitle = [
+													summaryLine,
+													sectionLabel,
+													`${normalizeTime(ev.item.start_time)}-${normalizeTime(ev.item.end_time)}`,
+													roomAndType,
+													ev.item.professor,
+													ev.item.department,
+												].filter(Boolean).join(' | ')
 												return (
 													<div
 														key={ev.id}
 														className={`absolute rounded-md border border-gray-200 bg-white px-2 py-1 overflow-hidden border-l-4 ${accentClass} hover:border-gray-300`}
+														title={detailTitle}
 														style={{
-															top,
-															height,
-															left: `calc(${leftPct}% + ${col * gapPx}px)`,
-															width: `calc(${widthPct}% - ${gapPx}px)`,
+															top: topAdjusted,
+															height: stackedHeight,
+															left: leftStyle,
+															width: widthStyle,
 													}}
 													>
 														<div className="flex items-start justify-between gap-2">
 															<div className="text-xs font-semibold text-gray-800 truncate" title={ev.item.course_code}>
-																{ev.item.course_code}
+																	{summaryLine}
 															</div>
 															<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.item.start_time)} - ${normalizeTime(ev.item.end_time)}`}>
 																{normalizeTime(ev.item.start_time)}-{normalizeTime(ev.item.end_time)}
 															</div>
 														</div>
-														{showSectionLine && ev.item.section ? (
-															<div className="text-[11px] text-gray-700 truncate leading-tight" title={`Section ${ev.item.section}`}>
-																Section {ev.item.section}
-															</div>
-														) : null}
-														{showRoomAndTypeLine ? (
 															<div className="text-[11px] text-gray-700 truncate leading-tight" title={roomAndType}>
 																<span className="font-medium">{ev.item.room}</span>
 																<span className="text-gray-400"> • </span>
 																<span className="capitalize">{ev.item.meeting_type}</span>
 															</div>
-														) : (
-															<div className="text-[11px] text-gray-700 truncate leading-tight" title={compactLine}>
-																{compactLine}
-															</div>
-														)}
 														{showProfessorOwnLine ? (
 															<div className="text-[11px] text-gray-600 truncate leading-tight" title={ev.item.professor}>
 																{ev.item.professor}

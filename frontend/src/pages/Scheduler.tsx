@@ -1435,12 +1435,18 @@ export default function Scheduler() {
                       return <div className="text-center py-4 text-gray-500">No violations found.</div>
                     }
                     const allSummary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
-                    const isHard = (value: any) => String(value || '').toLowerCase() === 'hard'
+                    const isHard = (constraintType: any, ruleCode?: any) => {
+                      const ct = String(constraintType || '').trim().toLowerCase()
+                      if (ct === 'hard') return true
+                      if (ct === 'soft') return false
+                      // Fallback for legacy/missing constraint_type payloads.
+                      return /^hc\d+$/i.test(String(ruleCode || '').trim())
+                    }
 
-                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type))
-                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type))
-                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type))
-                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type))
+                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type, s.rule_code))
+                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type, s.rule_code))
+                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
+                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
 
                     return (
                       <>

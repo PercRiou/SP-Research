@@ -139,6 +139,17 @@ def run_asp_solver_from_db(
         "false",
         "no",
     }
+    asp_enforce_same_day_lab_break = (os.getenv("ASP_ENFORCE_SAME_DAY_LAB_BREAK", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    try:
+        asp_lab_same_day_break_minutes = int(os.getenv("ASP_LAB_SAME_DAY_BREAK_MINUTES", "90") or 90)
+    except Exception:
+        asp_lab_same_day_break_minutes = 90
+    if asp_lab_same_day_break_minutes < 1:
+        asp_lab_same_day_break_minutes = 1
     asp_dump_program_on_unsat = (os.getenv("ASP_DUMP_PROGRAM_ON_UNSAT", "0") or "0").strip().lower() in {"1", "true", "yes"}
 
     # Strict mode: never auto-relax and always enforce pairing policies.
@@ -545,6 +556,67 @@ def run_asp_solver_from_db(
         db.refresh(solver_run)
         return solver_run
 
+    scope_department_ids: set[str] = {
+        str(getattr(off, "department_id", "") or "").strip().upper()
+        for off in offerings
+        if str(getattr(off, "department_id", "") or "").strip()
+    }
+    arch_only_scope = bool(scope_department_ids) and scope_department_ids == {"ARCH"}
+    arch_ignore_sc3_sc4 = arch_only_scope and (os.getenv("ASP_ARCH_IGNORE_SC3_SC4", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    if arch_ignore_sc3_sc4:
+        # Department-specific policy: for ARCH runs, ignore SC3 (custodian availability)
+        # and SC4 (first-year late-cutoff) while keeping the rest of HC/SC active.
+        apply_sc3 = False
+        sc3_enabled = False
+        sc3_is_hard = False
+        sc3_penalty = 0
+
+        apply_sc4 = False
+        sc4_enabled = False
+        sc4_is_hard = False
+        sc4_penalty = 0
+
+    arch_force_hc789_hard = arch_only_scope and (os.getenv("ASP_ARCH_FORCE_HC7_HC8_HC9_HARD", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    if arch_force_hc789_hard:
+        # ARCH policy: keep HC7/HC8/HC9 hard by default so these do not silently
+        # degrade into soft penalties during feasibility-first runs.
+        hc7_enabled = True
+        hc7_is_hard = True
+        apply_hc7 = True
+        hc9_is_hard = True
+
+    if arch_only_scope and not asp_strict_pairing:
+        # ARCH preference: use 3-hour lecture blocks when possible to reduce split-induced
+        # triplets, and keep lecture day-pair shaping as low priority unless explicitly forced.
+        if os.getenv("ASP_3H_POLICY") is None and os.getenv("LP_3H_POLICY") is None:
+            asp_3h_policy = "prefer_block"
+        if os.getenv("ASP_ENFORCE_LECTURE_DAY_PATTERNS") is None:
+            asp_enforce_lecture_day_patterns = False
+        if os.getenv("ASP_LECTURE_PAIR_SAME_START") is None:
+            asp_enforce_lecture_pair_same_start = False
+
+    arch_ce_only_scope = bool(scope_department_ids) and scope_department_ids.issubset({"ARCH", "CE"})
+    if arch_ce_only_scope and not asp_strict_pairing:
+        # ARCH/CE data is heavy on long labs and mixed meeting structures.
+        # Keep legacy behavior for other departments, but avoid costly pairing
+        # shaping defaults here unless explicitly configured by env vars.
+        if os.getenv("ASP_ENFORCE_LECTURE_DAY_PATTERNS") is None:
+            asp_enforce_lecture_day_patterns = False
+        if os.getenv("ASP_LECTURE_PAIR_SAME_START") is None:
+            asp_enforce_lecture_pair_same_start = False
+        if os.getenv("ASP_ENFORCE_SINGLE_LECT_LAB_PAIRING") is None:
+            asp_enforce_single_lect_lab_pairing = False
+        if os.getenv("ASP_SPLIT_LECTURE_DISTINCT_DAYS") is None:
+            asp_enforce_split_lecture_distinct_days = False
+
     # HC10/HC14 pre-check (robust): use the same validator logic that would
     # discard generated schedules.
     #
@@ -832,6 +904,97 @@ def run_asp_solver_from_db(
         # Fallback: use legacy splitter.
         return split_lecture_hours_to_slot_durations(3.0)
 
+    def _pack_with_exact_timeslots(total_hours: float) -> list[float] | None:
+        """Return an exact packing using available single-slot durations, if possible."""
+
+        try:
+            target_minutes = int(round(float(total_hours) * 60.0))
+        except Exception:
+            return None
+        if target_minutes <= 0:
+            return None
+
+        candidate_minutes = sorted(
+            {
+                int(round(float(d) * 60.0))
+                for d in available_durations
+                if float(d) > 0 and int(round(float(d) * 60.0)) <= target_minutes
+            },
+            reverse=True,
+        )
+        if not candidate_minutes:
+            return None
+
+        best: dict[int, tuple[int, tuple[int, ...], tuple[int, ...]]] = {0: (0, tuple(), tuple())}
+        for used_minutes in range(target_minutes + 1):
+            current = best.get(int(used_minutes))
+            if current is None:
+                continue
+            count_so_far, _key_so_far, parts_so_far = current
+            for dur_minutes in candidate_minutes:
+                next_minutes = int(used_minutes) + int(dur_minutes)
+                if next_minutes > target_minutes:
+                    continue
+                next_parts = tuple(sorted(parts_so_far + (int(dur_minutes),), reverse=True))
+                next_key = tuple(-int(part) for part in next_parts)
+                candidate_state = (count_so_far + 1, next_key, next_parts)
+                existing_state = best.get(next_minutes)
+                if existing_state is None or candidate_state[:2] < existing_state[:2]:
+                    best[next_minutes] = candidate_state
+
+        packed = best.get(target_minutes)
+        if packed is None or not packed[2]:
+            return None
+        return [float(minutes) / 60.0 for minutes in packed[2]]
+
+    def _split_lab_hours_for_grid(total_hours: float) -> list[float]:
+        """Split lab hours into durations that are representable on the current grid."""
+
+        try:
+            h = float(total_hours)
+        except Exception:
+            return []
+        if h <= 0:
+            return []
+
+        exact_pack = _pack_with_exact_timeslots(h)
+        if exact_pack:
+            return exact_pack
+
+        try:
+            block = 2.0 * float(base_slot_hours)
+        except Exception:
+            block = 3.0
+
+        if _supports_duration(h):
+            return [h]
+
+        if block > 0:
+            k = int(round(h / block))
+            if k >= 1 and _near(float(k) * block, h):
+                return [block] * k
+
+        # Last-resort fallback keeps previous behavior predictable on sparse grids.
+        if block > 0:
+            n = max(1, int(round(h / block)))
+            return [block] * n
+        return [h]
+
+    def _lab_meeting_needs_double(required_hours: float) -> bool:
+        """Only treat labs as double-slot when they are true 2*base-slot blocks."""
+
+        try:
+            r = float(required_hours)
+        except Exception:
+            return False
+        if r <= 0:
+            return False
+        try:
+            target = 2.0 * float(base_slot_hours)
+        except Exception:
+            target = 3.0
+        return bool(_near(r, target) and not _supports_duration(r))
+
     for idx_off, off in enumerate(offerings):
         if (idx_off % 50) == 0 and _seconds_left() <= 0:
             return _fail_timeout("during preprocessing (facts)")
@@ -966,16 +1129,9 @@ def run_asp_solver_from_db(
             if lecture_parts:
                 facts.append(f"lab_course({int(off.offering_id)}).")
 
-            # Split lab hours into multiple 3-hour blocks when lab_hours > 2*base_slot.
-            # E.g., 12h lab -> [3.0, 3.0, 3.0, 3.0]; 6h -> [3.0, 3.0]; 3h -> [3.0]
-            lab_block = 2.0 * float(base_slot_hours)  # typically 3.0h
-            if float(lab_hours) > lab_block + 1e-6:
-                n_blocks = int(round(float(lab_hours) / lab_block))
-                if n_blocks < 1:
-                    n_blocks = 1
-                lab_parts: list[float] = [lab_block] * n_blocks
-            else:
-                lab_parts = [float(lab_hours)]
+            # Grid-aware lab decomposition (for example, 12h may become 4.5+4.5+3.0
+            # when those durations exist), while still supporting legacy 3h blocks.
+            lab_parts = _split_lab_hours_for_grid(float(lab_hours))
 
             for li, lab_dur in enumerate(lab_parts, start=1):
                 lab_mtype = f"lab_{li}" if len(lab_parts) > 1 else "lab"
@@ -984,7 +1140,7 @@ def run_asp_solver_from_db(
                 meeting_required_hours[(int(off.offering_id), str(lab_mtype))] = float(lab_dur)
                 facts.append(f"meeting({off.offering_id},{lab_mtype},{prof_key},{students},{section_key},0).")
 
-                lab_slots_val = 2 if float(lab_dur) >= (2.0 * float(base_slot_hours) - 1e-6) else 1
+                lab_slots_val = 2 if _lab_meeting_needs_double(float(lab_dur)) else 1
                 facts.append(f"lab_slots({off.offering_id},{lab_mtype},{lab_slots_val}).")
 
                 if getattr(off, "locked_lab_room_id", None):
@@ -1249,7 +1405,7 @@ def run_asp_solver_from_db(
                 if req_h > 0:
                     try:
                         ts_dur = float(ts_duration_by_id.get(int(ts_id), float(base_slot_hours)))
-                        needs_double_lab = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
+                        needs_double_lab = _lab_meeting_needs_double(req_h)
                         if needs_double_lab:
                             if abs(ts_dur - float(base_slot_hours)) > 0.01:
                                 continue
@@ -1413,7 +1569,7 @@ def run_asp_solver_from_db(
                         req_h = float(getattr(off.course, "lab_hours", 0) or 0)
                 except Exception:
                     req_h = 0.0
-                needs_two = bool(req_h >= (2.0 * float(base_slot_hours) - 1e-6))
+                needs_two = _lab_meeting_needs_double(req_h)
                 try:
                     ts_dur = float(ts_duration_by_id.get(int(ts_id), float(base_slot_hours)))
                 except Exception:
@@ -1686,20 +1842,12 @@ def run_asp_solver_from_db(
         lc = lecture_count_by_off.get(oid, 0)
         bc = lab_count_by_off.get(oid, 0)
         if lc == 1 and bc == 1:
-            lecture_hours = [
-                float(meeting_required_hours.get((int(off_id), str(mt)), 0.0) or 0.0)
-                for off_id, mt in meeting_keys
-                if int(off_id) == int(oid) and _base_mtype(str(mt)) == "lecture"
-            ]
-            lab_hours = [
-                float(meeting_required_hours.get((int(off_id), str(mt)), 0.0) or 0.0)
-                for off_id, mt in meeting_keys
-                if int(off_id) == int(oid) and _base_mtype(str(mt)) == "lab"
-            ]
-            # Only apply the strict lecture/lab pairing policy when both sides occupy
-            # the same duration block. Real ARCH schedules use 1h lectures with 3h labs,
-            # which cannot satisfy a same-block pairing rule.
-            if lecture_hours and lab_hours and abs(float(lecture_hours[0]) - float(lab_hours[0])) <= 0.01:
+            off = offering_by_id_pre.get(int(oid))
+            department_id = str(getattr(off, "department_id", "") or "").strip().upper()
+            # Preserve the legacy lecture/lab pairing policy for most departments.
+            # ARCH and CE are the explicit exceptions because their real schedules
+            # often use 1h lectures with longer 3h lab blocks.
+            if department_id not in {"ARCH", "CE"}:
                 mixed_single_facts.append(f"mixed_single_pair({oid}).")
 
     pattern_facts: list[str] = []
@@ -2023,6 +2171,17 @@ def run_asp_solver_from_db(
                 )
             ),
 
+            # For split labs scheduled on the same day, require a real break between parts.
+            # Example desired pattern: 09:00-12:00, 13:30-16:30, 18:00-21:00.
+            *(
+                [
+                    f"lab_same_day_short_gap(O,D,TE,TS,G) :- sess(O,M1,_,TE,lab), sess(O,M2,TS,_,lab), M1 != M2, ts(TE,D,_,E,_), ts(TS,D,S,_,_), S >= E, G = S - E, G < {int(asp_lab_same_day_break_minutes)}.",
+                    ":- lab_same_day_short_gap(O,D,TE,TS,G).",
+                ]
+                if asp_enforce_same_day_lab_break
+                else []
+            ),
+
             # ------------------------------------------------------------
             # HC19: Avoid 6 consecutive hours for sections (3h + 3h back-to-back)
             # Detect two consecutive sessions for the same section where each session
@@ -2248,6 +2407,11 @@ def run_asp_solver_from_db(
     clingo_stats_summary: str = ""
     clingo_result: str = ""
     attempt_used: str = attempt_specs[0][0] if attempt_specs else "(unknown)"
+    departments_in_scope: set[str] = {
+        str(getattr(off, "department_id", "") or "").strip().upper()
+        for off in offerings
+        if str(getattr(off, "department_id", "") or "").strip()
+    }
 
     class _AspUserCancelled(Exception):
         pass
@@ -2303,10 +2467,21 @@ def run_asp_solver_from_db(
         except Exception:
             asp_threads = 4
 
+        # Optimization mode defaults to feasible-first for ARCH/CE scopes to avoid
+        # spending the full budget proving optimality before returning a schedule.
+        raw_opt_mode = (os.getenv("ASP_OPT_MODE", "") or "").strip().lower()
+        if raw_opt_mode:
+            asp_opt_mode = raw_opt_mode
+        else:
+            arch_ce_only = bool(departments_in_scope) and departments_in_scope.issubset({"ARCH", "CE"})
+            asp_opt_mode = "ignore" if arch_ce_only else "opt"
+        if asp_opt_mode not in {"opt", "enum", "optn", "ignore"}:
+            asp_opt_mode = "opt"
+
         base_args = [
             "--warn=none",
             "--outf=2",
-            "--opt-mode=opt",
+            f"--opt-mode={asp_opt_mode}",
             "--stats=2",
             f"--time-limit={clingo_limit}",
             *([] if asp_threads <= 1 else [f"--parallel-mode={asp_threads},compete"]),
