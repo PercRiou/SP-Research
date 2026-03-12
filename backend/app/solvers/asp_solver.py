@@ -519,13 +519,22 @@ def run_asp_solver_from_db(
     if _seconds_left() <= 0:
         return _fail_timeout("before start")
 
-    offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
-    offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
+    department_id = getattr(solver_run, "department_id", None)
+    offerings = _query_offerings_for_term(
+        db,
+        academic_year=academic_year,
+        semester=semester,
+        department_id=department_id,
+    )
     # Note: HC11 (oversize splitting) is disabled.
     if not offerings:
 
         solver_run.status = "failed"
-        solver_run.error_message = "No course offerings found for this academic year/semester"
+        solver_run.error_message = (
+            f"No course offerings found for department {department_id} in this academic year/semester"
+            if department_id
+            else "No course offerings found for this academic year/semester"
+        )
         db.commit()
         db.refresh(solver_run)
         return solver_run

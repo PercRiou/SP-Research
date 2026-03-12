@@ -41,6 +41,7 @@ export default function Courses() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string[]>>({})
   const [rawOfferings, setRawOfferings] = useState<any[]>([])
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState('all')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -137,7 +138,9 @@ export default function Courses() {
   }
 
   const offeringsAcademicYear = useMemo(() => {
-    const list = normalizeList(rawOfferings)
+    const list = normalizeList(rawOfferings).filter((offering) => (
+      selectedDepartmentId === 'all' || String(offering?.department_id || '') === selectedDepartmentId
+    ))
     let maxYear: number | null = null
     for (const o of list) {
       const y = Number(o?.academic_year)
@@ -145,10 +148,12 @@ export default function Courses() {
       if (maxYear == null || y > maxYear) maxYear = y
     }
     return maxYear
-  }, [rawOfferings])
+  }, [rawOfferings, selectedDepartmentId])
 
   const courseSemestersById = useMemo(() => {
-    const list = normalizeList(rawOfferings)
+    const list = normalizeList(rawOfferings).filter((offering) => (
+      selectedDepartmentId === 'all' || String(offering?.department_id || '') === selectedDepartmentId
+    ))
     const ay = offeringsAcademicYear
     const map = new Map<number, { sem1: boolean; sem2: boolean; preferred: 1 | 2 }>()
     const earliest = new Map<number, { offeringId: number; semester: 1 | 2 }>()
@@ -185,11 +190,16 @@ export default function Courses() {
       map.set(courseId, entry)
     }
     return map
-  }, [rawOfferings, offeringsAcademicYear])
+  }, [rawOfferings, offeringsAcademicYear, selectedDepartmentId])
 
   const departmentsById = useMemo(() => {
     return Object.fromEntries((departments || []).map((d) => [d.id, d])) as Record<string, Department>
   }, [departments])
+
+  const selectedDepartment = useMemo(() => {
+    if (selectedDepartmentId === 'all') return null
+    return departments.find((department) => String(department.id) === selectedDepartmentId) ?? null
+  }, [departments, selectedDepartmentId])
 
   const grouped = useMemo((): DepartmentGroup[] => {
     const deptBuckets = new Map<string, Map<number | null, CourseRow[]>>()
@@ -199,8 +209,12 @@ export default function Courses() {
       const deptIds = courseDeptMap[course.id] ?? []
       const yearLevel = course.year_level ?? null
 
+      if (selectedDepartmentId !== 'all' && !deptIds.includes(selectedDepartmentId)) {
+        continue
+      }
+
       // If course has no departments, put in unknown bucket
-      if (deptIds.length === 0) {
+      if (deptIds.length === 0 && selectedDepartmentId === 'all') {
         if (!deptBuckets.has(unknownDeptKey)) deptBuckets.set(unknownDeptKey, new Map())
         const yearBuckets = deptBuckets.get(unknownDeptKey)!
         if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
@@ -208,6 +222,9 @@ export default function Courses() {
       } else {
         // Add course to each department it belongs to
         for (const deptId of deptIds) {
+          if (selectedDepartmentId !== 'all' && deptId !== selectedDepartmentId) {
+            continue
+          }
           if (!deptBuckets.has(deptId)) deptBuckets.set(deptId, new Map())
           const yearBuckets = deptBuckets.get(deptId)!
           if (!yearBuckets.has(yearLevel)) yearBuckets.set(yearLevel, [])
@@ -257,7 +274,7 @@ export default function Courses() {
     })
 
     return groups
-  }, [courses, courseDeptMap, departmentsById])
+  }, [courses, courseDeptMap, departmentsById, selectedDepartmentId])
 
   const departmentOptions = useMemo(() => {
     const list = [...(departments || [])]
@@ -275,11 +292,11 @@ export default function Courses() {
 
   const handleAdd = () => {
     setEditingId(null)
-    setEditingDeptId('')
+    setEditingDeptId(selectedDepartmentId !== 'all' ? selectedDepartmentId : '')
     setFormValues({
       course_code: '',
       course_name: '',
-      department_id: '',
+      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : '',
       semester: 1,
       year_level: 1,
       is_lab: false,
@@ -390,7 +407,7 @@ export default function Courses() {
     try {
       setIsLoading(true)
       await courseAPI.delete(id)
-      setCourses(courses.filter((c) => c.id !== id))
+      await loadAll()
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete course'
       setError(message)
@@ -637,12 +654,51 @@ export default function Courses() {
         )}
       </div>
 
+      <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <label htmlFor="coursesDepartment" className="text-sm font-medium text-gray-700 whitespace-nowrap">
+            Program
+          </label>
+          <select
+            id="coursesDepartment"
+            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            value={selectedDepartmentId}
+            onChange={(e) => setSelectedDepartmentId(e.target.value)}
+          >
+            <option value="all">All Programs</option>
+            {departments.map((department) => (
+              <option key={department.id} value={String(department.id)}>
+                {department.department_code} - {department.department_name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {selectedDepartment ? (
+          <div className="text-sm text-gray-600">
+            Showing courses for {selectedDepartment.department_code} - {selectedDepartment.department_name}
+          </div>
+        ) : (
+          <div className="text-sm text-gray-600">Showing courses across all programs</div>
+        )}
+      </div>
+
+      {selectedDepartment && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          New courses will default to {selectedDepartment.department_code}. Semester grouping is based on offerings for this program.
+        </div>
+      )}
+
       <div className="space-y-6">
         {grouped.length === 0 ? (
           <div className="card text-center py-12">
             <div className="text-6xl mb-4">📭</div>
             <h3 className="text-xl font-semibold text-gray-700 mb-2">No Courses Found</h3>
-            <p className="text-gray-500">Add courses to get started.</p>
+            <p className="text-gray-500">
+              {selectedDepartment
+                ? `No courses found for ${selectedDepartment.department_code} - ${selectedDepartment.department_name}.`
+                : 'Add courses to get started.'}
+            </p>
           </div>
         ) : (
           grouped.map((deptGroup) => {

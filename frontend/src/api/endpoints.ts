@@ -795,6 +795,7 @@ export const schedulerAPI = {
     semester: number,
     solver_type: 'asp' | 'lp' = 'lp',
     time_limit_seconds?: number,
+    department_id?: string,
   ) => {
     // Backend expects query params (not JSON body)
     const { data } = await axiosInstance.post('/scheduler/runs', null, {
@@ -802,6 +803,7 @@ export const schedulerAPI = {
         academic_year,
         semester,
         solver_type,
+        ...(department_id ? { department_id } : {}),
         ...(solver_type === 'asp'
           ? {
             // Enable run-to-run diversity for ASP by default.
@@ -826,6 +828,7 @@ export const schedulerAPI = {
       id: data.solver_run_id,
       academic_year: data.academic_year,
       semester: data.semester,
+      department_id: data.department_id ?? null,
       solver_type: data.solver_type,
       status: data.status,
       solver_time_seconds: data.solver_time_seconds,
@@ -842,6 +845,7 @@ export const schedulerAPI = {
       id: r.solver_run_id,
       academic_year: r.academic_year,
       semester: r.semester,
+      department_id: r.department_id ?? null,
       solver_type: r.solver_type,
       status: r.status,
       solver_time_seconds: r.solver_time_seconds,
@@ -858,6 +862,7 @@ export const schedulerAPI = {
       id: data.solver_run_id,
       academic_year: data.academic_year,
       semester: data.semester,
+      department_id: data.department_id ?? null,
       solver_type: data.solver_type,
       status: data.status,
       solver_time_seconds: data.solver_time_seconds,

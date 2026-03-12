@@ -369,17 +369,24 @@ def _term_start_date(academic_year: int, semester: int) -> dt_date:
     return dt_date(academic_year, 9, 1)
 
 
-def _query_offerings_for_term(db: Session, *, academic_year: int, semester: int) -> list[models.CourseOffering]:
+def _query_offerings_for_term(
+    db: Session,
+    *,
+    academic_year: int,
+    semester: int,
+    department_id: str | None = None,
+) -> list[models.CourseOffering]:
     """Offerings for the requested academic year and semester."""
 
-    return (
-        db.query(models.CourseOffering)
-        .filter(
-            models.CourseOffering.academic_year == academic_year,
-            models.CourseOffering.semester == semester,
-        )
-        .all()
+    query = db.query(models.CourseOffering).filter(
+        models.CourseOffering.academic_year == academic_year,
+        models.CourseOffering.semester == semester,
     )
+
+    if department_id is not None:
+        query = query.filter(models.CourseOffering.department_id == department_id)
+
+    return query.all()
 
 
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:

@@ -178,6 +178,24 @@ def _ensure_schema_on_startup() -> None:
             db.commit()
             logger.info("Applied schema patch: added courses.pay_units")
 
+        solver_run_department_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'solver_runs'
+                  AND COLUMN_NAME = 'department_id'
+                """
+            )
+        ).scalar_one()
+
+        if int(solver_run_department_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE solver_runs ADD COLUMN department_id VARCHAR(10) NULL"))
+            db.execute(text("CREATE INDEX idx_solver_run_department ON solver_runs (department_id)"))
+            db.commit()
+            logger.info("Applied schema patch: added solver_runs.department_id")
+
         upload_eval_mode_cnt = db.execute(
             text(
                 """

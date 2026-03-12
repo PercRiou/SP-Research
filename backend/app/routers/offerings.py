@@ -249,6 +249,7 @@ def list_course_offerings(
     semester: Optional[int] = Query(None),
     course_id: Optional[int] = Query(None),
     professor_id: Optional[int] = Query(None),
+    department_id: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     """Get all course offerings with optional filters"""
@@ -265,6 +266,9 @@ def list_course_offerings(
     
     if professor_id is not None:
         query = query.filter(models.CourseOffering.professor_id == professor_id)
+
+    if department_id is not None:
+        query = query.filter(models.CourseOffering.department_id == department_id)
     
     offerings = query.offset(skip).limit(limit).all()
     return offerings

@@ -24,19 +24,29 @@ export default function Professors() {
   const [bulkError, setBulkError] = useState('')
 
   useEffect(() => {
-    loadData()
+    void loadDepartments()
   }, [])
 
-  const loadData = async () => {
+  useEffect(() => {
+    void loadProfessors(programFilter)
+  }, [programFilter])
+
+  const loadDepartments = async () => {
+    try {
+      const deptsRes = await departmentAPI.list(0, 100)
+      setDepartments(deptsRes.items || deptsRes || [])
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load departments'
+      setError(message)
+    }
+  }
+
+  const loadProfessors = async (departmentId: string) => {
     try {
       setIsLoading(true)
       setError('')
-      const [profsRes, deptsRes] = await Promise.all([
-        professorAPI.list(0, 100),
-        departmentAPI.list(0, 100),
-      ])
+      const profsRes = await professorAPI.list(0, 100, departmentId !== 'all' ? departmentId : undefined)
       setProfessors(profsRes.items || profsRes || [])
-      setDepartments(deptsRes.items || deptsRes || [])
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load data'
       setError(message)
@@ -49,19 +59,15 @@ export default function Professors() {
     return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
   }, [departments])
 
+  const selectedDepartment = useMemo(() => {
+    if (programFilter === 'all') return null
+    return departments.find((department) => String(department.id) === programFilter) ?? null
+  }, [departments, programFilter])
+
   const sortedProfessors = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
 
     const filtered = professors.filter((professor) => {
-      const allIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
-        ? professor.department_ids.map((id) => String(id))
-        : (professor.department_id ? [String(professor.department_id)] : [])
-
-      const matchesProgram =
-        programFilter === 'all' || allIds.includes(programFilter)
-
-      if (!matchesProgram) return false
-
       if (!normalizedQuery) return true
 
       const employeeId = String(professor.employee_id || '').toLowerCase()
@@ -84,7 +90,7 @@ export default function Professors() {
     })
 
     return sorted
-  }, [professors, searchQuery, programFilter, sortOption])
+  }, [professors, searchQuery, sortOption])
 
   const sortLabel = useMemo(() => {
     switch (sortOption) {
@@ -117,7 +123,7 @@ export default function Professors() {
     setFormValues({
       employee_id: '',
       professor_name: '',
-      department_ids: [],
+      department_ids: programFilter !== 'all' ? [programFilter] : [],
       min_teaching_units: 1,
       max_teaching_units: 6,
     })
@@ -144,7 +150,7 @@ export default function Professors() {
     try {
       setIsLoading(true)
       await professorAPI.delete(id)
-      setProfessors(professors.filter((p) => p.id !== id))
+      await loadProfessors(programFilter)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete professor'
       setError(message)
@@ -173,12 +179,11 @@ export default function Professors() {
         max_teaching_units: parseInt(values.max_teaching_units),
       }
       if (editingId) {
-        const updated = await professorAPI.update(editingId, payload)
-        setProfessors(professors.map((p) => (p.id === editingId ? updated : p)))
+        await professorAPI.update(editingId, payload)
       } else {
-        const created = await professorAPI.create(payload)
-        setProfessors([...professors, created])
+        await professorAPI.create(payload)
       }
+      await loadProfessors(programFilter)
       setShowModal(false)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to save professor'
@@ -268,7 +273,7 @@ export default function Professors() {
       setError('')
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
       await Promise.all(normalized.map((id) => professorAPI.delete(id)))
-      setProfessors((prev) => prev.filter((p) => !normalized.includes(p.id)))
+      await loadProfessors(programFilter)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all professors'
       setError(message)
@@ -294,8 +299,8 @@ export default function Professors() {
         )
       )
 
-      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
-      setProfessors((prev) => prev.map((p) => updatedById.get(p.id) ?? p))
+      void updated
+      await loadProfessors(programFilter)
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to edit all professors'
@@ -385,6 +390,12 @@ export default function Professors() {
 
         <div className="text-sm text-gray-600">{sortLabel}</div>
       </div>
+
+      {selectedDepartment && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          Showing professors for {selectedDepartment.department_code} - {selectedDepartment.department_name}. New professors will default to this program.
+        </div>
+      )}
 
       <DataTable
         title={undefined}

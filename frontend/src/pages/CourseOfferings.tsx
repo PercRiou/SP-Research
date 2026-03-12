@@ -15,8 +15,6 @@ export default function CourseOfferings() {
     professors,
     departments,
     grouped,
-    upsertOffering,
-    removeOffering,
   } = useCourseOfferingsCatalog()
 
   const [isMutating, setIsMutating] = useState(false)
@@ -34,13 +32,24 @@ export default function CourseOfferings() {
   // Collapsible state for departments and year levels
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
 
   useEffect(() => {
-    void reload()
-  }, [])
+    void reload(selectedDepartmentId === 'all' ? undefined : { departmentId: selectedDepartmentId })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDepartmentId])
+
+  const selectedDepartment = useMemo(
+    () => departments.find((department: any) => String(department.id) === selectedDepartmentId) ?? null,
+    [departments, selectedDepartmentId]
+  )
+
+  const reloadCatalog = async () => {
+    await reload(selectedDepartmentId === 'all' ? undefined : { departmentId: selectedDepartmentId })
+  }
 
   const courseOptions = useMemo(() => {
     const list = [...(courses || [])]
@@ -104,7 +113,7 @@ export default function CourseOfferings() {
     setEditingId(null)
     setFormValues({
       course_id: '',
-      department_id: '',
+      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : '',
       academic_year: new Date().getFullYear(),
       semester: 1,
       section_id: 'A',
@@ -147,7 +156,7 @@ export default function CourseOfferings() {
       setPageError('')
       try {
         await offeringAPI.delete(id)
-        removeOffering(id)
+        await reloadCatalog()
       } catch (err: any) {
         const status = err?.response?.status
         const detail = err?.response?.data?.detail
@@ -157,7 +166,7 @@ export default function CourseOfferings() {
           )
           if (!ok) return
           await offeringAPI.delete(id, { force: true } as any)
-          removeOffering(id)
+          await reloadCatalog()
         } else {
           throw err
         }
@@ -207,7 +216,9 @@ export default function CourseOfferings() {
         }
       }
 
-      for (const id of deleted) removeOffering(id)
+      if (deleted.length > 0) {
+        await reloadCatalog()
+      }
       if (failed.length > 0) {
         setPageError(`Deleted ${deleted.length}. Failed ${failed.length}. First error: ${failed[0].message}`)
       }
@@ -281,7 +292,9 @@ export default function CourseOfferings() {
         }
       }
 
-      for (const u of succeeded) upsertOffering(u)
+      if (succeeded.length > 0) {
+        await reloadCatalog()
+      }
       if (failed.length === 0) {
         setBulkShowModal(false)
       } else {
@@ -348,13 +361,13 @@ export default function CourseOfferings() {
       }
 
       if (editingId != null) {
-        const updated = await offeringAPI.update(editingId, payload)
-        upsertOffering(updated)
+        await offeringAPI.update(editingId, payload)
       } else {
         const autoSplit = Boolean(values.auto_split)
-        const created = await offeringAPI.create(payload, { auto_split: autoSplit })
-        upsertOffering(created)
+        await offeringAPI.create(payload, { auto_split: autoSplit })
       }
+
+      await reloadCatalog()
 
       setShowModal(false)
     } catch (err: any) {
@@ -538,12 +551,31 @@ export default function CourseOfferings() {
             <span>Course Offerings</span>
           </h2>
           <div className="flex items-center gap-2">
+            <select
+              value={selectedDepartmentId}
+              onChange={(e) => setSelectedDepartmentId(e.target.value)}
+              className="px-4 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              aria-label="Filter offerings by department"
+            >
+              <option value="all">All Programs</option>
+              {departmentOptions.map((option) => (
+                <option key={String(option.value)} value={String(option.value)}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
             <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
               <Plus size={20} />
               Add New
             </button>
           </div>
         </div>
+
+        {selectedDepartment && (
+          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            Showing offerings for {selectedDepartment.department_code}. New offerings will default to this program.
+          </div>
+        )}
       </div>
 
       <div className="space-y-6">
@@ -551,7 +583,7 @@ export default function CourseOfferings() {
           <div className="card text-center py-12">
             <div className="text-6xl mb-4">📭</div>
             <h3 className="text-xl font-semibold text-gray-700 mb-2">No Course Offerings Found</h3>
-            <p className="text-gray-500">Add course offerings to get started.</p>
+            <p className="text-gray-500">{selectedDepartment ? `No offerings found yet for ${selectedDepartment.department_code}.` : 'Add course offerings to get started.'}</p>
           </div>
         ) : (
           grouped.map((deptGroup: any) => {

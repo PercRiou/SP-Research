@@ -224,21 +224,28 @@ def _term_start_date(academic_year: int, semester: int) -> dt_date:
     return dt_date(academic_year, 9, 1)
 
 
-def _query_offerings_for_term(db: Session, *, academic_year: int, semester: int) -> list[models.CourseOffering]:
+def _query_offerings_for_term(
+    db: Session,
+    *,
+    academic_year: int,
+    semester: int,
+    department_id: str | None = None,
+) -> list[models.CourseOffering]:
     """Offerings for the requested academic year and semester.
 
     Note: we do not filter by any “active range” metadata here.
     Solver runs for historical terms should still be able to schedule the offerings that
     exist in that term.
     """
-    return (
-        db.query(models.CourseOffering)
-        .filter(
-            models.CourseOffering.academic_year == academic_year,
-            models.CourseOffering.semester == semester,
-        )
-        .all()
+    query = db.query(models.CourseOffering).filter(
+        models.CourseOffering.academic_year == academic_year,
+        models.CourseOffering.semester == semester,
     )
+
+    if department_id is not None:
+        query = query.filter(models.CourseOffering.department_id == department_id)
+
+    return query.all()
 
 
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
@@ -527,6 +534,7 @@ def _run_lp_solver_from_db(
 def trigger_solver_run(
     academic_year: int, 
     semester: int, 
+    department_id: Optional[str] = Query(None),
     solver_type: str = "lp",
     # Default to 10 minutes; allow callers to increase up to the max.
     time_limit_seconds: int = Query(600, ge=5, le=7200),
@@ -568,6 +576,16 @@ def trigger_solver_run(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="solver_type must be either 'asp' or 'lp'"
         )
+
+    if department_id is not None:
+        department_id = str(department_id).strip() or None
+        if department_id is not None:
+            department = db.query(models.Department).filter(models.Department.department_id == department_id).first()
+            if department is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Department with id {department_id} not found"
+                )
     
     # Check if already running
     existing_run = db.query(models.SolverRun).filter(
@@ -586,6 +604,7 @@ def trigger_solver_run(
     solver_run = models.SolverRun(
         academic_year=academic_year,
         semester=semester,
+        department_id=department_id,
         solver_type=solver_type,
         status="pending"
     )
@@ -871,7 +890,12 @@ def trigger_solver_run(
 
     # Fallback: synchronous execution (should rarely happen)
     try:
-        offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
+        offerings = _query_offerings_for_term(
+            db,
+            academic_year=academic_year,
+            semester=semester,
+            department_id=department_id,
+        )
 
         if not offerings:
             available_years = [y for (y,) in db.query(models.CourseOffering.academic_year).distinct().order_by(models.CourseOffering.academic_year).all()]
@@ -903,7 +927,12 @@ def trigger_solver_run(
 
             hint = (" " + " | ".join(parts)) if parts else ""
             solver_run.status = "failed"
-            solver_run.error_message = "No course offerings found for this academic year/semester." + hint
+            base_message = (
+                f"No course offerings found for department {department_id} in this academic year/semester."
+                if department_id
+                else "No course offerings found for this academic year/semester."
+            )
+            solver_run.error_message = base_message + hint
             db.commit()
 
             # Treat this as a normal (expected) failure and still return the run record.
@@ -1390,6 +1419,7 @@ def cancel_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
 def list_solver_runs(
     academic_year: int = None,
     semester: int = None,
+    department_id: str = None,
     status: str = None,
     skip: int = 0,
     limit: int = 100,
@@ -1403,6 +1433,9 @@ def list_solver_runs(
     
     if semester:
         query = query.filter(models.SolverRun.semester == semester)
+
+    if department_id:
+        query = query.filter(models.SolverRun.department_id == department_id)
     
     if status:
         query = query.filter(models.SolverRun.status == status)

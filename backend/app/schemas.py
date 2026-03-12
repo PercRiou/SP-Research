@@ -444,6 +444,7 @@ class ViolationRuleResponse(ViolationRuleBase):
 class SolverRunBase(BaseModel):
     academic_year: int
     semester: int
+    department_id: Optional[str] = None
     solver_type: str
 
 class SolverRunCreate(SolverRunBase):

@@ -56,6 +56,7 @@ export default function Scheduler() {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
   const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
   const [semester, setSemester] = useState(1)
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
   const [timeLimitSeconds, setTimeLimitSeconds] = useState(600)
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
@@ -75,6 +76,7 @@ export default function Scheduler() {
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
+  const [availableDepartments, setAvailableDepartments] = useState<any[]>([])
   const [departmentsById, setDepartmentsById] = useState<Record<string, any>>({})
   const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
   const [roomsById, setRoomsById] = useState<Record<number, any>>({})
@@ -97,6 +99,18 @@ export default function Scheduler() {
   } = useSchedulerStore()
 
   const { addNotification } = useUIStore()
+
+  const selectedDepartment = useMemo(
+    () => availableDepartments.find((department: any) => String(department.id) === selectedDepartmentId) ?? null,
+    [availableDepartments, selectedDepartmentId]
+  )
+
+  const formatRunScope = (run: { department_id?: string | null }) => {
+    if (!run.department_id) return 'All Departments'
+    const department = availableDepartments.find((item: any) => String(item.id) === String(run.department_id))
+    if (!department) return run.department_id
+    return `${department.department_code} - ${department.department_name}`
+  }
 
   const toggleRunSelection = (runId: number) => {
     setSelectedRunIds((prev) => {
@@ -171,6 +185,10 @@ export default function Scheduler() {
     loadRuns()
   }, [])
 
+  useEffect(() => {
+    void loadDepartments()
+  }, [])
+
   // Poll for updates
   useEffect(() => {
     if (currentRun?.status === 'running') {
@@ -200,7 +218,7 @@ export default function Scheduler() {
     return []
   }
 
-  const loadLookupsForRun = async (academic_year: number, semesterVal: number) => {
+  const loadLookupsForRun = async (academic_year: number, semesterVal: number, departmentId?: string | null) => {
     try {
       setLookupLoading(true)
       setLookupError(null)
@@ -210,7 +228,11 @@ export default function Scheduler() {
         professorAPI.list(0, 5000),
         roomAPI.list(0, 5000),
         courseAPI.list(0, 5000),
-        offeringAPI.list(0, 10000, { academic_year, semester: semesterVal }),
+        offeringAPI.list(0, 10000, {
+          academic_year,
+          semester: semesterVal,
+          ...(departmentId ? { department_id: departmentId } : {}),
+        }),
       ])
 
       const depList = normalizeList(deps)
@@ -231,6 +253,15 @@ export default function Scheduler() {
     }
   }
 
+  const loadDepartments = async () => {
+    try {
+      const response = await departmentAPI.list(0, 500)
+      setAvailableDepartments(normalizeList(response))
+    } catch {
+      setAvailableDepartments([])
+    }
+  }
+
   const loadPenaltyProgramMapForRun = async (runId: number) => {
     const run = runs.find((r) => r.id === runId) || (currentRun?.id === runId ? currentRun : null)
     if (!run?.academic_year || !run?.semester) {
@@ -241,7 +272,11 @@ export default function Scheduler() {
     try {
       const [deps, offs, sched] = await Promise.all([
         departmentAPI.list(0, 500),
-        offeringAPI.list(0, 10000, { academic_year: run.academic_year, semester: run.semester }),
+        offeringAPI.list(0, 10000, {
+          academic_year: run.academic_year,
+          semester: run.semester,
+          ...(run.department_id ? { department_id: run.department_id } : {}),
+        }),
         schedulerAPI.getSchedules(runId),
       ])
 
@@ -301,7 +336,7 @@ export default function Scheduler() {
     if (!selectedRun) return
     const run = runs.find((r) => r.id === selectedRun) || currentRun
     if (!run) return
-    loadLookupsForRun(run.academic_year, run.semester)
+    loadLookupsForRun(run.academic_year, run.semester, run.department_id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRun])
 
@@ -341,18 +376,28 @@ export default function Scheduler() {
       setError(null)
       const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
       if (safeTimeLimitSeconds !== timeLimitSeconds) setTimeLimitSeconds(safeTimeLimitSeconds)
-      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType, safeTimeLimitSeconds)
+      const departmentId = selectedDepartmentId !== 'all' ? selectedDepartmentId : undefined
+      const newRun = await schedulerAPI.triggerRun(
+        academicYear,
+        semester,
+        solverType,
+        safeTimeLimitSeconds,
+        departmentId,
+      )
       addRun(newRun)
       setCurrentRun(newRun)
       setSelectedRun(newRun.id)
       const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      const scopeLabel = departmentId && selectedDepartment
+        ? `${selectedDepartment.department_code} draft`
+        : 'all departments'
       if ((newRun as any)?.status === 'failed') {
-        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester}`
+        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
         addNotification('error', msg)
       } else if ((newRun as any)?.status === 'completed') {
-        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester}`)
+        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester} (${scopeLabel})`)
       } else {
-        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester}`)
+        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester} (${scopeLabel})`)
       }
     } catch (err: any) {
       const message =
@@ -635,7 +680,7 @@ export default function Scheduler() {
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">Generate New Schedule</h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-6 gap-4 mb-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 {/* Additional comments can be added here */}
@@ -663,6 +708,24 @@ export default function Scheduler() {
               >
                 <option value={1}>First Semester</option>
                 <option value={2}>Second Semester</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Scheduling Scope
+              </label>
+              <select
+                value={selectedDepartmentId}
+                onChange={(e) => setSelectedDepartmentId(e.target.value)}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="all">All Departments</option>
+                {availableDepartments.map((department: any) => (
+                  <option key={department.id} value={department.id}>
+                    {department.department_code} - {department.department_name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -707,10 +770,16 @@ export default function Scheduler() {
                 className="w-full btn btn-primary flex items-center justify-center gap-2"
               >
                 <Play size={18} />
-                {isLoading ? 'Starting...' : 'Generate'}
+                {isLoading ? 'Starting...' : selectedDepartmentId === 'all' ? 'Generate' : 'Generate Draft'}
               </button>
             </div>
           </div>
+
+          {selectedDepartmentId !== 'all' && selectedDepartment && (
+            <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              This run will solve only {selectedDepartment.department_code} while the current all-departments scheduler remains unchanged.
+            </div>
+          )}
 
           {currentRun?.status === 'running' && (
             <div className="flex justify-end">
@@ -779,6 +848,7 @@ export default function Scheduler() {
                     <th className="px-4 py-2 text-left">Schedule #</th>
                     <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
+                    <th className="px-4 py-2 text-left">Scope</th>
                     <th className="px-4 py-2 text-left">Solver</th>
                     <th className="px-4 py-2 text-left">Status</th>
                     <th className="px-4 py-2 text-left">Violations</th>
@@ -815,6 +885,7 @@ export default function Scheduler() {
                       <td className="px-4 py-2 font-mono text-sm">Schedule #{run.id}</td>
                       <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
                       <td className="px-4 py-2">{run.semester}</td>
+                      <td className="px-4 py-2">{formatRunScope(run)}</td>
                       <td className="px-4 py-2">
                         <SolverBadge type={run.solver_type} />
                       </td>
