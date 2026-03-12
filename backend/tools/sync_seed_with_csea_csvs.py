@@ -39,12 +39,26 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    from tools.subject_mastery import (
+        build_eligible_professors_by_course,
+        load_subject_mastery_records,
+        normalize_subject_code,
+    )
+except ImportError:
+    from subject_mastery import (  # type: ignore
+        build_eligible_professors_by_course,
+        load_subject_mastery_records,
+        normalize_subject_code,
+    )
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SEED_PATH = REPO_ROOT / "backend" / "seed_data" / "final_seed_snapshot.json"
 DEFAULT_CPE_CSV = REPO_ROOT / "backend" / "seed_data" / "csea_department" / "CPE_dept.csv"
 DEFAULT_ECE_CSV = REPO_ROOT / "backend" / "seed_data" / "csea_department" / "ECE_dept.csv"
 DEFAULT_ARCH_CSV = REPO_ROOT / "cpe_ece_department" / "Archi Dept.csv"
+DEFAULT_PROF_DATA_CSV = REPO_ROOT / "cpe_ece_department" / "Prof Data.csv"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -60,6 +74,10 @@ def _dump_json(path: Path, payload: dict[str, Any]) -> None:
 
 def _norm_header(s: str) -> str:
     return re.sub(r"\s+", " ", str(s or "").strip())
+
+
+def _normalize_spaces(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "").strip())
 
 
 def _parse_int(value: Any) -> int | None:
@@ -316,12 +334,25 @@ def _course_code_for(base_code: str, dept_id: str, *, shared_codes: set[str]) ->
     return base, None
 
 
+def _append_note(existing: str | None, addition: str | None) -> str | None:
+    extra = _normalize_spaces(addition)
+    if not extra:
+        return existing
+    current = _normalize_spaces(existing)
+    if not current:
+        return extra
+    if extra in current:
+        return current
+    return f"{current}; {extra}"
+
+
 def sync_seed(
     *,
     seed_path: Path,
     cpe_csv: Path,
     ece_csv: Path,
     arch_csv: Path | None,
+    prof_data_csv: Path,
     out_path: Path | None,
 ) -> Path:
     snapshot = _load_json(seed_path)
@@ -380,6 +411,15 @@ def sync_seed(
             )
 
     professors.sort(key=lambda p: (str(p.get("department_id")), str(p.get("last_name")), str(p.get("employee_id"))))
+
+    mastery_records = load_subject_mastery_records(prof_data_csv)
+    eligible_professors_by_course = build_eligible_professors_by_course(
+        (
+            (professor.get("employee_id") or "", professor.get("first_name") or "", professor.get("last_name") or "")
+            for professor in professors
+        ),
+        mastery_records,
+    )
 
     # Clear professor_timeslots to avoid dangling references
     snapshot["professors"] = professors
@@ -509,21 +549,34 @@ def sync_seed(
             professor_employee_id = professor_emp_by_key.get((r.dept_id, assigned_token.strip().upper()))
             is_locked = professor_employee_id is not None
 
-            # All tokens are eligible
-            for token in tokens:
-                peid = professor_emp_by_key.get((r.dept_id, token.strip().upper()))
-                if not peid:
-                    continue
-                offering_professors.append(
-                    {
-                        "course_code": course_code,
-                        "academic_year": int(r.academic_year),
-                        "semester": int(r.semester),
-                        "section_id": str(r.section_id or "").strip(),
-                        "department_id": r.dept_id,
-                        "professor_employee_id": peid,
-                    }
-                )
+        eligible_professors = list(
+            eligible_professors_by_course.get(
+                (int(r.semester), normalize_subject_code(r.base_course_code)),
+                [],
+            )
+        )
+        if professor_employee_id and professor_employee_id not in eligible_professors:
+            eligible_professors.append(professor_employee_id)
+            eligible_professors.sort()
+            notes = _append_note(
+                notes,
+                (
+                    f"Assigned professor {professor_employee_id} is not listed in "
+                    f"Prof Data.csv subject mastery for {r.base_course_code} semester {int(r.semester)}"
+                ),
+            )
+
+        for peid in eligible_professors:
+            offering_professors.append(
+                {
+                    "course_code": course_code,
+                    "academic_year": int(r.academic_year),
+                    "semester": int(r.semester),
+                    "section_id": str(r.section_id or "").strip(),
+                    "department_id": r.dept_id,
+                    "professor_employee_id": peid,
+                }
+            )
 
         offerings.append(
             {
@@ -588,6 +641,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cpe", default=str(DEFAULT_CPE_CSV), help="CPE CSV path")
     p.add_argument("--ece", default=str(DEFAULT_ECE_CSV), help="ECE CSV path")
     p.add_argument("--arch", default=str(DEFAULT_ARCH_CSV), help="Architecture CSV path")
+    p.add_argument("--prof-data", default=str(DEFAULT_PROF_DATA_CSV), help="Prof Data.csv path")
     p.add_argument("--out", default="", help="Output path (defaults to overwrite seed)")
     return p
 
@@ -599,9 +653,17 @@ def main(argv: list[str] | None = None) -> int:
     cpe = Path(args.cpe)
     ece = Path(args.ece)
     arch = Path(args.arch) if args.arch else None
+    prof_data = Path(args.prof_data)
     out = Path(args.out) if args.out else None
 
-    out_path = sync_seed(seed_path=seed, cpe_csv=cpe, ece_csv=ece, arch_csv=arch, out_path=out)
+    out_path = sync_seed(
+        seed_path=seed,
+        cpe_csv=cpe,
+        ece_csv=ece,
+        arch_csv=arch,
+        prof_data_csv=prof_data,
+        out_path=out,
+    )
     print(f"Wrote synced seed snapshot: {out_path}")
     return 0
 
