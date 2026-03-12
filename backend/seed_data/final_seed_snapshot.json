@@ -21,6 +21,30 @@
       "department_code": "ECE",
       "department_name": "Electrical and Electronics Engineering",
       "description": "ECE sample department (seeded)"
+    },
+    {
+      "department_id": "MATH",
+      "department_code": "MATH",
+      "department_name": "Mathematics",
+      "description": "Auto-added from Room Data.csv"
+    },
+    {
+      "department_id": "BIO",
+      "department_code": "BIO",
+      "department_name": "Biology",
+      "description": "Auto-added from Room Data.csv"
+    },
+    {
+      "department_id": "ARCH",
+      "department_code": "ARCH",
+      "department_name": "Architecture",
+      "description": "Auto-added from Room Data.csv"
+    },
+    {
+      "department_id": "CE",
+      "department_code": "CE",
+      "department_name": "Civil Engineering",
+      "description": "Auto-added from Room Data.csv"
     }
   ],
   "timeslots": [
@@ -194,46 +218,6 @@
     },
     {
       "day_of_week": "Monday",
-      "start_time": "15:00:00",
-      "end_time": "17:00:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Monday",
-      "start_time": "16:30:00",
-      "end_time": "17:30:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Monday",
-      "start_time": "16:30:00",
-      "end_time": "18:00:00",
-      "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Monday",
-      "start_time": "16:30:00",
-      "end_time": "18:30:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Monday",
-      "start_time": "16:30:00",
-      "end_time": "19:30:00",
-      "duration_hours": 3.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Monday",
       "start_time": "18:00:00",
       "end_time": "19:00:00",
       "duration_hours": 1.0,
@@ -277,14 +261,6 @@
       "start_time": "19:30:00",
       "end_time": "21:00:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Tuesday",
-      "start_time": "07:30:00",
-      "end_time": "08:30:00",
-      "duration_hours": 1.0,
       "is_blocked": false,
       "notes": null
     },
@@ -701,46 +677,6 @@
       "start_time": "15:00:00",
       "end_time": "16:30:00",
       "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Wednesday",
-      "start_time": "15:00:00",
-      "end_time": "17:00:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Wednesday",
-      "start_time": "16:30:00",
-      "end_time": "17:30:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Wednesday",
-      "start_time": "16:30:00",
-      "end_time": "18:00:00",
-      "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Wednesday",
-      "start_time": "16:30:00",
-      "end_time": "18:30:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
-      "notes": null
-    },
-    {
-      "day_of_week": "Wednesday",
-      "start_time": "16:30:00",
-      "end_time": "19:30:00",
-      "duration_hours": 3.0,
       "is_blocked": false,
       "notes": null
     },
@@ -1319,6 +1255,494 @@
       "duration_hours": 1.5,
       "is_blocked": false,
       "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "08:00:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "08:00:00",
+      "end_time": "10:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "13:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "14:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "08:00:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "08:00:00",
+      "end_time": "10:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "13:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "14:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "17:00:00",
+      "end_time": "20:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "17:30:00",
+      "end_time": "19:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "17:30:00",
+      "end_time": "19:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "17:30:00",
+      "end_time": "20:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "08:00:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "08:00:00",
+      "end_time": "10:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "13:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "14:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "08:00:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "08:00:00",
+      "end_time": "10:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "13:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "14:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "17:00:00",
+      "end_time": "20:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "17:30:00",
+      "end_time": "19:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "17:30:00",
+      "end_time": "19:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "17:30:00",
+      "end_time": "20:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "08:00:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "08:00:00",
+      "end_time": "10:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "13:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "14:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "08:00:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "08:00:00",
+      "end_time": "10:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "13:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "14:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "18:00:00",
+      "end_time": "21:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": null
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "08:30:00",
+      "end_time": "10:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Monday",
+      "start_time": "14:30:00",
+      "end_time": "16:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "08:30:00",
+      "end_time": "10:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Tuesday",
+      "start_time": "14:30:00",
+      "end_time": "16:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "08:30:00",
+      "end_time": "10:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "14:30:00",
+      "end_time": "16:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "08:30:00",
+      "end_time": "10:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Thursday",
+      "start_time": "14:30:00",
+      "end_time": "16:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "08:30:00",
+      "end_time": "10:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "08:30:00",
+      "end_time": "10:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
+      "duration_hours": 2.0,
+      "is_blocked": false,
+      "notes": "Manual add; blocked windows (contained-only): MW 16:30–18:00, Fri 15:00–18:00"
     }
   ],
   "custodians": [
@@ -1442,24 +1866,24 @@
     },
     {
       "room_code": "AL313",
-      "room_name": "AL313",
-      "capacity": 60,
+      "room_name": "Alingal Room 1",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "AL314",
-      "room_name": "AL314",
-      "capacity": 60,
+      "room_name": "Alingal Room 2",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "AL316",
-      "room_name": "AL316",
-      "capacity": 60,
+      "room_name": "Alingal Room 3",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
@@ -1467,14 +1891,14 @@
     {
       "room_code": "EB210",
       "room_name": "BIM Laboratory",
-      "capacity": 40,
+      "capacity": 35,
       "is_lab": true,
       "custodian_employee_id": "C06",
       "notes": null
     },
     {
       "room_code": "CHLAB1",
-      "room_name": "CHLAB1",
+      "room_name": "Chemistry Laboratory 1",
       "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C04",
@@ -1482,7 +1906,7 @@
     },
     {
       "room_code": "CHLAB2",
-      "room_name": "CHLAB2",
+      "room_name": "Chemistry Laboratory 2",
       "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C04",
@@ -1490,23 +1914,23 @@
     },
     {
       "room_code": "D212",
-      "room_name": "D212",
-      "capacity": 60,
+      "room_name": "Dolan Room 1",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "D313",
-      "room_name": "D313",
-      "capacity": 60,
+      "room_name": "CAD: Drafting lab 1",
+      "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C03",
       "notes": null
     },
     {
       "room_code": "D314",
-      "room_name": "D314/CADLAB2",
+      "room_name": "CAD: Drafting lab 2",
       "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C07",
@@ -1514,95 +1938,95 @@
     },
     {
       "room_code": "D316",
-      "room_name": "D316/ELECLAB",
-      "capacity": 40,
+      "room_name": "Electronics Laboratory",
+      "capacity": 25,
       "is_lab": true,
       "custodian_employee_id": "C05",
       "notes": null
     },
     {
       "room_code": "D317",
-      "room_name": "D317/COMMLAB",
-      "capacity": 40,
+      "room_name": "Comm Laboratory",
+      "capacity": 20,
       "is_lab": true,
       "custodian_employee_id": "C09",
       "notes": null
     },
     {
       "room_code": "D318",
-      "room_name": "D318",
-      "capacity": 60,
+      "room_name": "Dolan Room 11",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "D411",
-      "room_name": "D411/DRAWLAB",
-      "capacity": 40,
+      "room_name": "Drawing Laboratory",
+      "capacity": 25,
       "is_lab": true,
       "custodian_employee_id": "C07",
       "notes": null
     },
     {
       "room_code": "D413",
-      "room_name": "D413",
-      "capacity": 40,
+      "room_name": "CISCO Laboratory",
+      "capacity": 35,
       "is_lab": true,
       "custodian_employee_id": "C01",
       "notes": "Auto-added from CSEA department CSV sync"
     },
     {
       "room_code": "D414",
-      "room_name": "D414",
-      "capacity": 60,
+      "room_name": "Dolan Room 12",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "D415",
-      "room_name": "D415",
-      "capacity": 60,
+      "room_name": "Dolan Room 13",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "D418",
-      "room_name": "D418",
-      "capacity": 60,
+      "room_name": "Dolan Room 14",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "EB213",
-      "room_name": "EB213/CMODLAB",
-      "capacity": 40,
+      "room_name": "Computer Modeling laboratory (CMODLAB)",
+      "capacity": 35,
       "is_lab": true,
       "custodian_employee_id": "C06",
       "notes": null
     },
     {
       "room_code": "P113",
-      "room_name": "P113",
-      "capacity": 60,
+      "room_name": "Phelan Room 2",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "P211",
-      "room_name": "P211",
-      "capacity": 60,
+      "room_name": "Phelan Room 5",
+      "capacity": 40,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
     },
     {
       "room_code": "PSLAB1",
-      "room_name": "PSLAB1",
+      "room_name": "Physics Laboratory 1",
       "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C02",
@@ -1610,7 +2034,7 @@
     },
     {
       "room_code": "PSLAB2",
-      "room_name": "PSLAB2",
+      "room_name": "Physics Laboratory 2",
       "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C02",
@@ -1634,8 +2058,8 @@
     },
     {
       "room_code": "EB114",
-      "room_name": "Civil Engineering & Architecture Laboratory",
-      "capacity": 40,
+      "room_name": "Civil Engineering & Architecture Laboratory/Studio",
+      "capacity": 35,
       "is_lab": true,
       "custodian_employee_id": "C03",
       "notes": "Auto-added from Custodian Data.csv"
@@ -1663,6 +2087,398 @@
       "is_lab": true,
       "custodian_employee_id": "C10",
       "notes": "Auto-added from Custodian Data.csv"
+    },
+    {
+      "room_code": "A214",
+      "room_name": "Adriatico Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "A216A",
+      "room_name": "Adriatico Room 2",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "A216B",
+      "room_name": "Adriatico Room 3",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AL412B",
+      "room_name": "SCILAB",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AL413",
+      "room_name": "SCILAB",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AL414",
+      "room_name": "Alingal Room 4",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AL417",
+      "room_name": "Alingal Room 5",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AR114",
+      "room_name": "Arrupe Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AR211",
+      "room_name": "PSY LAB",
+      "capacity": 35,
+      "is_lab": true,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AR212",
+      "room_name": "Arrupe Room 2",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AR213",
+      "room_name": "Arrupe Room 3",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AR217",
+      "room_name": "Arrupe Room 4",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "AR218",
+      "room_name": "Arrupe Room 5",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B113",
+      "room_name": "Burns Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B114A",
+      "room_name": "Burns Room 2",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B211",
+      "room_name": "Burns Room 3",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B212",
+      "room_name": "CBA LAB2",
+      "capacity": 35,
+      "is_lab": true,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B215A",
+      "room_name": "Burns Room 4",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B215B",
+      "room_name": "Burns Room 5",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B311",
+      "room_name": "Burns Room 6",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B312",
+      "room_name": "Burns Room 7",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B313",
+      "room_name": "Burns Room 8",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "B315",
+      "room_name": "Burns Room 9",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "BLAB OFFICE",
+      "room_name": "BLAB OFFICE",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "BLAB1",
+      "room_name": "BLAB1",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D213",
+      "room_name": "Dolan Room 2",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D216",
+      "room_name": "Dolan Room 3",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D217",
+      "room_name": "Dolan Room 4",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D218",
+      "room_name": "Dolan Room 5",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D311A",
+      "room_name": "Dolan Room 6",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D311B",
+      "room_name": "Dolan Room 7",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D312",
+      "room_name": "Dolan Room 8",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D312A",
+      "room_name": "Dolan Room 9",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "D312B",
+      "room_name": "Dolan Room 10",
+      "capacity": 20,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "DEPT_R",
+      "room_name": "Department Office",
+      "capacity": 5,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "FACULTY_RM",
+      "room_name": "Faculty Room",
+      "capacity": 5,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "MR15",
+      "room_name": "Main Right Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "P112",
+      "room_name": "Phelan Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "P114",
+      "room_name": "Phelan Room 3",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "P116",
+      "room_name": "Phelan Room 4",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "P217",
+      "room_name": "CSLAB2",
+      "capacity": 40,
+      "is_lab": true,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "RB311",
+      "room_name": "Bonoan Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "RB312",
+      "room_name": "Bonoan Room 2",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "RB314",
+      "room_name": "Bonoan Room 3",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "RB412",
+      "room_name": "Bonoan Room 4",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "RB413",
+      "room_name": "Bonoan Room 5",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "RB414",
+      "room_name": "Bonoan Room 6",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "S216",
+      "room_name": "Santos Room 1",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
+    },
+    {
+      "room_code": "S217",
+      "room_name": "Santos Room 2",
+      "capacity": 40,
+      "is_lab": false,
+      "custodian_employee_id": null,
+      "notes": null
     }
   ],
   "room_department": [
@@ -1964,6 +2780,476 @@
     {
       "room_code": "SM11",
       "department_id": "ECE",
+      "is_primary": true
+    },
+    {
+      "room_code": "PSLAB1",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "PSLAB1",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "CHLAB1",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "D313",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D314",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D314",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB114",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB210",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB213",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB213",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB213",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB213",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB111",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "EB111",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "D411",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D411",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "AR211",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AR211",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "B212",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "P217",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "FACULTY_RM",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "DEPT_R",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "DEPT_R",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "A214",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "A216A",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "A216B",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AL313",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL313",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL313",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL313",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL314",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL314",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL314",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL316",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL316",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL316",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL414",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AL417",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AR114",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AR212",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AR213",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AR217",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "AR218",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B113",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B113",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "B114A",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B211",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B215A",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B215B",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B311",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B312",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B313",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "B315",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D212",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D212",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "D212",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "D213",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D216",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D217",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D218",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D311A",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D311B",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D312",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D312A",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D312B",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "D318",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D414",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D415",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D415",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "D418",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D418",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "D418",
+      "department_id": "ARCH",
+      "is_primary": false
+    },
+    {
+      "room_code": "D418",
+      "department_id": "CE",
+      "is_primary": false
+    },
+    {
+      "room_code": "P112",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "P113",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "P113",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "P114",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "P116",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "P211",
+      "department_id": "MATH",
+      "is_primary": false
+    },
+    {
+      "room_code": "P211",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "RB311",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "RB312",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "RB314",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "RB412",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "RB413",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "RB414",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "S216",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "S217",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "MR15",
+      "department_id": "MATH",
+      "is_primary": true
+    },
+    {
+      "room_code": "MR15",
+      "department_id": "BIO",
+      "is_primary": false
+    },
+    {
+      "room_code": "AL412B",
+      "department_id": "BIO",
+      "is_primary": true
+    },
+    {
+      "room_code": "AL413",
+      "department_id": "BIO",
+      "is_primary": true
+    },
+    {
+      "room_code": "BLAB OFFICE",
+      "department_id": "BIO",
+      "is_primary": true
+    },
+    {
+      "room_code": "BLAB1",
+      "department_id": "BIO",
       "is_primary": true
     }
   ],

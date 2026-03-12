@@ -687,7 +687,13 @@ def run_asp_solver_from_db(
         if not durations:
             return 1.5
 
-        # Prefer the smallest duration that is chainable (has an adjacent pair of the same duration).
+        # Prefer a chainable base duration.
+        #
+        # Important: the ASP encoding represents "double-slot" blocks (labs and some lectures)
+        # as *two consecutive base slots*. In our canonical grid, this is intended to model
+        # 3.0 hours as 2 × 1.5 hours. If we accidentally infer base_slot_hours=1.0 just because
+        # a couple of 1.0h slots are chainable, then 3.0h meetings can be mis-modeled as 2.0h
+        # blocks, which can make paired-day policies infeasible (UNSAT) or produce invalid schedules.
         chainable: set[float] = set()
         for a_id, b_id in adjacent_pairs:
             ts_a = ts_by_id.get(int(a_id))
@@ -703,6 +709,11 @@ def run_asp_solver_from_db(
                 chainable.add(round(float(da), 6))
 
         if chainable:
+            # Prefer 1.5h when available + chainable (canonical base slot).
+            for preferred in (1.5,):
+                if any(_near(float(x), float(preferred)) for x in chainable):
+                    return float(preferred)
+
             return float(min(chainable))
         return float(min(durations))
 
@@ -1522,6 +1533,7 @@ def run_asp_solver_from_db(
     cand_lab2_count = sum(1 for f in facts if f.startswith("cand_lab2_time("))
     diag_stats = (
         f"meetings={len(meeting_keys)}, rooms={len(rooms)}, timeslots={len(timeslots)}, "
+        f"base_slot_hours={float(base_slot_hours):g}, "
         f"cand_time={cand_time_count}, cand_room={cand_room_count}, cand_lect_pair={cand_pair_count}, "
         f"cand_lab2_time={cand_lab2_count}, overlap_pairs={len(overlap_pairs)}, triplets={len(triplets)}"
     )
@@ -3094,7 +3106,16 @@ def run_asp_solver_from_db(
             continue
         db.add(models.ScheduleViolation(schedule_id=schedule_id, rule_id=rule.rule_id, violation_details=message))
         total_violations += 1
-        total_penalty += int(rule.penalty_points or 0)
+        if str(rule_code).strip().upper() == "SC2":
+            try:
+                mult = int(rec.get("sc2_overflow_count") or 1)
+            except Exception:
+                mult = 1
+            if mult <= 0:
+                mult = 1
+            total_penalty += int(rule.penalty_points or 0) * int(mult)
+        else:
+            total_penalty += int(rule.penalty_points or 0)
 
     db.commit()
 

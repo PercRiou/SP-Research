@@ -1578,6 +1578,8 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     sc2_prof_totals: dict[int, int] = {}
     sc2_prof_caps: dict[int, int] = {}
     sc2_prof_names: dict[int, str] = {}
+    sc2_units_by_off_id: dict[int, int] = {}
+    sc2_prof_overflow_counts: dict[int, int] = {}
 
     if sc2_by_prof_off_ids:
         offering_ids = sorted({off_id for off_ids in sc2_by_prof_off_ids.values() for off_id in off_ids})
@@ -1602,7 +1604,13 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 pay_units = getattr(course, "pay_units", None)
                 if pay_units is None:
                     pay_units = getattr(course, "units", 0)
-                total_units += int(pay_units or 0)
+                units = int(pay_units or 0)
+                total_units += units
+                # store for overflow computation
+                try:
+                    sc2_units_by_off_id[int(off_id)] = int(units)
+                except Exception:
+                    pass
 
             prof = professors_by_id.get(int(prof_id))
             try:
@@ -1620,6 +1628,31 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             sc2_prof_totals[int(prof_id)] = int(total_units)
             sc2_prof_caps[int(prof_id)] = int(cap)
             sc2_prof_names[int(prof_id)] = str(name)
+
+        # Compute deterministic overflow counts: how many distinct offerings exceed the cap
+        for prof_id, off_ids in sc2_by_prof_off_ids.items():
+            try:
+                cap = int(sc2_prof_caps.get(int(prof_id), 27) or 27)
+            except Exception:
+                cap = 27
+            running = 0
+            overflow = 0
+            try:
+                for off_id in sorted({int(x) for x in (off_ids or set())}):
+                    running += int(sc2_units_by_off_id.get(int(off_id), 0) or 0)
+                    if running > cap:
+                        overflow += 1
+            except Exception:
+                overflow = 1
+            try:
+                total_units = int(sc2_prof_totals.get(int(prof_id), 0) or 0)
+            except Exception:
+                total_units = 0
+            if total_units > cap and overflow <= 0:
+                overflow = 1
+            sc2_prof_overflow_counts[int(prof_id)] = int(overflow)
+
+    sc2_penalty_applied: set[int] = set()
 
     for v, rule, schedule in violations:
         try:
@@ -1652,6 +1685,23 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 if total_units is not None:
                     violation_details = f"{name} total teaching pay units {int(total_units)} exceeds {int(cap)}"
 
+        # Effective penalty for SC2 should reflect overflow offerings beyond cap,
+        # even though we only display one SC2 row per professor.
+        effective_penalty_points = int(getattr(rule, "penalty_points", 0) or 0)
+        if str(getattr(rule, "rule_code", "")) == "SC2" and professor_id is not None:
+            try:
+                mult = int(sc2_prof_overflow_counts.get(int(professor_id), 1) or 1)
+            except Exception:
+                mult = 1
+            if mult <= 0:
+                mult = 1
+            # Guard against unexpected duplicates: only count SC2 penalty once per professor.
+            if int(professor_id) in sc2_penalty_applied:
+                effective_penalty_points = 0
+            else:
+                effective_penalty_points = int(getattr(rule, "penalty_points", 0) or 0) * int(mult)
+                sc2_penalty_applied.add(int(professor_id))
+
         # SC5 (Professor long idle gap): show the IDLE slot time (not the occupied class time).
         # The validator formats SC5 details with an "idle HH:MM-HH:MM" segment.
         if str(getattr(rule, "rule_code", "")) == "SC5" and isinstance(violation_details, str):
@@ -1671,7 +1721,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             "rule_code": rule.rule_code,
             "rule_name": rule.rule_name,
             "constraint_type": rule.constraint_type,
-            "penalty_points": rule.penalty_points,
+            "penalty_points": int(effective_penalty_points),
             "violation_details": violation_details,
             "course_code": course_code,
             "day_of_week": schedule.day_of_week,

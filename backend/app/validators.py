@@ -1399,6 +1399,26 @@ class ScheduleValidator:
                 if v is not None
             }
 
+            # Precompute per-offering units (override -> course.pay_units -> course.units)
+            units_by_off_id: Dict[int, int] = {}
+            for off_id, off in offering_by_id.items():
+                try:
+                    oid = int(off_id)
+                except Exception:
+                    continue
+                override_units = pay_units_by_offering.get(int(oid))
+                if override_units is not None:
+                    units_by_off_id[int(oid)] = int(override_units)
+                    continue
+                course = getattr(off, "course", None) if off else None
+                if course is None:
+                    units_by_off_id[int(oid)] = 0
+                    continue
+                pay_units = getattr(course, "pay_units", None)
+                if pay_units is None:
+                    pay_units = getattr(course, "units", 0)
+                units_by_off_id[int(oid)] = int(pay_units or 0)
+
             for prof_id, off_ids in by_prof_off_ids.items():
                 total_units = 0
                 for off_id in off_ids:
@@ -1420,6 +1440,19 @@ class ScheduleValidator:
                     continue
                 max_units = int(getattr(prof, "max_teaching_units", 27) or 27)
                 if total_units > max_units:
+                    # How many distinct offerings overflow the cap (deterministic ordering by offering_id)
+                    overflow_count = 0
+                    running_units = 0
+                    try:
+                        for off_id in sorted(by_prof_off_ids.get(int(prof_id), set())):
+                            running_units += int(units_by_off_id.get(int(off_id), 0) or 0)
+                            if running_units > int(max_units):
+                                overflow_count += 1
+                    except Exception:
+                        overflow_count = 1
+                    if overflow_count <= 0:
+                        overflow_count = 1
+
                     p_name = (getattr(prof, "last_name", None) or "").strip() or (getattr(prof, "first_name", None) or "").strip() or "Unknown"
                     rep_schedule_id = rep_schedule_by_prof.get(int(prof_id))
                     if rep_schedule_id is not None:
@@ -1427,6 +1460,10 @@ class ScheduleValidator:
                             "schedule_id": int(rep_schedule_id),
                             "rule_code": "SC2",
                             "message": f"{p_name} total teaching pay units {total_units} exceeds {max_units}",
+                            "professor_id": int(prof_id),
+                            "sc2_overflow_count": int(overflow_count),
+                            "sc2_total_units": int(total_units),
+                            "sc2_cap_units": int(max_units),
                         })
 
         return results
@@ -1967,10 +2004,32 @@ class ScheduleValidator:
                     rep_schedule_id = int(s.schedule_id)
                     break
             if rep_schedule_id is not None:
+                # Overflow offering count: number of distinct offerings beyond cap (deterministic by offering_id)
+                overflow_count = 0
+                running_units = 0
+                try:
+                    for off_id in sorted({int(x) for x in (off_ids or set())}):
+                        off = offering_by_id.get(int(off_id))
+                        course = getattr(off, "course", None) if off else None
+                        pay_units = getattr(course, "pay_units", None) if course is not None else None
+                        if pay_units is None:
+                            pay_units = getattr(course, "units", 0) if course is not None else 0
+                        running_units += int(pay_units or 0)
+                        if running_units > int(max_units):
+                            overflow_count += 1
+                except Exception:
+                    overflow_count = 1
+                if overflow_count <= 0:
+                    overflow_count = 1
+
                 results.append({
                     "schedule_id": int(rep_schedule_id),
                     "rule_code": "SC2",
                     "message": f"{p_name} total teaching pay units {total_units} exceeds {max_units}",
+                    "professor_id": int(prof_id),
+                    "sc2_overflow_count": int(overflow_count),
+                    "sc2_total_units": int(total_units),
+                    "sc2_cap_units": int(max_units),
                 })
 
         return results
