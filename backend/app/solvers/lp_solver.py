@@ -234,11 +234,13 @@ def run_lp_solver_from_db(
     _mark_stage("init")
 
     department_id = getattr(solver_run, "department_id", None)
+    department_ids = getattr(solver_run, "department_ids", None)
     offerings = _query_offerings_for_term(
         db,
         academic_year=academic_year,
         semester=semester,
         department_id=department_id,
+        department_ids=department_ids,
     )
     # Defensive: defaults for missing expected student counts?
     # Note: HC11 (oversize splitting) is disabled.
@@ -248,6 +250,8 @@ def run_lp_solver_from_db(
         solver_run.error_message = (
             f"No course offerings found for department {department_id} in this academic year/semester"
             if department_id
+            else f"No course offerings found for departments {', '.join(department_ids)} in this academic year/semester"
+            if department_ids
             else "No course offerings found for this academic year/semester"
         )
         db.commit()

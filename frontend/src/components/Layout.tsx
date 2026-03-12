@@ -2,10 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type UIEventHandler } 
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useUIStore } from '../store'
 import { Menu, X, LayoutDashboard, Landmark, BookCheck, Eye, Building2, Users, BookOpen, Calendar, Clock, FileText, Shield, AlertTriangle } from 'lucide-react'
+import { CHAIR_MODE_LABELS, CHAIR_MODE_OPTIONS } from '../utils/chairMode'
 
 export default function Layout() {
   const location = useLocation()
-  const { sidebarOpen, toggleSidebar } = useUIStore()
+  const { sidebarOpen, chairMode, toggleSidebar, setChairMode } = useUIStore()
 
   const sidebarScrollStorageKey = 'ui.sidebarNav.scrollTop'
   const navRef = useRef<HTMLElement | null>(null)
@@ -101,6 +102,25 @@ export default function Layout() {
           </div>
         </div>
 
+        <div className="px-4 py-4 border-b border-gray-800 space-y-2">
+          <label htmlFor="chairMode" className="block text-xs font-bold text-gray-500 uppercase tracking-wider">
+            Chair View
+          </label>
+          <select
+            id="chairMode"
+            value={chairMode}
+            onChange={(e) => setChairMode(e.target.value as any)}
+            className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white outline-none transition-colors focus:border-blue-500"
+          >
+            {CHAIR_MODE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-gray-400">Viewing as {CHAIR_MODE_LABELS[chairMode]}.</p>
+        </div>
+
         <nav ref={navRef} onScroll={handleNavScroll} className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
           <ul className="space-y-1">
             <NavItem to="/" icon={LayoutDashboard} label="Dashboard" />
@@ -146,6 +166,9 @@ export default function Layout() {
             </div>
 
             <div className="flex items-center gap-4">
+              <div className="hidden md:flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                Chair View: {CHAIR_MODE_LABELS[chairMode]}
+              </div>
               <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 font-bold border border-gray-300">
                 A
               </div>

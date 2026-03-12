@@ -795,7 +795,7 @@ export const schedulerAPI = {
     semester: number,
     solver_type: 'asp' | 'lp' = 'lp',
     time_limit_seconds?: number,
-    department_id?: string,
+    scope?: { department_id?: string; department_ids?: string[] },
   ) => {
     // Backend expects query params (not JSON body)
     const { data } = await axiosInstance.post('/scheduler/runs', null, {
@@ -803,7 +803,8 @@ export const schedulerAPI = {
         academic_year,
         semester,
         solver_type,
-        ...(department_id ? { department_id } : {}),
+        ...(scope?.department_id ? { department_id: scope.department_id } : {}),
+        ...(scope?.department_ids && scope.department_ids.length > 0 ? { department_ids: scope.department_ids } : {}),
         ...(solver_type === 'asp'
           ? {
             // Enable run-to-run diversity for ASP by default.
@@ -829,6 +830,7 @@ export const schedulerAPI = {
       academic_year: data.academic_year,
       semester: data.semester,
       department_id: data.department_id ?? null,
+      department_ids: Array.isArray(data.department_ids) ? data.department_ids.map(String) : null,
       solver_type: data.solver_type,
       status: data.status,
       solver_time_seconds: data.solver_time_seconds,
@@ -846,6 +848,7 @@ export const schedulerAPI = {
       academic_year: r.academic_year,
       semester: r.semester,
       department_id: r.department_id ?? null,
+      department_ids: Array.isArray(r.department_ids) ? r.department_ids.map(String) : null,
       solver_type: r.solver_type,
       status: r.status,
       solver_time_seconds: r.solver_time_seconds,
@@ -863,6 +866,7 @@ export const schedulerAPI = {
       academic_year: data.academic_year,
       semester: data.semester,
       department_id: data.department_id ?? null,
+      department_ids: Array.isArray(data.department_ids) ? data.department_ids.map(String) : null,
       solver_type: data.solver_type,
       status: data.status,
       solver_time_seconds: data.solver_time_seconds,

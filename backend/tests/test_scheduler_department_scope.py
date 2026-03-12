@@ -90,6 +90,24 @@ def test_query_offerings_for_term_can_filter_by_department():
         session.close()
 
 
+def test_query_offerings_for_term_can_filter_by_department_group():
+    session = _build_session()
+    try:
+        _seed_offerings(session)
+
+        grouped_offerings = _query_offerings_for_term(
+            session,
+            academic_year=2025,
+            semester=1,
+            department_ids=["CPE", "ECE"],
+        )
+
+        assert len(grouped_offerings) == 2
+        assert {offering.department_id for offering in grouped_offerings} == {"CPE", "ECE"}
+    finally:
+        session.close()
+
+
 def test_list_course_offerings_supports_department_filter():
     session = _build_session()
     try:
@@ -147,5 +165,33 @@ def test_trigger_solver_run_records_optional_department_scope():
         assert global_run.department_id is None
         assert global_run.status == "running"
         assert len(global_tasks.tasks) == 1
+    finally:
+        session.close()
+
+
+def test_trigger_solver_run_records_department_group_scope():
+    session = _build_session()
+    try:
+        session.add_all([
+            models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"),
+            models.Department(department_id="ECE", department_code="ECE", department_name="Electronics Engineering"),
+        ])
+        session.commit()
+
+        grouped_tasks = BackgroundTasks()
+        grouped_run = trigger_solver_run(
+            academic_year=2025,
+            semester=1,
+            department_ids=["CPE", "ECE"],
+            solver_type="lp",
+            time_limit_seconds=600,
+            background_tasks=grouped_tasks,
+            db=session,
+        )
+
+        assert grouped_run.department_id is None
+        assert grouped_run.department_ids == ["CPE", "ECE"]
+        assert grouped_run.status == "running"
+        assert len(grouped_tasks.tasks) == 1
     finally:
         session.close()

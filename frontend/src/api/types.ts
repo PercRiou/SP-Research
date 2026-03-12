@@ -146,6 +146,7 @@ export interface SolverRun {
   academic_year: number
   semester: number
   department_id?: string | null
+  department_ids?: string[] | null
   solver_type?: 'asp' | 'lp'
   status: 'pending' | 'running' | 'completed' | 'failed'
   solver_time_seconds?: number

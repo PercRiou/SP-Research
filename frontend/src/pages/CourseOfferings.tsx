@@ -5,8 +5,11 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { offeringAPI } from '../api/endpoints'
 import { useCourseOfferingsCatalog, type OfferingRow } from '../hooks/useCourseOfferingsCatalog'
+import { useUIStore } from '../store'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 
 export default function CourseOfferings() {
+  const chairMode = useUIStore((state) => state.chairMode)
   const {
     isLoading,
     error,
@@ -33,6 +36,7 @@ export default function CourseOfferings() {
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -42,10 +46,43 @@ export default function CourseOfferings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDepartmentId])
 
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      return defaultDepartmentId ?? 'all'
+    })
+  }, [allowedDepartmentIds, chairMode])
+
+  const visibleDepartments = useMemo(() => {
+    if (chairMode === 'all') return departments
+    return departments.filter((department: any) => allowedDepartmentIds.includes(String(department.id)))
+  }, [allowedDepartmentIds, chairMode, departments])
+
   const selectedDepartment = useMemo(
-    () => departments.find((department: any) => String(department.id) === selectedDepartmentId) ?? null,
-    [departments, selectedDepartmentId]
+    () => visibleDepartments.find((department: any) => String(department.id) === selectedDepartmentId) ?? null,
+    [selectedDepartmentId, visibleDepartments]
   )
+
+  const visibleProfessors = useMemo(() => {
+    if (allowedDepartmentIds.length === 0) return professors
+    return (professors || []).filter((professor: any) => {
+      const ids = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+        ? professor.department_ids.map((id: any) => String(id))
+        : (professor.department_id ? [String(professor.department_id)] : [])
+      return ids.some((id: string) => allowedDepartmentIds.includes(id))
+    })
+  }, [allowedDepartmentIds, professors])
+
+  const visibleGrouped = useMemo(() => {
+    return grouped.filter((deptGroup: any) => {
+      const departmentId = String(deptGroup.department?.id || '')
+      if (selectedDepartmentId !== 'all') return departmentId === selectedDepartmentId
+      if (allowedDepartmentIds.length === 0) return true
+      return allowedDepartmentIds.includes(departmentId)
+    })
+  }, [allowedDepartmentIds, grouped, selectedDepartmentId])
 
   const reloadCatalog = async () => {
     await reload(selectedDepartmentId === 'all' ? undefined : { departmentId: selectedDepartmentId })
@@ -58,14 +95,14 @@ export default function CourseOfferings() {
   }, [courses])
 
   const departmentOptions = useMemo(() => {
-    const list = [...(departments || [])]
+    const list = [...visibleDepartments]
     list.sort((a: any, b: any) => String(a.department_code || '').localeCompare(String(b.department_code || '')))
     return list.map((d: any) => ({ value: d.id, label: `${d.department_code} - ${d.department_name}` }))
-  }, [departments])
+  }, [visibleDepartments])
 
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
-    const list = [...(professors || [])]
+    const list = [...visibleProfessors]
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
@@ -78,7 +115,7 @@ export default function CourseOfferings() {
     return [{ value: '', label: 'Unassigned' } as any].concat(
       list.map((p) => ({ value: p.id, label: p.professor_name }))
     )
-  }, [professors, departments])
+  }, [departments, visibleProfessors])
 
   const eligibleProfessorOptions = useMemo(() => {
     const deptLabelById = Object.fromEntries(
@@ -86,7 +123,7 @@ export default function CourseOfferings() {
     ) as Record<string, string>
 
     const seen = new Set<string>()
-    const list = [...(professors || [])]
+    const list = [...visibleProfessors]
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
@@ -103,17 +140,17 @@ export default function CourseOfferings() {
       const group = deptLabelById[deptId] || (deptId ? deptId : 'Unknown Program')
       return { value: p.id, label: p.professor_name, group }
     })
-  }, [professors])
+  }, [visibleProfessors])
 
   const allOfferings = useMemo(() => {
-    return grouped.flatMap((deptGroup: any) => deptGroup.year_groups.flatMap((yearGroup: any) => yearGroup.offerings))
-  }, [grouped])
+    return visibleGrouped.flatMap((deptGroup: any) => deptGroup.year_groups.flatMap((yearGroup: any) => yearGroup.offerings))
+  }, [visibleGrouped])
 
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
       course_id: '',
-      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : '',
+      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''),
       academic_year: new Date().getFullYear(),
       semester: 1,
       section_id: 'A',
@@ -557,7 +594,7 @@ export default function CourseOfferings() {
               className="px-4 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               aria-label="Filter offerings by department"
             >
-              <option value="all">All Programs</option>
+              <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
               {departmentOptions.map((option) => (
                 <option key={String(option.value)} value={String(option.value)}>
                   {option.label}
@@ -576,17 +613,23 @@ export default function CourseOfferings() {
             Showing offerings for {selectedDepartment.department_code}. New offerings will default to this program.
           </div>
         )}
+
+        {!selectedDepartment && chairMode !== 'all' && (
+          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            Showing offerings for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+          </div>
+        )}
       </div>
 
       <div className="space-y-6">
-        {grouped.length === 0 ? (
+        {visibleGrouped.length === 0 ? (
           <div className="card text-center py-12">
             <div className="text-6xl mb-4">📭</div>
             <h3 className="text-xl font-semibold text-gray-700 mb-2">No Course Offerings Found</h3>
             <p className="text-gray-500">{selectedDepartment ? `No offerings found yet for ${selectedDepartment.department_code}.` : 'Add course offerings to get started.'}</p>
           </div>
         ) : (
-          grouped.map((deptGroup: any) => {
+          visibleGrouped.map((deptGroup: any) => {
             const deptKey = deptGroup.department?.id ?? deptGroup.department_label
             const deptExpanded = expandedDepts[deptKey] ?? true
             const totalOfferings = deptGroup.total_offerings

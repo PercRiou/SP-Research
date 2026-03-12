@@ -230,6 +230,7 @@ def _query_offerings_for_term(
     academic_year: int,
     semester: int,
     department_id: str | None = None,
+    department_ids: list[str] | None = None,
 ) -> list[models.CourseOffering]:
     """Offerings for the requested academic year and semester.
 
@@ -244,6 +245,8 @@ def _query_offerings_for_term(
 
     if department_id is not None:
         query = query.filter(models.CourseOffering.department_id == department_id)
+    elif department_ids:
+        query = query.filter(models.CourseOffering.department_id.in_(department_ids))
 
     return query.all()
 
@@ -535,6 +538,7 @@ def trigger_solver_run(
     academic_year: int, 
     semester: int, 
     department_id: Optional[str] = Query(None),
+    department_ids: Optional[List[str]] = Query(None),
     solver_type: str = "lp",
     # Default to 10 minutes; allow callers to increase up to the max.
     time_limit_seconds: int = Query(600, ge=5, le=7200),
@@ -577,15 +581,43 @@ def trigger_solver_run(
             detail="solver_type must be either 'asp' or 'lp'"
         )
 
+    normalized_department_ids: list[str] | None = None
+    if not isinstance(department_id, str):
+        department_id = None
+
     if department_id is not None:
         department_id = str(department_id).strip() or None
-        if department_id is not None:
-            department = db.query(models.Department).filter(models.Department.department_id == department_id).first()
-            if department is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Department with id {department_id} not found"
-                )
+
+    if isinstance(department_ids, (list, tuple, set)) and department_ids:
+        normalized_department_ids = []
+        seen_department_ids: set[str] = set()
+        for raw_department_id in department_ids:
+            normalized = str(raw_department_id).strip()
+            if not normalized or normalized in seen_department_ids:
+                continue
+            seen_department_ids.add(normalized)
+            normalized_department_ids.append(normalized)
+        if not normalized_department_ids:
+            normalized_department_ids = None
+
+    if department_id is not None and normalized_department_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either department_id or department_ids, not both"
+        )
+
+    if normalized_department_ids and len(normalized_department_ids) == 1:
+        department_id = normalized_department_ids[0]
+        normalized_department_ids = None
+
+    department_ids_to_validate = [department_id] if department_id else (normalized_department_ids or [])
+    for department_id_to_validate in department_ids_to_validate:
+        department = db.query(models.Department).filter(models.Department.department_id == department_id_to_validate).first()
+        if department is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Department with id {department_id_to_validate} not found"
+            )
     
     # Check if already running
     existing_run = db.query(models.SolverRun).filter(
@@ -605,6 +637,7 @@ def trigger_solver_run(
         academic_year=academic_year,
         semester=semester,
         department_id=department_id,
+        department_scope_json=json.dumps(normalized_department_ids) if normalized_department_ids else None,
         solver_type=solver_type,
         status="pending"
     )
@@ -895,6 +928,7 @@ def trigger_solver_run(
             academic_year=academic_year,
             semester=semester,
             department_id=department_id,
+            department_ids=normalized_department_ids,
         )
 
         if not offerings:
@@ -930,6 +964,8 @@ def trigger_solver_run(
             base_message = (
                 f"No course offerings found for department {department_id} in this academic year/semester."
                 if department_id
+                else f"No course offerings found for departments {', '.join(normalized_department_ids)} in this academic year/semester."
+                if normalized_department_ids
                 else "No course offerings found for this academic year/semester."
             )
             solver_run.error_message = base_message + hint

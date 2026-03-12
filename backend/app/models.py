@@ -1,4 +1,6 @@
 """SQLAlchemy ORM models for all 18 tables."""
+import json
+
 from sqlalchemy import Column, Integer, String, Text, DateTime, Date, Time, Boolean, Enum, ForeignKey, Numeric, UniqueConstraint, Index, Float
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -443,6 +445,7 @@ class SolverRun(Base):
     academic_year = Column(Integer, nullable=False)
     semester = Column(Integer, nullable=False)
     department_id = Column(String(10), ForeignKey("departments.department_id", ondelete="SET NULL"), nullable=True)
+    department_scope_json = Column(Text, nullable=True)
     solver_type = Column(String(50), nullable=False)
     run_timestamp = Column(DateTime, default=func.now(), nullable=False)
     solver_time_seconds = Column(Numeric(10, 2))
@@ -455,6 +458,20 @@ class SolverRun(Base):
     
     # Relationships
     generated_schedules = relationship("GeneratedSchedule", back_populates="solver_run")
+
+    @property
+    def department_ids(self) -> List[str] | None:
+        if self.department_scope_json:
+            try:
+                parsed = json.loads(self.department_scope_json)
+                if isinstance(parsed, list):
+                    values = [str(item).strip() for item in parsed if str(item).strip()]
+                    return values or None
+            except Exception:
+                pass
+        if self.department_id:
+            return [str(self.department_id)]
+        return None
     
     __table_args__ = (
         Index('idx_academic_year_semester', 'academic_year', 'semester'),

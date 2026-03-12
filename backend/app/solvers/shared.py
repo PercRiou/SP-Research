@@ -375,6 +375,7 @@ def _query_offerings_for_term(
     academic_year: int,
     semester: int,
     department_id: str | None = None,
+    department_ids: list[str] | None = None,
 ) -> list[models.CourseOffering]:
     """Offerings for the requested academic year and semester."""
 
@@ -385,6 +386,8 @@ def _query_offerings_for_term(
 
     if department_id is not None:
         query = query.filter(models.CourseOffering.department_id == department_id)
+    elif department_ids:
+        query = query.filter(models.CourseOffering.department_id.in_(department_ids))
 
     return query.all()
 

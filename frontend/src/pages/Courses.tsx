@@ -5,6 +5,8 @@ import { Course, Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import { useUIStore } from '../store'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 
 type CourseRow = Course & {
   department_id?: string
@@ -24,7 +26,7 @@ type DepartmentGroup = {
   total_courses: number
 }
 
-const PREFERRED_DEPARTMENT_ORDER = ['cpe', 'ece', 'cpe/ece', 'ce/archi', 'natschi', 'math']
+const PREFERRED_DEPARTMENT_ORDER = ['cpe', 'ece', 'ce', 'arch', 'bio', 'math']
 
 function normalizeDeptCode(value: string): string {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, '')
@@ -37,6 +39,7 @@ function departmentOrderIndex(deptCode: string): number {
 }
 
 export default function Courses() {
+  const chairMode = useUIStore((state) => state.chairMode)
   const [courses, setCourses] = useState<CourseRow[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string[]>>({})
@@ -58,6 +61,7 @@ export default function Courses() {
   // Collapsible state
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -65,6 +69,15 @@ export default function Courses() {
   useEffect(() => {
     loadAll()
   }, [])
+
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      return defaultDepartmentId ?? 'all'
+    })
+  }, [allowedDepartmentIds, chairMode])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -196,6 +209,11 @@ export default function Courses() {
     return Object.fromEntries((departments || []).map((d) => [d.id, d])) as Record<string, Department>
   }, [departments])
 
+  const visibleDepartments = useMemo(() => {
+    if (chairMode === 'all') return departments
+    return departments.filter((department) => allowedDepartmentIds.includes(String(department.id)))
+  }, [allowedDepartmentIds, chairMode, departments])
+
   const selectedDepartment = useMemo(() => {
     if (selectedDepartmentId === 'all') return null
     return departments.find((department) => String(department.id) === selectedDepartmentId) ?? null
@@ -213,6 +231,10 @@ export default function Courses() {
         continue
       }
 
+      if (selectedDepartmentId === 'all' && allowedDepartmentIds.length > 0 && !deptIds.some((departmentId) => allowedDepartmentIds.includes(departmentId))) {
+        continue
+      }
+
       // If course has no departments, put in unknown bucket
       if (deptIds.length === 0 && selectedDepartmentId === 'all') {
         if (!deptBuckets.has(unknownDeptKey)) deptBuckets.set(unknownDeptKey, new Map())
@@ -223,6 +245,9 @@ export default function Courses() {
         // Add course to each department it belongs to
         for (const deptId of deptIds) {
           if (selectedDepartmentId !== 'all' && deptId !== selectedDepartmentId) {
+            continue
+          }
+          if (selectedDepartmentId === 'all' && allowedDepartmentIds.length > 0 && !allowedDepartmentIds.includes(deptId)) {
             continue
           }
           if (!deptBuckets.has(deptId)) deptBuckets.set(deptId, new Map())
@@ -274,10 +299,10 @@ export default function Courses() {
     })
 
     return groups
-  }, [courses, courseDeptMap, departmentsById, selectedDepartmentId])
+  }, [allowedDepartmentIds, courses, courseDeptMap, departmentsById, selectedDepartmentId])
 
   const departmentOptions = useMemo(() => {
-    const list = [...(departments || [])]
+    const list = [...visibleDepartments]
     list.sort((a, b) => {
       const ao = departmentOrderIndex(a.department_code)
       const bo = departmentOrderIndex(b.department_code)
@@ -288,15 +313,15 @@ export default function Courses() {
       value: d.id,
       label: `${d.department_code} - ${d.department_name}`,
     }))
-  }, [departments])
+  }, [visibleDepartments])
 
   const handleAdd = () => {
     setEditingId(null)
-    setEditingDeptId(selectedDepartmentId !== 'all' ? selectedDepartmentId : '')
+    setEditingDeptId(selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''))
     setFormValues({
       course_code: '',
       course_name: '',
-      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : '',
+      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''),
       semester: 1,
       year_level: 1,
       is_lab: false,
@@ -665,8 +690,8 @@ export default function Courses() {
             value={selectedDepartmentId}
             onChange={(e) => setSelectedDepartmentId(e.target.value)}
           >
-            <option value="all">All Programs</option>
-            {departments.map((department) => (
+            <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
+            {visibleDepartments.map((department) => (
               <option key={department.id} value={String(department.id)}>
                 {department.department_code} - {department.department_name}
               </option>
@@ -678,6 +703,8 @@ export default function Courses() {
           <div className="text-sm text-gray-600">
             Showing courses for {selectedDepartment.department_code} - {selectedDepartment.department_name}
           </div>
+        ) : chairMode !== 'all' ? (
+          <div className="text-sm text-gray-600">Showing courses for the {CHAIR_MODE_LABELS[chairMode]} chair view</div>
         ) : (
           <div className="text-sm text-gray-600">Showing courses across all programs</div>
         )}
@@ -686,6 +713,12 @@ export default function Courses() {
       {selectedDepartment && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
           New courses will default to {selectedDepartment.department_code}. Semester grouping is based on offerings for this program.
+        </div>
+      )}
+
+      {!selectedDepartment && chairMode !== 'all' && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          Showing grouped courses for the {CHAIR_MODE_LABELS[chairMode]} chair view.
         </div>
       )}
 

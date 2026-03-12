@@ -278,6 +278,7 @@ CREATE TABLE IF NOT EXISTS solver_runs (
   academic_year INT NOT NULL,
   semester INT NOT NULL,
   department_id VARCHAR(10) NULL,
+  department_scope_json TEXT NULL,
   solver_type VARCHAR(50) NOT NULL,
   run_timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   solver_time_seconds DECIMAL(10, 2),
