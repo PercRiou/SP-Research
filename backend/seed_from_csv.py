@@ -27,6 +27,21 @@ from typing import Iterable
 
 from sqlalchemy.orm import Session
 
+from sqlalchemy import delete
+
+try:
+    from tools.subject_mastery import (
+        build_eligible_professors_by_course,
+        load_subject_mastery_records,
+        normalize_subject_code,
+    )
+except ImportError:
+    from subject_mastery import (  # type: ignore
+        build_eligible_professors_by_course,
+        load_subject_mastery_records,
+        normalize_subject_code,
+    )
+
 
 @dataclass(frozen=True)
 class CsvRow:
@@ -247,6 +262,18 @@ def _split_rooms(room_raw: str | None) -> list[str]:
     return out
 
 
+def _append_note(existing: str | None, addition: str | None) -> str | None:
+    extra = _clean_text(addition)
+    if not extra:
+        return existing
+    current = _clean_text(existing)
+    if not current:
+        return extra
+    if extra in current:
+        return current
+    return f"{current}; {extra}"
+
+
 _NAME_TITLE_PREFIX_RE = re.compile(
     r"^\s*(ENGR\.?|DR\.?|PROF\.?|MR\.?|MS\.?|MRS\.?)\s+",
     flags=re.IGNORECASE,
@@ -437,12 +464,18 @@ def seed_from_csv(
     csv_dir: Path,
     academic_year: int,
     section_id: str,
+    prof_data_csv: Path | None = None,
 ) -> None:
     from app import models
 
     ensure_departments(db)
     ensure_timeslots(db)
     ensure_violation_rules(db)
+
+    mastery_records = []
+    resolved_prof_data_csv = prof_data_csv if prof_data_csv is not None else (csv_dir / "Prof Data.csv")
+    if resolved_prof_data_csv.exists():
+        mastery_records = load_subject_mastery_records(resolved_prof_data_csv)
 
     dept_files = [
         ("CPE", csv_dir / "CPE DATA.csv"),
@@ -662,3 +695,66 @@ def seed_from_csv(
                     offering.locked_lecture_room_id = None
 
             db.flush()
+
+    if mastery_records:
+        professor_catalog = list(db.query(models.Professor).all())
+        eligible_professors_by_course = build_eligible_professors_by_course(
+            (
+                (professor.employee_id, professor.first_name, professor.last_name)
+                for professor in professor_catalog
+            ),
+            mastery_records,
+        )
+        professors_by_id = {int(professor.professor_id): professor for professor in professor_catalog if professor.professor_id is not None}
+        courses_by_id = {int(course.course_id): course for course in db.query(models.Course).all() if course.course_id is not None}
+
+        seeded_offerings = (
+            db.query(models.CourseOffering)
+            .filter(models.CourseOffering.academic_year == int(academic_year))
+            .filter(models.CourseOffering.section_id == str(section_id))
+            .all()
+        )
+
+        for offering in seeded_offerings:
+            course = courses_by_id.get(int(offering.course_id))
+            if course is None:
+                continue
+
+            eligible_employee_ids = list(
+                eligible_professors_by_course.get(
+                    (int(offering.semester), normalize_subject_code(course.course_code)),
+                    [],
+                )
+            )
+            eligible_professor_ids = [
+                int(professors_by_emp[employee_id].professor_id)
+                for employee_id in eligible_employee_ids
+                if employee_id in professors_by_emp and professors_by_emp[employee_id].professor_id is not None
+            ]
+
+            if offering.professor_id is not None and int(offering.professor_id) not in eligible_professor_ids:
+                eligible_professor_ids.append(int(offering.professor_id))
+                eligible_professor_ids.sort()
+                assigned_professor = professors_by_id.get(int(offering.professor_id))
+                offering.notes = _append_note(
+                    offering.notes,
+                    (
+                        f"Assigned professor {assigned_professor.employee_id if assigned_professor else int(offering.professor_id)} "
+                        f"is not listed in Prof Data.csv subject mastery for {course.course_code} semester {int(offering.semester)}"
+                    ),
+                )
+
+            db.execute(
+                delete(models.CourseOfferingProfessor).where(
+                    models.CourseOfferingProfessor.offering_id == int(offering.offering_id)
+                )
+            )
+            for professor_id in sorted(set(eligible_professor_ids)):
+                db.add(
+                    models.CourseOfferingProfessor(
+                        offering_id=int(offering.offering_id),
+                        professor_id=int(professor_id),
+                    )
+                )
+
+        db.flush()

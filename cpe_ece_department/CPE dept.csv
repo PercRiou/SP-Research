@@ -1,0 +1,58 @@
+Program,Academic Year,Year Level,Section,Course Code,Course Name,Curriculum Version,Semester,Lab,Credit Units,Pay Units,Pay Units Lec,Pay Units Lab ,Professor Name,Room,Number of Enlisted
+Computer Engineering,2025-2026,1st Year,GO11Am,QCPP210,Computer Engineering as a Discipline,2024,1st,No,1,1,1,0,"CANING, MARIAM ANGELA",D414,26
+Computer Engineering,2025-2026,1st Year,GO12Am,QCPP210,Computer Engineering as a Discipline,2024,1st,No,1,1,1,0,"CANING, MARIAM ANGELA",D414,27
+Computer Engineering,2025-2026,1st Year,GO11Am,GEMT100,Basic Engineering Mathematics,2024,1st,No,5,5,5,0,"CANING, MARIAM ANGELA",D318,40
+Computer Engineering,2025-2026,1st Year,GO11Am,GEMT101,Engineering Calculus 1: Differential Calculus,2024,1st,No,3,3,3,0,"PAJE, JEAN PAUL",D414,41
+Computer Engineering,2025-2026,1st Year,GO11Am,GESC111,Chemistry for Engineers Lecture,2024,1st,No,3,3,3,0,"REGONDOLA, MARLINDA",D318,40
+Computer Engineering,2025-2026,1st Year,GO11Am,GESC112,Chemistry for Engineers Laboratory,2024,1st,Yes,1,3,0,3,"OJEDA, CELESTE",CHLAB2,40
+Computer Engineering,2025-2026,1st Year,GO11Am,NSCS101,"Science, Technology & Society",2024,1st,Yes,3,3,3,0,"REGONDOLA, MARLINDA",D414,40
+Computer Engineering,2025-2026,1st Year,GO11Am,GEMT102,Engineering Calculus 2: Integral Calculus,2024,2nd,No,3,3,3,0,"PAJE, JEAN PAUL",AL313,41
+Computer Engineering,2025-2026,1st Year,GO11Am,GESC211,Engineering Physics 1 Lecture,2024,2nd,No,3,3,3,0,"PAJE, JEAN PAUL",D414,37
+Computer Engineering,2025-2026,1st Year,GO11Am,GESC212,Engineering Physics 1 Laboratory,2024,2nd,Yes,1,3,0,3,"PAJE, JEAN PAUL",PSLAB1,36
+Computer Engineering,2025-2026,1st Year,GO11Am,MTHS101,Mathematics for the Modern World,2024,2nd,Yes,3,3,3,0,"QUINTO, GLENDA",D414,35
+Computer Engineering,2025-2026,1st Year,GO11Am,QCPP010,Engineering Discrete Mathematics,2024,2nd,No,3,3,3,0,"CANING, MARIAM ANGELA",D318,37
+Computer Engineering,2025-2026,1st Year,GO11Am,QCPP310,Programming Logic and Design,2024,2nd,Yes,2,6,0,6,"CLAVERIA, ELMER",D413,36
+Computer Engineering,2025-2026,2nd Year,GO21Am,QCPP330,Data Structures and Algorithm Analysis,2018,1st,yes,2,6,0,6,"SOBREVILLA, Karla Louissa Marie",D316,23
+Computer Engineering,2025-2026,2nd Year,GO21Am,QEMT103,Differential Equations for ECE/CpE,2018,1st,no,3,3,3,0,"PAJE, JEAN PAUL",D314,22
+Computer Engineering,2025-2026,2nd Year,GO21Am,QCPA211,Fundamentals of Electrical Circuits Lecture,2018,1st,no,3,3,3,0,"CASIMIRO, ANACLETO",D414,22
+Computer Engineering,2025-2026,2nd Year,GO21Af,QCPA212,Fundamentals of Electrical Circuits Laboratory,2018,1st,yes,1,3,0,3,"CASIMIRO, ANACLETO",D316,19
+Computer Engineering,2025-2026,2nd Year,GO21Am,QECC101,CAD 1: Fundamentals of CAD,2018,1st,yes,1,3,0,3,"CASIMIRO, ANACLETO",D317,21
+Computer Engineering,2025-2026,2nd Year,GO21Am,QECA030,Environmental Science and Engineering,2018,1st,no,3,3,3,0,"SOBREVILLA, Karla Louissa Marie",D418,17
+Computer Engineering,2025-2026,2nd Year,GO21Am,QCPP340,Software Design and Development,2018,2nd,yes,4,6,3,3,"SOBREVILLA, Karla Louissa Marie",D413,21
+Computer Engineering,2025-2026,2nd Year,GO21Am,QCPP350,Operating Systems Concepts and Development,2018,2nd,yes,4,6,3,3,"SOBREVILLA, Karla Louissa Marie",D413,23
+Computer Engineering,2025-2026,2nd Year,GO21Am,GEAL101,Engineering Data Analysis,2018,2nd,no,3,3,3,0,"NOCHE, JOEL",D318,33
+Computer Engineering,2025-2026,2nd Year,GO21Am,QCPP020,Numerical Methods and Analysis,2018,2nd,yes,4,6,3,3,"CASIMIRO, ANACLETO",D317,22
+Computer Engineering,2025-2026,2nd Year,GO21Am,QCPA221,Fundamentals of Electronic Circuits Lecture,2018,2nd,no,3,3,3,0,"CASIMIRO, ANACLETO",D318,17
+Computer Engineering,2025-2026,2nd Year,GO21Af,QCPA222,Fundamentals of Electronic Circuits Laboratory,2018,2nd,yes,1,3,0,3,"CASIMIRO, ANACLETO",D316,11
+Computer Engineering,2025-2026,2nd Year,GO22Af,QCPA222,Fundamentals of Electronic Circuits Laboratory,2018,2nd,yes,1,3,0,3,"CASIMIRO, ANACLETO",D316,0
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP411,Logic Circuits and Design Lecture,2018,1st,no,3,3,3,0,"NOCHE, JOEL",P113,22
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP412,Logic Circuits and Design Laboratory,2018,1st,yes,1,3,0,3,"NOCHE, JOEL",D316,21
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP420,Introduction to Feedback and Control Systems,2018,1st,no,3,3,3,0,"SORIANO, REFERENDO",D318,27
+Computer Engineering,2025-2026,3rd Year,GO31Am,QECC010,Engineering Technopreneurship,2018,1st,no,3,3,3,0,"MERCADO, Ryan Alvin",D414,34
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCCP220,CAD 2: Computer Engineering Drafting and Design,2018,1st,yes,1,3,0,3,"CANING, MARIAM ANGELA",D413,21
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP430,Fundamentals of Mixed Signals and Sensors,2018,1st,no,3,3,3,0,"DY, EUGENE",D317,22
+Computer Engineering,2025-2026,3rd Year,GO31Am,QECC210,Methods of Research for Engineers,2018,1st,no,3,3,3,0,"SOBREVILLA, Karla Louissa Marie",D414,26
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPE110,Database Management,2018,1st,yes,4,6,3,3,"SOBREVILLA, Karla Louissa Marie",D317,15
+Computer Engineering,2025-2026,3rd Year,GE31Am,QECE001,Computer Networks 1: Introduction to Networks,2018,1st,yes,4,6,3,3,"LABRADOR, CORNELIO",D413,28
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP511,Microprocessors Fundamentals Lecture,2018,2nd,no,3,3,3,0,"LABRADOR, CORNELIO",D316,19
+Computer Engineering,2025-2026,3rd Year,GE31Am,GEAL102,Engineering Economics,2018,2nd,no,3,3,3,0,"OJEDA, CELESTE",D318,34
+Computer Engineering,2025-2026,3rd Year,GO32Am,GEAL103,Engineering Management,2018,2nd,no,2,2,2,0,"OJEDA, CELESTE",D318,31
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP512,Microprocessors Fundamentals Laboratory,2018,2nd,yes,1,3,0,3,"LABRADOR, CORNELIO",D317,19
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP440,HDL Fundamentals,2018,2nd,yes,1,3,0,3,"NOCHE, JOEL",D317,20
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP451,Digital Signal Processing and Applications Lecture,2018,2nd,no,3,3,3,0,"SORIANO, REFERENDO",D317,24
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP452,Digital Signal Processing and Applications Laboratory,2018,2nd,yes,1,3,0,3,"SORIANO, REFERENDO",D317,24
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPP230,Basic Occupational Health and Safety,2018,2nd,no,3,3,3,0,"*REAL, MICHAEL",D418,23
+Computer Engineering,2025-2026,3rd Year,GO31Am,QCPE120,Mobile App Development,2018,2nd,yes,4,6,3,3,"CLAVERIA, ELMER",D317,13
+Computer Engineering,2025-2026,3rd Year,GE31Am,QECE002,Computer Networks 2: Routing and Switching Essentials,2018,2nd,yes,4,6,3,3,"LABRADOR, CORNELIO",D413,25
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPP521,Embedded Systems Lecture,2018,1st,no,3,3,3,0,"CLAVERIA, ELMER",D314,16
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPP522,Embedded Systems Laboratory,2018,1st,yes,1,3,0,3,"CLAVERIA, ELMER",D316,16
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPP530,Computer Architecture and Organization,2018,1st,yes,4,6,3,3,"NOCHE, JOEL",D317,16
+Computer Engineering,2025-2026,4th Year,GO41Am,QCCP460,Data and Digital Communications,2018,1st,no,3,3,3,0,"CLAVERIA, ELMER",D314,16
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPE130,Big Data and Analytics,2018,1st,yes,4,6,3,3,"CLAVERIA, ELMER",D413,12
+Computer Engineering,2025-2026,4th Year,GE41Am,QECE003,Computer Networks 3: Scaling Networks,2018,1st,yes,4,6,3,3,"LABRADOR, CORNELIO",D413,19
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPP620,Seminars and Fieldtrips for CpE,2018,1st,yes,1,3,0,3,"SOBREVILLA, Karla Louissa Marie",D318,16
+Computer Engineering,2025-2026,4th Year,GE41Am,GECC020,ECE/CpE Laws and Professional Practice,2018,2nd,no,3,3,3,0,"SOBREVILLA, Karla Louissa Marie",D413,14
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPP650,Emerging Technologies in CpE,2018,2nd,no,3,3,3,0,"SOBREVILLA, Karla Louissa Marie",D414,12
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPE140,Machine Learning Fundamentals,2018,2nd,yes,4,6,3,3,"CLAVERIA, ELMER",D317,19
+Computer Engineering,2025-2026,4th Year,*GE41Am,QECE004,Computer Networks 4: Connecting Networks,2018,2nd,yes,4,6,3,3,*ENGINEERING_PROF03,*D413,*19
+Computer Engineering,2025-2026,4th Year,GO41Am,QCPP360,Computer Networks and Security,2018,2nd,yes,4,6,3,3,"CLAVERIA, ELMER",D413,15

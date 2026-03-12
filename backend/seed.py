@@ -45,6 +45,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default="A",
         help="Section ID to seed offerings for (default: A)",
     )
+    p_final.add_argument(
+        "--prof-data",
+        default=None,
+        help="Path to Prof Data.csv (default: <csv-dir>/Prof Data.csv)",
+    )
 
     return parser
 
@@ -67,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
 
         repo_root = Path(__file__).resolve().parents[1]
         csv_dir = Path(args.csv_dir) if args.csv_dir else (repo_root / "cpe_ece_department")
+        prof_data_csv = Path(args.prof_data) if args.prof_data else (csv_dir / "Prof Data.csv")
 
         db = SessionLocal()
         try:
@@ -75,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
                 csv_dir=csv_dir,
                 academic_year=int(args.academic_year),
                 section_id=str(args.section_id),
+                prof_data_csv=prof_data_csv,
             )
             db.commit()
         finally:

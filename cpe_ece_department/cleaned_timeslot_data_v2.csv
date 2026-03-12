@@ -1,0 +1,242 @@
+Day,Duration,Time Start,Time End,Notes:
+Monday,1.0,7:30,8:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,8:30,9:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,9:30,10:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,10:30,11:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,11:30,12:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,12:30,13:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,13:30,14:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,14:30,15:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,15:30,16:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,18:00,19:00,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,19:00,20:00,Canonical; respects 16:30-18:00 blackout
+Monday,1.0,20:00,21:00,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,7:30,9:00,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,9:00,10:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,10:30,12:00,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,12:00,13:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,13:30,15:00,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,15:00,16:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,18:00,19:30,Canonical; respects 16:30-18:00 blackout
+Monday,1.5,19:30,21:00,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,7:30,9:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,8:30,10:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,9:30,11:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,10:30,12:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,11:30,13:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,12:30,14:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,13:30,15:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,14:30,16:30,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,18:00,20:00,Canonical; respects 16:30-18:00 blackout
+Monday,2.0,19:00,21:00,Canonical; respects 16:30-18:00 blackout
+Monday,3.0,7:30,10:30,Canonical; respects 16:30-18:00 blackout
+Monday,3.0,9:00,12:00,Canonical; respects 16:30-18:00 blackout
+Monday,3.0,10:30,13:30,Canonical; respects 16:30-18:00 blackout
+Monday,3.0,12:00,15:00,Canonical; respects 16:30-18:00 blackout
+Monday,3.0,13:30,16:30,Canonical; respects 16:30-18:00 blackout
+Monday,3.0,18:00,21:00,Canonical; respects 16:30-18:00 blackout
+Monday,4.0,7:30,11:30,Canonical; respects 16:30-18:00 blackout
+Monday,4.0,9:30,13:30,Canonical; respects 16:30-18:00 blackout
+Monday,4.0,11:30,15:30,Canonical; respects 16:30-18:00 blackout
+Tuesday,1.0,7:30,8:30,Canonical
+Tuesday,1.0,8:30,9:30,Canonical
+Tuesday,1.0,9:30,10:30,Canonical
+Tuesday,1.0,10:30,11:30,Canonical
+Tuesday,1.0,11:30,12:30,Canonical
+Tuesday,1.0,12:30,13:30,Canonical
+Tuesday,1.0,13:30,14:30,Canonical
+Tuesday,1.0,14:30,15:30,Canonical
+Tuesday,1.0,15:30,16:30,Canonical
+Tuesday,1.0,16:30,17:30,Canonical
+Tuesday,1.0,17:30,18:30,Canonical
+Tuesday,1.0,18:30,19:30,Canonical
+Tuesday,1.0,19:30,20:30,Canonical
+Tuesday,1.5,7:30,9:00,Canonical
+Tuesday,1.5,9:00,10:30,Canonical
+Tuesday,1.5,10:30,12:00,Canonical
+Tuesday,1.5,12:00,13:30,Canonical
+Tuesday,1.5,13:30,15:00,Canonical
+Tuesday,1.5,15:00,16:30,Canonical
+Tuesday,1.5,16:30,18:00,Canonical
+Tuesday,1.5,18:00,19:30,Canonical
+Tuesday,1.5,19:30,21:00,Canonical
+Tuesday,2.0,7:30,9:30,Canonical
+Tuesday,2.0,8:30,10:30,Canonical
+Tuesday,2.0,9:30,11:30,Canonical
+Tuesday,2.0,10:30,12:30,Canonical
+Tuesday,2.0,11:30,13:30,Canonical
+Tuesday,2.0,12:30,14:30,Canonical
+Tuesday,2.0,13:30,15:30,Canonical
+Tuesday,2.0,14:30,16:30,Canonical
+Tuesday,2.0,15:30,17:30,Canonical
+Tuesday,2.0,16:30,18:30,Canonical
+Tuesday,2.0,17:30,19:30,Canonical
+Tuesday,2.0,19:00,21:00,Canonical
+Tuesday,3.0,7:30,10:30,Canonical
+Tuesday,3.0,9:00,12:00,Canonical
+Tuesday,3.0,10:30,13:30,Canonical
+Tuesday,3.0,12:00,15:00,Canonical
+Tuesday,3.0,13:30,16:30,Canonical
+Tuesday,3.0,15:00,18:00,Canonical
+Tuesday,3.0,16:30,19:30,Canonical
+Tuesday,3.0,18:00,21:00,Canonical
+Tuesday,4.0,7:30,11:30,Canonical
+Tuesday,4.0,9:30,13:30,Canonical
+Tuesday,4.0,11:30,15:30,Canonical
+Tuesday,4.0,13:30,17:30,Canonical
+Tuesday,4.0,15:30,19:30,Canonical
+Wednesday,1.0,7:30,8:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,8:30,9:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,9:30,10:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,10:30,11:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,11:30,12:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,12:30,13:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,13:30,14:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,14:30,15:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,15:30,16:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,18:00,19:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,19:00,20:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.0,20:00,21:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,7:30,9:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,9:00,10:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,10:30,12:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,12:00,13:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,13:30,15:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,15:00,16:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,18:00,19:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,1.5,19:30,21:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,7:30,9:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,8:30,10:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,9:30,11:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,10:30,12:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,11:30,13:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,12:30,14:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,13:30,15:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,14:30,16:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,18:00,20:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,2.0,19:00,21:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,3.0,7:30,10:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,3.0,9:00,12:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,3.0,10:30,13:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,3.0,12:00,15:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,3.0,13:30,16:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,3.0,18:00,21:00,Canonical; respects 16:30-18:00 blackout
+Wednesday,4.0,7:30,11:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,4.0,9:30,13:30,Canonical; respects 16:30-18:00 blackout
+Wednesday,4.0,11:30,15:30,Canonical; respects 16:30-18:00 blackout
+Thursday,1.0,7:30,8:30,Canonical
+Thursday,1.0,8:30,9:30,Canonical
+Thursday,1.0,9:30,10:30,Canonical
+Thursday,1.0,10:30,11:30,Canonical
+Thursday,1.0,11:30,12:30,Canonical
+Thursday,1.0,12:30,13:30,Canonical
+Thursday,1.0,13:30,14:30,Canonical
+Thursday,1.0,14:30,15:30,Canonical
+Thursday,1.0,15:30,16:30,Canonical
+Thursday,1.0,16:30,17:30,Canonical
+Thursday,1.0,17:30,18:30,Canonical
+Thursday,1.0,18:30,19:30,Canonical
+Thursday,1.0,19:30,20:30,Canonical
+Thursday,1.5,7:30,9:00,Canonical
+Thursday,1.5,9:00,10:30,Canonical
+Thursday,1.5,10:30,12:00,Canonical
+Thursday,1.5,12:00,13:30,Canonical
+Thursday,1.5,13:30,15:00,Canonical
+Thursday,1.5,15:00,16:30,Canonical
+Thursday,1.5,16:30,18:00,Canonical
+Thursday,1.5,18:00,19:30,Canonical
+Thursday,1.5,19:30,21:00,Canonical
+Thursday,2.0,7:30,9:30,Canonical
+Thursday,2.0,8:30,10:30,Canonical
+Thursday,2.0,9:30,11:30,Canonical
+Thursday,2.0,10:30,12:30,Canonical
+Thursday,2.0,11:30,13:30,Canonical
+Thursday,2.0,12:30,14:30,Canonical
+Thursday,2.0,13:30,15:30,Canonical
+Thursday,2.0,14:30,16:30,Canonical
+Thursday,2.0,15:30,17:30,Canonical
+Thursday,2.0,16:30,18:30,Canonical
+Thursday,2.0,17:30,19:30,Canonical
+Thursday,2.0,19:00,21:00,Canonical
+Thursday,3.0,7:30,10:30,Canonical
+Thursday,3.0,9:00,12:00,Canonical
+Thursday,3.0,10:30,13:30,Canonical
+Thursday,3.0,12:00,15:00,Canonical
+Thursday,3.0,13:30,16:30,Canonical
+Thursday,3.0,15:00,18:00,Canonical
+Thursday,3.0,16:30,19:30,Canonical
+Thursday,3.0,18:00,21:00,Canonical
+Thursday,4.0,7:30,11:30,Canonical
+Thursday,4.0,9:30,13:30,Canonical
+Thursday,4.0,11:30,15:30,Canonical
+Thursday,4.0,13:30,17:30,Canonical
+Thursday,4.0,15:30,19:30,Canonical
+Friday,1.0,8:00,9:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,9:00,10:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,10:00,11:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,11:00,12:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,12:00,13:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,13:00,14:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,14:00,15:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,18:00,19:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,19:00,20:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.0,20:00,21:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.5,8:00,9:30,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.5,9:30,11:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.5,11:00,12:30,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.5,12:30,14:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.5,18:00,19:30,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,1.5,19:30,21:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,8:00,10:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,9:00,11:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,10:00,12:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,11:00,13:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,12:00,14:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,13:00,15:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,18:00,20:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,2.0,19:00,21:00,Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout
+Friday,3.0,8:00,11:00,Canonical; Friday long blocks aligned to 08:00 and 11:00
+Friday,3.0,11:00,14:00,Canonical; Friday long blocks aligned to 08:00 and 11:00
+Friday,3.0,18:00,21:00,Canonical; Friday long blocks aligned to 08:00 and 11:00
+Friday,4.0,8:00,12:00,Canonical; Friday long blocks aligned to 08:00 and 11:00
+Friday,4.0,11:00,15:00,Canonical; Friday long blocks aligned to 08:00 and 11:00
+Saturday,1.0,8:00,9:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,9:00,10:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,10:00,11:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,11:00,12:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,12:00,13:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,13:00,14:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,14:00,15:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,15:00,16:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,16:00,17:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,17:00,18:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,18:00,19:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,19:00,20:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.0,20:00,21:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,8:00,9:30,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,9:30,11:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,11:00,12:30,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,12:30,14:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,14:00,15:30,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,15:30,17:00,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,17:00,18:30,Canonical; Saturday starts aligned to 08:00
+Saturday,1.5,18:30,20:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,8:00,10:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,9:00,11:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,10:00,12:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,11:00,13:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,12:00,14:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,13:00,15:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,14:00,16:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,15:00,17:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,16:00,18:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,17:00,19:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,18:00,20:00,Canonical; Saturday starts aligned to 08:00
+Saturday,2.0,19:00,21:00,Canonical; Saturday starts aligned to 08:00
+Saturday,3.0,8:00,11:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
+Saturday,3.0,11:00,14:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
+Saturday,3.0,14:00,17:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
+Saturday,3.0,17:00,20:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
+Saturday,4.0,8:00,12:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
+Saturday,4.0,11:00,15:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
+Saturday,4.0,14:00,18:00,Canonical; Saturday long blocks aligned to 08:00 and 11:00
