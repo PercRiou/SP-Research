@@ -32,6 +32,10 @@ services:
       AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-1}
       # Force startup seeding to use final snapshot.
       AUTO_SEED_SOURCE: final
+      # Use a persistent snapshot path inside the uploads volume first.
+      AUTO_SEED_FINAL_SNAPSHOT_PATH: ${AUTO_SEED_FINAL_SNAPSHOT_PATH:-/data/uploads/final_seed_snapshot.json}
+      # Fallback bundled snapshot path inside the backend image.
+      AUTO_SEED_FINAL_SNAPSHOT_FALLBACK: ${AUTO_SEED_FINAL_SNAPSHOT_FALLBACK:-seed_data/final_seed_snapshot.json}
       AUTO_SEED_CSV_DIR: ${AUTO_SEED_CSV_DIR:-/app/cpe_ece_department}
       # Keep purge disabled by default; enable manually when you explicitly want a reset.
       AUTO_SEED_PURGE_ALL: ${AUTO_SEED_PURGE_ALL:-0}
@@ -41,6 +45,13 @@ services:
       ASP_HC7_HARD: ${ASP_HC7_HARD:-1}
       # Ensure there is no "soft" fallback penalty path.
       ASP_HC7_SOFT_PENALTY: ${ASP_HC7_SOFT_PENALTY:-0}
+      # Solver throughput knobs (override in .env for your machine).
+      ASP_CLINGO_THREADS: ${ASP_CLINGO_THREADS:-8}
+      LP_HIGHS_THREADS: ${LP_HIGHS_THREADS:-8}
+      # Keep LP slightly sub-optimal when needed to return faster.
+      LP_HIGHS_GAP_REL: ${LP_HIGHS_GAP_REL:-0.01}
+      # Extra wall-clock cushion so LP worker can persist results after solve.
+      LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS: ${LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS:-180}
       # LP: first-year students should not have classes starting from 18:00 onwards.
       # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
       LP_FIRST_YEAR_LATE_HARD: "1"
@@ -49,6 +60,7 @@ services:
       - "8000:8000"
     volumes:
       - backend_uploads:/data/uploads
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy

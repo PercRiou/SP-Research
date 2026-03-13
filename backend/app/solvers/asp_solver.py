@@ -230,6 +230,21 @@ def run_asp_solver_from_db(
     except Exception:
         sc5_max_gap_minutes = 90
 
+    # Soft preference: minimize Saturday classes when feasible.
+    # Morning Saturday classes are acceptable; penalize only starts at/after cutoff.
+    # Keep this low-weight and never hard to preserve solver feasibility.
+    try:
+        saturday_class_penalty = int((os.getenv("ASP_SATURDAY_CLASS_PENALTY", "3") or "3").strip())
+        saturday_class_penalty = max(0, int(saturday_class_penalty))
+    except Exception:
+        saturday_class_penalty = 3
+    try:
+        raw_sat_cutoff = (os.getenv("ASP_SATURDAY_MORNING_CUTOFF", "12:00") or "12:00").strip()
+        hh, mm = raw_sat_cutoff.split(":", 1)
+        saturday_morning_cutoff_minutes = max(0, (int(hh) * 60) + int(mm))
+    except Exception:
+        saturday_morning_cutoff_minutes = 12 * 60
+
     # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
     # cannot be "optimized away" by changing times/rooms.
     #
@@ -2164,6 +2179,13 @@ def run_asp_solver_from_db(
                 if apply_sc6 and int(sc6_penalty) > 0
                 else []
             ),
+
+            # Soft preference: fewer Saturday sessions overall.
+            *(
+                [f":~ meeting(O,M,_,_,_,_), sess(O,M,TS,_,_), ts(TS,\"Saturday\",ST,_,_), ST >= {int(saturday_morning_cutoff_minutes)}. [{int(saturday_class_penalty)}@1,O,M,TS]"]
+                if int(saturday_class_penalty) > 0
+                else []
+            ),
             "#show assign/4.",
         ]
 
@@ -2332,6 +2354,17 @@ def run_asp_solver_from_db(
                 if float(freq_val) > 1:
                     freq_val = 1.0
                 rand_args.append(f"--rand-freq={float(freq_val)}")
+        except Exception:
+            pass
+
+        # Optional clingo parallelism.
+        # Example: ASP_CLINGO_THREADS=8 -> --parallel-mode=compete,8
+        try:
+            raw_threads = (os.getenv("ASP_CLINGO_THREADS", "") or "").strip()
+            if raw_threads:
+                clingo_threads = max(1, int(raw_threads))
+                if clingo_threads > 1:
+                    rand_args.append(f"--parallel-mode=compete,{clingo_threads}")
         except Exception:
             pass
 
