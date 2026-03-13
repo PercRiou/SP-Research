@@ -134,6 +134,11 @@ def run_asp_solver_from_db(
         "false",
         "no",
     }
+    asp_enforce_lab_pair_by_count = (os.getenv("ASP_ENFORCE_LAB_PAIR_BY_COUNT", os.getenv("LP_ENFORCE_LAB_PAIR_BY_COUNT", "1")) or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
     asp_enforce_lab_day_pairing = (os.getenv("ASP_ENFORCE_LAB_DAY_PAIRING", "1") or "1").strip().lower() not in {
         "0",
         "false",
@@ -162,6 +167,7 @@ def run_asp_solver_from_db(
         asp_enforce_lecture_day_patterns = True
         asp_enforce_lecture_pair_same_start = True
         asp_enforce_single_lect_lab_pairing = True
+        asp_enforce_lab_pair_by_count = True
         asp_enforce_lab_day_pairing = True
         asp_enforce_split_lecture_distinct_days = True
         asp_preserve_day_pairing_on_relax = True
@@ -1020,9 +1026,8 @@ def run_asp_solver_from_db(
 
             if pid is not None:
                 try:
-                    pay_units = getattr(off.course, "pay_units", None)
-                    if pay_units is None:
-                        pay_units = getattr(off.course, "units", 0)
+                    # Keep ASP aligned with LP semantics: use pay_units only.
+                    pay_units = getattr(off.course, "pay_units", 0)
                     units = int(pay_units or 0)
                 except Exception:
                     units = 0
@@ -1809,6 +1814,28 @@ def run_asp_solver_from_db(
 
         lab_pair_course_facts.append(f"lab_pair_course({oid}).")
 
+    # LP parity: for offerings with 2-3 lab meetings and total lab load < 9h,
+    # keep lab meetings on the same block time (start/end).
+    lab_pair_count_course_facts: list[str] = []
+    for oid in sorted(set(lab_count_by_off.keys())):
+        bc = int(lab_count_by_off.get(oid, 0) or 0)
+        if bc < 2 or bc > 3:
+            continue
+
+        lab_labels = [mt for (off_id, mt) in meeting_keys if int(off_id) == int(oid) and _base_mtype(mt) == "lab"]
+        if not lab_labels:
+            continue
+
+        try:
+            total_lab_hours = sum(float(meeting_required_hours.get((int(oid), str(mt)), 0.0) or 0.0) for mt in lab_labels)
+        except Exception:
+            continue
+
+        if float(total_lab_hours) >= 9.0 - 1e-6:
+            continue
+
+        lab_pair_count_course_facts.append(f"lab_pair_count_course({int(oid)}).")
+
     pattern_facts: list[str] = []
     for n in (2, 3):
         patterns = lecture_day_patterns_for_count(n)
@@ -1828,6 +1855,7 @@ def run_asp_solver_from_db(
         enforce_lecture_day_patterns: bool,
         enforce_lecture_pair_same_start: bool,
         enforce_single_lect_lab_pairing: bool,
+        enforce_lab_pair_by_count: bool,
         enforce_lab_day_pairing: bool,
         enforce_split_lecture_distinct_days: bool,
     ) -> str:
@@ -1933,6 +1961,22 @@ def run_asp_solver_from_db(
                     ":- lab_pair_course(O), lab_type(M1), lab_type(M2), M1 < M2, lab6_blk_et(O,M1,ET1), lab6_blk_et(O,M2,ET2), ET1 != ET2.",
                 ]
                 if enforce_lab_day_pairing
+                else []
+            ),
+
+            # ------------------------------------------------------------
+            # LP parity: lab-pair-by-count policy
+            # Offerings with 2-3 lab meetings and total lab load <9h should keep
+            # all lab meetings on the same block time (same start and end).
+            # ------------------------------------------------------------
+            *(
+                [
+                    "labcnt_blk_st(O,M,ST) :- lab_pair_count_course(O), meeting(O,M,_,_,_,_), lab_type(M), ST = #min { S,T : assign(O,M,T,_), ts(T,_,S,_,_) }.",
+                    "labcnt_blk_et(O,M,ET) :- lab_pair_count_course(O), meeting(O,M,_,_,_,_), lab_type(M), ET = #max { E,T : assign(O,M,T,_), ts(T,_,_,E,_) }.",
+                    ":- lab_pair_count_course(O), lab_type(M1), lab_type(M2), M1 < M2, labcnt_blk_st(O,M1,ST1), labcnt_blk_st(O,M2,ST2), ST1 != ST2.",
+                    ":- lab_pair_count_course(O), lab_type(M1), lab_type(M2), M1 < M2, labcnt_blk_et(O,M1,ET1), labcnt_blk_et(O,M2,ET2), ET1 != ET2.",
+                ]
+                if enforce_lab_pair_by_count
                 else []
             ),
 
@@ -2295,11 +2339,15 @@ def run_asp_solver_from_db(
             + lect_count_facts
             + lect_lab_course_facts
             + lab_pair_course_facts
+            + lab_pair_count_course_facts
             + rules
         )
 
-    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lb: bool, dd: bool) -> str:
-        return f"daypat={int(lp)}, pairstart={int(sp)}, singlepair={int(ms)}, labpair={int(lb)}, distinctdays={int(dd)}"
+    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lbc: bool, lb: bool, dd: bool) -> str:
+        return (
+            f"daypat={int(lp)}, pairstart={int(sp)}, singlepair={int(ms)}, "
+            f"labpaircnt={int(lbc)}, labpair={int(lb)}, distinctdays={int(dd)}"
+        )
 
     attempt_specs: list[tuple[str, str]] = []
     # Baseline attempt
@@ -2309,6 +2357,7 @@ def run_asp_solver_from_db(
                 lp=asp_enforce_lecture_day_patterns,
                 sp=asp_enforce_lecture_pair_same_start,
                 ms=asp_enforce_single_lect_lab_pairing,
+                lbc=asp_enforce_lab_pair_by_count,
                 lb=asp_enforce_lab_day_pairing,
                 dd=asp_enforce_split_lecture_distinct_days,
             ),
@@ -2316,6 +2365,7 @@ def run_asp_solver_from_db(
                 enforce_lecture_day_patterns=asp_enforce_lecture_day_patterns,
                 enforce_lecture_pair_same_start=asp_enforce_lecture_pair_same_start,
                 enforce_single_lect_lab_pairing=asp_enforce_single_lect_lab_pairing,
+                enforce_lab_pair_by_count=asp_enforce_lab_pair_by_count,
                 enforce_lab_day_pairing=asp_enforce_lab_day_pairing,
                 enforce_split_lecture_distinct_days=asp_enforce_split_lecture_distinct_days,
             ),
@@ -2326,13 +2376,24 @@ def run_asp_solver_from_db(
         # Relax schedule-shaping policies progressively to recover feasibility.
         if asp_preserve_day_pairing_on_relax:
             if asp_preserve_lect_lab_pairing_on_relax:
-                relax_variants: list[tuple[bool, bool, bool, bool, bool]] = [
+                relax_variants: list[tuple[bool, bool, bool, bool, bool, bool]] = [
                     # Keep lecture day-pattern, same-timeslot pairing, and lecture-lab pairing strict.
                     # Last resort: only relax split-lecture distinct-days.
                     (
                         asp_enforce_lecture_day_patterns,
                         asp_enforce_lecture_pair_same_start,
                         asp_enforce_single_lect_lab_pairing,
+                        asp_enforce_lab_pair_by_count,
+                        asp_enforce_lab_day_pairing,
+                        False,
+                    ),
+                    # LP parity fallback: if strict lab-pair-by-count causes infeasibility,
+                    # retry while keeping other pairing policies.
+                    (
+                        asp_enforce_lecture_day_patterns,
+                        asp_enforce_lecture_pair_same_start,
+                        asp_enforce_single_lect_lab_pairing,
+                        False,
                         asp_enforce_lab_day_pairing,
                         False,
                     ),
@@ -2344,11 +2405,28 @@ def run_asp_solver_from_db(
                         asp_enforce_lecture_day_patterns,
                         asp_enforce_lecture_pair_same_start,
                         False,
+                        asp_enforce_lab_pair_by_count,
                         asp_enforce_lab_day_pairing,
                         asp_enforce_split_lecture_distinct_days,
                     ),
                     # Last resort: only relax split-lecture distinct-days.
-                    (asp_enforce_lecture_day_patterns, asp_enforce_lecture_pair_same_start, False, asp_enforce_lab_day_pairing, False),
+                    (
+                        asp_enforce_lecture_day_patterns,
+                        asp_enforce_lecture_pair_same_start,
+                        False,
+                        asp_enforce_lab_pair_by_count,
+                        asp_enforce_lab_day_pairing,
+                        False,
+                    ),
+                    # LP parity fallback: disable lab-pair-by-count if still infeasible.
+                    (
+                        asp_enforce_lecture_day_patterns,
+                        asp_enforce_lecture_pair_same_start,
+                        False,
+                        False,
+                        asp_enforce_lab_day_pairing,
+                        False,
+                    ),
                 ]
         else:
             relax_variants = [
@@ -2357,19 +2435,36 @@ def run_asp_solver_from_db(
                     False,
                     asp_enforce_lecture_pair_same_start,
                     asp_enforce_single_lect_lab_pairing,
+                    asp_enforce_lab_pair_by_count,
                     asp_enforce_lab_day_pairing,
                     asp_enforce_split_lecture_distinct_days,
                 ),
                 # Then relax same-start for 2-meeting lectures.
-                (False, False, asp_enforce_single_lect_lab_pairing, asp_enforce_lab_day_pairing, asp_enforce_split_lecture_distinct_days),
+                (
+                    False,
+                    False,
+                    asp_enforce_single_lect_lab_pairing,
+                    asp_enforce_lab_pair_by_count,
+                    asp_enforce_lab_day_pairing,
+                    asp_enforce_split_lecture_distinct_days,
+                ),
                 # Then relax lecture+lab pairing.
-                (False, False, False, asp_enforce_lab_day_pairing, asp_enforce_split_lecture_distinct_days),
+                (
+                    False,
+                    False,
+                    False,
+                    asp_enforce_lab_pair_by_count,
+                    asp_enforce_lab_day_pairing,
+                    asp_enforce_split_lecture_distinct_days,
+                ),
                 # Finally, relax split-lecture distinct-days if the dataset can't support it.
-                (False, False, False, asp_enforce_lab_day_pairing, False),
+                (False, False, False, asp_enforce_lab_pair_by_count, asp_enforce_lab_day_pairing, False),
+                # LP parity fallback: disable lab-pair-by-count if needed.
+                (False, False, False, False, asp_enforce_lab_day_pairing, False),
             ]
-        seen: set[tuple[bool, bool, bool, bool, bool]] = set()
-        for lp_flag, sp_flag, ms_flag, lb_flag, dd_flag in relax_variants:
-            key = (bool(lp_flag), bool(sp_flag), bool(ms_flag), bool(lb_flag), bool(dd_flag))
+        seen: set[tuple[bool, bool, bool, bool, bool, bool]] = set()
+        for lp_flag, sp_flag, ms_flag, lbc_flag, lb_flag, dd_flag in relax_variants:
+            key = (bool(lp_flag), bool(sp_flag), bool(ms_flag), bool(lbc_flag), bool(lb_flag), bool(dd_flag))
             if key in seen:
                 continue
             seen.add(key)
@@ -2377,17 +2472,19 @@ def run_asp_solver_from_db(
                 bool(asp_enforce_lecture_day_patterns),
                 bool(asp_enforce_lecture_pair_same_start),
                 bool(asp_enforce_single_lect_lab_pairing),
+                bool(asp_enforce_lab_pair_by_count),
                 bool(asp_enforce_lab_day_pairing),
                 bool(asp_enforce_split_lecture_distinct_days),
             ):
                 continue
             attempt_specs.append(
                 (
-                    _attempt_label(lp=lp_flag, sp=sp_flag, ms=ms_flag, lb=lb_flag, dd=dd_flag),
+                    _attempt_label(lp=lp_flag, sp=sp_flag, ms=ms_flag, lbc=lbc_flag, lb=lb_flag, dd=dd_flag),
                     _build_program(
                         enforce_lecture_day_patterns=lp_flag,
                         enforce_lecture_pair_same_start=sp_flag,
                         enforce_single_lect_lab_pairing=ms_flag,
+                        enforce_lab_pair_by_count=lbc_flag,
                         enforce_lab_day_pairing=lb_flag,
                         enforce_split_lecture_distinct_days=dd_flag,
                     ),
