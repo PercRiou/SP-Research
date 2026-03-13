@@ -344,6 +344,7 @@ def lecture_day_patterns_for_count(n: int) -> dict[str, set[str]]:
         return {
             "MW": {"Monday", "Wednesday"},
             "TTh": {"Tuesday", "Thursday"},
+            "FS": {"Friday", "Saturday"},
             "FriSat": {"Friday", "Saturday"},
         }
 
