@@ -2451,7 +2451,7 @@
     {
       "room_code": "D317",
       "room_name": "Comm Laboratory",
-      "capacity": 20,
+      "capacity": 30,
       "is_lab": true,
       "custodian_employee_id": "C09",
       "notes": null
@@ -2483,7 +2483,7 @@
     {
       "room_code": "D414",
       "room_name": "Dolan Room 12",
-      "capacity": 40,
+      "capacity": 45,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null

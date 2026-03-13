@@ -757,6 +757,21 @@ def run_asp_solver_from_db(
         if bool(getattr(cr, "is_preferred", False)):
             course_room_preferred.setdefault(key, set()).add(int(cr.room_id))
 
+    # Exception list: allow selected lab courses to use non-lab rooms for lab (and linked lecture)
+    # when dataset capacity/availability makes lab-only filtering infeasible.
+    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040") or "").strip()
+    allow_nonlab_course_codes: set[str] = set()
+    for token in raw_nonlab_courses.split(","):
+        code = str(token or "").strip().upper()
+        if code:
+            allow_nonlab_course_codes.add(code)
+
+    def _allow_nonlab_for_course(offering: models.CourseOffering | None) -> bool:
+        if offering is None or offering.course is None or not allow_nonlab_course_codes:
+            return False
+        code = str(getattr(offering.course, "course_code", "") or "").strip().upper()
+        return bool(code and code in allow_nonlab_course_codes)
+
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
     forbidden_set = {(pt.professor_id, pt.timeslot_id) for pt in prof_ts if pt.constraint_type == "forbidden"}
     fixed_map: dict[int, set[int]] = {}
@@ -1027,6 +1042,14 @@ def run_asp_solver_from_db(
                 for rid in sorted(preferred_rooms):
                     facts.append(f"room_pref({int(off.offering_id)},{mtype},{int(rid)}).")
 
+            # Course exception: allow non-lab rooms as valid choices for selected
+            # lab courses (and their linked lecture meetings).
+            if _allow_nonlab_for_course(off) and base_m in {"lecture", "lab"}:
+                for r in rooms:
+                    if bool(r.is_lab):
+                        continue
+                    facts.append(f"allowed_room({int(off.offering_id)},{mtype},{int(r.room_id)}).")
+
     for room in rooms:
         has_cust = 1 if room.custodian_id else 0
         cust_st = 0
@@ -1183,22 +1206,24 @@ def run_asp_solver_from_db(
 
         candidate_rooms = []
         has_lab_component = int(getattr(off.course, "lab_hours", 0) or 0) > 0
+        allow_nonlab_for_off = _allow_nonlab_for_course(off)
         for r in rooms:
             if locked_room and r.room_id != int(locked_room):
                 continue
             # If an offering has a lab component, lectures must also be held in a lab room,
             # unless the lecture room is explicitly locked.
-            if base_m == "lecture" and has_lab_component and not bool(r.is_lab) and not locked_room:
+            if base_m == "lecture" and has_lab_component and not bool(r.is_lab) and not locked_room and not allow_nonlab_for_off:
                 continue
             # Lab meetings normally require lab-capable rooms (HC5). However, if the
             # offering explicitly locks the lab to a specific room, allow that room
             # even if it is not marked as a lab room in the DB.
-            if mtype == "lab" and not bool(r.is_lab) and not locked_room:
+            if mtype == "lab" and not bool(r.is_lab) and not locked_room and not allow_nonlab_for_off:
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
             if allowed_rooms is not None and int(r.room_id) not in allowed_rooms:
-                continue
+                if not (allow_nonlab_for_off and not bool(r.is_lab)):
+                    continue
             candidate_rooms.append(r)
 
         feasible_ts_ids = []
@@ -1499,20 +1524,22 @@ def run_asp_solver_from_db(
         elif cr_key_any in course_room_map:
             allowed_rooms = course_room_map[cr_key_any]
 
+        allow_nonlab_for_off = _allow_nonlab_for_course(off)
         for r in rooms:
             if locked_room and int(r.room_id) != int(locked_room):
                 continue
             # Policy alignment with LP solver:
             # If an offering has both lecture and lab components, all its meetings must be
             # scheduled in a laboratory room unless explicitly locked otherwise.
-            if base_m == "lecture" and bool(getattr(getattr(off, "course", None), "lab_hours", 0) or 0) > 0 and not bool(r.is_lab) and not locked_room:
+            if base_m == "lecture" and bool(getattr(getattr(off, "course", None), "lab_hours", 0) or 0) > 0 and not bool(r.is_lab) and not locked_room and not allow_nonlab_for_off:
                 continue
-            if mtype == "lab" and not bool(r.is_lab) and not locked_room:
+            if mtype == "lab" and not bool(r.is_lab) and not locked_room and not allow_nonlab_for_off:
                 continue
             if students and int(r.capacity or 0) < students:
                 continue
             if allowed_rooms is not None and int(r.room_id) not in allowed_rooms:
-                continue
+                if not (allow_nonlab_for_off and not bool(r.is_lab)):
+                    continue
             facts.append(f"cand_room({off_id},{mtype},{int(r.room_id)}).")
 
         # Precompute 2-slot lab candidates to avoid quadratic grounding.
@@ -2110,12 +2137,28 @@ def run_asp_solver_from_db(
     clingo_stats_summary: str = ""
     clingo_result: str = ""
     attempt_used: str = attempt_specs[0][0] if attempt_specs else "(unknown)"
+    timeout_marker = "__ASP_RUNNER_TIMEOUT__"
+    asp_feasible_fallback_on_timeout = (os.getenv("ASP_FEASIBLE_FALLBACK_ON_TIMEOUT", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    try:
+        asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "45") or "45").strip())
+    except Exception:
+        asp_timeout_reserve_seconds = 45
+    asp_timeout_reserve_seconds = max(0, min(int(time_limit_seconds), int(asp_timeout_reserve_seconds)))
 
     class _AspUserCancelled(Exception):
         pass
 
-    def _run_clingo(program_str: str) -> _subprocess.CompletedProcess:
-        remaining = _seconds_left()
+    def _run_clingo(
+        program_str: str,
+        *,
+        opt_mode: str = "opt",
+        reserve_seconds: int = 0,
+    ) -> _subprocess.CompletedProcess:
+        remaining = _seconds_left() - float(max(0, int(reserve_seconds)))
         if remaining <= 0:
             raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
 
@@ -2161,12 +2204,14 @@ def run_asp_solver_from_db(
         base_args = [
             "--warn=none",
             "--outf=2",
-            "--opt-mode=opt",
+            f"--opt-mode={str(opt_mode)}",
             "--stats=2",
             f"--time-limit={clingo_limit}",
             *rand_args,
             "-",
         ]
+        if str(opt_mode) == "ignore":
+            base_args.insert(-1, "--models=1")
         cmd = ([clingo_exe] + base_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + base_args)
 
         # Run clingo in a cancellable way.
@@ -2204,6 +2249,7 @@ def run_asp_solver_from_db(
         with _tempfile.TemporaryDirectory(prefix="asp_clingo_") as tmpdir:
             out_path = os.path.join(tmpdir, "stdout.json")
             err_path = os.path.join(tmpdir, "stderr.txt")
+            runner_timeout = False
 
             with open(out_path, "w", encoding="utf-8") as out_f, open(
                 err_path, "w", encoding="utf-8"
@@ -2229,7 +2275,8 @@ def run_asp_solver_from_db(
                         remaining_now = _seconds_left()
                         if remaining_now <= 0:
                             _terminate_process(proc)
-                            raise _subprocess.TimeoutExpired(cmd=cmd, timeout=float(time_limit_seconds))
+                            runner_timeout = True
+                            break
 
                         try:
                             proc.wait(timeout=min(float(poll_s), float(max(0.1, remaining_now))))
@@ -2255,14 +2302,53 @@ def run_asp_solver_from_db(
                 except Exception:
                     stderr_text = ""
 
+                if runner_timeout:
+                    stderr_text = (stderr_text + "\n" if stderr_text else "") + timeout_marker
+
+                returncode = proc.returncode
+                if runner_timeout and returncode in (None, 0):
+                    returncode = 124
+
                 return _subprocess.CompletedProcess(
                     args=cmd,
-                    returncode=proc.returncode,
+                    returncode=returncode,
                     stdout=stdout_text,
                     stderr=stderr_text,
                 )
             except Exception:
                 return _subprocess.CompletedProcess(args=cmd, returncode=proc.returncode, stdout="", stderr="")
+
+    def _extract_attempt_probe(
+        completed_proc: _subprocess.CompletedProcess,
+    ) -> tuple[bool, str, str, str, dict[str, object], bool]:
+        raw_stderr = completed_proc.stderr or ""
+        run_timed_out = timeout_marker in raw_stderr
+        clean_stderr = raw_stderr.replace(timeout_marker, "")
+        out_text = (completed_proc.stdout or "").strip()
+        result_text = ""
+        data_probe: dict[str, object] = {}
+        has_witness = False
+        try:
+            data_probe = _json.loads(completed_proc.stdout or "{}")
+            if isinstance(data_probe, dict):
+                result_text = str(data_probe.get("Result") or "").strip()
+                calls = data_probe.get("Call") or []
+                if calls and isinstance(calls[0], dict):
+                    witnesses = calls[0].get("Witnesses") or []
+                    has_witness = bool(witnesses)
+        except Exception:
+            data_probe = {}
+            result_text = ""
+            has_witness = False
+
+        return (
+            bool(run_timed_out),
+            clean_stderr.strip(),
+            out_text,
+            result_text,
+            data_probe,
+            bool(has_witness),
+        )
 
     completed = None
     last_stdout = ""
@@ -2271,33 +2357,55 @@ def run_asp_solver_from_db(
     last_clingo_result = ""
     attempt_results: list[str] = []
     last_attempt_program: str = attempt_specs[0][1] if attempt_specs else ""
+    reserve_for_fallback = int(asp_timeout_reserve_seconds) if asp_feasible_fallback_on_timeout else 0
 
     try:
         for label, prog in attempt_specs:
             attempt_used = label
             last_attempt_program = prog
-            completed = _run_clingo(prog)
+            completed = _run_clingo(
+                prog,
+                opt_mode="opt",
+                reserve_seconds=reserve_for_fallback,
+            )
             last_returncode = completed.returncode
-            last_stdout = (completed.stdout or "").strip()
-            last_stderr = (completed.stderr or "").strip()
-            try:
-                data_probe = _json.loads(completed.stdout or "{}")
-                last_clingo_result = str(data_probe.get("Result") or "").strip()
-            except Exception:
-                last_clingo_result = ""
+            run_timed_out, parsed_stderr, parsed_stdout, last_clingo_result, data_probe, has_witness = _extract_attempt_probe(completed)
+            last_stdout = parsed_stdout
+            last_stderr = parsed_stderr
 
-            attempt_results.append(f"{label}:{last_clingo_result or 'unknown'}")
+            attempt_status = last_clingo_result or "unknown"
+            if run_timed_out:
+                attempt_status = f"{attempt_status}(timeout)"
+            attempt_results.append(f"{label}:{attempt_status}")
 
             # If a model exists, keep this result and proceed with parsing below.
-            try:
-                calls = data_probe.get("Call") or []
-                witnesses = []
-                if calls and isinstance(calls[0], dict):
-                    witnesses = calls[0].get("Witnesses") or []
-                if witnesses:
-                    break
-            except Exception:
-                pass
+            if has_witness:
+                break
+
+            # Timeout without any witness is still a hard failure.
+            if run_timed_out:
+                # Fallback: spend remaining budget on a feasible-first run (ignoring optimization)
+                # so large instances can still return a valid schedule before the outer timeout.
+                if asp_feasible_fallback_on_timeout and _seconds_left() > 1.0:
+                    attempt_used = f"{label}+feasible_fallback"
+                    completed = _run_clingo(prog, opt_mode="ignore", reserve_seconds=0)
+                    last_returncode = completed.returncode
+                    run_timed_out_fb, parsed_stderr_fb, parsed_stdout_fb, last_clingo_result, data_probe, has_witness_fb = _extract_attempt_probe(completed)
+                    last_stdout = parsed_stdout_fb
+                    last_stderr = parsed_stderr_fb
+
+                    fb_status = last_clingo_result or "unknown"
+                    if run_timed_out_fb:
+                        fb_status = f"{fb_status}(timeout)"
+                    attempt_results.append(f"feasible_fallback:{fb_status}")
+
+                    if has_witness_fb:
+                        break
+
+                    if run_timed_out_fb:
+                        raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
+
+                raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
 
             # If UNSAT, try next relaxation (if any). Otherwise stop here.
             if (last_clingo_result or "").upper() != "UNSATISFIABLE":
@@ -2315,9 +2423,11 @@ def run_asp_solver_from_db(
         return solver_run
     except _subprocess.TimeoutExpired:
         solver_run.status = "failed"
+        attempt_note = f"\nASP attempts: {' | '.join(attempt_results)}" if attempt_results else ""
         solver_run.error_message = (
             f"ASP solver exceeded time limit of {int(time_limit_seconds)} seconds (killed by runner).\n"
             f"Input stats: {diag_stats}"
+            f"{attempt_note}"
         )
         db.commit()
         db.refresh(solver_run)
@@ -2332,7 +2442,7 @@ def run_asp_solver_from_db(
     assert completed is not None
 
     stdout_preview = (completed.stdout or "").strip()
-    stderr_preview = (completed.stderr or "").strip()
+    stderr_preview = ((completed.stderr or "").replace(timeout_marker, "")).strip()
     if len(stdout_preview) > 800:
         stdout_preview = stdout_preview[:800] + "..."
     if len(stderr_preview) > 800:
@@ -2618,10 +2728,11 @@ def run_asp_solver_from_db(
                 locked_room = getattr(off, "locked_lab_room_id", None)
 
             candidate_rooms = []
+            allow_nonlab_for_off = _allow_nonlab_for_course(off)
             for r in rooms:
                 if locked_room and r.room_id != int(locked_room):
                     continue
-                if mtype == "lab" and not bool(r.is_lab) and not locked_room:
+                if mtype == "lab" and not bool(r.is_lab) and not locked_room and not allow_nonlab_for_off:
                     continue
                 if students and int(r.capacity or 0) < students:
                     continue
