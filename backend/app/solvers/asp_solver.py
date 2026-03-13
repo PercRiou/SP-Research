@@ -119,6 +119,7 @@ def run_asp_solver_from_db(
         "no",
     }
     asp_strict_pairing = (os.getenv("ASP_STRICT_PAIRING", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    asp_strict_mw_tth_pairing = (os.getenv("ASP_STRICT_MW_TTH_PAIRING", "1") or "1").strip().lower() in {"1", "true", "yes"}
     asp_enforce_lecture_day_patterns = (os.getenv("ASP_ENFORCE_LECTURE_DAY_PATTERNS", "1") or "1").strip().lower() not in {
         "0",
         "false",
@@ -130,6 +131,11 @@ def run_asp_solver_from_db(
         "no",
     }
     asp_enforce_single_lect_lab_pairing = (os.getenv("ASP_ENFORCE_SINGLE_LECT_LAB_PAIRING", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    asp_require_pair_when_possible = (os.getenv("ASP_REQUIRE_PAIR_WHEN_POSSIBLE", "1") or "1").strip().lower() not in {
         "0",
         "false",
         "no",
@@ -149,17 +155,37 @@ def run_asp_solver_from_db(
         "false",
         "no",
     }
+    asp_relax_hard_constraints_on_infeasible = (os.getenv("ASP_RELAX_HARD_CONSTRAINTS_ON_INFEASIBLE", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    asp_relax_lecture_day_patterns_on_infeasible = (os.getenv("ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    asp_relax_lecture_pair_same_start_on_infeasible = (os.getenv("ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
     asp_dump_program_on_unsat = (os.getenv("ASP_DUMP_PROGRAM_ON_UNSAT", "0") or "0").strip().lower() in {"1", "true", "yes"}
 
     # Strict mode: never auto-relax and always enforce pairing policies.
     if asp_strict_pairing:
         asp_auto_relax_on_infeasible = False
+        asp_strict_mw_tth_pairing = True
         asp_enforce_lecture_day_patterns = True
         asp_enforce_lecture_pair_same_start = True
         asp_enforce_single_lect_lab_pairing = True
+        asp_require_pair_when_possible = True
         asp_enforce_lab_pair_by_count = True
         asp_enforce_split_lab_distinct_days = True
         asp_enforce_split_lecture_distinct_days = True
+        asp_relax_hard_constraints_on_infeasible = False
+        asp_relax_lecture_day_patterns_on_infeasible = False
+        asp_relax_lecture_pair_same_start_on_infeasible = False
 
     # ------------------------------------------------------------------
     # SC4: discourage/forbid late classes for first-year students.
@@ -1702,6 +1728,8 @@ def run_asp_solver_from_db(
     pattern_facts: list[str] = []
     for n in (2, 3):
         patterns = lecture_day_patterns_for_count(n)
+        if int(n) == 2 and asp_strict_mw_tth_pairing:
+            patterns = {k: v for k, v in patterns.items() if str(k) in {"MW", "TTh"}}
         for pname, days in patterns.items():
             p_sym = str(pname).lower()
             pattern_facts.append(f"pattern({p_sym},{int(n)}).")
@@ -1718,6 +1746,21 @@ def run_asp_solver_from_db(
         if cnt >= 2:
             lab_count_facts.append(f"lab_count({int(oid)},{int(cnt)}).")
 
+    large_lab_load_facts: list[str] = []
+    for oid, cnt in sorted(lab_count_by_off.items()):
+        lab_mks = [mk for mk in meeting_keys if int(mk[0]) == int(oid) and _base_mtype(mk[1]) == "lab"]
+        if not lab_mks:
+            continue
+        try:
+            lab_hours = [float(meeting_required_hours.get(mk, 0.0) or 0.0) for mk in lab_mks]
+        except Exception:
+            continue
+        total_lab_hours = sum(lab_hours)
+        if len(lab_mks) == 3 and abs(float(total_lab_hours) - 9.0) <= 1e-6 and all(abs(float(h) - 3.0) <= 1e-6 for h in lab_hours):
+            large_lab_load_facts.append(f"large_lab_9h({int(oid)}).")
+        if len(lab_mks) == 4 and abs(float(total_lab_hours) - 12.0) <= 1e-6 and all(abs(float(h) - 3.0) <= 1e-6 for h in lab_hours):
+            large_lab_load_facts.append(f"large_lab_12h({int(oid)}).")
+
     def _build_program(
         *,
         enforce_lecture_day_patterns: bool,
@@ -1726,7 +1769,13 @@ def run_asp_solver_from_db(
         enforce_lab_pair_by_count: bool,
         enforce_split_lab_distinct_days: bool,
         enforce_split_lecture_distinct_days: bool,
+        relax_hard_constraints: bool,
     ) -> str:
+        eff_sc4_is_hard = bool(sc4_is_hard and not relax_hard_constraints)
+        eff_hc7_is_hard = bool(hc7_is_hard and not relax_hard_constraints)
+        eff_hc9_is_hard = bool(hc9_is_hard and not relax_hard_constraints)
+        eff_hc19_is_hard = bool(hc19_is_hard and not relax_hard_constraints)
+
         rules: list[str] = [
             # ------------------------------------------------------------
             # 5-unit policy: 1.5 + 1.5 + 2 logic REMOVED to align with generic N-meeting logic.
@@ -1793,8 +1842,10 @@ def run_asp_solver_from_db(
                     'valid_pair("Wednesday", "Monday").',
                     'valid_pair("Tuesday", "Thursday").',
                     'valid_pair("Thursday", "Tuesday").',
-                    'valid_pair("Friday", "Saturday").',
-                    'valid_pair("Saturday", "Friday").',
+                    *([] if asp_strict_mw_tth_pairing else [
+                        'valid_pair("Friday", "Saturday").',
+                        'valid_pair("Saturday", "Friday").',
+                    ]),
                     # IMPORTANT: lecture/lab meetings can be 1-slot or 2-slot (block).
                     # We enforce pairing using the *block* start/end times (min start, max end)
                     # rather than comparing every constituent slot.
@@ -1831,7 +1882,7 @@ def run_asp_solver_from_db(
                 [
                     # Split lab meetings must also be on distinct days to avoid stacking
                     # multiple studio blocks onto a single day when the data expects a spread.
-                    ":- lab_count(O,N), N >= 2, lab_day(O,M1,D), lab_day(O,M2,D), lab_type(M1), lab_type(M2), M1 < M2.",
+                    ":- lab_count(O,N), N >= 2, not large_lab_9h(O), not large_lab_12h(O), lab_day(O,M1,D), lab_day(O,M2,D), lab_type(M1), lab_type(M2), M1 < M2.",
                 ]
                 if enforce_split_lab_distinct_days
                 else []
@@ -1840,8 +1891,8 @@ def run_asp_solver_from_db(
                 [
                     # For offerings with 2-3 lab meetings, keep all lab meetings aligned
                     # to the same start/end time block. For >3 labs, allow time drift.
-                    ":- lab_count(O,N), N >= 2, N <= 3, assign(O,M1,T1,_), assign(O,M2,T2,_), lab_type(M1), lab_type(M2), M1 < M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
-                    ":- lab_count(O,N), N >= 2, N <= 3, assign(O,M1,T1,_), assign(O,M2,T2,_), lab_type(M1), lab_type(M2), M1 < M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2.",
+                    ":- lab_count(O,N), N >= 2, N <= 3, not large_lab_9h(O), assign(O,M1,T1,_), assign(O,M2,T2,_), lab_type(M1), lab_type(M2), M1 < M2, ts(T1,_,ST1,_,_), ts(T2,_,ST2,_,_), ST1 != ST2.",
+                    ":- lab_count(O,N), N >= 2, N <= 3, not large_lab_9h(O), assign(O,M1,T1,_), assign(O,M2,T2,_), lab_type(M1), lab_type(M2), M1 < M2, ts(T1,_,_,ET1,_), ts(T2,_,_,ET2,_), ET1 != ET2.",
                 ]
                 if enforce_lab_pair_by_count
                 else []
@@ -1946,6 +1997,30 @@ def run_asp_solver_from_db(
 
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
+            "lab_meet_day(O,M,D) :- sess(O,M,TS,_,lab), ts(TS,D,_,_,_).",
+            "lab_meet_start(O,M,ST) :- sess(O,M,TS,_,lab), ts(TS,_,ST,_,_).",
+            "lab_day_start(O,D,ST) :- lab_meet_day(O,M,D), lab_meet_start(O,M,ST).",
+
+            # Large-lab layout preferences.
+            # 9h labs (3x3h): prefer M/W/F same start, accept T/Th/Sat same start,
+            # and allow same-day stacking if there is at least a 90-minute gap.
+            # 12h labs (4x3h): prefer MW or TTh mirrored starts, allow Fri/Sat mirrored starts.
+            "large_lab_gap_violation(O,D,TE1,TS2) :- large_lab_9h(O), sess(O,M1,_,TE1,lab), sess(O,M2,TS2,_,lab), M1 < M2, ts(TE1,D,_,END1,_), ts(TS2,D,START2,_,_), START2 > END1, GAP = START2 - END1, GAP < 90.",
+            "large_lab_gap_violation(O,D,TE1,TS2) :- large_lab_12h(O), sess(O,M1,_,TE1,lab), sess(O,M2,TS2,_,lab), M1 < M2, ts(TE1,D,_,END1,_), ts(TS2,D,START2,_,_), START2 > END1, GAP = START2 - END1, GAP < 90.",
+            ":- large_lab_gap_violation(O,D,TE1,TS2).",
+            "lab9_same_start(O) :- large_lab_9h(O), 1 = #count { ST : lab_meet_start(O,M,ST) }.",
+            "lab9_mwf_ok(O) :- large_lab_9h(O), lab9_same_start(O), 1 = #count { M : lab_meet_day(O,M,\"Monday\") }, 1 = #count { M : lab_meet_day(O,M,\"Wednesday\") }, 1 = #count { M : lab_meet_day(O,M,\"Friday\") }, 3 = #count { M,D : lab_meet_day(O,M,D) }.",
+            "lab9_tthsat_ok(O) :- large_lab_9h(O), lab9_same_start(O), 1 = #count { M : lab_meet_day(O,M,\"Tuesday\") }, 1 = #count { M : lab_meet_day(O,M,\"Thursday\") }, 1 = #count { M : lab_meet_day(O,M,\"Saturday\") }, 3 = #count { M,D : lab_meet_day(O,M,D) }.",
+            "lab9_same_day_ok(O) :- large_lab_9h(O), 1 = #count { D : lab_meet_day(O,_,D) }.",
+            "lab12_start_mismatch(O,D1,D2) :- large_lab_12h(O), lab_day_start(O,D1,ST), lab_meet_day(O,_,D2), not lab_day_start(O,D2,ST).",
+            "lab12_mw_ok(O) :- large_lab_12h(O), 2 = #count { M : lab_meet_day(O,M,\"Monday\") }, 2 = #count { M : lab_meet_day(O,M,\"Wednesday\") }, 4 = #count { M,D : lab_meet_day(O,M,D) }, not lab12_start_mismatch(O,\"Monday\",\"Wednesday\"), not lab12_start_mismatch(O,\"Wednesday\",\"Monday\").",
+            "lab12_tth_ok(O) :- large_lab_12h(O), 2 = #count { M : lab_meet_day(O,M,\"Tuesday\") }, 2 = #count { M : lab_meet_day(O,M,\"Thursday\") }, 4 = #count { M,D : lab_meet_day(O,M,D) }, not lab12_start_mismatch(O,\"Tuesday\",\"Thursday\"), not lab12_start_mismatch(O,\"Thursday\",\"Tuesday\").",
+            "lab12_frisat_ok(O) :- large_lab_12h(O), 2 = #count { M : lab_meet_day(O,M,\"Friday\") }, 2 = #count { M : lab_meet_day(O,M,\"Saturday\") }, 4 = #count { M,D : lab_meet_day(O,M,D) }, not lab12_start_mismatch(O,\"Friday\",\"Saturday\"), not lab12_start_mismatch(O,\"Saturday\",\"Friday\").",
+            ":~ large_lab_9h(O), not lab9_mwf_ok(O). [4@1,O,lab9mwf]",
+            ":~ large_lab_9h(O), not lab9_mwf_ok(O), not lab9_tthsat_ok(O). [4@1,O,lab9tthsat]",
+            ":~ large_lab_9h(O), not lab9_mwf_ok(O), not lab9_tthsat_ok(O), not lab9_same_day_ok(O). [8@1,O,lab9other]",
+            ":~ large_lab_12h(O), not lab12_mw_ok(O), not lab12_tth_ok(O). [4@1,O,lab12weekpair]",
+            ":~ large_lab_12h(O), not lab12_mw_ok(O), not lab12_tth_ok(O), not lab12_frisat_ok(O). [8@1,O,lab12other]",
 
             # ------------------------------------------------------------
             # SC6: Teaching Days Gap
@@ -2026,7 +2101,7 @@ def run_asp_solver_from_db(
                     ":- hc9_prof_violation(P,D,TE1,TS2).",
                     ":- hc9_sect_violation(S,D,TE1,TS2).",
                 ]
-                if hc9_is_hard
+                if eff_hc9_is_hard
                 else (
                     [
                         f":~ hc9_prof_violation(P,D,TE1,TS2). [{int(hc9_soft_penalty)}@1,P,D,TE1,TS2]",
@@ -2052,13 +2127,13 @@ def run_asp_solver_from_db(
                     ":- hc19_sect_violation(S,D,TE1,TS2).",
                     ":- hc19_sect_violation4(S,D,T1,T4).",
                 ]
-                if hc19_enabled and hc19_is_hard
+                if hc19_enabled and eff_hc19_is_hard
                 else (
                     [
                         f":~ hc19_sect_violation(S,D,TE1,TS2). [{int(hc19_soft_penalty)}@1,S,D,TE1,TS2]",
                         f":~ hc19_sect_violation4(S,D,T1,T4). [{int(hc19_soft_penalty)}@1,S,D,T1,T4]",
                     ]
-                    if hc19_enabled and (not hc19_is_hard) and int(hc19_soft_penalty) > 0
+                    if hc19_enabled and (not eff_hc19_is_hard) and int(hc19_soft_penalty) > 0
                     else []
                 )
             ),
@@ -2084,7 +2159,7 @@ def run_asp_solver_from_db(
                     ":- hc7_prof_llab(P,D,TE1,TS2,TE2,TS3).",
                     ":- hc7_sect_llab(S,D,TE1,TS2,TE2,TS3).",
                 ]
-                if apply_hc7 and hc7_is_hard
+                if apply_hc7 and eff_hc7_is_hard
                 else (
                     [
                         f":~ hc7_prof_3lec(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,1]",
@@ -2092,7 +2167,7 @@ def run_asp_solver_from_db(
                         f":~ hc7_prof_llab(P,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,P,D,TE1,TS2,TE2,TS3,3]",
                         f":~ hc7_sect_llab(S,D,TE1,TS2,TE2,TS3). [{int(hc7_soft_penalty)}@1,S,D,TE1,TS2,TE2,TS3,4]",
                     ]
-                    if apply_hc7 and int(hc7_soft_penalty) > 0
+                    if apply_hc7 and (not eff_hc7_is_hard) and int(hc7_soft_penalty) > 0
                     else []
                 )
             ),
@@ -2135,7 +2210,11 @@ def run_asp_solver_from_db(
                 )
             ),
 
-            ":~ choose_lect_single(O,M,_), pair_possible(O,M). [2@1,O,M]",
+            *(
+                [":- choose_lect_single(O,M,_), pair_possible(O,M)."]
+                if asp_require_pair_when_possible
+                else [":~ choose_lect_single(O,M,_), pair_possible(O,M). [12@1,O,M]"]
+            ),
 
             # SC2: Teaching load cap (sum of pay_units per professor)
             *(
@@ -2153,9 +2232,9 @@ def run_asp_solver_from_db(
             # Soft: penalize late timeslots for first-year offerings.
             *(
                 [":- first_year(O), assign(O,_,T,_), late_ts(T)."]
-                if apply_sc4 and sc4_is_hard
+                    if apply_sc4 and eff_sc4_is_hard
                 else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
-                      if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
+                        if apply_sc4 and (not eff_sc4_is_hard) and int(sc4_penalty) > 0
                       else [])
             ),
 
@@ -2196,12 +2275,13 @@ def run_asp_solver_from_db(
             + pattern_facts
             + lect_count_facts
             + lab_count_facts
+            + large_lab_load_facts
             + mixed_single_facts
             + rules
         )
 
-    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lb: bool, ld: bool, dd: bool) -> str:
-        return f"daypat={int(lp)}, pairstart={int(sp)}, singlepair={int(ms)}, labpair={int(lb)}, labdistinct={int(ld)}, distinctdays={int(dd)}"
+    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lb: bool, ld: bool, dd: bool, rh: bool = False) -> str:
+        return f"daypat={int(lp)}, pairstart={int(sp)}, singlepair={int(ms)}, labpair={int(lb)}, labdistinct={int(ld)}, distinctdays={int(dd)}, hardrelax={int(rh)}"
 
     attempt_specs: list[tuple[str, str]] = []
     # Baseline attempt
@@ -2214,6 +2294,7 @@ def run_asp_solver_from_db(
                 lb=asp_enforce_lab_pair_by_count,
                 ld=asp_enforce_split_lab_distinct_days,
                 dd=asp_enforce_split_lecture_distinct_days,
+                rh=False,
             ),
             _build_program(
                 enforce_lecture_day_patterns=asp_enforce_lecture_day_patterns,
@@ -2222,36 +2303,35 @@ def run_asp_solver_from_db(
                 enforce_lab_pair_by_count=asp_enforce_lab_pair_by_count,
                 enforce_split_lab_distinct_days=asp_enforce_split_lab_distinct_days,
                 enforce_split_lecture_distinct_days=asp_enforce_split_lecture_distinct_days,
+                relax_hard_constraints=False,
             ),
         )
     )
 
     if asp_auto_relax_on_infeasible:
         # Relax schedule-shaping policies progressively to recover feasibility.
+        # Order: drop cheapest constraints first, escalate toward fully-relaxed.
+        _lp_relax = (False if asp_relax_lecture_day_patterns_on_infeasible else asp_enforce_lecture_day_patterns)
+        _sp_relax = (False if asp_relax_lecture_pair_same_start_on_infeasible else asp_enforce_lecture_pair_same_start)
         relax_variants: list[tuple[bool, bool, bool, bool, bool, bool]] = [
-            # Relax split lab day spreading first for dense studio datasets.
-            (
-                asp_enforce_lecture_day_patterns,
-                asp_enforce_lecture_pair_same_start,
-                asp_enforce_single_lect_lab_pairing,
-                asp_enforce_lab_pair_by_count,
-                False,
-                asp_enforce_split_lecture_distinct_days,
-            ),
-            # Relax day patterns first.
-            (False, asp_enforce_lecture_pair_same_start, asp_enforce_single_lect_lab_pairing, asp_enforce_lab_pair_by_count, False, asp_enforce_split_lecture_distinct_days),
-            # Then relax same-start for 2-meeting lectures.
-            (False, False, asp_enforce_single_lect_lab_pairing, asp_enforce_lab_pair_by_count, False, asp_enforce_split_lecture_distinct_days),
-            # Then relax lecture+lab pairing.
-            (False, False, False, asp_enforce_lab_pair_by_count, False, asp_enforce_split_lecture_distinct_days),
-            # Then relax lab start/end pairing for offerings with <=3 lab meetings.
-            (False, False, False, False, False, asp_enforce_split_lecture_distinct_days),
-            # Finally, relax split-lecture distinct-days if the dataset can't support it.
+            # 1. Relax split lab day spreading first for dense studio datasets.
+            (asp_enforce_lecture_day_patterns, asp_enforce_lecture_pair_same_start, asp_enforce_single_lect_lab_pairing, asp_enforce_lab_pair_by_count, False, asp_enforce_split_lecture_distinct_days),
+            # 2. Drop single lect-lab pairing.
+            (asp_enforce_lecture_day_patterns, asp_enforce_lecture_pair_same_start, False, asp_enforce_lab_pair_by_count, False, asp_enforce_split_lecture_distinct_days),
+            # 3. Also drop lab start/end pairing.
+            (asp_enforce_lecture_day_patterns, asp_enforce_lecture_pair_same_start, False, False, False, asp_enforce_split_lecture_distinct_days),
+            # 4. Relax day patterns (MW/TTh restriction).
+            (_lp_relax, asp_enforce_lecture_pair_same_start, False, False, False, asp_enforce_split_lecture_distinct_days),
+            # 5. Also relax same-start for 2-meeting lectures.
+            (_lp_relax, _sp_relax, False, False, False, asp_enforce_split_lecture_distinct_days),
+            # 6. Also relax split-lecture distinct-days.
+            (_lp_relax, _sp_relax, False, False, False, False),
+            # 7. Full soft-constraint relaxation (everything off, hard constraints still on).
             (False, False, False, False, False, False),
         ]
-        seen: set[tuple[bool, bool, bool, bool, bool, bool]] = set()
+        seen: set[tuple[bool, bool, bool, bool, bool, bool, bool]] = set()
         for lp_flag, sp_flag, ms_flag, lb_flag, ld_flag, dd_flag in relax_variants:
-            key = (bool(lp_flag), bool(sp_flag), bool(ms_flag), bool(lb_flag), bool(ld_flag), bool(dd_flag))
+            key = (bool(lp_flag), bool(sp_flag), bool(ms_flag), bool(lb_flag), bool(ld_flag), bool(dd_flag), False)
             if key in seen:
                 continue
             seen.add(key)
@@ -2262,11 +2342,12 @@ def run_asp_solver_from_db(
                 bool(asp_enforce_lab_pair_by_count),
                 bool(asp_enforce_split_lab_distinct_days),
                 bool(asp_enforce_split_lecture_distinct_days),
+                False,
             ):
                 continue
             attempt_specs.append(
                 (
-                    f"daypat={int(lp_flag)}, pairstart={int(sp_flag)}, singlepair={int(ms_flag)}, labpair={int(lb_flag)}, labdistinct={int(ld_flag)}, distinctdays={int(dd_flag)}",
+                    _attempt_label(lp=lp_flag, sp=sp_flag, ms=ms_flag, lb=lb_flag, ld=ld_flag, dd=dd_flag, rh=False),
                     _build_program(
                         enforce_lecture_day_patterns=lp_flag,
                         enforce_lecture_pair_same_start=sp_flag,
@@ -2274,9 +2355,29 @@ def run_asp_solver_from_db(
                         enforce_lab_pair_by_count=lb_flag,
                         enforce_split_lab_distinct_days=ld_flag,
                         enforce_split_lecture_distinct_days=dd_flag,
+                        relax_hard_constraints=False,
                     ),
                 )
             )
+
+        if asp_relax_hard_constraints_on_infeasible:
+            hard_relax_key = (False, False, False, False, False, False, True)
+            if hard_relax_key not in seen:
+                seen.add(hard_relax_key)
+                attempt_specs.append(
+                    (
+                        _attempt_label(lp=False, sp=False, ms=False, lb=False, ld=False, dd=False, rh=True),
+                        _build_program(
+                            enforce_lecture_day_patterns=False,
+                            enforce_lecture_pair_same_start=False,
+                            enforce_single_lect_lab_pairing=False,
+                            enforce_lab_pair_by_count=False,
+                            enforce_split_lab_distinct_days=False,
+                            enforce_split_lecture_distinct_days=False,
+                            relax_hard_constraints=True,
+                        ),
+                    )
+                )
 
     import json as _json
     import re as _re
@@ -2357,17 +2458,6 @@ def run_asp_solver_from_db(
         except Exception:
             pass
 
-        # Optional clingo parallelism.
-        # Example: ASP_CLINGO_THREADS=8 -> --parallel-mode=compete,8
-        try:
-            raw_threads = (os.getenv("ASP_CLINGO_THREADS", "") or "").strip()
-            if raw_threads:
-                clingo_threads = max(1, int(raw_threads))
-                if clingo_threads > 1:
-                    rand_args.append(f"--parallel-mode=compete,{clingo_threads}")
-        except Exception:
-            pass
-
         base_args = [
             "--warn=none",
             "--outf=2",
@@ -2430,8 +2520,17 @@ def run_asp_solver_from_db(
                 )
                 try:
                     if proc.stdin is not None:
-                        proc.stdin.write(program_str)
-                        proc.stdin.close()
+                        try:
+                            proc.stdin.write(program_str)
+                        except BrokenPipeError:
+                            # clingo can exit early (e.g., unsupported CLI option). Keep going
+                            # so we can capture stderr/returncode and return a proper error.
+                            pass
+                        finally:
+                            try:
+                                proc.stdin.close()
+                            except Exception:
+                                pass
 
                     while True:
                         # User cancellation takes precedence.

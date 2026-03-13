@@ -45,13 +45,28 @@ services:
       ASP_HC7_HARD: ${ASP_HC7_HARD:-1}
       # Ensure there is no "soft" fallback penalty path.
       ASP_HC7_SOFT_PENALTY: ${ASP_HC7_SOFT_PENALTY:-0}
+      # Keep ASP lecture pairings tighter and more organized by default.
+      ASP_STRICT_MW_TTH_PAIRING: ${ASP_STRICT_MW_TTH_PAIRING:-0}
+      ASP_REQUIRE_PAIR_WHEN_POSSIBLE: ${ASP_REQUIRE_PAIR_WHEN_POSSIBLE:-1}
+      ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE: ${ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE:-1}
+      ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE: ${ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE:-1}
       # Solver throughput knobs (override in .env for your machine).
-      ASP_CLINGO_THREADS: ${ASP_CLINGO_THREADS:-8}
       LP_HIGHS_THREADS: ${LP_HIGHS_THREADS:-8}
       # Keep LP slightly sub-optimal when needed to return faster.
       LP_HIGHS_GAP_REL: ${LP_HIGHS_GAP_REL:-0.01}
       # Extra wall-clock cushion so LP worker can persist results after solve.
       LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS: ${LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS:-180}
+      # Large-lab layout preferences.
+      LP_LAB_9H_ONE_DAY_PENALTY: ${LP_LAB_9H_ONE_DAY_PENALTY:-0}
+      LP_LAB_9H_MWF_REWARD: ${LP_LAB_9H_MWF_REWARD:-16}
+      LP_LAB_9H_TTHSAT_REWARD: ${LP_LAB_9H_TTHSAT_REWARD:-10}
+      LP_LAB_12H_WEEKPAIR_REWARD: ${LP_LAB_12H_WEEKPAIR_REWARD:-16}
+      LP_LAB_12H_FRISAT_REWARD: ${LP_LAB_12H_FRISAT_REWARD:-8}
+      # Keep LP lecture pairing/day-pattern organization intact unless you explicitly opt into policy fallback.
+      LP_ALLOW_DISABLE_LECTURE_PAIR_SAME_ROOM_TIME_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LECTURE_PAIR_SAME_ROOM_TIME_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_LECTURE_DAY_PATTERNS_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LECTURE_DAY_PATTERNS_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_6UNIT_LECT_LAB_PAIRING_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_6UNIT_LECT_LAB_PAIRING_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_LAB_PAIR_BY_COUNT_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LAB_PAIR_BY_COUNT_ON_INFEASIBLE:-0}
       # LP: first-year students should not have classes starting from 18:00 onwards.
       # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
       LP_FIRST_YEAR_LATE_HARD: "1"
