@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { courseAPI, departmentAPI, offeringAPI, professorAPI } from '../api/endpoints'
-import type { Course, Department, Professor } from '../api/types'
+import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, timeslotAPI } from '../api/endpoints'
+import type { Course, Department, Professor, Room, Timeslot } from '../api/types'
 
 export type OfferingRow = {
   id: number
@@ -19,6 +19,10 @@ export type OfferingRow = {
   expected_student_count?: number | null
   curriculum_note?: string | null
   notes?: string | null
+  locked_lecture_room_id?: number | null
+  locked_lecture_timeslot_id?: number | null
+  locked_lab_room_id?: number | null
+  locked_lab_timeslot_id?: number | null
 }
 
 type YearGroup = {
@@ -48,6 +52,8 @@ export function useCourseOfferingsCatalog() {
   const [courses, setCourses] = useState<Course[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
+  const [rooms, setRooms] = useState<Room[]>([])
+  const [timeslots, setTimeslots] = useState<Timeslot[]>([])
 
   const [rawOfferings, setRawOfferings] = useState<any[]>([])
 
@@ -102,6 +108,10 @@ export function useCourseOfferingsCatalog() {
           expected_student_count: o.expected_student_count ?? null,
           curriculum_note: o.curriculum_note ?? null,
           notes: o.notes ?? null,
+          locked_lecture_room_id: o.locked_lecture_room_id ?? null,
+          locked_lecture_timeslot_id: o.locked_lecture_timeslot_id ?? null,
+          locked_lab_room_id: o.locked_lab_room_id ?? null,
+          locked_lab_timeslot_id: o.locked_lab_timeslot_id ?? null,
         } satisfies OfferingRow
       })
       .filter((r) => Number.isFinite(r.id))
@@ -162,19 +172,23 @@ export function useCourseOfferingsCatalog() {
       setIsLoading(true)
       setError('')
 
-      const [cs, ps, ds, offs] = await Promise.all([
+      const [cs, ps, ds, offs, rs, ts] = await Promise.all([
         courseAPI.list(0, 5000),
         professorAPI.list(0, 5000),
         departmentAPI.list(0, 500),
         offeringAPI.list(0, 20000, {
           ...(filters?.departmentId ? { department_id: filters.departmentId } : {}),
         }),
+        roomAPI.list(0, 1000),
+        timeslotAPI.list(0, 5000),
       ])
 
       setCourses(normalizeList(cs) as Course[])
       setProfessors(normalizeList(ps) as Professor[])
       setDepartments(normalizeList(ds) as Department[])
       setRawOfferings(normalizeList(offs))
+      setRooms(normalizeList(rs) as Room[])
+      setTimeslots(normalizeList(ts) as Timeslot[])
     } catch (e: any) {
       setError(e?.response?.data?.detail || 'Failed to load course offerings catalog')
     } finally {
@@ -208,6 +222,8 @@ export function useCourseOfferingsCatalog() {
     courses,
     professors,
     departments,
+    rooms,
+    timeslots,
     grouped,
     upsertOffering,
     removeOffering,
