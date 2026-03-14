@@ -1601,10 +1601,9 @@ class ScheduleValidator:
                 })
 
         # HC7/HC8: meeting-based consecutive pattern checks (not timeslot-occupancy).
-        # This aligns with the ASP model: back-to-back is allowed, but we disallow:
-        # - 3 consecutive lectures
-        # - lecture + lecture + lab consecutive
-        # HC9 separately handles lab + lab consecutive.
+        # Back-to-back meetings are allowed, but any 3 consecutive meetings are not.
+        # This catches mixed patterns too (e.g., Lec-Lab-Lec, Lab-Lec-Lab).
+        # HC9 still separately tracks lab-lab consecutive pairs.
         #
         # Important: GeneratedSchedule rows can span multiple timeslots (e.g., 3-hour labs).
         # Using start_time/end_time avoids false positives from multi-slot coverage.
@@ -1616,14 +1615,6 @@ class ScheduleValidator:
                     "rule_code": rule_code,
                     "message": message,
                 })
-
-        def _kind(s: GeneratedSchedule) -> str:
-            mt = str(getattr(s, "meeting_type", "") or "").strip().lower()
-            if mt.startswith("lecture"):
-                return "lecture"
-            if mt == "lab":
-                return "lab"
-            return mt or "unknown"
 
         # Build schedule lists by professor/day and section/day.
         by_prof_day = {}
@@ -1910,7 +1901,7 @@ class ScheduleValidator:
                         }
                     )
 
-        # Professor consecutive patterns (HC7)
+        # Professor consecutive patterns (HC7): any three consecutive classes.
         for (prof_id, day), items in by_prof_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
             for i in range(len(items_sorted) - 2):
@@ -1921,13 +1912,9 @@ class ScheduleValidator:
                     continue
                 prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
                 p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
-                ka, kb, kc = _kind(a), _kind(b), _kind(c)
-                if ka == "lecture" and kb == "lecture" and kc == "lecture":
-                    _append_for_scheds("HC7", f"Professor {p_name} has 3 consecutive lectures on {day}", [a, b, c])
-                elif ka == "lecture" and kb == "lecture" and kc == "lab":
-                    _append_for_scheds("HC7", f"Professor {p_name} has lecture-lecture-lab consecutive on {day}", [a, b, c])
+                _append_for_scheds("HC7", f"Professor {p_name} has 3 consecutive classes on {day}", [a, b, c])
 
-        # Section consecutive patterns (HC8)
+        # Section consecutive patterns (HC8): any three consecutive classes.
         for (section, day), items in by_section_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
             for i in range(len(items_sorted) - 2):
@@ -1936,11 +1923,7 @@ class ScheduleValidator:
                 c = items_sorted[i + 2]
                 if not (a.end_time == b.start_time and b.end_time == c.start_time):
                     continue
-                ka, kb, kc = _kind(a), _kind(b), _kind(c)
-                if ka == "lecture" and kb == "lecture" and kc == "lecture":
-                    _append_for_scheds("HC8", f"Section {section} has 3 consecutive lectures on {day}", [a, b, c])
-                elif ka == "lecture" and kb == "lecture" and kc == "lab":
-                    _append_for_scheds("HC8", f"Section {section} has lecture-lecture-lab consecutive on {day}", [a, b, c])
+                _append_for_scheds("HC8", f"Section {section} has 3 consecutive classes on {day}", [a, b, c])
 
         # HC9: two consecutive laboratory classes not allowed (professor + section)
         def _add_consecutive_lab_violations(group_key: str, group_val: str, day: str, a: GeneratedSchedule, b: GeneratedSchedule) -> None:
