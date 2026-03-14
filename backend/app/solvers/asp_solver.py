@@ -800,7 +800,7 @@ def run_asp_solver_from_db(
 
     # Exception list: allow selected lab courses to use non-lab rooms for lab (and linked lecture)
     # when dataset capacity/availability makes lab-only filtering infeasible.
-    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040") or "").strip()
+    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040,CENG324") or "").strip()
     allow_nonlab_course_codes: set[str] = set()
     for token in raw_nonlab_courses.split(","):
         code = str(token or "").strip().upper()
@@ -812,6 +812,29 @@ def run_asp_solver_from_db(
             return False
         code = str(getattr(offering.course, "course_code", "") or "").strip().upper()
         return bool(code and code in allow_nonlab_course_codes)
+
+    def _use_lab_hours_as_lecture_for_course(offering: models.CourseOffering | None) -> bool:
+        """Use lab_hours as lecture-hours basis for specific exception courses.
+
+        CENG324 is encoded as lab-hours-only in some datasets but should be schedulable
+        in lecture rooms. For ASP, map its lab hours to lecture meeting generation.
+        """
+        if offering is None or offering.course is None:
+            return False
+        code = str(getattr(offering.course, "course_code", "") or "").strip().upper()
+        if code != "CENG324":
+            return False
+        if not _allow_nonlab_for_course(offering):
+            return False
+        try:
+            lecture_hours = int(getattr(offering.course, "lecture_hours", 0) or 0)
+        except Exception:
+            lecture_hours = 0
+        try:
+            lab_hours = int(getattr(offering.course, "lab_hours", 0) or 0)
+        except Exception:
+            lab_hours = 0
+        return lecture_hours <= 0 and lab_hours > 0
 
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
     forbidden_set = {(pt.professor_id, pt.timeslot_id) for pt in prof_ts if pt.constraint_type == "forbidden"}
@@ -1067,6 +1090,7 @@ def run_asp_solver_from_db(
             lab_hours = float(getattr(off.course, "lab_hours", 0) or 0)
         except Exception:
             lab_hours = 0.0
+        use_lab_hours_as_lecture = _use_lab_hours_as_lecture_for_course(off)
 
         if apply_sc4:
             try:
@@ -1099,7 +1123,10 @@ def run_asp_solver_from_db(
             lecture_parts = [float(getattr(off.course, "lecture_hours", 3) or 3)]
             facts.append(f"six_unit({int(off.offering_id)}).")
         else:
-            lecture_hours = _effective_lecture_hours(off.course)
+            if use_lab_hours_as_lecture:
+                lecture_hours = float(lab_hours)
+            else:
+                lecture_hours = _effective_lecture_hours(off.course)
             lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
         if lecture_parts:
             for i, dur_h in enumerate(lecture_parts, start=1):
@@ -1129,7 +1156,7 @@ def run_asp_solver_from_db(
                 if getattr(off, "locked_lecture_timeslot_id", None):
                     facts.append(f"locked_ts({off.offering_id},{mtype},{int(off.locked_lecture_timeslot_id)}).")
 
-        if float(lab_hours) > 0:
+        if float(lab_hours) > 0 and not use_lab_hours_as_lecture:
             # If an offering has both lecture and lab components, they must share the same
             # laboratory room. If both are explicitly locked to different rooms, fail early.
             if lecture_parts:
