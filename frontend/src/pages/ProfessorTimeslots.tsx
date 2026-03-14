@@ -5,6 +5,8 @@ import BulkEditModal from '../components/BulkEditModal'
 import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
 import { AlertCircle, Check, Clock, Grid3X3, Undo2, Users, X } from 'lucide-react'
+import { useUIStore } from '../store'
+import { getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 
 type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
 type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
@@ -45,6 +47,9 @@ const pairingGroupLabel = (daysKey: string): string => {
 }
 
 export default function ProfessorTimeslots() {
+  const chairMode = useUIStore((s) => s.chairMode)
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
@@ -95,6 +100,30 @@ export default function ProfessorTimeslots() {
   useEffect(() => {
     void loadLookups()
   }, [])
+
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      return defaultDepartmentId ?? ''
+    })
+  }, [allowedDepartmentIds, chairMode])
+
+  useEffect(() => {
+    if (chairMode === 'all') return
+    if (!selectedProfessorId) return
+    const prof = (professors || []).find((p) => p.id === Number(selectedProfessorId))
+    if (!prof) {
+      setSelectedProfessorId('')
+      return
+    }
+    if (allowedDepartmentIds.length === 0) return
+    const ids = Array.isArray((prof as any).department_ids) && (prof as any).department_ids.length > 0
+      ? (prof as any).department_ids.map((id: any) => String(id))
+      : (prof.department_id ? [String(prof.department_id)] : [])
+    if (!ids.some((id: string) => allowedDepartmentIds.includes(id))) setSelectedProfessorId('')
+  }, [allowedDepartmentIds, chairMode, professors, selectedProfessorId])
 
   useEffect(() => {
     if (!selectedProfessorId) {
@@ -671,7 +700,14 @@ export default function ProfessorTimeslots() {
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
     const list = [...(professors || [])]
-      .filter((p) => (selectedDepartmentId ? p.department_id === selectedDepartmentId : true))
+      .filter((p) => {
+        if (selectedDepartmentId) return p.department_id === selectedDepartmentId
+        if (allowedDepartmentIds.length === 0) return true
+        const ids = Array.isArray((p as any).department_ids) && (p as any).department_ids.length > 0
+          ? (p as any).department_ids.map((id: any) => String(id))
+          : (p.department_id ? [String(p.department_id)] : [])
+        return ids.some((id: string) => allowedDepartmentIds.includes(id))
+      })
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
@@ -682,13 +718,14 @@ export default function ProfessorTimeslots() {
       })
     list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
     return list
-  }, [professors, selectedDepartmentId])
+  }, [allowedDepartmentIds, professors, selectedDepartmentId])
 
   const departmentsSorted = useMemo(() => {
     const list = [...(departments || [])]
+      .filter((d) => allowedDepartmentIds.length === 0 || allowedDepartmentIds.includes(String(d.id)))
     list.sort((a, b) => a.department_code.localeCompare(b.department_code))
     return list
-  }, [departments])
+  }, [allowedDepartmentIds, departments])
 
   const timeslotOptions = useMemo(() => {
     const list = [...(timeslots || [])]
@@ -745,8 +782,19 @@ export default function ProfessorTimeslots() {
     try {
       setIsLoading(true)
       setError('')
-      const data = await professorAPI.listTimeslotConstraints(departmentId)
-      setRows(normalizeList(data) as ProfessorTimeslotRow[])
+      const scopedIds = allowedDepartmentIds
+      const idsToFetch = departmentId
+        ? [departmentId]
+        : (scopedIds.length > 0 ? scopedIds : [undefined])
+
+      const results = await Promise.all(idsToFetch.map((id) => professorAPI.listTimeslotConstraints(id)))
+      const merged = results.flatMap((res) => normalizeList(res) as ProfessorTimeslotRow[])
+      const byId = new Map<number, ProfessorTimeslotRow>()
+      for (const r of merged) {
+        if (!r || !Number.isFinite(Number(r.id))) continue
+        byId.set(Number(r.id), r)
+      }
+      setRows(Array.from(byId.values()))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load professor timeslot constraints'
       setError(message)

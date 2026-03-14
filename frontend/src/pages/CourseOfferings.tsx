@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark, Lock } from 'lucide-react'
+import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'

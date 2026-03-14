@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { departmentAPI } from '../api/endpoints'
 import { Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
@@ -6,8 +6,12 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { Landmark } from 'lucide-react'
+import { useUIStore } from '../store'
+import { filterDepartmentsForChairMode } from '../utils/chairMode'
 
 export default function Departments() {
+  const chairMode = useUIStore((s) => s.chairMode)
+
   const [departments, setDepartments] = useState<Department[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -23,6 +27,10 @@ export default function Departments() {
   useEffect(() => {
     loadDepartments()
   }, [])
+
+  const visibleDepartments = useMemo(() => {
+    return filterDepartmentsForChairMode(departments || [], chairMode)
+  }, [chairMode, departments])
 
   const loadDepartments = async () => {
     try {
@@ -186,7 +194,7 @@ export default function Departments() {
             <span>Programs</span>
           </span>
         )}
-        data={departments}
+        data={visibleDepartments}
         columns={columns}
         onAdd={handleAdd}
         onEdit={handleEdit}
@@ -217,7 +225,7 @@ export default function Departments() {
         title={bulkIds.length > 0 ? `Edit All Programs (${bulkIds.length})` : 'Edit All Programs'}
         isOpen={bulkShowModal}
         fields={fields}
-        rows={departments.filter((d) => bulkIds.includes(String(d.id))) as any}
+        rows={visibleDepartments.filter((d) => bulkIds.includes(String(d.id))) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading}

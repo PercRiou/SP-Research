@@ -3,6 +3,7 @@ import { Plus, Trash2, Building2, BookOpen, Check, X, ChevronDown, ChevronRight,
 import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
 import { Course, Room, Department, CourseOffering } from '../api/types'
 import { useUIStore } from '../store'
+import { getChairModeDepartmentIds } from '../utils/chairMode'
 
 type MeetingType = 'lecture' | 'lab' | 'any'
 
@@ -14,6 +15,8 @@ const roomMatchesMeetingType = (room: Room, meetingType: MeetingType) => {
 
 export default function CourseRooms() {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+  const chairMode = useUIStore((s) => s.chairMode)
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
 
   // Lookup data
   const [courses, setCourses] = useState<Course[]>([])
@@ -66,6 +69,15 @@ export default function CourseRooms() {
   }, [])
 
   useEffect(() => {
+    if (allowedDepartmentIds.length === 0) return
+    setFilterProgram((prev) => {
+      if (prev === 'all') return prev
+      if (prev === 'unassigned') return 'all'
+      return allowedDepartmentIds.includes(prev) ? prev : 'all'
+    })
+  }, [allowedDepartmentIds])
+
+  useEffect(() => {
     if (selectedCourseId) {
       void loadAssignments(selectedCourseId)
     } else {
@@ -88,6 +100,9 @@ export default function CourseRooms() {
       ])
 
       const loadedDepts = normalizeList(deptData) as Department[]
+      const scopedDepts = allowedDepartmentIds.length > 0
+        ? loadedDepts.filter((d) => allowedDepartmentIds.includes(String(d.id)))
+        : loadedDepts
 
       // 2. Authoritative Grouping: Fetch courses for each department
       // This ensures we know exactly which courses belong to which department,
@@ -95,7 +110,7 @@ export default function CourseRooms() {
       const newCourseDeptMap = new Map<number, string>()
 
       // We can run these in parallel
-      await Promise.all(loadedDepts.map(async (dept) => {
+      await Promise.all(scopedDepts.map(async (dept) => {
         try {
           const deptCourses = await departmentAPI.getCourses(dept.id)
           const validCourses = normalizeList(deptCourses)
@@ -112,22 +127,29 @@ export default function CourseRooms() {
 
       // Also fallback: if a course is not in the map from the explicit fetch,
       // check if it has an offering with a department_id.
-      const loadedOfferings = normalizeList(offeringData) as CourseOffering[]
+      const loadedOfferingsRaw = normalizeList(offeringData) as CourseOffering[]
+      const loadedOfferings = allowedDepartmentIds.length > 0
+        ? loadedOfferingsRaw.filter((o) => o.department_id && allowedDepartmentIds.includes(String(o.department_id)))
+        : loadedOfferingsRaw
+
       for (const off of loadedOfferings) {
         if (off.department_id && !newCourseDeptMap.has(off.course_id)) {
           newCourseDeptMap.set(off.course_id, off.department_id)
         }
       }
 
-      setCourses(normalizeList(courseData) as Course[])
+      const allowedCourseIds = allowedDepartmentIds.length > 0 ? new Set(Array.from(newCourseDeptMap.keys())) : null
+
+      const loadedCourses = normalizeList(courseData) as Course[]
+      setCourses(allowedCourseIds ? loadedCourses.filter((c) => allowedCourseIds.has(Number(c.id))) : loadedCourses)
       setRooms(normalizeList(roomData) as Room[])
-      setCoursesWithRooms(coursesWithRoomsData)
-      setDepartments(loadedDepts)
+      setCoursesWithRooms(allowedCourseIds ? (coursesWithRoomsData || []).filter((c: any) => allowedCourseIds.has(Number(c.course_id))) : coursesWithRoomsData)
+      setDepartments(scopedDepts)
       setOfferings(loadedOfferings)
       setCourseDeptMap(newCourseDeptMap)
 
-      // Expand all departments by default
-      setExpandedDepts(new Set(loadedDepts.map(d => d.id)))
+      // Expand all visible departments by default
+      setExpandedDepts(new Set(scopedDepts.map(d => d.id)))
 
     } catch (err: any) {
       console.error(err)
@@ -563,7 +585,7 @@ export default function CourseRooms() {
                   .map((d) => (
                     <option key={d.id} value={d.id}>{d.department_code}</option>
                   ))}
-                <option value="unassigned">Unassigned</option>
+                {allowedDepartmentIds.length === 0 && <option value="unassigned">Unassigned</option>}
               </select>
 
               <select

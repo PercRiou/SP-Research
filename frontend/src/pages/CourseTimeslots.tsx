@@ -5,6 +5,8 @@ import BulkEditModal from '../components/BulkEditModal'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Course, Department, Professor, Timeslot } from '../api/types'
 import { BookOpen, Clock } from 'lucide-react'
+import { useUIStore } from '../store'
+import { getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 
 type CourseTimeslotRow = {
   id: number
@@ -36,6 +38,9 @@ const pairingCodeFromDayFilter = (filter: DayFilter): 'ALL' | 'MW' | 'TTH' | 'FS
 }
 
 export default function CourseTimeslots() {
+  const chairMode = useUIStore((s) => s.chairMode)
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+
   const [courses, setCourses] = useState<Course[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
@@ -75,6 +80,19 @@ export default function CourseTimeslots() {
   useEffect(() => {
     void loadLookups()
   }, [])
+
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      // Use "All Programs" (scoped) when role covers multiple departments.
+      return defaultDepartmentId ?? ''
+    })
+    // If a previous course selection is now out-of-scope, clear it.
+    setSelectedCourseId('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowedDepartmentIds, chairMode])
 
   const durationSortKey = (hours: number | null | undefined): number => {
     if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
@@ -183,20 +201,29 @@ export default function CourseTimeslots() {
   }
 
   const loadDepartmentCourseIds = async (departmentId: string | '') => {
-    if (!departmentId) {
+    const effectiveDepartmentIds = departmentId
+      ? [departmentId]
+      : (allowedDepartmentIds.length > 0 ? allowedDepartmentIds : [])
+
+    if (effectiveDepartmentIds.length === 0) {
       setDepartmentCourseIds(null)
       return
     }
+
     try {
       setIsLoading(true)
       setError('')
-      const data = await departmentAPI.getCourses(departmentId)
-      const items = normalizeList(data)
+
+      const results = await Promise.all(effectiveDepartmentIds.map((id) => departmentAPI.getCourses(id)))
       const ids = new Set<number>()
-      for (const c of items) {
-        const id = Number((c as any).course_id ?? (c as any).id)
-        if (Number.isFinite(id)) ids.add(id)
+      for (const res of results) {
+        const items = normalizeList(res)
+        for (const c of items) {
+          const courseId = Number((c as any).course_id ?? (c as any).id)
+          if (Number.isFinite(courseId)) ids.add(courseId)
+        }
       }
+
       setDepartmentCourseIds(ids)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load program courses'
@@ -234,9 +261,10 @@ export default function CourseTimeslots() {
 
   const departmentsSorted = useMemo(() => {
     const list = [...(departments || [])]
+      .filter((d) => allowedDepartmentIds.length === 0 || allowedDepartmentIds.includes(String(d.id)))
     list.sort((a, b) => a.department_code.localeCompare(b.department_code))
     return list
-  }, [departments])
+  }, [allowedDepartmentIds, departments])
 
   const filteredCourses = useMemo(() => {
     const list = [...(courses || [])]
