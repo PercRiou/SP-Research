@@ -43,9 +43,9 @@ def run_asp_solver_from_db(
     import shutil as _shutil
     import os
 
-    # Optimization priority for SC1–SC5.
+    # Optimization priority for SC1–SC6.
     # Higher priority values are minimized first (lexicographic optimization).
-    # This makes SC1–SC5 "nearly hard": clingo will avoid violating them unless
+    # This makes SC1–SC6 "nearly hard": clingo will avoid violating them unless
     # required to keep the instance feasible.
     try:
         sc_primary_priority = int(os.getenv("ASP_SC_PRIMARY_PRIORITY", "50") or 50)
@@ -277,6 +277,105 @@ def run_asp_solver_from_db(
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
     apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
     apply_sc6 = bool(sc6_enabled and int(sc6_penalty) > 0)
+
+    # Optional objective shaping for SC3/SC5 and schedule aesthetics.
+    # Keep these lower than SC primary priority so SC1-SC6 stay dominant.
+    try:
+        soft_time_priority = int((os.getenv("ASP_WEEKEND_NIGHT_PRIORITY", "5") or "5").strip())
+    except Exception:
+        soft_time_priority = 5
+    try:
+        max_secondary_prio = int(sc_primary_priority) - 1 if int(sc_primary_priority) > 1 else 1
+    except Exception:
+        max_secondary_prio = 1
+    soft_time_priority = max(1, min(int(soft_time_priority), int(max_secondary_prio)))
+
+    # Optional mode: first attempt hard-forbids Friday/Saturday classes.
+    # If this causes UNSAT, later attempts can relax it automatically.
+    asp_fri_sat_hard_first_attempt = (os.getenv("ASP_FRI_SAT_HARD_FIRST_ATTEMPT", "0") or "0").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+    try:
+        asp_friday_class_penalty = int((os.getenv("ASP_FRIDAY_CLASS_PENALTY", "2") or "2").strip())
+    except Exception:
+        asp_friday_class_penalty = 2
+    asp_friday_class_penalty = max(0, int(asp_friday_class_penalty))
+
+    try:
+        asp_saturday_class_penalty = int(
+            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "3")) or "3").strip()
+        )
+    except Exception:
+        asp_saturday_class_penalty = 3
+    asp_saturday_class_penalty = max(0, int(asp_saturday_class_penalty))
+
+    try:
+        asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "4") or "4").strip())
+    except Exception:
+        asp_night_class_penalty = 4
+    asp_night_class_penalty = max(0, int(asp_night_class_penalty))
+
+    try:
+        raw_night_cutoff = (os.getenv("ASP_NIGHT_CLASS_CUTOFF", os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00")) or "18:00").strip()
+        hh, mm = raw_night_cutoff.split(":", 1)
+        asp_night_cutoff_minutes = max(0, int(hh) * 60 + int(mm))
+    except Exception:
+        asp_night_cutoff_minutes = 18 * 60
+
+    # Add fixed base minutes to reduce violation counts, not just magnitudes.
+    # This mirrors LP objective shaping but keeps ASP constraints soft.
+    try:
+        sc3_base_minutes = int((os.getenv("ASP_SC3_BASE_MINUTES", os.getenv("LP_SC3_BASE_MINUTES", "60")) or "60").strip())
+    except Exception:
+        sc3_base_minutes = 60
+    sc3_base_minutes = max(0, int(sc3_base_minutes))
+
+    try:
+        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "60")) or "60").strip())
+    except Exception:
+        sc5_base_minutes = 60
+    sc5_base_minutes = max(0, int(sc5_base_minutes))
+
+    # Strengthen SC5 with configurable weight multiplier.
+    # Default >1 makes SC5 more assertive while remaining soft.
+    try:
+        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "2") or "2").strip())
+    except Exception:
+        sc5_weight_multiplier = 2
+    sc5_weight_multiplier = max(1, int(sc5_weight_multiplier))
+    sc5_effective_penalty = int(sc5_penalty) * int(sc5_weight_multiplier)
+
+    # Optional extra count-bias for SC5 violations (in penalty units).
+    # Set to 0 to disable; default 1 slightly prioritizes reducing violation count.
+    try:
+        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "1") or "1").strip())
+    except Exception:
+        sc5_count_bias = 1
+    sc5_count_bias = max(0, int(sc5_count_bias))
+
+    # Strengthen SC6 with configurable weight multiplier and base-day costs.
+    # Defaults prioritize reducing both excess teaching days and non-consecutive gaps.
+    try:
+        sc6_weight_multiplier = int((os.getenv("ASP_SC6_WEIGHT_MULTIPLIER", "2") or "2").strip())
+    except Exception:
+        sc6_weight_multiplier = 2
+    sc6_weight_multiplier = max(1, int(sc6_weight_multiplier))
+    sc6_effective_penalty = int(sc6_penalty) * int(sc6_weight_multiplier)
+
+    try:
+        sc6_over4_base_days = int((os.getenv("ASP_SC6_OVER4_BASE_DAYS", "1") or "1").strip())
+    except Exception:
+        sc6_over4_base_days = 1
+    sc6_over4_base_days = max(0, int(sc6_over4_base_days))
+
+    try:
+        sc6_gap_base_days = int((os.getenv("ASP_SC6_GAP_BASE_DAYS", "1") or "1").strip())
+    except Exception:
+        sc6_gap_base_days = 1
+    sc6_gap_base_days = max(0, int(sc6_gap_base_days))
 
     # ------------------------------------------------------------------
     # HC7/HC8: No three consecutive classes for professors/sections.
@@ -1287,6 +1386,13 @@ def run_asp_solver_from_db(
         day = str(ts.day_of_week)
         facts.append(f'ts({ts.timeslot_id},"{day}",{st},{et},{dur}).')
 
+        if (asp_fri_sat_hard_first_attempt or int(asp_friday_class_penalty) > 0) and day == "Friday":
+            facts.append(f"friday_ts({int(ts.timeslot_id)}).")
+        if (asp_fri_sat_hard_first_attempt or int(asp_saturday_class_penalty) > 0) and day == "Saturday":
+            facts.append(f"saturday_ts({int(ts.timeslot_id)}).")
+        if int(asp_night_class_penalty) > 0 and (st >= int(asp_night_cutoff_minutes) or et > int(asp_night_cutoff_minutes)):
+            facts.append(f"night_ts({int(ts.timeslot_id)}).")
+
         if apply_sc4 and (st >= int(sc4_cutoff_minutes) or et > int(sc4_cutoff_minutes)):
             sc4_late_ts_ids.add(int(ts.timeslot_id))
             facts.append(f"late_ts({int(ts.timeslot_id)}).")
@@ -1949,6 +2055,7 @@ def run_asp_solver_from_db(
         enforce_lab_pair_by_count: bool,
         enforce_lab_day_pairing: bool,
         enforce_split_lecture_distinct_days: bool,
+        enforce_no_fri_sat_hard: bool = False,
         enforce_3plus_same_start: bool = True,
     ) -> str:
         rules: list[str] = [
@@ -2221,8 +2328,7 @@ def run_asp_solver_from_db(
             #
             # Requirements:
             # - Back-to-back lecture/lab is allowed.
-            # - Disallow: 3 consecutive lectures.
-            # - Disallow: 2 lectures followed by 1 lab, all consecutive.
+            # - Disallow: 3 consecutive classes (any lecture/lab combination).
             # - Disallow: 2 labs back-to-back.
             #
             # Implementation notes:
@@ -2411,8 +2517,8 @@ def run_asp_solver_from_db(
                 if apply_sc3 and sc3_is_hard
                 else (
                     [
-                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = (CS - ST) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
-                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = (ET - CE) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
                     ]
                     if apply_sc3 and (not sc3_is_hard) and int(sc3_penalty) > 0
                     else []
@@ -2443,13 +2549,52 @@ def run_asp_solver_from_db(
                       else [])
             ),
 
+            # Optional hard mode (per-attempt): disallow Friday/Saturday assignments.
+            *(
+                [
+                    ":- assign(_,_,T,_), friday_ts(T).",
+                    ":- assign(_,_,T,_), saturday_ts(T).",
+                ]
+                if enforce_no_fri_sat_hard
+                else []
+            ),
+
+            # Schedule aesthetics (soft): minimize Friday/Saturday classes and night classes.
+            # If a timeslot is explicitly preferred by the professor, do not penalize it
+            # here; SC1 preference should remain authoritative.
+            # Priority stays below SC1-SC6 to preserve the primary soft-constraint intent.
+            *(
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), friday_ts(T), not pref(P,T). [{int(asp_friday_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
+                if int(asp_friday_class_penalty) > 0
+                else []
+            ),
+            *(
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
+                if int(asp_saturday_class_penalty) > 0
+                else []
+            ),
+            *(
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), night_ts(T), not pref(P,T). [{int(asp_night_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
+                if int(asp_night_class_penalty) > 0
+                else []
+            ),
+
             # SC5: professor gap (penalize long break slots in class–free–class triplets)
             *(
                 [":- sc5_violation(P,D,_,_,_,_)."]
                 if apply_sc5 and sc5_is_hard
                 else (
-                    [f":~ sc5_violation(P,D,T1,T2,T3,EX), W = EX * {int(sc5_penalty)}. [W@{int(sc_primary_priority)},P,D,T1,T2,T3]"]
-                    if apply_sc5 and (not sc5_is_hard) and int(sc5_penalty) > 0
+                    [
+                        f":~ sc5_violation(P,D,T1,T2,T3,EX), W = ({int(sc5_base_minutes)} + EX) * {int(sc5_effective_penalty)}. [W@{int(sc_primary_priority)},P,D,T1,T2,T3]",
+                        *(
+                            [
+                                f":~ sc5_violation(P,D,T1,T2,T3,_). [{int(sc5_count_bias) * int(sc5_effective_penalty)}@{int(sc_primary_priority)},P,D,T1,T2,T3,count]"
+                            ]
+                            if int(sc5_count_bias) > 0
+                            else []
+                        ),
+                    ]
+                    if apply_sc5 and (not sc5_is_hard) and int(sc5_effective_penalty) > 0
                     else []
                 )
             ),
@@ -2457,10 +2602,10 @@ def run_asp_solver_from_db(
             # SC6: teaching days gap
             *(
                 [
-                    f":~ sc6_over4(P,EX), W = EX * {int(sc6_penalty)}. [W@{int(sc_primary_priority)},P,EX,over4]",
-                    f":~ sc6_gaps(P,G),   W = G  * {int(sc6_penalty)}. [W@{int(sc_primary_priority)},P,G,gaps]",
+                    f":~ sc6_over4(P,EX), W = ({int(sc6_over4_base_days)} + EX) * {int(sc6_effective_penalty)}. [W@{int(sc_primary_priority)},P,EX,over4]",
+                    f":~ sc6_gaps(P,G),   W = ({int(sc6_gap_base_days)} + G) * {int(sc6_effective_penalty)}. [W@{int(sc_primary_priority)},P,G,gaps]",
                 ]
-                if apply_sc6 and int(sc6_penalty) > 0
+                if apply_sc6 and int(sc6_effective_penalty) > 0
                 else []
             ),
             "#show assign/4.",
@@ -2480,13 +2625,14 @@ def run_asp_solver_from_db(
             + rules
         )
 
-    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lbc: bool, lb: bool, dd: bool) -> str:
+    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lbc: bool, lb: bool, dd: bool, wknd_hard: bool = False) -> str:
         return (
             f"daypat={int(lp)}, pairstart={int(sp)}, singlepair={int(ms)}, "
-            f"labpaircnt={int(lbc)}, labpair={int(lb)}, distinctdays={int(dd)}"
+            f"labpaircnt={int(lbc)}, labpair={int(lb)}, distinctdays={int(dd)}, wkndhard={int(wknd_hard)}"
         )
 
     attempt_specs: list[tuple[str, str]] = []
+    baseline_wknd_hard = bool(asp_fri_sat_hard_first_attempt)
     # Baseline attempt
     attempt_specs.append(
         (
@@ -2497,6 +2643,7 @@ def run_asp_solver_from_db(
                 lbc=asp_enforce_lab_pair_by_count,
                 lb=asp_enforce_lab_day_pairing,
                 dd=asp_enforce_split_lecture_distinct_days,
+                wknd_hard=baseline_wknd_hard,
             ),
             _build_program(
                 enforce_lecture_day_patterns=asp_enforce_lecture_day_patterns,
@@ -2505,10 +2652,39 @@ def run_asp_solver_from_db(
                 enforce_lab_pair_by_count=asp_enforce_lab_pair_by_count,
                 enforce_lab_day_pairing=asp_enforce_lab_day_pairing,
                 enforce_split_lecture_distinct_days=asp_enforce_split_lecture_distinct_days,
+                enforce_no_fri_sat_hard=baseline_wknd_hard,
                 enforce_3plus_same_start=asp_enforce_3plus_same_start,
             ),
         )
     )
+
+    # If weekend-hard mode is on for baseline, immediately queue a fallback attempt
+    # with the same policies but without hard Fri/Sat bans.
+    # This fallback is only reached when an earlier attempt is UNSAT.
+    if baseline_wknd_hard:
+        attempt_specs.append(
+            (
+                _attempt_label(
+                    lp=asp_enforce_lecture_day_patterns,
+                    sp=asp_enforce_lecture_pair_same_start,
+                    ms=asp_enforce_single_lect_lab_pairing,
+                    lbc=asp_enforce_lab_pair_by_count,
+                    lb=asp_enforce_lab_day_pairing,
+                    dd=asp_enforce_split_lecture_distinct_days,
+                    wknd_hard=False,
+                ),
+                _build_program(
+                    enforce_lecture_day_patterns=asp_enforce_lecture_day_patterns,
+                    enforce_lecture_pair_same_start=asp_enforce_lecture_pair_same_start,
+                    enforce_single_lect_lab_pairing=asp_enforce_single_lect_lab_pairing,
+                    enforce_lab_pair_by_count=asp_enforce_lab_pair_by_count,
+                    enforce_lab_day_pairing=asp_enforce_lab_day_pairing,
+                    enforce_split_lecture_distinct_days=asp_enforce_split_lecture_distinct_days,
+                    enforce_no_fri_sat_hard=False,
+                    enforce_3plus_same_start=asp_enforce_3plus_same_start,
+                ),
+            )
+        )
 
     if asp_auto_relax_on_infeasible:
         # Relax schedule-shaping policies progressively to recover feasibility.
@@ -2617,7 +2793,7 @@ def run_asp_solver_from_db(
                 continue
             attempt_specs.append(
                 (
-                    _attempt_label(lp=lp_flag, sp=sp_flag, ms=ms_flag, lbc=lbc_flag, lb=lb_flag, dd=dd_flag),
+                    _attempt_label(lp=lp_flag, sp=sp_flag, ms=ms_flag, lbc=lbc_flag, lb=lb_flag, dd=dd_flag, wknd_hard=False),
                     _build_program(
                         enforce_lecture_day_patterns=lp_flag,
                         enforce_lecture_pair_same_start=sp_flag,
@@ -2625,6 +2801,7 @@ def run_asp_solver_from_db(
                         enforce_lab_pair_by_count=lbc_flag,
                         enforce_lab_day_pairing=lb_flag,
                         enforce_split_lecture_distinct_days=dd_flag,
+                        enforce_no_fri_sat_hard=False,
                         enforce_3plus_same_start=asp_enforce_3plus_same_start and sp_flag,
                     ),
                 )
