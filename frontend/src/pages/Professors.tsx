@@ -5,8 +5,11 @@ import { Professor, Department } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import { useUIStore } from '../store'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode, type ChairMode } from '../utils/chairMode'
 
 export default function Professors() {
+  const chairMode = useUIStore((state) => state.chairMode)
   const [professors, setProfessors] = useState<Professor[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -22,21 +25,51 @@ export default function Professors() {
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
 
   useEffect(() => {
-    loadData()
+    void loadDepartments()
   }, [])
 
-  const loadData = async () => {
+  useEffect(() => {
+    void loadProfessors(programFilter, chairMode)
+  }, [programFilter, chairMode])
+
+  useEffect(() => {
+    setProgramFilter((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      return defaultDepartmentId ?? 'all'
+    })
+  }, [allowedDepartmentIds, chairMode])
+
+  const loadDepartments = async () => {
+    try {
+      const deptsRes = await departmentAPI.list(0, 100)
+      setDepartments(deptsRes.items || deptsRes || [])
+    } catch (err: any) {
+      const message = err.response?.data?.detail || 'Failed to load departments'
+      setError(message)
+    }
+  }
+
+  const loadProfessors = async (departmentId: string, activeChairMode: ChairMode) => {
     try {
       setIsLoading(true)
       setError('')
-      const [profsRes, deptsRes] = await Promise.all([
-        professorAPI.list(0, 100),
-        departmentAPI.list(0, 100),
-      ])
-      setProfessors(profsRes.items || profsRes || [])
-      setDepartments(deptsRes.items || deptsRes || [])
+      const profsRes = await professorAPI.list(0, 100, departmentId !== 'all' ? departmentId : undefined)
+      const items = profsRes.items || profsRes || []
+      const scopedDepartmentIds = getChairModeDepartmentIds(activeChairMode)
+      const scopedItems = scopedDepartmentIds.length === 0
+        ? items
+        : items.filter((professor: Professor) => {
+            const professorDepartmentIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+              ? professor.department_ids.map((id) => String(id))
+              : (professor.department_id ? [String(professor.department_id)] : [])
+            return professorDepartmentIds.some((id) => scopedDepartmentIds.includes(id))
+          })
+      setProfessors(scopedItems)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load data'
       setError(message)
@@ -49,19 +82,20 @@ export default function Professors() {
     return Object.fromEntries((departments || []).map((d) => [String(d.id), d])) as Record<string, Department>
   }, [departments])
 
+  const visibleDepartments = useMemo(() => {
+    if (chairMode === 'all') return departments
+    return departments.filter((department) => allowedDepartmentIds.includes(String(department.id)))
+  }, [allowedDepartmentIds, chairMode, departments])
+
+  const selectedDepartment = useMemo(() => {
+    if (programFilter === 'all') return null
+    return visibleDepartments.find((department) => String(department.id) === programFilter) ?? null
+  }, [programFilter, visibleDepartments])
+
   const sortedProfessors = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
 
     const filtered = professors.filter((professor) => {
-      const allIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
-        ? professor.department_ids.map((id) => String(id))
-        : (professor.department_id ? [String(professor.department_id)] : [])
-
-      const matchesProgram =
-        programFilter === 'all' || allIds.includes(programFilter)
-
-      if (!matchesProgram) return false
-
       if (!normalizedQuery) return true
 
       const employeeId = String(professor.employee_id || '').toLowerCase()
@@ -84,7 +118,7 @@ export default function Professors() {
     })
 
     return sorted
-  }, [professors, searchQuery, programFilter, sortOption])
+  }, [professors, searchQuery, sortOption])
 
   const sortLabel = useMemo(() => {
     switch (sortOption) {
@@ -117,7 +151,7 @@ export default function Professors() {
     setFormValues({
       employee_id: '',
       professor_name: '',
-      department_ids: [],
+      department_ids: programFilter !== 'all' ? [programFilter] : (getDefaultDepartmentForChairMode(chairMode) ? [getDefaultDepartmentForChairMode(chairMode)!] : []),
       min_teaching_units: 1,
       max_teaching_units: 6,
     })
@@ -144,7 +178,7 @@ export default function Professors() {
     try {
       setIsLoading(true)
       await professorAPI.delete(id)
-      setProfessors(professors.filter((p) => p.id !== id))
+      await loadProfessors(programFilter, chairMode)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete professor'
       setError(message)
@@ -173,12 +207,11 @@ export default function Professors() {
         max_teaching_units: parseInt(values.max_teaching_units),
       }
       if (editingId) {
-        const updated = await professorAPI.update(editingId, payload)
-        setProfessors(professors.map((p) => (p.id === editingId ? updated : p)))
+        await professorAPI.update(editingId, payload)
       } else {
-        const created = await professorAPI.create(payload)
-        setProfessors([...professors, created])
+        await professorAPI.create(payload)
       }
+      await loadProfessors(programFilter, chairMode)
       setShowModal(false)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to save professor'
@@ -236,7 +269,7 @@ export default function Professors() {
       name: 'department_ids',
       label: 'Programs',
       type: 'multiselect',
-      options: departments.map((d) => ({
+      options: visibleDepartments.map((d) => ({
         value: d.id,
         label: d.department_name,
       })),
@@ -268,7 +301,7 @@ export default function Professors() {
       setError('')
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
       await Promise.all(normalized.map((id) => professorAPI.delete(id)))
-      setProfessors((prev) => prev.filter((p) => !normalized.includes(p.id)))
+      await loadProfessors(programFilter, chairMode)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all professors'
       setError(message)
@@ -294,8 +327,8 @@ export default function Professors() {
         )
       )
 
-      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
-      setProfessors((prev) => prev.map((p) => updatedById.get(p.id) ?? p))
+      void updated
+      await loadProfessors(programFilter, chairMode)
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to edit all professors'
@@ -356,8 +389,8 @@ export default function Professors() {
               value={programFilter}
               onChange={(e) => setProgramFilter(e.target.value)}
             >
-              <option value="all">All Programs</option>
-              {departments.map((department) => (
+              <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
+              {visibleDepartments.map((department) => (
                 <option key={department.id} value={String(department.id)}>
                   {department.department_code} - {department.department_name}
                 </option>
@@ -385,6 +418,18 @@ export default function Professors() {
 
         <div className="text-sm text-gray-600">{sortLabel}</div>
       </div>
+
+      {selectedDepartment && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          Showing professors for {selectedDepartment.department_code} - {selectedDepartment.department_name}. New professors will default to this program.
+        </div>
+      )}
+
+      {!selectedDepartment && chairMode !== 'all' && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
+          Showing professors for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+        </div>
+      )}
 
       <DataTable
         title={undefined}

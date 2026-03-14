@@ -1,0 +1,1301 @@
+Program,First Name,Last Name,Professor_ID,Position,Employment Status,Minimum Unit,Maximum Unit,Preferrred Days,Preferred Time Morning,Preferred TIme Afternoon,Subject Mastery(1st Semester),Subject Mastery(2nd Semester),
+Electronics and Computer Engineering ,Referendo ,Soriano,ECPEPRF01,Dean,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday","7:30 AM - 12 PM
+7:30 AM - 12 PM
+7:30 AM - 12 PM
+7:30 AM - 12 PM
+7:30 AM - 12 PM","1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM","QECP310
+QCPP420
+
+
+","QECP422
+QCPP451
+QCPP452
+GEMT102",
+Electronics and Computer Engineering ,Celeste,Ojeda,ECPEPRF02,Department Chairperson,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday","N/A
+N/A
+N/A
+N/A","1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM","GESC111
+GESC112
+QECC040
+","GEAL102
+QECA020
+QECC020
+GEAL103",
+Electronics and Computer Engineering ,Joel Reyes,Noche,ECPEPRF03,Instructor/Professor,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday","9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM","1 PM - 3 PM
+1 PM - 3 PM
+1 PM - 3 PM
+1 PM - 3 PM
+1 PM - 3 PM","GEAL101
+QCPP411
+QCPP412
+QCPP530
+","GEAL101
+QCPP440
+QECP020
+QECP211
+QECP212",
+"Electronics and Computer Engineering 
+Civil Engineering
+",Jean Paul ,Paje,ECPEPRF04,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday","8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm
+8 am - 12 pm","N/A
+N/A
+N/A
+N/A
+N/A","GEMT101
+QEMT103
+GEMT103
+
+","GESC211
+GESC212
+GEMT102",
+Electronics and Computer Engineering ,Cornelio ,Labrador,ECPEPRF05,Instructor/Professor,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","9AM - 12PM
+9AM - 12PM
+9AM - 12PM
+9AM - 12PM
+9AM - 12PM
+8AM - 12PM
+
+
+
+","1:30PM - 4:30PM
+1:30PM - 4:30PM
+1:30PM - 4:30PM
+1:30PM - 4:30PM
+1:30PM - 4:30PM
+1:30PM - 3PM","QECA010
+QECE001
+QECE003
+QECP221
+QECP222
+","QCPP511
+QCPP512
+QECP511
+QECP512
+GESC211
+GESC212
+QECE002",
+Electronics and Computer Engineering ,Anacleto,Casimiro,ECPEPRF06,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday
+","7:30 - 12:00 
+7:30 - 12:00 
+7:30 - 12:00 
+7:30 - 12:00 
+","1:30-4:30
+1:30-4:30
+1:30-4:30
+1:30-4:30
+","QECP111
+QECP112
+QECP131
+QECP132
+QECA311
+QECA312
+QCPA211
+QCPA212
+QECC101","QECP121
+QECP122
+QECA321
+QECA322
+QCPP020
+QCPA221
+QCPA222",
+"Electronics and Computer Engineering 
+Civil Engineering
+",Ryan Alvin ,Mercado,ECPEPRF07,Instructor/Professor,Part-time,6,9,"Monday
+Tuesday
+Wednesday","N/A
+N/A
+N/A","12pm-1:30pm, 6pm-9pm
+12pm-1:30pm, 6pm-9pm
+12pm-1:30pm, 6pm-9pm","QECC010
+CENG411
+","QECC210
+QECP010
+CENG411",
+Electronics and Computer Engineering ,Mariam Angela,Caning,ECPEPRF08,Instructor/Professor,Part-time,6,21,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","N/A
+N/A
+N/A
+N/A
+N/A
+N/A","1 pm - 5 pm
+1 pm - 5 pm
+1 pm - 5 pm
+1 pm - 5 pm
+1 pm - 5 pm
+1 pm - 5 pm","GEMT100
+QCCP220
+QCPP210
+","COMP124
+QCPP010",
+Electronics and Computer Engineering ,Elmer ,Claveria,ECPEPRF09,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM","1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM
+1 PM - 5 PM","QCPP521
+QCPP522
+QCPE130
+QCCP460
+ITMC314","QCPP320
+QCPP360
+QCPE120
+QCPE140
+QCPP310",
+Electronics and Computer Engineering ,Carlo Giovanni ,Olivan,ECPEPRF10,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday","8-am - 12pm
+8-am - 12pm
+8-am - 12pm
+8-am - 12pm
+8-am - 12pm
+","1pm - 5pm
+1pm - 5pm
+1pm - 5pm
+1pm - 5pm
+1pm - 5pm
+","QCPP210
+QCPP411
+QCPP412
+QCPP521
+QCPP522
+NSCS101
+QCPP320
+QCCP220","QCPP010
+QCPP440
+QCPP650
+QCPP310
+COMP124",
+Electronics and Computer Engineering ,Eugene ,Dy,ECPEPRF11,Instructor/Professor,Full-time,18,21,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday","N/A
+N/A
+N/A
+N/A
+N/A
+","1PM - 5PM
+1PM - 5PM
+1PM - 5PM
+1PM - 5PM
+1PM - 5PM
+","QECP411
+QECP412
+QCPP430
+QECP441
+QECP442
+QECE450
+","QECA221
+QECA222
+QECP421
+QECP422
+QECP431
+QECP432
+QECE460",
+"Electronics and Computer Engineering 
+Civil Engineering
+",Karla ,Sobrevilla,ECPEPRF12,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday","7:30am -12:00pm
+7:30am -12:00pm
+7:30am -12:00pm
+7:30am -12:00pm","1:30pm - 4:30pm
+1:30pm - 4:30pm
+1:30pm - 4:30pm
+1:30pm - 4:30pm","QCPP330
+QECA030
+QECC210
+QCPE110
+QCPP620
+","COMP124
+QCPP350
+QCPP340
+COMP124
+GECC020
+QCPP650",
+Electronics and Computer Engineering ,Gilbert ,Detera,ECPEPRF13,Instructor/Professor,*Part-time,6,*9,"Monday
+Tuesday
+Wednesday
+Thursday","*7:30am -12:00pm
+*7:30am -12:00pm
+*7:30am -12:00pm
+*7:30am -12:00pm","*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm","QECC010
+
+","MTHS101
+",
+Architecture,Rolito Jr. ,Avila,CEAPRF01,Instructor/Professor,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+","1PM - 3PM
+1PM - 3PM
+1PM - 3PM
+1PM - 3PM
+1PM - 3PM","ARCH115
+ARCH215
+ARCH213
+ARCH114","ARCH125
+ARCH223
+ARCH121",
+Architecture,Keane Alejo ,Collada,CEAPRF02,Instructor/Professor,Full-time,18,21,"Tuesday
+Wednesday
+Thursday
+Friday
+","8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM
+8 AM - 12 PM","N/A
+N/A
+N/A
+N/A","ARCH312
+ARCH413
+ARCH416","ARCH320
+ARCH326
+ARCH124",
+Architecture,Lemuel ,Perez,CEAPRF03,Instructor/Professor,Part-time,6,16,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","N/A
+N/A
+N/A
+8:00AM - 12:00PM
+8:00AM - 12:00PM
+8:00AM - 12:00PM","5:00 PM - 8:00 PM
+5:00 PM - 8:00 PM
+5:00 PM - 8:00 PM
+1:00PM - 4:00 PM
+1:00PM - 4:00 PM
+1:00PM - 4:00 PM","ARCH313
+ARCH410","ARCH323
+ARCH423
+ARCH125
+ARCH221
+ARCH329",
+Architecture,Yobert,Bañaga,CEAPRF04,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","*8:0 AM -12:00 PM
+N/A
+*11:00 AM -12:00 PM
+*7:30 AM -12:00 PM
+N/A
+*8:00 AM - 11:00 AM","*1:00 PM - 9:00 PM
+*12:00 PM - 8:30 PM
+*1:30 PM - 4:30 PM
+*5:00 PM - 9:00 PM
+*1:00 PM - 3:00 PM
+N/A","ARCH111
+ARCH114
+ARCH216
+ARCH315","ARCH126 
+ARCH226
+ARCH325 
+ARCH427
+",
+Architecture,Alyanna Marya Tricia,De Villa,CEAPRF05,Instructor/Professor,Part-time*,6,12*,"Monday
+Wednesday
+
+","*10:0 AM -12:00 PM
+*10:0 AM -12:00 PM
+","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM","ARCH114
+","ARCH423",
+Architecture,Mark Francis,Encinares,CEAPRF06,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*N/A
+*N/A
+*11:00 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*2:30 PM - 9:00 PM
+*1:30 PM - 8:30 PM
+*7:30 PM - 8:30 PM
+*6:00 PM - 9:00 PM
+*1:30 PM - 9:00 PM
+","ARCH115
+ARCH311
+ARCH312
+ARCH316
+ARCH417","ARCH223 
+ARCH229
+ARCH322
+ARCH327
+",
+Architecture,Cherry,Oliva,CEAPRF07,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Thursday
+Friday
+Saturday","*N/A
+*N/A
+*9:30 AM -12:00 PM
+*8:00 AM - 12:00 PM
+*8:00 AM - 12:00 PM","*1:30 PM - 9:00 PM
+*4:30 PM - 8:00 PM
+*1:30 PM - 8:30 PM
+*N/A
+*N/A
+","ARCH112
+ARCH113
+ARCH211 
+ARCH419","ARCH121
+ARCH122 
+ARCH123 
+ARCH429",
+Architecture,Joel,Orea,CEAPRF08,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*N/A
+*N/A
+*N/A
+*N/A
+*N/A
+","*6:00 PM - 9:00 PM
+*4:30 PM - 8:00 PM
+*4:30 PM - 8:00 PM
+*5:00 PM - 8:00 PM
+*6:00 PM - 9:00 PM
+","ARCH213
+ARCH41 
+ARCH416
+","ARCH002 
+ARCH125 
+ARCH326
+ARCH422
+",
+"Architecture
+Civil Engineering",Ferdinand,Bien,CEAPRF09,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*8:0 AM -12:00 PM
+*N/A
+*8:0 AM -12:00 PM
+*N/A
+*8:00 AM - 11:00 AM","*1:00 PM - 9:00 PM
+*1:30 PM - 9:00 PM
+*1:00 PM - 9:00 PM
+*1:30 PM - 3:00 PM
+*1:00 PM - 3:00 PM
+","ARCH217
+CENG316 
+CENG319 
+CENG320
+CENG415
+CENG416","ARCH328
+CENG227
+CENG228
+CENG323
+CENG324
+CENG425",
+"Architecture
+Civil Engineering",Philip arthur,Cedilla,CEAPRF10,Instructor/Professor,Full-time*,18,27*,"Tuesday
+Wednesday
+Thursday
+Friday
+","*N/A
+*N/A
+*N/A
+*N/A
+","*1:00 PM - 9:00 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 9:00 PM
+*1:00 PM - 9:00 PM
+","ARCH318
+CENG311
+CENG312
+CENG415","CENG321
+CENG322
+CENG416",
+"Architecture
+Civil Engineering",Kim eduard,Danabar,CEAPRF11,Instructor/Professor,Part-time*,6,12*,"Monday
+Wednesday
+Saturday","*N/A
+*N/A
+*N/A","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM",,ARCH218,
+"Architecture
+Civil Engineering",Marivic,Delloro,CEAPRF12,Instructor/Professor,Part-time*,6,12*,"Monday
+Wednesday","*N/A
+*N/A
+","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+",,GEMT103,
+"Architecture
+Civil Engineering",Georgette,Gesmundo,CEAPRF13,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*9:00 AM - 12 PM
+*N/A
+*9:00 AM - 12 PM
+*N/A
+*9:00 AM - 12 PM
+","*1pm - 5pm
+*1pm - 8pm
+*1pm - 5pm
+*1pm - 8pm
+*1pm - 5pm","ARCH218
+CENG113
+CENG213
+CENG415","ARCH228
+CENG223
+CENG224",
+Civil Engineering,Salvador,Aldecoa,CEAPRF14,Instructor/Professor,Part-time*,6,12*,"Monday
+Wednesday
+Thursday
+Friday
+","*7:30am -12:00pm
+*7:30am -12:00pm
+*7:30am -12:00pm
+*7:30am -12:00pm","*1:30pm - 4:30pm
+*1:30pm - 9:00pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm","CENG415
+CENG417
+CENG418","CENG325
+CENG326",
+Civil Engineering,Francisco,Cueto,CEAPRF15,Instructor/Professor,Part-time*,6,12*,"Monday
+Tuesday
+Wednesday
+Thursday
+","*7:30am -12:00pm
+*7:30am -12:00pm
+*7:30am -12:00pm
+*7:30am -12:00pm","*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm","CENG113 
+CENG415","CENG123 
+CENG226",
+Civil Engineering,Alyanna mari trina,De villa,CEAPRF16,Instructor/Professor,Part-time*,6,12*,"Monday
+Tuesday
+Wednesday
+Thursday
+
+","*9:00am -12:00pm
+*8:00am -12:00pm
+*9:00am -12:00pm
+*8:00am -12:00pm","*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm","CENG412
+CENG413
+CENG415","CENG423 
+CENG424",
+Civil Engineering,Jordan pierre,Fulgentes,CEAPRF17,Instructor/Professor,Part-time*,6,12*,"Monday
+Tuesday
+Thursday
+
+","*9:00am -12:00pm
+*9:00am -12:00pm
+*9:00am -12:00pm","*1:30pm - 4:30pm
+*1:30pm - 4:30pm
+*1:30pm - 4:30pm","CENG314 
+CENG315
+CENG415","CENG427
+CENG428",
+Civil Engineering,Abhegail,Mangampo,CEAPRF18,Instructor/Professor,Part-time*,6,12*,"Monday
+Tuesday
+Wednesday
+Thursday
+
+","*N/A
+*N/A
+*N/A
+*N/A","*6:30pm - 9:00pm
+*6:30pm - 9:00pm
+*6:30pm - 9:00pm
+*6:30pm - 9:00pm",CENG419,,
+Civil Engineering,Michael,Real,CEAPRF19,Instructor/Professor,Full-time*,18,27*,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","*9:00am -12:00pm
+*9:00am -12:00pm
+*9:00am -12:00pm
+*9:00am -12:00pm
+*9:00am -12:00pm
+*9:00am -12:00pm","*1:00 PM - 7:00 PM
+*1:00 PM - 7:00 PM
+*1:00 PM - 7:00 PM
+*1:00 PM - 7:00 PM
+*1:00 PM - 3:00 PM
+N/A ","CENG217
+CENG313
+CENG317
+CENG318
+CENG414
+CENG415
+CENG429
+","CENG327
+CENG421
+CENG429
+",
+Civil Engineering,Regine,Reglos,CEAPRF20,Instructor/Professor,Part-time*,6,12*,"Monday
+Tuesday
+Wednesday
+Thursday
+
+","*9:00am -12:00pm
+*8:00am -12:00pm
+*9:00am -12:00pm
+*8:00am -12:00pm","*N/A
+*N/A
+*N/A
+*N/A""","CENG410",,
+Mathematics,Francis,Delloro,MPRF01,Department Chairperson,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday","N/A
+N/A
+N/A
+N/A","1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM
+1 PM - 4:30 PM","MTHC132
+MTHC235
+MTHC242
+MTHC243
+MTHC272
+MTHE237
+MTHM421
+MTHR101
+MTHS101
+
+MTHC121
+MTHS114
+MTHS181","MTHC131
+MTHC233
+MTHC251
+MTHC299
+MTHE281
+MTHC221
+MTHS101
+
+MTHC122
+MTHS115
+MTHS131
+MTHS251",
+Mathematics,Eric Jan,Escober,MPRF02,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+N/A
+N/A","1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+N/A
+N/A","MTHC115
+MTHC241
+MTHC242
+MTHC243
+MTHS101
+
+MA202","MTHC113
+MTHC242
+MTHS101
+
+MTHS113
+MTHS115
+MTHS118
+MMTH202",
+Mathematics,Marivic,Delloro,MPRF03,Instructor/Professor,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+8:00 AM - 11:00 AM
+","1:30 PM - 4:30 PM; 6:00  PM - 7:00 PM
+1:30 PM - 4:30 PM; 6:00  PM - 7:00 PM
+1:30 PM - 4:30 PM; 6:00  PM - 7:00 PM
+1:30 PM - 4:30 PM; 6:00  PM - 7:00 PM
+N/A","MTHC131
+MTHC132
+MTHC233
+MTHS101
+GEMT103
+
+MTHR001
+MTHS114
+MTHS116
+MTHS118
+MTHS161
+MTHS230
+MTHS233","MTHC131
+MTHC233
+MTHC262
+MTHS101
+
+MTHC122
+MTHC222
+MTHS116
+MTHS118
+MTHS119
+MTHS132
+MTHS161
+MTHS262", 
+Mathematics,Engelbert,Baloloy,MPRF04,Instructor/Professor,Full-time,18,21,"Monday
+Tuesday
+Wednesday
+Thursday
+","9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+9:00 AM - 12:00 PM
+","1:00 PM - 5:00 PM
+1:00 PM - 5:00 PM
+1:00 PM - 5:00 PM
+1:00 PM - 5:00 PM","MTHC234
+MTHE284
+MTHS101
+
+ACOT103
+CBAC103
+MTHS119
+MTHS171
+MTHS181
+MTHS182
+PSSM311","BMHP108
+MTHC113
+MTHC262
+MTHE284
+MTHS101
+STAT121
+STAT122
+
+ACOT103
+CBAC103
+MTHS113
+MTHS115
+MTHS171
+MTHS262
+PSSM311",
+Mathematics,Elouis Gianmae,Cheng,MPRF05,Instructor/Professor,*Full-time,18,*27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM
+","MTHC233
+MTHC272
+MTHS101
+
+ACOT103
+BABF207
+MTHC121
+MTHC211
+MTHS024(LEC)
+MTHS119
+MTHS171
+MTHS182
+PSSM311","MTHC233
+MTHC272
+MTHS101
+
+ACOT103
+BABF207
+MTHM322
+MTHS118
+MTHS171
+MTHS26
+",
+Mathematics,Glenda,Quinto,MPRF06,Instructor/Professor,*Full-time,18,*27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:30 PM - 4:30 PM;6 PM - 7:00 PM
+*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:00 PM - 3:00 PM
+","MTHS101
+MTHS104
+MTHS273
+MATH111
+
+
+BABF207
+BAMA108
+MTHR000
+MTHR001
+MTHS118
+MTHS171
+PSSM311","BMHP108
+MTHC234
+MTHC274
+MTHE284
+MTHS101
+MTHS104
+
+ACOT103
+BAMA108
+MTHC211
+MTHS171",
+"Mathematics
+Architecture",Maria Allysa Jenica,Sariba,MPRF07,Instructor/Professor,*Part-time,6,*12,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*N/A
+*N/A
+*N/A
+*N/A
+*N/A","*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:30 PM - 4:30 PM;6 PM - 7:00 PM
+*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:00 PM - 3:00 PM
+","MTHS101
+
+CALC001
+CALC100
+MTHS181","MTHS101
+
+CALC001
+CALC100
+MTHR000
+MTHR001
+MTHS116",
+Mathematics,Solomon,Olayta,MPRF08,Instructor/Professor,*Full-time,18,*27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:30 PM - 4:30 PM;6 PM - 7:00 PM
+*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:30 PM - 4:30 PM; 6 PM - 7:00 PM
+*1:00 PM - 3:00 PM
+","CSME203
+MTHC115
+MTHC131
+MTHC241
+MTHC243
+MTHE212
+MTHS101
+
+MTHC222
+MTHS118
+MTHS131","MTHS101
+MTHC222
+MTHS118
+MTHS131
+
+MTHC122
+MTHC222
+MTHR000
+MTHS113
+MTHS132
+MTHS223",
+Mathematics,Rogel John,Naval,MPRF09,Instructor/Professor,*Part-time,6,*12,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM
+","MTHR101
+MTHS101
+
+MTHR000","MTHS101
+
+MTHS115",
+Mathematics,Salvador,Bonita,MPRF10,Instructor/Professor,*Part-time,6,*12,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM
+","MTHS101
+
+BABF207
+CALC001","MTHS101
+
+CALC001",
+Mathematics,Sarah Jane,Importante,MPRF11,Instructor/Professor,*Part-time,6,*12,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM
+",MTHS101,,
+Mathematics,Ederlyn,Angels,MPRF12,Instructor/Professor,*Part-time,6,*12,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM
+",MTHS101,,
+Natural Sciences Department,Aurora,Conde,EBPRF01,Department Chairperson,Full-time,18,"12-15 (teaching) 
+12 (chair)","Monday
+Tuesday
+Wednesday
+Thursday","N/A
+N/A
+N/A
+N/A","12PM - 1:30PM
+12PM - 1:30PM
+12PM - 1:30PM
+12PM - 1:30PM","MBIO211
+MBIO212
+SPEC071
+SPEC072","SPEC021
+SPEC022
+SCED325
+SCED326",
+Natural Sciences Department,Judy,Perez,EBPRF02,Instructor/Professor,Full-time,18,27,"Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","8 AM - 11 AM
+8 AM - 11 AM
+8 AM - 11 AM
+8 AM - 11 AM
+8 AM - 11 AM
+8 AM - 11 AM","1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+N/A","NSCS101
+CHEM211
+CHEM212
+ECHE211
+ECHE212
+SCED215
+SCED216
+NCMC102","CHEM121
+CHEM122
+CHEM221
+CHEM222
+ETOX211",
+Natural Sciences Department,Marlinda,Regondola,EBPRF03,Instructor/Professor,Full-time,18,24,"Monday
+Tuesday
+Wednesday
+Thursday","9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM","1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM
+1:30 PM - 4:30 PM","GESC111
+GESC112
+NSCS101
+CHEM101","CHEM121
+CHEM122
+SCED121
+SCED122
+SCED226",
+Natural Sciences Department,Amanda,De Los Santos,EBPRF04,Instructor/Professor,Full-time,18,27,"Tuesday
+Wednesday
+Thursday
+Friday
+Saturday","9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM
+9 AM - 12 PM","1 PM - 3 PM
+1 PM - 3 PM
+1 PM - 3 PM
+1 PM - 3 PM
+1 PM - 3 PM","SPEC098
+SPEC051
+SPEC052
+PHYL311
+PHYL312","EIAS311
+EIAS312
+SCED323
+SYST121
+SYST122 
+DEVB321
+SPEC091",
+Natural Sciences Department,Francis Xavier,Verdadero,EBPRF05,Instructor/Professor,Full-time,18,18,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","ECOL211
+ECOL212
+ZOOL111
+ZOOL112
+SPEC051
+SPEC052
+NCMC102
+PHYL311","NSCS101
+NCMC103
+SCED323",
+Natural Sciences Department,Michelle ,Delfin,EBPRF06,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","BOTA112
+PHYL312",NSCS101,
+Natural Sciences Department,Donnabel,Magno,EBPRF07,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","GENE221
+GENE222","DEVB322
+GENE221
+GENE222
+SCED327",
+Natural Sciences Department,Cherry Faye,Malanyaon,EBPRF08,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","BIOL101
+NCMC102
+NSCS101
+ZOOL112",NSCS101,
+Natural Sciences Department,Kathryn Faye,Mendoza,EBPRF09,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","GENE221
+GENE222
+MBIO211
+NCMC102
+NSCS101","NCMC103
+NSCS101",
+Natural Sciences Department,Levin John,Oropesa,EBPRF10,Instructor/Professor,*Full-time,18,*27,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","ECOL211
+ECOL212
+RESE492
+ZOOL111
+ZOOL112","DEVB321
+DEVB322
+NCMC103
+RESE391",
+Natural Sciences Department,John Kyle,Perez,EBPRF11,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM",NSCS101,"LAND211
+MIWR311
+NSCS101",
+Natural Sciences Department,Ramona ,Renegado-Serrano,EBPRF12,Instructor/Professor,*Full-time,18,*27,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","BOTA111
+BOTA112
+PHYL312
+ZOOL111","DEVB321
+DEVB322
+NSCS101
+SCED330",
+Natural Sciences Department,Ramona ,Ramos,EBPRF13,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","GENE221
+GENE222
+NCMC102",N/A,
+Natural Sciences Department,Raynor,Rodriguez,EBPRF14,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","PHYL311
+PHYL312","SCED321
+SCED322",
+Natural Sciences Department,Salvador,Saavedra,EBPRF15,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","ZOOL112
+ZOOL112",NCMC103,
+Natural Sciences Department,Agnes,Salvadora,EBPRF16,Instructor/Professor,*Full-time,18,*27,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","MOLE311
+MOLE312
+PHYL311
+SCED311
+SCED312","EVOL221
+EVOL222
+SCED228
+SCED229",
+Natural Sciences Department,Ian,Soriano,EBPRF17,Instructor/Professor,*Full-time,18,*27,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","NCMC102
+NSCS101
+SCED111
+SCED112
+SCED216","BPHY321
+BPHY322
+NSCS101
+SCED227",
+Natural Sciences Department,Eunice,Toriano,EBPRF18,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","ENEM211
+ENEM212
+ENPE211
+NSCS101
+SCED313
+SCED314
+ZOOL111
+ZOOL112",N/A,
+Natural Sciences Department,Giear,Yaldua,EBPRF19,Instructor/Professor,*Part-time,6,*12,"*Monday
+*Tuesday
+*Wednesday
+*Thursday
+*Friday","*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*7:30 AM -12:00 PM
+*8:00 AM - 11:00 AM","*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:30 PM - 4:30 PM
+*1:00 PM - 3:00 PM","NCMC102
+PHYL311
+PHYL312","NCMC103
+NSCS101",

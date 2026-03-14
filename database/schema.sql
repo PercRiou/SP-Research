@@ -277,6 +277,8 @@ CREATE TABLE IF NOT EXISTS solver_runs (
   solver_run_id INT AUTO_INCREMENT PRIMARY KEY,
   academic_year INT NOT NULL,
   semester INT NOT NULL,
+  department_id VARCHAR(10) NULL,
+  department_scope_json TEXT NULL,
   solver_type VARCHAR(50) NOT NULL,
   run_timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   solver_time_seconds DECIMAL(10, 2),
@@ -286,7 +288,9 @@ CREATE TABLE IF NOT EXISTS solver_runs (
   error_message TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE SET NULL,
   INDEX idx_academic_year_semester (academic_year, semester),
+  INDEX idx_solver_run_department (department_id),
   INDEX idx_status (status),
   INDEX idx_run_timestamp (run_timestamp)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

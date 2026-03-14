@@ -1,24 +1,34 @@
-"""Update final_seed_snapshot.json by ADDING missing timeslots from Timeslot Data.csv.
+"""Sync final_seed_snapshot.json timeslots from a CSV source.
 
-Guarantees
+Modes
+- Default mode appends only missing timeslots from the CSV.
+- --replace mode fully replaces snapshot['timeslots'] using the CSV rows.
+
+Append guarantees
 - Does NOT remove or modify any existing snapshot rows.
-- Only appends new entries to snapshot['timeslots'] when the (day_of_week, start_time, end_time)
-  key does not already exist.
+- Only appends new entries when the (day_of_week, start_time, end_time) key
+    does not already exist.
 - Skips adding timeslots that are fully within the blocked activity windows
-    (i.e., both start_time and end_time fall within the window):
-    - Monday & Wednesday: 16:30-18:00
-    - Friday:            15:00-18:00
+        (i.e., both start_time and end_time fall within the window):
+        - Monday & Wednesday: 16:30-18:00
+        - Friday:            15:00-18:00
 
-    IMPORTANT: We only skip *new* timeslots when BOTH their start time AND end time
-    fall within the window (i.e., fully contained). Evening timeslots that merely
-    overlap the window (e.g., 17:30-20:30) are allowed.
+        IMPORTANT: We only skip *new* timeslots when BOTH their start time AND end
+        time fall within the window (i.e., fully contained). Evening timeslots that
+        merely overlap the window (e.g., 17:30-20:30) are allowed.
+
+Replace guarantees
+- Rebuilds snapshot['timeslots'] from the CSV row set.
+- Preserves CSV order.
+- Copies Notes/Notes: into the seed timeslot notes field.
 
 Run (from repo root: SP-Research/):
-  python scripts/update_seed_timeslots_from_csv.py
+    python scripts/update_seed_timeslots_from_csv.py
+    python scripts/update_seed_timeslots_from_csv.py --replace --csv cpe_ece_department/cleaned_timeslot_data_v2.csv
 
 Optional:
-  python scripts/update_seed_timeslots_from_csv.py --csv "../Timeslot Data.csv"
-  python scripts/update_seed_timeslots_from_csv.py --seed backend/seed_data/final_seed_snapshot.json
+    python scripts/update_seed_timeslots_from_csv.py --csv "../Timeslot Data.csv"
+    python scripts/update_seed_timeslots_from_csv.py --seed backend/seed_data/final_seed_snapshot.json
 """
 
 from __future__ import annotations
@@ -39,6 +49,8 @@ DEFAULT_SEED_JSON = REPO_ROOT / "backend" / "seed_data" / "final_seed_snapshot.j
 
 def _find_default_csv() -> Path:
     candidates = [
+        # Current canonical cleaned CSV in this repo
+        REPO_ROOT / "cpe_ece_department" / "cleaned_timeslot_data_v2.csv",
         # Workspace root (one level above repo root in this workspace)
         REPO_ROOT.parent / "Timeslot Data.csv",
         # Repo root
@@ -255,10 +267,83 @@ def merge_timeslots_from_csv(*, seed: dict[str, Any], csv_path: Path) -> dict[st
     }
 
 
+def replace_timeslots_from_csv(*, seed: dict[str, Any], csv_path: Path) -> dict[str, int]:
+    timeslots = seed.get("timeslots")
+    if not isinstance(timeslots, list):
+        raise TypeError("snapshot['timeslots'] is not a list")
+
+    replacement: list[dict[str, Any]] = []
+    seen_keys: set[TimeslotKey] = set()
+    skipped_invalid = 0
+    skipped_duplicates = 0
+
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            try:
+                day = _normalize_day(row.get("Day") or row.get("day") or "")
+                duration_raw = (row.get("Duration") or row.get("duration") or "").strip()
+                start_raw = row.get("Time Start") or row.get("time start") or row.get("Start") or ""
+                end_raw = row.get("Time End") or row.get("time end") or row.get("End") or ""
+                notes_raw = (
+                    row.get("Notes:")
+                    or row.get("Notes")
+                    or row.get("notes")
+                    or ""
+                )
+
+                start_t = _parse_time(str(start_raw))
+                end_t = _parse_time(str(end_raw))
+                if end_t <= start_t:
+                    raise ValueError(f"End time must be after start time ({start_raw} -> {end_raw})")
+
+                try:
+                    duration_hours = float(duration_raw)
+                except ValueError:
+                    minutes = (end_t.hour * 60 + end_t.minute) - (start_t.hour * 60 + start_t.minute)
+                    duration_hours = minutes / 60.0
+
+                start_s = _time_to_str(start_t)
+                end_s = _time_to_str(end_t)
+                key = TimeslotKey(day_of_week=day, start_time=start_s, end_time=end_s)
+                if key in seen_keys:
+                    skipped_duplicates += 1
+                    continue
+
+                replacement.append(
+                    {
+                        "day_of_week": day,
+                        "start_time": start_s,
+                        "end_time": end_s,
+                        "duration_hours": float(duration_hours),
+                        "is_blocked": False,
+                        "notes": str(notes_raw).strip() or None,
+                    }
+                )
+                seen_keys.add(key)
+            except Exception:
+                skipped_invalid += 1
+                continue
+
+    seed["timeslots"] = replacement
+    return {
+        "replaced_from": len(timeslots),
+        "replaced_to": len(replacement),
+        "skipped_invalid": skipped_invalid,
+        "skipped_duplicates": skipped_duplicates,
+        "total_after": len(replacement),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=Path, default=DEFAULT_SEED_JSON)
     parser.add_argument("--csv", type=Path, default=None)
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="Replace snapshot['timeslots'] from the CSV instead of append-only sync",
+    )
     args = parser.parse_args(argv)
 
     seed_path: Path = args.seed
@@ -279,6 +364,20 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Backup written to: {backup}")
 
     seed = _load_json(seed_path)
+    if args.replace:
+        stats = replace_timeslots_from_csv(seed=seed, csv_path=csv_path)
+        _dump_json(seed_path, seed)
+        print(
+            "Replaced timeslots:\n"
+            f"  replaced_from={stats['replaced_from']}\n"
+            f"  replaced_to={stats['replaced_to']}\n"
+            f"  skipped_invalid={stats['skipped_invalid']}\n"
+            f"  skipped_duplicates={stats['skipped_duplicates']}\n"
+            f"  total_after={stats['total_after']}\n"
+            f"CSV used: {csv_path}"
+        )
+        return 0
+
     stats = merge_timeslots_from_csv(seed=seed, csv_path=csv_path)
 
     if stats["added"] == 0:

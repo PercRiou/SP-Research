@@ -66,6 +66,16 @@ class ScheduleValidator:
     def _normalize_section_id(section_id: object | None) -> str:
         return str(section_id or "").strip().upper()
 
+    def _lab_room_exception_course_codes(self) -> set[str]:
+        """Course codes allowed to place lab meetings in non-lab rooms."""
+        raw = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040,CENG324") or "").strip()
+        out: set[str] = set()
+        for token in raw.split(","):
+            code = str(token or "").strip().upper()
+            if code:
+                out.add(code)
+        return out
+
     def _get_course_room_policy(self, course_id: int, meeting_type: str) -> Tuple[set[int] | None, set[int]]:
         """Return (allowed_rooms, preferred_rooms) for a course.
 
@@ -371,8 +381,10 @@ class ScheduleValidator:
     ) -> Tuple[bool, str, str | None]:
         """Hard constraint (HC5): lab meetings must use lab rooms.
 
-        Exception: if the offering explicitly locks its lab room to a specific room,
-        allow that room even if it is not marked as lab-capable in the DB.
+                Exceptions:
+                - if the offering explicitly locks its lab room to a specific room,
+                    allow that room even if it is not marked as lab-capable in the DB.
+                - QECC040 and QCPP620 may place lab meetings in non-lab rooms.
         """
         if meeting_type != "lab":
             return True, "OK", None
@@ -388,6 +400,13 @@ class ScheduleValidator:
                     .filter(CourseOffering.offering_id == int(offering_id))
                     .first()
                 )
+                if offering:
+                    try:
+                        c_code = str(getattr(getattr(offering, "course", None), "course_code", "") or "").strip().upper()
+                    except Exception:
+                        c_code = ""
+                    if c_code in self._lab_room_exception_course_codes():
+                        return True, "OK", None
                 if offering and int(getattr(offering, "locked_lab_room_id", 0) or 0) == int(room_id):
                     return True, "OK", None
 
@@ -816,16 +835,27 @@ class ScheduleValidator:
                 _room_obj = self.db.query(Room).filter(Room.room_id == room_id).first() if room_id else None
                 _room_label = str(getattr(_room_obj, 'room_code', '') or '') if _room_obj else str(room_id)
                 if allowed_rooms is not None and int(room_id) not in allowed_rooms:
+                    # Keep CR1 aligned with HC5 exception: selected lab courses may use non-lab rooms.
+                    _course_code_up = str(_course_code or "").strip().upper()
+                    _lab_nonlab_exception = (
+                        meeting_type == 'lab'
+                        and _room_obj is not None
+                        and not bool(getattr(_room_obj, 'is_lab', False))
+                        and _course_code_up in self._lab_room_exception_course_codes()
+                    )
+                    if _lab_nonlab_exception:
+                        pass
                     # Check room-type compatibility: lab rooms for lab meetings, any room for lectures.
                     _type_compatible = True
-                    if meeting_type == 'lab' and _room_obj and not bool(getattr(_room_obj, 'is_lab', False)):
+                    if (not _lab_nonlab_exception) and meeting_type == 'lab' and _room_obj and not bool(getattr(_room_obj, 'is_lab', False)):
                         _type_compatible = False
                     if _type_compatible:
                         # Room is type-compatible but not the designated room → soft warning (CR2)
-                        results["warnings"].append({
-                            "rule_code": "CR2",
-                            "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not in the preferred list for {meeting_type}.",
-                        })
+                        if not _lab_nonlab_exception:
+                            results["warnings"].append({
+                                "rule_code": "CR2",
+                                "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not in the preferred list for {meeting_type}.",
+                            })
                     else:
                         # Room type is incompatible with the meeting type → hard (CR1)
                         results["violations"].append({

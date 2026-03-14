@@ -224,20 +224,49 @@ def _term_start_date(academic_year: int, semester: int) -> dt_date:
     return dt_date(academic_year, 9, 1)
 
 
-def _query_offerings_for_term(db: Session, *, academic_year: int, semester: int) -> list[models.CourseOffering]:
+def _query_offerings_for_term(
+    db: Session,
+    *,
+    academic_year: int,
+    semester: int,
+    department_id: str | None = None,
+    department_ids: list[str] | None = None,
+) -> list[models.CourseOffering]:
     """Offerings for the requested academic year and semester.
 
     Note: we do not filter by any “active range” metadata here.
     Solver runs for historical terms should still be able to schedule the offerings that
     exist in that term.
     """
-    return (
-        db.query(models.CourseOffering)
-        .filter(
-            models.CourseOffering.academic_year == academic_year,
-            models.CourseOffering.semester == semester,
-        )
-        .all()
+    query = db.query(models.CourseOffering).filter(
+        models.CourseOffering.academic_year == academic_year,
+        models.CourseOffering.semester == semester,
+    )
+
+    if department_id is not None:
+        query = query.filter(models.CourseOffering.department_id == department_id)
+    elif department_ids:
+        query = query.filter(models.CourseOffering.department_id.in_(department_ids))
+
+    return query.all()
+
+
+def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
+    return schemas.SolverRunResponse(
+        solver_run_id=run.solver_run_id,
+        academic_year=run.academic_year,
+        semester=run.semester,
+        department_id=run.department_id,
+        department_ids=run.department_ids,
+        solver_type=run.solver_type,
+        run_timestamp=run.run_timestamp,
+        solver_time_seconds=float(run.solver_time_seconds) if run.solver_time_seconds is not None else None,
+        total_violations=int(run.total_violations or 0),
+        total_penalty_points=int(run.total_penalty_points or 0),
+        status=run.status,
+        error_message=run.error_message,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
     )
 
 
@@ -527,6 +556,8 @@ def _run_lp_solver_from_db(
 def trigger_solver_run(
     academic_year: int, 
     semester: int, 
+    department_id: Optional[str] = Query(None),
+    department_ids: Optional[List[str]] = Query(None),
     solver_type: str = "lp",
     # Default to 10 minutes; allow callers to increase up to the max.
     time_limit_seconds: int = Query(600, ge=5, le=7200),
@@ -568,6 +599,44 @@ def trigger_solver_run(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="solver_type must be either 'asp' or 'lp'"
         )
+
+    normalized_department_ids: list[str] | None = None
+    if not isinstance(department_id, str):
+        department_id = None
+
+    if department_id is not None:
+        department_id = str(department_id).strip() or None
+
+    if isinstance(department_ids, (list, tuple, set)) and department_ids:
+        normalized_department_ids = []
+        seen_department_ids: set[str] = set()
+        for raw_department_id in department_ids:
+            normalized = str(raw_department_id).strip()
+            if not normalized or normalized in seen_department_ids:
+                continue
+            seen_department_ids.add(normalized)
+            normalized_department_ids.append(normalized)
+        if not normalized_department_ids:
+            normalized_department_ids = None
+
+    if department_id is not None and normalized_department_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either department_id or department_ids, not both"
+        )
+
+    if normalized_department_ids and len(normalized_department_ids) == 1:
+        department_id = normalized_department_ids[0]
+        normalized_department_ids = None
+
+    department_ids_to_validate = [department_id] if department_id else (normalized_department_ids or [])
+    for department_id_to_validate in department_ids_to_validate:
+        department = db.query(models.Department).filter(models.Department.department_id == department_id_to_validate).first()
+        if department is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Department with id {department_id_to_validate} not found"
+            )
     
     # Check if already running
     existing_run = db.query(models.SolverRun).filter(
@@ -586,6 +655,8 @@ def trigger_solver_run(
     solver_run = models.SolverRun(
         academic_year=academic_year,
         semester=semester,
+        department_id=department_id,
+        department_scope_json=json.dumps(normalized_department_ids) if normalized_department_ids else None,
         solver_type=solver_type,
         status="pending"
     )
@@ -867,11 +938,17 @@ def trigger_solver_run(
             bool(relax_hard_constraints),
         )
         db.refresh(solver_run)
-        return solver_run
+        return _serialize_solver_run(solver_run)
 
     # Fallback: synchronous execution (should rarely happen)
     try:
-        offerings = _query_offerings_for_term(db, academic_year=academic_year, semester=semester)
+        offerings = _query_offerings_for_term(
+            db,
+            academic_year=academic_year,
+            semester=semester,
+            department_id=department_id,
+            department_ids=normalized_department_ids,
+        )
 
         if not offerings:
             available_years = [y for (y,) in db.query(models.CourseOffering.academic_year).distinct().order_by(models.CourseOffering.academic_year).all()]
@@ -903,12 +980,19 @@ def trigger_solver_run(
 
             hint = (" " + " | ".join(parts)) if parts else ""
             solver_run.status = "failed"
-            solver_run.error_message = "No course offerings found for this academic year/semester." + hint
+            base_message = (
+                f"No course offerings found for department {department_id} in this academic year/semester."
+                if department_id
+                else f"No course offerings found for departments {', '.join(normalized_department_ids)} in this academic year/semester."
+                if normalized_department_ids
+                else "No course offerings found for this academic year/semester."
+            )
+            solver_run.error_message = base_message + hint
             db.commit()
 
             # Treat this as a normal (expected) failure and still return the run record.
             db.refresh(solver_run)
-            return solver_run
+            return _serialize_solver_run(solver_run)
 
         mastery_errors = _validate_offerings_mastery(db, offerings)
         if mastery_errors:
@@ -918,7 +1002,7 @@ def trigger_solver_run(
             solver_run.error_message = "Offerings violate professor mastery/curriculum mapping: " + preview + extra
             db.commit()
             db.refresh(solver_run)
-            return solver_run
+            return _serialize_solver_run(solver_run)
 
         # Auto-repair: fill missing expected students (conservative default) if missing.
         # Note: Oversize splitting (HC11) is disabled. Oversize offerings will be attempted "as is".
@@ -940,7 +1024,7 @@ def trigger_solver_run(
                 solver_run.error_message = "Missing dependency 'pulp'. Install it in the backend environment (pip install pulp) to run the LP solver."
                 db.commit()
                 db.refresh(solver_run)
-                return solver_run
+                return _serialize_solver_run(solver_run)
             # Use a DB-driven LP solver so produced schedules map to real DB IDs/codes.
             return _run_lp_solver_from_db(
                 db,
@@ -974,7 +1058,7 @@ def trigger_solver_run(
             db.commit()
             db.refresh(solver_run)
 
-            return solver_run
+            return _serialize_solver_run(solver_run)
 
         # Execute the runner (it is responsible for reading templates / LP files in its folder)
         import time as _time
@@ -1324,12 +1408,12 @@ def trigger_solver_run(
                     solver_run.status = "completed"
                     db.commit()
                     db.refresh(solver_run)
-                    return solver_run
+                    return _serialize_solver_run(solver_run)
 
                 solver_run.status = "completed"
                 db.commit()
                 db.refresh(solver_run)
-                return solver_run
+                return _serialize_solver_run(solver_run)
             else:
                 solver_run.status = "failed"
                 # store stderr for debugging
@@ -1346,7 +1430,7 @@ def trigger_solver_run(
             solver_run.error_message = str(getattr(e, "detail", "")) or "Solver failed"
             db.commit()
             db.refresh(solver_run)
-            return solver_run
+            return _serialize_solver_run(solver_run)
         except Exception as e:
             solver_run.status = "failed"
             solver_run.error_message = f"{type(e).__name__}: {e}" if str(e) else f"{type(e).__name__}"
@@ -1363,7 +1447,7 @@ def trigger_solver_run(
         solver_run.error_message = str(getattr(e, "detail", "")) or "Solver failed"
         db.commit()
         db.refresh(solver_run)
-        return solver_run
+        return _serialize_solver_run(solver_run)
 
 
 @router.post("/runs/{solver_run_id}/cancel", response_model=schemas.SolverRunResponse)
@@ -1378,18 +1462,19 @@ def cancel_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solver run not found")
 
     if run.status in ("completed", "failed"):
-        return run
+        return _serialize_solver_run(run)
 
     run.status = "failed"
     run.error_message = "Cancelled by user."
     db.commit()
     db.refresh(run)
-    return run
+    return _serialize_solver_run(run)
 
 @router.get("/runs", response_model=List[schemas.SolverRunResponse])
 def list_solver_runs(
     academic_year: int = None,
     semester: int = None,
+    department_id: str = None,
     status: str = None,
     skip: int = 0,
     limit: int = 100,
@@ -1403,12 +1488,15 @@ def list_solver_runs(
     
     if semester:
         query = query.filter(models.SolverRun.semester == semester)
+
+    if department_id:
+        query = query.filter(models.SolverRun.department_id == department_id)
     
     if status:
         query = query.filter(models.SolverRun.status == status)
     
     runs = query.order_by(models.SolverRun.run_timestamp.desc()).offset(skip).limit(limit).all()
-    return runs
+    return [_serialize_solver_run(run) for run in runs]
 
 @router.get("/runs/{solver_run_id}", response_model=schemas.SolverRunResponse)
 def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
@@ -1423,7 +1511,7 @@ def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
             detail=f"Solver run with id {solver_run_id} not found"
         )
     
-    return run
+    return _serialize_solver_run(run)
 
 @router.get("/runs/{solver_run_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
 def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):

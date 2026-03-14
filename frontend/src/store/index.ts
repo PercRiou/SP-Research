@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { SolverRun, GeneratedSchedule, ScheduleViolation, Department, Professor, Room, Course, Timeslot, CourseOffering } from '../api/types'
+import { ChairMode, getStoredChairMode, persistChairMode } from '../utils/chairMode'
 
 export interface SchedulerStore {
   // State
@@ -132,6 +133,7 @@ export const useMasterDataStore = create<MasterDataStore>((set: any) => ({
 
 export interface UIStore {
   sidebarOpen: boolean
+  chairMode: ChairMode
   notifications: Array<{
     id: string
     type: 'success' | 'error' | 'warning' | 'info'
@@ -140,15 +142,21 @@ export interface UIStore {
 
   // Actions
   toggleSidebar: () => void
+  setChairMode: (mode: ChairMode) => void
   addNotification: (type: string, message: string) => void
   removeNotification: (id: string) => void
 }
 
 export const useUIStore = create<UIStore>((set: any) => ({
   sidebarOpen: true,
+  chairMode: getStoredChairMode(),
   notifications: [],
 
   toggleSidebar: () => set((state: UIStore) => ({ sidebarOpen: !state.sidebarOpen })),
+  setChairMode: (mode: ChairMode) => {
+    persistChairMode(mode)
+    set({ chairMode: mode })
+  },
   addNotification: (type: string, message: string) => set((state: UIStore) => ({
     notifications: [
       ...state.notifications,

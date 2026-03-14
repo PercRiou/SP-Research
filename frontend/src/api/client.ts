@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig, AxiosError } from 'axios'
 
-const DEFAULT_API_BASE_URL = `${window.location.protocol}//${window.location.hostname}:8000/api`
+const DEFAULT_API_BASE_URL = '/api'
 const ENV_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim()
 
 const isLocalhostHost = (hostname: string) =>
@@ -10,8 +10,12 @@ let apiBaseUrl = ENV_API_BASE_URL || DEFAULT_API_BASE_URL
 
 // If the env forces localhost but the UI is opened on a different host/IP,
 // prefer the current hostname so LAN access works without extra config.
-if (!isLocalhostHost(window.location.hostname) && /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(apiBaseUrl)) {
-  apiBaseUrl = DEFAULT_API_BASE_URL
+if (
+  ENV_API_BASE_URL &&
+  !isLocalhostHost(window.location.hostname) &&
+  /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(apiBaseUrl)
+) {
+  apiBaseUrl = `${window.location.protocol}//${window.location.hostname}:8000/api`
 }
 
 const API_BASE_URL = apiBaseUrl
@@ -20,6 +24,9 @@ const axiosInstance: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
+  },
+  paramsSerializer: {
+    indexes: null,
   },
 })
 

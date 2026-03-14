@@ -32,6 +32,10 @@ services:
       AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-1}
       # Force startup seeding to use final snapshot.
       AUTO_SEED_SOURCE: final
+      # Use a persistent snapshot path inside the uploads volume first.
+      AUTO_SEED_FINAL_SNAPSHOT_PATH: ${AUTO_SEED_FINAL_SNAPSHOT_PATH:-/data/uploads/final_seed_snapshot.json}
+      # Fallback bundled snapshot path inside the backend image.
+      AUTO_SEED_FINAL_SNAPSHOT_FALLBACK: ${AUTO_SEED_FINAL_SNAPSHOT_FALLBACK:-seed_data/final_seed_snapshot.json}
       AUTO_SEED_CSV_DIR: ${AUTO_SEED_CSV_DIR:-/app/cpe_ece_department}
       # Keep purge disabled by default; enable manually when you explicitly want a reset.
       AUTO_SEED_PURGE_ALL: ${AUTO_SEED_PURGE_ALL:-0}
@@ -41,6 +45,33 @@ services:
       ASP_HC7_HARD: ${ASP_HC7_HARD:-1}
       # Ensure there is no "soft" fallback penalty path.
       ASP_HC7_SOFT_PENALTY: ${ASP_HC7_SOFT_PENALTY:-0}
+      # Keep ASP lecture pairings tighter and more organized by default.
+      ASP_STRICT_MW_TTH_PAIRING: ${ASP_STRICT_MW_TTH_PAIRING:-0}
+      ASP_REQUIRE_PAIR_WHEN_POSSIBLE: ${ASP_REQUIRE_PAIR_WHEN_POSSIBLE:-1}
+      ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE: ${ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE:-0}
+      ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE: ${ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE:-0}
+      ASP_RELAX_REQUIRE_PAIR_WHEN_POSSIBLE_ON_INFEASIBLE: ${ASP_RELAX_REQUIRE_PAIR_WHEN_POSSIBLE_ON_INFEASIBLE:-0}
+      ASP_KEEP_PAIRING_RULES_ON_RELAX: ${ASP_KEEP_PAIRING_RULES_ON_RELAX:-1}
+      ASP_HC19_HARD: ${ASP_HC19_HARD:-1}
+      ASP_USE_IGNORE_AFTER_UNKNOWN: ${ASP_USE_IGNORE_AFTER_UNKNOWN:-1}
+      ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT: ${ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT:-90}
+      # Solver throughput knobs (override in .env for your machine).
+      LP_HIGHS_THREADS: ${LP_HIGHS_THREADS:-8}
+      # Keep LP slightly sub-optimal when needed to return faster.
+      LP_HIGHS_GAP_REL: ${LP_HIGHS_GAP_REL:-0.01}
+      # Extra wall-clock cushion so LP worker can persist results after solve.
+      LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS: ${LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS:-180}
+      # Large-lab layout preferences.
+      LP_LAB_9H_ONE_DAY_PENALTY: ${LP_LAB_9H_ONE_DAY_PENALTY:-0}
+      LP_LAB_9H_MWF_REWARD: ${LP_LAB_9H_MWF_REWARD:-16}
+      LP_LAB_9H_TTHSAT_REWARD: ${LP_LAB_9H_TTHSAT_REWARD:-10}
+      LP_LAB_12H_WEEKPAIR_REWARD: ${LP_LAB_12H_WEEKPAIR_REWARD:-16}
+      LP_LAB_12H_FRISAT_REWARD: ${LP_LAB_12H_FRISAT_REWARD:-8}
+      # Keep LP lecture pairing/day-pattern organization intact unless you explicitly opt into policy fallback.
+      LP_ALLOW_DISABLE_LECTURE_PAIR_SAME_ROOM_TIME_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LECTURE_PAIR_SAME_ROOM_TIME_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_LECTURE_DAY_PATTERNS_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LECTURE_DAY_PATTERNS_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_6UNIT_LECT_LAB_PAIRING_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_6UNIT_LECT_LAB_PAIRING_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_LAB_PAIR_BY_COUNT_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LAB_PAIR_BY_COUNT_ON_INFEASIBLE:-0}
       # LP: first-year students should not have classes starting from 18:00 onwards.
       # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
       LP_FIRST_YEAR_LATE_HARD: "1"
@@ -49,6 +80,7 @@ services:
       - "8000:8000"
     volumes:
       - backend_uploads:/data/uploads
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -60,8 +92,8 @@ services:
     container_name: sp-research-frontend
     environment:
       # This value is embedded into the JS served to your browser.
-      # Keep it host-reachable (empty uses the runtime hostname fallback).
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+      # Default to the host-mapped backend URL for local Docker Desktop usage.
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api}
     ports:
       - "5173:5173"
     depends_on:

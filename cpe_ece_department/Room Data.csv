@@ -1,0 +1,132 @@
+Program/s,Room_id,Room Name,Room Code,Room Capacity,Lab,Custodian,Notes:
+"Computer Engineering
+Electronics Engineering",LR01,Comm Laboratory,D317,20,Yes,Gerald Belano,LR = Lab Room
+"Mathematics
+Biology
+Electronics Engineering
+Computer Engineering",LR02,Physics Laboratory 1,PSLAB1,40,Yes,Cristine Francisco,RR = Regular Room
+"Electronics Engineering
+Computer Engineering",LR03,Physics Laboratory 2,PSLAB2,40,Yes,Cristine Francisco,
+"Biology
+Electronics Engineering
+Computer Engineering",LR04,Chemistry Laboratory 1,CHLAB1,40,Yes,Daryl Nick G. Belardo,
+"Computer Engineering
+Electronics Engineering",LR05,Chemistry Laboratory 2,CHLAB2,40,Yes,Daryl Nick G. Belardo,
+"Architecture
+Computer Engineering",LR06,CAD: Drafting lab 1,D313,40,Yes,Danilo Asia Jr.,
+"Architecture
+Civil Engineering
+Computer Engineering
+Electronics Engineering",LR07,CAD: Drafting lab 2,D314,40,Yes,Felix Gabo,
+"Computer Engineering
+Electronics Engineering",LR08,CISCO Laboratory,D413,35,Yes,Christianne Douglas H. Uvero,
+Architecture,LR09,Civil Engineering & Architecture Laboratory/Studio,EB114,35,Yes,Danilo Asia Jr.,
+"Civil Engineering
+Computer Engineering",LR10,BIM Laboratory,EB210,35,Yes,ERIKSON BERIDO,
+"Biology
+Mathematics
+Architecture
+Civil Engineering
+Computer Engineering
+Electronics Engineering",LR11,Computer Modeling laboratory (CMODLAB),EB213,35,Yes,ERIKSON BERIDO,
+,LR12,Surveying Laboratory,EB212,,Yes,ERIKSON BERIDO,
+"Computer Engineering
+Electronics Engineering",LR13,Electronics Laboratory,D316,25,Yes,Daryl Sid F Realubit,
+,LR14,Electronics Workshop Room/ Electronics Lab.,D315,,Yes,Frederick G.Sibuyo,
+"Architecture
+Civil Engineering",LR15,Hydraulics Laboratory,EB111,40,Yes,Michael T. Diaz,
+,LR16,Soil Mechanics Laboratory,SM11,,Yes,Michael T. Diaz,
+,LR17,Materials and Testing Laboratory,MT12,,Yes,Michael T. Diaz,
+"Architecture
+Civil Engineering
+Electronics Engineering",LR18,Drawing Laboratory,D411,25,Yes,Felix Gabo,
+"Mathematics
+Biology",LR19,PSY LAB,AR211,35,Yes,,
+Mathematics,LR20,CBA LAB2,B212,35,Yes,,
+Mathematics,LR21,CSLAB2,P217,40,Yes,,
+"Mathematics
+Biology",LR02,Physics Laboratory 1,PSLAB1,40,Yes,Danilo Asia Jr.,
+Mathematics,,Faculty Room,FACULTY_RM,5,No,,
+"Mathematics
+Civil Engineering",,Department Office,DEPT_R,5,No,,
+Mathematics,RR1,Adriatico Room 1,A214,40,No,,
+Mathematics,RR2,Adriatico Room 2,A216A,20,No,,
+Mathematics,RR3,Adriatico Room 3,A216B,20,No,,
+"Mathematics
+Biology
+Architecture
+Civil Engineering
+Computer Engineering
+Electronics Engineering",RR4,Alingal Room 1,AL313,40,No,,
+"Mathematics
+Architecture
+Civil Engineering",RR5,Alingal Room 2,AL314,40,No,,
+"Mathematics
+Architecture
+Civil Engineering",RR6,Alingal Room 3,AL316,40,No,,
+Mathematics,RR7,Alingal Room 4,AL414,40,No,,
+Mathematics,RR8,Alingal Room 5,AL417,40,No,,
+Mathematics,RR9,Arrupe Room 1,AR114,40,No,,
+Mathematics,RR10,Arrupe Room 2,AR212,40,No,,
+Mathematics,RR11,Arrupe Room 3,AR213,40,No,,
+Mathematics,RR12,Arrupe Room 4,AR217,40,No,,
+Mathematics,RR13,Arrupe Room 5,AR218,40,No,,
+"Mathematics
+Civil Engineering",RR14,Burns Room 1,B113,40,No,,
+Mathematics,RR15,Burns Room 2,B114A,20,No,,
+Mathematics,RR16,Burns Room 3,B211,40,No,,
+Mathematics,RR17,Burns Room 4,B215A,20,No,,
+Mathematics,RR18,Burns Room 5,B215B,20,No,,
+Mathematics,RR19,Burns Room 6,B311,40,No,,
+Mathematics,RR20,Burns Room 7,B312,40,No,,
+Mathematics,RR21,Burns Room 8,B313,40,No,,
+Mathematics,RR22,Burns Room 9,B315,40,No,,
+"Mathematics
+Biology
+Civil Engineering
+Electronics Engineering",RR23,Dolan Room 1,D212,40,No,,
+Mathematics,RR24,Dolan Room 2,D213,40,No,,
+Mathematics,RR25,Dolan Room 3,D216,40,No,,
+Mathematics,RR26,Dolan Room 4,D217,40,No,,
+Mathematics,RR27,Dolan Room 5,D218,40,No,,
+Mathematics,RR28,Dolan Room 6,D311A,20,No,,
+Mathematics,RR29,Dolan Room 7,D311B,20,No,,
+Mathematics,RR30,Dolan Room 8,D312,40,No,,
+Mathematics,RR31,Dolan Room 9,D312A,20,No,,
+Mathematics,RR32,Dolan Room 10,D312B,20,No,,
+"Mathematics
+Computer Engineering
+Electronics Engineering",RR33,Dolan Room 11,D318,40,No,,
+"Mathematics
+Computer Engineering
+Electronics Engineering",RR34,Dolan Room 12,D414,40,No,,
+"Architecture
+Civil Engineering",RR35,Dolan Room 13,D415,40,No,,
+"Mathematics
+Biology
+Architecture
+Civil Engineering
+Computer Engineering",RR36,Dolan Room 14,D418,40,No,,
+Mathematics,RR37,Phelan Room 1,P112,40,No,,
+"Mathematics
+Biology
+Computer Engineering",RR38,Phelan Room 2,P113,40,No,,
+Mathematics,RR39,Phelan Room 3,P114,40,No,,
+Mathematics,RR40,Phelan Room 4,P116,40,No,,
+"Mathematics
+Biology
+Electronics Engineering",RR41,Phelan Room 5,P211,40,No,,
+Mathematics,RR42,Bonoan Room 1,RB311,40,No,,
+Mathematics,RR43,Bonoan Room 2,RB312,40,No,,
+Mathematics,RR44,Bonoan Room 3,RB314,40,No,,
+Mathematics,RR45,Bonoan Room 4,RB412,40,No,,
+Mathematics,RR46,Bonoan Room 5,RB413,40,No,,
+Mathematics,RR47,Bonoan Room 6,RB414,40,No,,
+Mathematics,RR48,Santos Room 1,S216,40,No,,
+Mathematics,RR49,Santos Room 2,S217,40,No,,
+"Mathematics
+Biology",,Main Right Room 1,MR15,40,No,,
+Biology,LR22,SCILAB,AL412B,40,Yes,,
+Biology,LR23,SCILAB,AL413,40,Yes,,
+Biology,LR24,BLAB OFFICE,BLAB_OF,30,Yes,,
+Biology,LR25,BLAB1,BLAB1,30,Yes,,

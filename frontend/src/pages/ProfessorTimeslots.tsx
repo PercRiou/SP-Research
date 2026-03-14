@@ -180,10 +180,15 @@ export default function ProfessorTimeslots() {
     const byKey = new Map<string, GridRow>()
     for (const ts of timeslots || []) {
       if ((ts as any).is_blocked) continue
-      const dur = Number((ts as any).duration_hours)
-      const durationHours = Number.isFinite(dur) ? dur : null
-      const timeKey = `${ts.start_time}__${ts.end_time}__${durationHours === null ? 'unknown' : String(durationHours)}`
+      const timeKey = `${ts.start_time}__${ts.end_time}`
+
       if (!byKey.has(timeKey)) {
+        // Calculate standard duration instead of relying on dirty duration_hours
+        const [sH, sM] = String(ts.start_time).split(':').map(Number)
+        const [eH, eM] = String(ts.end_time).split(':').map(Number)
+        const diffHours = (eH + (eM || 0)/60) - (sH + (sM || 0)/60)
+        const durationHours = Number.isFinite(diffHours) ? Number(diffHours.toFixed(2)) : null
+
         const durLabel = durationHours === null ? '' : `${durationHours}h `
         byKey.set(timeKey, {
           key: timeKey,
@@ -964,23 +969,7 @@ export default function ProfessorTimeslots() {
         </div>
       </div>
 
-      <DataTable
-        title={(
-          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
-            <Clock size={18} className="text-indigo-700" />
-            <span>Timeslot Constraints</span>
-          </span>
-        )}
-        data={rows}
-        columns={columns}
-        onAdd={handleAdd}
-        onEdit={handleEdit}
-        onDelete={(id) => handleDelete(Number(id))}
-        rowActionsIconOnly
-        onBulkEdit={openBulkEdit}
-        onBulkDelete={handleBulkDelete}
-        isLoading={isLoading}
-      />
+      {/* DataTable marker */}
 
       <div className="card">
         <div className="space-y-4">
@@ -1152,6 +1141,24 @@ export default function ProfessorTimeslots() {
           </div>
         </div>
       </div>
+
+      <DataTable
+        title={(
+          <span className="text-xl font-semibold text-gray-700 flex items-center gap-2">
+            <Clock size={18} className="text-indigo-700" />
+            <span>Timeslot Constraints</span>
+          </span>
+        )}
+        data={rows}
+        columns={columns}
+        onAdd={handleAdd}
+        onEdit={handleEdit}
+        onDelete={(id) => handleDelete(Number(id))}
+        rowActionsIconOnly
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
+        isLoading={isLoading}
+      />
 
       <FormModal
         title={editingId ? 'Edit Constraint' : 'Add Constraint'}

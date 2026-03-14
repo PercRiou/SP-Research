@@ -157,7 +157,7 @@ export function useCourseOfferingsCatalog() {
     return groups
   }, [offeringRows, coursesById, departmentsById])
 
-  const reload = async () => {
+  const reload = async (filters?: { departmentId?: string | null }) => {
     try {
       setIsLoading(true)
       setError('')
@@ -166,7 +166,9 @@ export function useCourseOfferingsCatalog() {
         courseAPI.list(0, 5000),
         professorAPI.list(0, 5000),
         departmentAPI.list(0, 500),
-        offeringAPI.list(0, 20000),
+        offeringAPI.list(0, 20000, {
+          ...(filters?.departmentId ? { department_id: filters.departmentId } : {}),
+        }),
       ])
 
       setCourses(normalizeList(cs) as Course[])

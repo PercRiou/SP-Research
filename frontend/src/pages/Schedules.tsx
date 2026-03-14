@@ -10,6 +10,7 @@ import {
 	Eye,
 	Maximize2,
 	Minimize2,
+	X,
 } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
@@ -74,6 +75,26 @@ type RawSchedule = {
 	created_at?: string
 }
 
+const ALL_SECTIONS_VALUE = '__all_sections__'
+
+const normalizeSectionLabel = (value: unknown) => String(value || '').trim().toUpperCase()
+
+const compareScheduleRows = (left: ScheduleRow, right: ScheduleRow) => {
+	const sectionCompare = normalizeSectionLabel(left.section).localeCompare(normalizeSectionLabel(right.section))
+	if (sectionCompare !== 0) return sectionCompare
+
+	const courseCompare = String(left.course_code || '').localeCompare(String(right.course_code || ''))
+	if (courseCompare !== 0) return courseCompare
+
+	const dayCompare = String(left.day_of_week || '').localeCompare(String(right.day_of_week || ''))
+	if (dayCompare !== 0) return dayCompare
+
+	const startCompare = String(left.start_time || '').localeCompare(String(right.start_time || ''))
+	if (startCompare !== 0) return startCompare
+
+	return Number(left.offering_id || 0) - Number(right.offering_id || 0)
+}
+
 export default function Schedules() {
 	const [searchParams] = useSearchParams()
 	const [rawSchedules, setRawSchedules] = useState<RawSchedule[]>([])
@@ -86,9 +107,13 @@ export default function Schedules() {
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
+	const [yearSectionFilters, setYearSectionFilters] = useState<Record<string, string>>({})
+	const [expandedSchedule, setExpandedSchedule] = useState<ScheduleRow | null>(null)
 
 	const handleRunChange = (nextRunId: string) => {
 		setSelectedRunId(nextRunId)
+		setYearSectionFilters({})
+		setExpandedSchedule(null)
 		const runId = Number(nextRunId)
 		if (Number.isFinite(runId) && runId > 0) {
 			setExportScope(`run:${runId}`)
@@ -303,7 +328,7 @@ export default function Schedules() {
 			const courseName = s.course_name_snapshot || course?.course_name || ''
 			const units = (course as any)?.units ?? null
 			const payUnits = (course as any)?.pay_units ?? units
-			const section = s.section_id_snapshot || offering?.section_id || ''
+			const section = normalizeSectionLabel(s.section_id_snapshot || offering?.section_id || '')
 			const profName = s.professor_name_snapshot || professor?.professor_name || `PROF#${offering?.professor_id ?? s.professor_id_snapshot ?? '?'}`
 			const roomCode = room?.room_code ?? `ROOM#${s.room_id}`
 			const custodianName = custodian
@@ -371,7 +396,7 @@ export default function Schedules() {
 			...b.base,
 			days_list: b.days,
 			day_of_week: formatDayPairing(b.days),
-		}))
+		})).sort(compareScheduleRows)
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
 
 	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
@@ -386,6 +411,13 @@ export default function Schedules() {
 			const s = String(value || '')
 			// API returns HH:MM:SS; show/compare using HH:MM.
 			return s.length >= 5 ? s.slice(0, 5) : s
+		}
+
+		const compactMeetingType = (value: string) => {
+			const type = String(value || '').toLowerCase()
+			if (type === 'lecture') return 'Lec'
+			if (type === 'lab') return 'Lab'
+			return value
 		}
 
 		const toMinutes = (hhmm: string) => {
@@ -601,22 +633,41 @@ export default function Schedules() {
 											dayEvents.map((ev) => {
 												const top = (ev.startMin - timeBounds.startMin) * PX_PER_MINUTE
 												const height = Math.max(18, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
-												const showSectionLine = height >= 62
-												const showRoomAndTypeLine = height >= 34
-												const showProfessorOwnLine = height >= 48
 												const cols = Math.max(1, ev.cols || 1)
 												const col = Math.max(0, ev.col || 0)
 												const widthPct = 100 / cols
 												const leftPct = col * widthPct
 												const gapPx = 4
+												const compactMode = height < 72 || widthPct < 55
+												const ultraCompactMode = height < 44 || widthPct < 34
+												const showRoomAndTypeLine = !ultraCompactMode
+												const showProfessorOwnLine = !compactMode && height >= 78
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
 												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
-												const roomAndType = `${ev.item.room} • ${String(ev.item.meeting_type || '').toLowerCase()}`
+												const timeLabel = `${normalizeTime(ev.item.start_time)}-${normalizeTime(ev.item.end_time)}`
+												const roomAndType = `${ev.item.room} • ${compactMeetingType(ev.item.meeting_type)}`
 												const compactLine = ev.item.professor ? `${roomAndType} • ${ev.item.professor}` : roomAndType
+												const cardTitle = [
+													ev.item.course_code,
+													ev.item.section ? `Section ${ev.item.section}` : '',
+													timeLabel,
+													roomAndType,
+													ev.item.professor,
+												].filter(Boolean).join('\n')
 												return (
 													<div
 														key={ev.id}
-														className={`absolute rounded-md border border-gray-200 bg-white px-2 py-1 overflow-hidden border-l-4 ${accentClass} hover:border-gray-300`}
+														className={`absolute rounded-md border border-gray-200 bg-white overflow-hidden border-l-4 ${accentClass} hover:border-gray-300`}
+														title={cardTitle}
+														onClick={() => setExpandedSchedule(ev.item)}
+														onKeyDown={(event) => {
+															if (event.key === 'Enter' || event.key === ' ') {
+																event.preventDefault()
+																setExpandedSchedule(ev.item)
+															}
+														}}
+														role="button"
+														tabIndex={0}
 														style={{
 															top,
 															height,
@@ -624,27 +675,28 @@ export default function Schedules() {
 															width: `calc(${widthPct}% - ${gapPx}px)`,
 													}}
 													>
-														<div className="flex items-start justify-between gap-2">
-															<div className="text-xs font-semibold text-gray-800 truncate" title={ev.item.course_code}>
+														<div className={`h-full ${compactMode ? 'px-1.5 py-1' : 'px-2 py-1'} flex flex-col justify-start`}>
+															<div className={`${ultraCompactMode ? 'text-[10px]' : 'text-xs'} font-semibold text-gray-800 truncate leading-tight`} title={ev.item.course_code}>
 																{ev.item.course_code}
 															</div>
-															<div className="text-[11px] text-gray-500 whitespace-nowrap" title={`${normalizeTime(ev.item.start_time)} - ${normalizeTime(ev.item.end_time)}`}>
-																{normalizeTime(ev.item.start_time)}-{normalizeTime(ev.item.end_time)}
+															{ev.item.section ? (
+																<div className="mt-0.5 min-w-0">
+																	<span className={`inline-flex max-w-full rounded bg-gray-100 px-1.5 py-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[10px]'} font-semibold uppercase tracking-wide text-gray-700`} title={`Section ${ev.item.section}`}>
+																		<span className="truncate">Section {ev.item.section}</span>
+																	</span>
+																</div>
+															) : null}
+															<div className={`mt-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-500 leading-tight truncate`} title={timeLabel}>
+																{timeLabel}
 															</div>
-														</div>
-														{showSectionLine && ev.item.section ? (
-															<div className="text-[11px] text-gray-700 truncate leading-tight" title={`Section ${ev.item.section}`}>
-																Section {ev.item.section}
-															</div>
-														) : null}
 														{showRoomAndTypeLine ? (
-															<div className="text-[11px] text-gray-700 truncate leading-tight" title={roomAndType}>
+															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 truncate leading-tight`} title={roomAndType}>
 																<span className="font-medium">{ev.item.room}</span>
 																<span className="text-gray-400"> • </span>
 																<span className="capitalize">{ev.item.meeting_type}</span>
 															</div>
 														) : (
-															<div className="text-[11px] text-gray-700 truncate leading-tight" title={compactLine}>
+															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 truncate leading-tight`} title={compactLine}>
 																{compactLine}
 															</div>
 														)}
@@ -653,6 +705,7 @@ export default function Schedules() {
 																{ev.item.professor}
 															</div>
 														) : null}
+														</div>
 													</div>
 												)
 											})
@@ -700,8 +753,6 @@ export default function Schedules() {
 		// Department → Year Level (selected run only)
 		const deptMap = new Map<string, Map<string, ScheduleRow[]>>()
 
-		const normalizeSection = (value: any) => String(value || '').trim()
-
 		for (const s of schedules) {
 			const dept = s.department || 'Unknown Department'
 			const year = s.year_level ?? null
@@ -712,7 +763,7 @@ export default function Schedules() {
 			if (!yearMap.has(yearKey)) yearMap.set(yearKey, [])
 			yearMap.get(yearKey)!.push({
 				...s,
-				section: normalizeSection(s.section),
+				section: normalizeSectionLabel(s.section),
 			})
 		}
 
@@ -720,6 +771,7 @@ export default function Schedules() {
 		for (const [dept, yearMap] of deptMap.entries()) {
 			const years: YearGroup[] = []
 			for (const [yearKey, items] of yearMap.entries()) {
+				items.sort(compareScheduleRows)
 				const uniqueOfferings = new Set<number>()
 				for (const it of items) {
 					const oid = Number((it as any)?.offering_id)
@@ -747,6 +799,21 @@ export default function Schedules() {
 		departments.sort((a, b) => a.department.localeCompare(b.department))
 		return departments
 	}, [schedules])
+
+	useEffect(() => {
+		setYearSectionFilters((previous) => {
+			const next: Record<string, string> = {}
+			for (const dept of grouped) {
+				for (const year of dept.years) {
+					const current = previous[year.key]
+					if (!current || current === ALL_SECTIONS_VALUE) continue
+					const sections = new Set(year.items.map((item) => normalizeSectionLabel(item.section)).filter(Boolean))
+					if (sections.has(current)) next[year.key] = current
+				}
+			}
+			return Object.keys(next).length === Object.keys(previous).filter((key) => next[key]).length ? { ...previous, ...next } : next
+		})
+	}, [grouped])
 
 	const setAllGroupsExpanded = (expanded: boolean) => {
 		const next: Record<string, boolean> = {}
@@ -1098,6 +1165,13 @@ export default function Schedules() {
 									{dept.years.map((yr) => {
 										const yrExpanded = expandedGroups[yr.key] ?? false
 										const yrItems = yr.items.length
+										const yearSectionOptions = Array.from(
+											new Set(yr.items.map((item) => normalizeSectionLabel(item.section)).filter(Boolean))
+										).sort((left, right) => left.localeCompare(right))
+										const yearSelectedSection = yearSectionFilters[yr.key] ?? ALL_SECTIONS_VALUE
+										const yearVisibleItems = yearSelectedSection === ALL_SECTIONS_VALUE
+											? yr.items
+											: yr.items.filter((item) => normalizeSectionLabel(item.section) === yearSelectedSection)
 										return (
 											<div key={yr.key} className="border-l-2 border-l-purple-300 pl-4">
 												{/* Year Level Header */}
@@ -1117,17 +1191,40 @@ export default function Schedules() {
 												</button>
 
 												{yrExpanded && (
-													<div className="rounded-lg border border-gray-200 bg-gray-50">
-														{viewMode === 'table' ? (
-															<DataTable
-																title={undefined}
-																data={yr.items}
-																columns={columns}
-																isLoading={isLoading || !lookupsLoaded}
-															/>
-														) : (
-															<CalendarView items={yr.items} />
-														)}
+													<div className="space-y-3">
+														<div className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
+															<label className="text-sm text-gray-700 whitespace-nowrap">Section:</label>
+															<select
+																value={yearSelectedSection}
+																onChange={(e) => setYearSectionFilters((prev) => ({ ...prev, [yr.key]: e.target.value }))}
+																className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[140px]"
+																disabled={yearSectionOptions.length === 0}
+															>
+																<option value={ALL_SECTIONS_VALUE}>All Sections</option>
+																{yearSectionOptions.map((section) => (
+																	<option key={`${yr.key}::${section}`} value={section}>
+																		{section}
+																	</option>
+																))}
+															</select>
+															<span className="text-sm text-gray-500">{yearVisibleItems.length} visible schedule(s)</span>
+														</div>
+														<div className="rounded-lg border border-gray-200 bg-gray-50">
+															{yearVisibleItems.length === 0 ? (
+																<div className="px-4 py-8 text-center text-sm text-gray-500">
+																	No schedules found for section {yearSelectedSection} in this year level.
+																</div>
+															) : viewMode === 'table' ? (
+																<DataTable
+																	title={undefined}
+																	data={yearVisibleItems}
+																	columns={columns}
+																	isLoading={isLoading || !lookupsLoaded}
+																/>
+															) : (
+																<CalendarView items={yearVisibleItems} />
+															)}
+														</div>
 													</div>
 												)}
 											</div>
@@ -1139,6 +1236,41 @@ export default function Schedules() {
 					)
 				})
 			)}
+
+			{expandedSchedule ? (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4 py-6" onClick={() => setExpandedSchedule(null)}>
+					<div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+						<div className="flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4">
+							<div>
+								<div className="text-lg font-bold text-gray-900">{expandedSchedule.course_code}</div>
+								<div className="mt-1 text-sm text-gray-600">{expandedSchedule.course_name || 'Schedule details'}</div>
+							</div>
+							<button
+								type="button"
+								onClick={() => setExpandedSchedule(null)}
+								className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-700"
+								aria-label="Close details"
+							>
+								<X size={18} />
+							</button>
+						</div>
+						<div className="grid grid-cols-1 gap-3 px-5 py-4 text-sm text-gray-700 sm:grid-cols-2">
+							<div><span className="font-semibold text-gray-900">Section:</span> {expandedSchedule.section || '-'}</div>
+							<div><span className="font-semibold text-gray-900">Day(s):</span> {expandedSchedule.day_of_week || '-'}</div>
+							<div><span className="font-semibold text-gray-900">Time:</span> {expandedSchedule.start_time} - {expandedSchedule.end_time}</div>
+							<div><span className="font-semibold text-gray-900">Type:</span> {expandedSchedule.meeting_type}</div>
+							<div><span className="font-semibold text-gray-900">Room:</span> {expandedSchedule.room}</div>
+							<div><span className="font-semibold text-gray-900">Professor:</span> {expandedSchedule.professor}</div>
+							<div><span className="font-semibold text-gray-900">Department:</span> {expandedSchedule.department}</div>
+							<div><span className="font-semibold text-gray-900">Academic Year:</span> {expandedSchedule.academic_year_pair}</div>
+							<div><span className="font-semibold text-gray-900">Semester:</span> {expandedSchedule.semester ?? '-'}</div>
+							<div><span className="font-semibold text-gray-900">Pay Units:</span> {expandedSchedule.pay_units ?? '-'}</div>
+							<div><span className="font-semibold text-gray-900">Expected Students:</span> {expandedSchedule.expected_students ?? '-'}</div>
+							<div><span className="font-semibold text-gray-900">Schedule Source:</span> {expandedSchedule.schedule_source}</div>
+						</div>
+					</div>
+				</div>
+			) : null}
 		</div>
 	)
 }

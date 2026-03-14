@@ -21,6 +21,11 @@ import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+
+const CHAIR_SCOPE_VALUE = '__chair_scope__'
+const DEFAULT_ACADEMIC_YEAR = 2025
+const DEFAULT_TIME_LIMIT_SECONDS = 600
 
 type RunScheduleRow = {
   schedule_id: number
@@ -54,10 +59,13 @@ type CollapsedRunScheduleRow = Omit<EnrichedRunScheduleRow, 'day_of_week'> & {
 export default function Scheduler() {
   const navigate = useNavigate()
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
-  const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
+  const chairMode = useUIStore((s) => s.chairMode)
+  const [academicYear, setAcademicYear] = useState(DEFAULT_ACADEMIC_YEAR)
   const [semester, setSemester] = useState(1)
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
-  const [timeLimitSeconds, setTimeLimitSeconds] = useState(600)
+  const [timeLimitSeconds, setTimeLimitSeconds] = useState(DEFAULT_TIME_LIMIT_SECONDS)
+  const [timeLimitInput, setTimeLimitInput] = useState(String(DEFAULT_TIME_LIMIT_SECONDS))
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
   const [selectedRunIds, setSelectedRunIds] = useState<Set<number>>(new Set())
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
@@ -75,6 +83,7 @@ export default function Scheduler() {
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
+  const [availableDepartments, setAvailableDepartments] = useState<any[]>([])
   const [departmentsById, setDepartmentsById] = useState<Record<string, any>>({})
   const [professorsById, setProfessorsById] = useState<Record<number, any>>({})
   const [roomsById, setRoomsById] = useState<Record<number, any>>({})
@@ -82,6 +91,8 @@ export default function Scheduler() {
   const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 
   const [expandedPreviewGroups, setExpandedPreviewGroups] = useState<Record<string, boolean>>({})
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const canGenerateChairScope = chairMode !== 'all' && allowedDepartmentIds.length > 1
 
   const {
     runs,
@@ -98,6 +109,82 @@ export default function Scheduler() {
 
   const { addNotification } = useUIStore()
 
+  const visibleDepartments = useMemo(() => {
+    if (chairMode === 'all') return availableDepartments
+    return availableDepartments.filter((department: any) => allowedDepartmentIds.includes(String(department.id)))
+  }, [allowedDepartmentIds, availableDepartments, chairMode])
+
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous === CHAIR_SCOPE_VALUE ? 'all' : previous
+      if (previous === 'all') {
+        if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
+        return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+      }
+      if (previous === CHAIR_SCOPE_VALUE && canGenerateChairScope) return previous
+      if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
+      if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
+      return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+    })
+  }, [allowedDepartmentIds, canGenerateChairScope, chairMode])
+
+  useEffect(() => {
+    setTimeLimitInput(String(timeLimitSeconds))
+  }, [timeLimitSeconds])
+
+  const selectedDepartment = useMemo(
+    () => visibleDepartments.find((department: any) => String(department.id) === selectedDepartmentId) ?? null,
+    [selectedDepartmentId, visibleDepartments]
+  )
+
+  const selectedChairDepartments = useMemo(() => {
+    return visibleDepartments.filter((department: any) => allowedDepartmentIds.includes(String(department.id)))
+  }, [allowedDepartmentIds, visibleDepartments])
+
+  const selectedChairDepartmentLabel = useMemo(() => {
+    if (selectedChairDepartments.length === 0) return CHAIR_MODE_LABELS[chairMode]
+    return selectedChairDepartments.map((department: any) => department.department_code).join('/')
+  }, [chairMode, selectedChairDepartments])
+
+  const formatRunScope = (run: { department_id?: string | null; department_ids?: string[] | null }) => {
+    if (Array.isArray(run.department_ids) && run.department_ids.length > 0) {
+      const labels = run.department_ids
+        .map((departmentId) => availableDepartments.find((item: any) => String(item.id) === String(departmentId)))
+        .filter(Boolean)
+        .map((department: any) => department.department_code)
+      if (labels.length > 0) return labels.join('/')
+      return run.department_ids.join('/')
+    }
+    if (!run.department_id) return 'All Departments'
+    const department = availableDepartments.find((item: any) => String(item.id) === String(run.department_id))
+    if (!department) return run.department_id
+    return `${department.department_code} - ${department.department_name}`
+  }
+
+  const visibleRuns = useMemo(() => {
+    if (allowedDepartmentIds.length === 0) return runs
+    return runs.filter((run: any) => {
+      if (Array.isArray(run.department_ids) && run.department_ids.length > 0) {
+        return run.department_ids.some((departmentId: string) => allowedDepartmentIds.includes(String(departmentId)))
+      }
+      return !run.department_id || allowedDepartmentIds.includes(String(run.department_id))
+    })
+  }, [allowedDepartmentIds, runs])
+
+  const visibleSelectedRunCount = useMemo(
+    () => visibleRuns.filter((run) => selectedRunIds.has(run.id)).length,
+    [selectedRunIds, visibleRuns]
+  )
+
+  useEffect(() => {
+    const visibleRunIds = new Set(visibleRuns.map((run) => run.id))
+    setSelectedRunIds((previous) => {
+      const next = new Set(Array.from(previous).filter((id) => visibleRunIds.has(id)))
+      if (next.size === previous.size) return previous
+      return next
+    })
+  }, [visibleRuns])
+
   const toggleRunSelection = (runId: number) => {
     setSelectedRunIds((prev) => {
       const next = new Set(prev)
@@ -110,9 +197,9 @@ export default function Scheduler() {
   const toggleSelectAllRuns = () => {
     setSelectedRunIds((prev) => {
       const next = new Set(prev)
-      const shouldSelectAll = runs.length > 0 && runs.some((r) => !next.has(r.id))
+      const shouldSelectAll = visibleRuns.length > 0 && visibleRuns.some((r) => !next.has(r.id))
       if (shouldSelectAll) {
-        for (const r of runs) next.add(r.id)
+        for (const r of visibleRuns) next.add(r.id)
       } else {
         next.clear()
       }
@@ -121,7 +208,8 @@ export default function Scheduler() {
   }
 
   const bulkDeleteRuns = async () => {
-    const ids = Array.from(selectedRunIds)
+    const visibleRunIds = new Set(visibleRuns.map((run) => run.id))
+    const ids = Array.from(selectedRunIds).filter((id) => visibleRunIds.has(id))
     if (ids.length === 0) {
       addNotification('error', 'Select schedules to delete first.')
       return
@@ -171,6 +259,10 @@ export default function Scheduler() {
     loadRuns()
   }, [])
 
+  useEffect(() => {
+    void loadDepartments()
+  }, [])
+
   // Poll for updates
   useEffect(() => {
     if (currentRun?.status === 'running') {
@@ -200,7 +292,12 @@ export default function Scheduler() {
     return []
   }
 
-  const loadLookupsForRun = async (academic_year: number, semesterVal: number) => {
+  const loadLookupsForRun = async (
+    academic_year: number,
+    semesterVal: number,
+    departmentId?: string | null,
+    departmentIds?: string[] | null,
+  ) => {
     try {
       setLookupLoading(true)
       setLookupError(null)
@@ -210,14 +307,25 @@ export default function Scheduler() {
         professorAPI.list(0, 5000),
         roomAPI.list(0, 5000),
         courseAPI.list(0, 5000),
-        offeringAPI.list(0, 10000, { academic_year, semester: semesterVal }),
+        offeringAPI.list(0, 10000, {
+          academic_year,
+          semester: semesterVal,
+          ...(departmentId ? { department_id: departmentId } : {}),
+          ...(departmentIds && departmentIds.length > 0 ? { department_ids: departmentIds } : {}),
+        }),
       ])
 
       const depList = normalizeList(deps)
       const profList = normalizeList(profs)
       const roomList = normalizeList(rooms)
       const courseList = normalizeList(courses)
-      const offList = normalizeList(offs)
+      const offList = normalizeList(offs).filter((offering: any) => {
+        if (Array.isArray(departmentIds) && departmentIds.length > 0) {
+          return departmentIds.includes(String(offering.department_id))
+        }
+        if (departmentId) return String(offering.department_id) === String(departmentId)
+        return true
+      })
 
       setDepartmentsById(Object.fromEntries(depList.map((d: any) => [String(d.id), d])))
       setProfessorsById(Object.fromEntries(profList.map((p: any) => [p.id, p])))
@@ -231,6 +339,15 @@ export default function Scheduler() {
     }
   }
 
+  const loadDepartments = async () => {
+    try {
+      const response = await departmentAPI.list(0, 500)
+      setAvailableDepartments(normalizeList(response))
+    } catch {
+      setAvailableDepartments([])
+    }
+  }
+
   const loadPenaltyProgramMapForRun = async (runId: number) => {
     const run = runs.find((r) => r.id === runId) || (currentRun?.id === runId ? currentRun : null)
     if (!run?.academic_year || !run?.semester) {
@@ -241,7 +358,12 @@ export default function Scheduler() {
     try {
       const [deps, offs, sched] = await Promise.all([
         departmentAPI.list(0, 500),
-        offeringAPI.list(0, 10000, { academic_year: run.academic_year, semester: run.semester }),
+        offeringAPI.list(0, 10000, {
+          academic_year: run.academic_year,
+          semester: run.semester,
+          ...(run.department_id ? { department_id: run.department_id } : {}),
+          ...((run as any).department_ids && (run as any).department_ids.length > 0 ? { department_ids: (run as any).department_ids } : {}),
+        }),
         schedulerAPI.getSchedules(runId),
       ])
 
@@ -301,7 +423,7 @@ export default function Scheduler() {
     if (!selectedRun) return
     const run = runs.find((r) => r.id === selectedRun) || currentRun
     if (!run) return
-    loadLookupsForRun(run.academic_year, run.semester)
+    loadLookupsForRun(run.academic_year, run.semester, run.department_id, (run as any).department_ids)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRun])
 
@@ -341,18 +463,34 @@ export default function Scheduler() {
       setError(null)
       const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
       if (safeTimeLimitSeconds !== timeLimitSeconds) setTimeLimitSeconds(safeTimeLimitSeconds)
-      const newRun = await schedulerAPI.triggerRun(academicYear, semester, solverType, safeTimeLimitSeconds)
+      const scope = selectedDepartmentId === CHAIR_SCOPE_VALUE
+        ? { department_ids: allowedDepartmentIds }
+        : selectedDepartmentId !== 'all'
+        ? { department_id: selectedDepartmentId }
+        : undefined
+      const newRun = await schedulerAPI.triggerRun(
+        academicYear,
+        semester,
+        solverType,
+        safeTimeLimitSeconds,
+        scope,
+      )
       addRun(newRun)
       setCurrentRun(newRun)
       setSelectedRun(newRun.id)
       const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      const scopeLabel = selectedDepartmentId === CHAIR_SCOPE_VALUE
+        ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
+        : scope?.department_id && selectedDepartment
+        ? `${selectedDepartment.department_code} draft`
+        : 'all departments'
       if ((newRun as any)?.status === 'failed') {
-        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester}`
+        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
         addNotification('error', msg)
       } else if ((newRun as any)?.status === 'completed') {
-        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester}`)
+        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester} (${scopeLabel})`)
       } else {
-        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester}`)
+        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester} (${scopeLabel})`)
       }
     } catch (err: any) {
       const message =
@@ -632,84 +770,159 @@ export default function Scheduler() {
         </h2>
 
         {/* Trigger Panel */}
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
-          <h3 className="text-lg font-semibold mb-4">Generate New Schedule</h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
+        <div className="mb-6 rounded-2xl border border-blue-200 bg-gradient-to-b from-blue-50 to-slate-50 p-6">
+          <div className="mb-5 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                {/* Additional comments can be added here */}
-                Academic Year (Start Year)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  value={academicYear}
-                  onChange={(e) => setAcademicYear(parseInt(e.target.value))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                <span className="text-gray-500 whitespace-nowrap">to {academicYear + 1}</span>
+              <h3 className="text-lg font-semibold text-gray-900">Generate New Schedule</h3>
+              <p className="text-sm text-gray-600">Choose the term, scope, and solver configuration before launching a run.</p>
+            </div>
+            <div className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-medium text-blue-700">
+              Active chair view: {CHAIR_MODE_LABELS[chairMode]}
+            </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)]">
+            <div className="rounded-2xl border border-white/80 bg-white/90 p-5 shadow-sm">
+              <div className="mb-4 flex items-center gap-2">
+                <div className="h-2 w-2 rounded-full bg-blue-500" />
+                <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-gray-500">Scheduling Setup</h4>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Academic Year
+                  </label>
+                  <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5">
+                    <input
+                      type="number"
+                      value={academicYear}
+                      onChange={(e) => setAcademicYear(parseInt(e.target.value))}
+                      className="w-full border-0 bg-transparent p-0 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-0"
+                    />
+                    <span className="whitespace-nowrap text-sm text-gray-500">to {academicYear + 1}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Semester
+                  </label>
+                  <select
+                    value={semester}
+                    onChange={(e) => setSemester(parseInt(e.target.value))}
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value={1}>First Semester</option>
+                    <option value={2}>Second Semester</option>
+                  </select>
+                </div>
+
+                <div className="xl:col-span-2">
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Scheduling Scope
+                  </label>
+                  <select
+                    value={selectedDepartmentId}
+                    onChange={(e) => setSelectedDepartmentId(e.target.value)}
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="all">All Departments</option>
+                    {canGenerateChairScope && <option value={CHAIR_SCOPE_VALUE}>Whole {CHAIR_MODE_LABELS[chairMode]} Department</option>}
+                    {visibleDepartments.map((department: any) => (
+                      <option key={department.id} value={department.id}>
+                        {department.department_code} - {department.department_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Semester
-              </label>
-              <select
-                value={semester}
-                onChange={(e) => setSemester(parseInt(e.target.value))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value={1}>First Semester</option>
-                <option value={2}>Second Semester</option>
-              </select>
-            </div>
+            <div className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex items-center gap-2">
+                <div className="h-2 w-2 rounded-full bg-emerald-500" />
+                <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-gray-500">Execution</h4>
+              </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Solver Type
-              </label>
-              <select
-                value={solverType}
-                onChange={(e) => setSolverType(e.target.value as 'asp' | 'lp')}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="lp">Linear Programming (LP)</option>
-                <option value="asp">Answer Set Programming (ASP)</option>
-              </select>
-            </div>
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Solver Type
+                  </label>
+                  <select
+                    value={solverType}
+                    onChange={(e) => setSolverType(e.target.value as 'asp' | 'lp')}
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="lp">Linear Programming (LP)</option>
+                    <option value="asp">Answer Set Programming (ASP)</option>
+                  </select>
+                </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Time Limit (seconds)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={7200}
-                step={50}
-                value={timeLimitSeconds}
-                onChange={(e) => {
-                  const raw = Number(e.target.value)
-                  if (!Number.isFinite(raw)) return
-                  const clamped = Math.min(7200, Math.max(5, raw))
-                  setTimeLimitSeconds(clamped)
-                }}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700">
+                    Time Limit
+                  </label>
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3">
+                    <div className="flex items-baseline gap-2">
+                      <input
+                        type="number"
+                        min={5}
+                        max={7200}
+                        step={1}
+                        value={timeLimitInput}
+                        onChange={(e) => {
+                          setTimeLimitInput(e.target.value)
+                        }}
+                        onBlur={() => {
+                          const raw = Number(timeLimitInput)
+                          if (!Number.isFinite(raw)) {
+                            setTimeLimitInput(String(timeLimitSeconds))
+                            return
+                          }
+                          const clamped = Math.min(7200, Math.max(5, Math.round(raw)))
+                          setTimeLimitSeconds(clamped)
+                          setTimeLimitInput(String(clamped))
+                        }}
+                        className="w-24 border-0 bg-transparent p-0 text-2xl font-semibold text-gray-900 focus:outline-none focus:ring-0"
+                      />
+                      <span className="text-sm text-gray-500">seconds</span>
+                    </div>
+                    <div className="mt-1 text-xs text-gray-500">Allowed range: 5 to 7200</div>
+                  </div>
+                </div>
 
-            <div className="flex items-end">
-              <button
-                onClick={handleTriggerSolver}
-                disabled={isLoading || currentRun?.status === 'running'}
-                className="w-full btn btn-primary flex items-center justify-center gap-2"
-              >
-                <Play size={18} />
-                {isLoading ? 'Starting...' : 'Generate'}
-              </button>
+                <button
+                  onClick={handleTriggerSolver}
+                  disabled={isLoading || currentRun?.status === 'running'}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+                >
+                  <Play size={18} />
+                  {isLoading ? 'Starting...' : selectedDepartmentId === 'all' ? 'Generate All Schedules' : selectedDepartmentId === CHAIR_SCOPE_VALUE ? 'Generate Department Draft' : 'Generate Program Draft'}
+                </button>
+              </div>
             </div>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {selectedDepartmentId === CHAIR_SCOPE_VALUE && canGenerateChairScope && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This run will solve the whole {selectedChairDepartmentLabel} grouping while the current all-departments scheduler remains unchanged.
+              </div>
+            )}
+
+            {selectedDepartmentId !== 'all' && selectedDepartment && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This run will solve only {selectedDepartment.department_code} while the current all-departments scheduler remains unchanged.
+              </div>
+            )}
+
+            {selectedDepartmentId === 'all' && chairMode !== 'all' && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                Chair view is set to {CHAIR_MODE_LABELS[chairMode]}. Selecting All Departments will still run the full-school scheduler; the chair view only changes defaults and filtered page views.
+              </div>
+            )}
           </div>
 
           {currentRun?.status === 'running' && (
@@ -741,20 +954,20 @@ export default function Scheduler() {
             Generated Schedules History
           </h3>
 
-          {runs.length === 0 ? (
+          {visibleRuns.length === 0 ? (
             <p className="text-gray-500 text-center py-8">No schedules yet</p>
           ) : (
             <>
               <div className="flex items-center justify-between gap-3 mb-3">
                 <div className="text-sm text-gray-600">
-                  {selectedRunIds.size > 0
-                    ? `${selectedRunIds.size} selected`
+                  {visibleSelectedRunCount > 0
+                    ? `${visibleSelectedRunCount} selected`
                     : 'Select schedules to delete all'}
                 </div>
                 <button
                   type="button"
                   onClick={() => void bulkDeleteRuns()}
-                  disabled={isLoading || selectedRunIds.size === 0}
+                  disabled={isLoading || visibleSelectedRunCount === 0}
                   className="btn btn-sm btn-danger btn-bulk-action flex items-center gap-2"
                   title="Delete all selected schedules"
                 >
@@ -770,7 +983,7 @@ export default function Scheduler() {
                     <th className="px-4 py-2 text-left">
                       <input
                         type="checkbox"
-                        checked={runs.length > 0 && runs.every((r) => selectedRunIds.has(r.id))}
+                        checked={visibleRuns.length > 0 && visibleRuns.every((run) => selectedRunIds.has(run.id))}
                         onChange={toggleSelectAllRuns}
                         aria-label="Select all runs"
                         className="w-4 h-4 border border-gray-300 rounded"
@@ -779,6 +992,7 @@ export default function Scheduler() {
                     <th className="px-4 py-2 text-left">Schedule #</th>
                     <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
+                    <th className="px-4 py-2 text-left">Scope</th>
                     <th className="px-4 py-2 text-left">Solver</th>
                     <th className="px-4 py-2 text-left">Status</th>
                     <th className="px-4 py-2 text-left">Violations</th>
@@ -789,7 +1003,7 @@ export default function Scheduler() {
                   </tr>
                 </thead>
                 <tbody>
-                  {runs.map((run) => (
+                  {visibleRuns.map((run) => (
                     <tr
                       key={run.id}
                       className={`border-t cursor-pointer transition ${
@@ -815,6 +1029,7 @@ export default function Scheduler() {
                       <td className="px-4 py-2 font-mono text-sm">Schedule #{run.id}</td>
                       <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
                       <td className="px-4 py-2">{run.semester}</td>
+                      <td className="px-4 py-2">{formatRunScope(run)}</td>
                       <td className="px-4 py-2">
                         <SolverBadge type={run.solver_type} />
                       </td>

@@ -680,8 +680,13 @@ export const custodianAPI = {
 // ============================================================================
 export const offeringAPI = {
   list: async (skip = 0, limit = 100, filters?: any) => {
+    const nextFilters = { ...(filters || {}) }
+    if (Array.isArray(nextFilters.department_ids) && nextFilters.department_ids.length > 0) {
+      nextFilters.department_ids_csv = nextFilters.department_ids.join(',')
+      delete nextFilters.department_ids
+    }
     const { data } = await axiosInstance.get('/offerings', {
-      params: { skip, limit, ...filters }
+      params: { skip, limit, ...nextFilters }
     })
     return data
   },
@@ -789,12 +794,31 @@ export const violationAPI = {
 // ============================================================================
 // Scheduler (Solver)
 // ============================================================================
+const normalizeSolverRun = (data: any) => ({
+  id: data.solver_run_id,
+  academic_year: data.academic_year,
+  semester: data.semester,
+  department_id: data.department_id ?? null,
+  department_ids: Array.isArray(data.department_ids)
+    ? data.department_ids.map(String)
+    : (data.department_id ? [String(data.department_id)] : null),
+  solver_type: data.solver_type,
+  status: data.status,
+  solver_time_seconds: data.solver_time_seconds,
+  total_violations: data.total_violations,
+  total_penalty_points: data.total_penalty_points,
+  error_message: data.error_message,
+  created_at: data.created_at,
+  updated_at: data.updated_at,
+})
+
 export const schedulerAPI = {
   triggerRun: async (
     academic_year: number,
     semester: number,
     solver_type: 'asp' | 'lp' = 'lp',
     time_limit_seconds?: number,
+    scope?: { department_id?: string; department_ids?: string[] },
   ) => {
     // Backend expects query params (not JSON body)
     const { data } = await axiosInstance.post('/scheduler/runs', null, {
@@ -802,6 +826,8 @@ export const schedulerAPI = {
         academic_year,
         semester,
         solver_type,
+        ...(scope?.department_id ? { department_id: scope.department_id } : {}),
+        ...(scope?.department_ids && scope.department_ids.length > 0 ? { department_ids: scope.department_ids } : {}),
         ...(solver_type === 'asp'
           ? {
             // Enable run-to-run diversity for ASP by default.
@@ -822,70 +848,22 @@ export const schedulerAPI = {
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
       },
     })
-    return {
-      id: data.solver_run_id,
-      academic_year: data.academic_year,
-      semester: data.semester,
-      solver_type: data.solver_type,
-      status: data.status,
-      solver_time_seconds: data.solver_time_seconds,
-      total_violations: data.total_violations,
-      total_penalty_points: data.total_penalty_points,
-      error_message: data.error_message,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
+    return normalizeSolverRun(data)
   },
   listRuns: async (skip = 0, limit = 100) => {
     const { data } = await axiosInstance.get('/scheduler/runs', { params: { skip, limit } })
-    return (data || []).map((r: any) => ({
-      id: r.solver_run_id,
-      academic_year: r.academic_year,
-      semester: r.semester,
-      solver_type: r.solver_type,
-      status: r.status,
-      solver_time_seconds: r.solver_time_seconds,
-      total_violations: r.total_violations,
-      total_penalty_points: r.total_penalty_points,
-      error_message: r.error_message,
-      created_at: r.created_at,
-      updated_at: r.updated_at,
-    }))
+    return (data || []).map((run: any) => normalizeSolverRun(run))
   },
   getRun: async (run_id: number) => {
     const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}`)
-    return {
-      id: data.solver_run_id,
-      academic_year: data.academic_year,
-      semester: data.semester,
-      solver_type: data.solver_type,
-      status: data.status,
-      solver_time_seconds: data.solver_time_seconds,
-      total_violations: data.total_violations,
-      total_penalty_points: data.total_penalty_points,
-      error_message: data.error_message,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
+    return normalizeSolverRun(data)
   },
   deleteRun: async (run_id: number) => {
     await axiosInstance.delete(`/scheduler/runs/${run_id}`)
   },
   cancelRun: async (run_id: number) => {
     const { data } = await axiosInstance.post(`/scheduler/runs/${run_id}/cancel`)
-    return {
-      id: data.solver_run_id,
-      academic_year: data.academic_year,
-      semester: data.semester,
-      solver_type: data.solver_type,
-      status: data.status,
-      solver_time_seconds: data.solver_time_seconds,
-      total_violations: data.total_violations,
-      total_penalty_points: data.total_penalty_points,
-      error_message: data.error_message,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-    }
+    return normalizeSolverRun(data)
   },
   getSchedules: async (run_id: number) => {
     const { data } = await axiosInstance.get(`/scheduler/runs/${run_id}/schedules`)
