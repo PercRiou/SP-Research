@@ -2177,8 +2177,12 @@ def run_asp_solver_from_db(
                 if hc9_is_hard
                 else (
                     [
-                        f":~ hc9_prof_violation(P,D,TE1,TS2). [{int(hc9_soft_penalty)}@1,P,D,TE1,TS2]",
-                        f":~ hc9_sect_violation(S,D,TE1,TS2). [{int(hc9_soft_penalty)}@1,S,D,TE1,TS2]",
+                        # Aggregate HC9 penalties by entity/day to reduce optimize literals
+                        # while preserving the same total linear penalty.
+                        "hc9_prof_viol_count(P,D,N) :- N = #count { TE1,TS2 : hc9_prof_violation(P,D,TE1,TS2) }.",
+                        "hc9_sect_viol_count(S,D,N) :- N = #count { TE1,TS2 : hc9_sect_violation(S,D,TE1,TS2) }.",
+                        f":~ hc9_prof_viol_count(P,D,N), N > 0, W = N * {int(hc9_soft_penalty)}. [W@1,P,D,hc9p]",
+                        f":~ hc9_sect_viol_count(S,D,N), N > 0, W = N * {int(hc9_soft_penalty)}. [W@1,S,D,hc9s]",
                     ]
                     if int(hc9_soft_penalty) > 0
                     else []
