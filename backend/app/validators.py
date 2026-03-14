@@ -68,7 +68,7 @@ class ScheduleValidator:
 
     def _lab_room_exception_course_codes(self) -> set[str]:
         """Course codes allowed to place lab meetings in non-lab rooms."""
-        raw = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040") or "").strip()
+        raw = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040,CENG324") or "").strip()
         out: set[str] = set()
         for token in raw.split(","):
             code = str(token or "").strip().upper()

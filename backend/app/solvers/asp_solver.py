@@ -1794,11 +1794,54 @@ def run_asp_solver_from_db(
 
     # Lab-only 6-hour offerings split into two equal lab meetings must follow
     # paired days (MW/TTh/FriSat) and the same time block.
-    # LEGACY: kept for backward compat but `lab_multi_course` now subsumes this.
     lab_pair_course_facts: list[str] = []
+    for oid in set(list(lecture_count_by_off.keys()) + list(lab_count_by_off.keys())):
+        lc = lecture_count_by_off.get(oid, 0)
+        bc = lab_count_by_off.get(oid, 0)
+        if lc != 0 or bc != 2:
+            continue
 
-    # LEGACY: kept for backward compat but `lab_multi_course` now subsumes this.
+        lab_labels = sorted(
+            [mt for (off_id, mt) in meeting_keys if int(off_id) == int(oid) and _base_mtype(mt) == "lab"],
+            key=lambda s: str(s),
+        )
+        if len(lab_labels) != 2:
+            continue
+
+        try:
+            req1 = float(meeting_required_hours.get((int(oid), str(lab_labels[0])), 0.0) or 0.0)
+            req2 = float(meeting_required_hours.get((int(oid), str(lab_labels[1])), 0.0) or 0.0)
+        except Exception:
+            continue
+
+        if req1 <= 0 or req2 <= 0:
+            continue
+        if not _near(req1, req2, 1e-3):
+            continue
+        if not _near(req1 + req2, 6.0, 1e-3):
+            continue
+
+        lab_pair_course_facts.append(f"lab_pair_course({int(oid)}).")
+
     lab_pair_count_course_facts: list[str] = []
+    for oid in sorted(set(lab_count_by_off.keys())):
+        bc = int(lab_count_by_off.get(oid, 0) or 0)
+        if bc < 2 or bc > 3:
+            continue
+
+        lab_labels = [mt for (off_id, mt) in meeting_keys if int(off_id) == int(oid) and _base_mtype(mt) == "lab"]
+        if not lab_labels:
+            continue
+
+        try:
+            total_lab_hours = sum(float(meeting_required_hours.get((int(oid), str(mt)), 0.0) or 0.0) for mt in lab_labels)
+        except Exception:
+            continue
+
+        if float(total_lab_hours) >= 9.0 - 1e-6:
+            continue
+
+        lab_pair_count_course_facts.append(f"lab_pair_count_course({int(oid)}).")
 
     # ----------------------------------------------------------------
     # Unified lab multi-meeting pairing: any offering with 2+ lab meetings
@@ -1961,6 +2004,25 @@ def run_asp_solver_from_db(
             ),
 
             # ------------------------------------------------------------
+            # Lab-only 6-hour pairing policy (e.g., QCPP330)
+            # - exactly two lab meetings
+            # - must be on paired days (MW/TTh/FriSat)
+            # - must use the same time block (start + end)
+            # ------------------------------------------------------------
+            *(
+                [
+                    "lab6_day(O,M,D) :- lab_pair_course(O), lab_type(M), assign(O,M,T,_), ts(T,D,_,_,_).",
+                    "lab6_blk_st(O,M,ST) :- lab_pair_course(O), meeting(O,M,_,_,_,_), lab_type(M), ST = #min { S,T : assign(O,M,T,_), ts(T,_,S,_,_) }.",
+                    "lab6_blk_et(O,M,ET) :- lab_pair_course(O), meeting(O,M,_,_,_,_), lab_type(M), ET = #max { E,T : assign(O,M,T,_), ts(T,_,_,E,_) }.",
+                    ":- lab_pair_course(O), lab_type(M1), lab_type(M2), M1 < M2, lab6_day(O,M1,D1), lab6_day(O,M2,D2), not valid_pair(D1,D2).",
+                    ":- lab_pair_course(O), lab_type(M1), lab_type(M2), M1 < M2, lab6_blk_st(O,M1,ST1), lab6_blk_st(O,M2,ST2), ST1 != ST2.",
+                    ":- lab_pair_course(O), lab_type(M1), lab_type(M2), M1 < M2, lab6_blk_et(O,M1,ET1), lab6_blk_et(O,M2,ET2), ET1 != ET2.",
+                ]
+                if enforce_lab_day_pairing
+                else []
+            ),
+
+            # ------------------------------------------------------------
             # Unified lab multi-meeting pairing
             # Covers 6h (2 labs), 9h (3 labs), 12h (4 labs), etc.
             # Enforces: day pattern + same start/end time for all lab meetings.
@@ -1988,6 +2050,22 @@ def run_asp_solver_from_db(
                     ":- lab_multi(O,_), lab_type(M1), lab_type(M2), M1 < M2, labm_blk_et(O,M1,ET1), labm_blk_et(O,M2,ET2), ET1 != ET2.",
                 ]
                 if enforce_lab_day_pairing
+                else []
+            ),
+
+            # ------------------------------------------------------------
+            # LP parity: lab-pair-by-count policy
+            # Offerings with 2-3 lab meetings and total lab load <9h should keep
+            # all lab meetings on the same block time (same start and end).
+            # ------------------------------------------------------------
+            *(
+                [
+                    "labcnt_blk_st(O,M,ST) :- lab_pair_count_course(O), meeting(O,M,_,_,_,_), lab_type(M), ST = #min { S,T : assign(O,M,T,_), ts(T,_,S,_,_) }.",
+                    "labcnt_blk_et(O,M,ET) :- lab_pair_count_course(O), meeting(O,M,_,_,_,_), lab_type(M), ET = #max { E,T : assign(O,M,T,_), ts(T,_,_,E,_) }.",
+                    ":- lab_pair_count_course(O), lab_type(M1), lab_type(M2), M1 < M2, labcnt_blk_st(O,M1,ST1), labcnt_blk_st(O,M2,ST2), ST1 != ST2.",
+                    ":- lab_pair_count_course(O), lab_type(M1), lab_type(M2), M1 < M2, labcnt_blk_et(O,M1,ET1), labcnt_blk_et(O,M2,ET2), ET1 != ET2.",
+                ]
+                if enforce_lab_pair_by_count
                 else []
             ),
 

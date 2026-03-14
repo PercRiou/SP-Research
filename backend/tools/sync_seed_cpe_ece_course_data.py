@@ -1,7 +1,7 @@
-"""Sync CPE/ECE course-derived seed data from the department CSV files.
+"""Sync course-derived seed data from department CSV files.
 
-This updates only the seed sections that are directly driven by the CPE/ECE
-department CSVs:
+This updates only the seed sections that are directly driven by department
+CSVs:
 - courses
 - course_departments
 - course_rooms
@@ -10,9 +10,9 @@ department CSVs:
 - course_offering_professors
 
 It intentionally preserves existing professors, rooms, departments, timeslots,
-and all non-CPE/ECE course data. Professor assignments are matched against the
-existing seed professor catalog by name; unresolved placeholder names remain
-unlocked and are recorded in offering notes.
+and all non-target-department course data. Professor assignments are matched
+against the existing seed professor catalog by name; unresolved placeholder
+names remain unlocked and are recorded in offering notes.
 
 Run from the repo root:
   python backend/tools/sync_seed_cpe_ece_course_data.py
@@ -49,7 +49,17 @@ DEFAULT_SEED_PATH = REPO_ROOT / "backend" / "seed_data" / "final_seed_snapshot.j
 DEFAULT_CPE_CSV = REPO_ROOT / "cpe_ece_department" / "CPE dept.csv"
 DEFAULT_ECE_CSV = REPO_ROOT / "cpe_ece_department" / "ECE dept.csv"
 DEFAULT_PROF_DATA_CSV = REPO_ROOT / "cpe_ece_department" / "Prof Data.csv"
-TARGET_DEPARTMENTS = {"CPE", "ECE"}
+DEFAULT_MATH_CSV = REPO_ROOT / "cpe_ece_department" / "Math Dept.csv"
+DEFAULT_BIO_CSV = REPO_ROOT / "cpe_ece_department" / "Biology Dept.csv"
+
+
+def _optional_path_arg(value: str | None) -> Path | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if raw.upper() in {"NONE", "NULL", "NUL"}:
+        return None
+    return Path(raw)
 
 
 @dataclass(frozen=True)
@@ -191,6 +201,13 @@ def _parse_room_codes(value: Any) -> tuple[str, ...]:
     return tuple(result)
 
 
+def _clean_section_id(value: Any) -> str:
+    section = _normalize_spaces(_strip_markers(value))
+    # Remove optional section suffix tags used in source CSVs.
+    section = re.sub(r"(?:-)?(?:Af|Am|Ar|Ae)$", "", section, flags=re.IGNORECASE)
+    return _normalize_spaces(section)
+
+
 def _parse_professor_tokens(value: Any) -> tuple[str, ...]:
     raw = _strip_markers(value)
     if not raw:
@@ -217,8 +234,10 @@ def _read_csv_rows(path: Path, department_id: str) -> list[CsvRow]:
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         for raw in reader:
-            base_code = _normalize_course_code(raw.get("Course Code"), raw.get("Course Name"))
-            course_name = _normalize_spaces(raw.get("Course Name"))
+            course_code_raw = _strip_markers(raw.get("Course Code"))
+            course_name_raw = _strip_markers(raw.get("Course Name"))
+            base_code = _normalize_course_code(course_code_raw, course_name_raw)
+            course_name = _normalize_spaces(course_name_raw)
             if not base_code or not course_name:
                 continue
 
@@ -232,7 +251,7 @@ def _read_csv_rows(path: Path, department_id: str) -> list[CsvRow]:
                     department_id=department_id,
                     academic_year=_parse_academic_year(raw.get("Academic Year")),
                     year_level=_parse_year_level(raw.get("Year Level")),
-                    section_id=_normalize_spaces(_strip_markers(raw.get("Section"))),
+                    section_id=_clean_section_id(raw.get("Section")),
                     base_course_code=base_code,
                     course_name=course_name,
                     curriculum_version=_normalize_spaces(raw.get("Curriculum Version")) or None,
@@ -510,6 +529,50 @@ def _build_offerings(
                 }
             )
 
+    merged_offerings: dict[tuple[int, int, str, str, str], dict[str, Any]] = {}
+    for item in offerings:
+        key = (
+            int(item.get("academic_year") or 0),
+            int(item.get("semester") or 0),
+            str(item.get("department_id") or ""),
+            str(item.get("section_id") or ""),
+            str(item.get("course_code") or ""),
+        )
+        existing = merged_offerings.get(key)
+        if existing is None:
+            merged_offerings[key] = item
+            continue
+
+        if not existing.get("professor_employee_id") and item.get("professor_employee_id"):
+            existing["professor_employee_id"] = item.get("professor_employee_id")
+            existing["is_professor_locked"] = bool(item.get("is_professor_locked"))
+
+        existing["expected_student_count"] = max(
+            int(existing.get("expected_student_count") or 0),
+            int(item.get("expected_student_count") or 0),
+        ) or None
+        existing["curriculum_note"] = existing.get("curriculum_note") or item.get("curriculum_note")
+        existing["notes"] = _append_note(existing.get("notes"), item.get("notes"))
+
+    deduped_offering_professors: list[dict[str, Any]] = []
+    seen_offering_professors: set[tuple[int, int, str, str, str, str]] = set()
+    for item in offering_professors:
+        key = (
+            int(item.get("academic_year") or 0),
+            int(item.get("semester") or 0),
+            str(item.get("department_id") or ""),
+            str(item.get("section_id") or ""),
+            str(item.get("course_code") or ""),
+            str(item.get("professor_employee_id") or ""),
+        )
+        if key in seen_offering_professors:
+            continue
+        seen_offering_professors.add(key)
+        deduped_offering_professors.append(item)
+
+    offerings = list(merged_offerings.values())
+    offering_professors = deduped_offering_professors
+
     offerings.sort(
         key=lambda item: (
             int(item.get("academic_year") or 0),
@@ -535,17 +598,43 @@ def _build_offerings(
 def sync_seed(
     *,
     seed_path: Path,
-    cpe_csv: Path,
-    ece_csv: Path,
+    cpe_csv: Path | None,
+    ece_csv: Path | None,
+    civil_csv: Path | None,
+    math_csv: Path | None,
+    bio_csv: Path | None,
     prof_data_csv: Path,
     out_path: Path | None,
 ) -> Path:
     snapshot = _load_json(seed_path)
 
-    rows = _read_csv_rows(cpe_csv, "CPE") + _read_csv_rows(ece_csv, "ECE")
-    cpe_codes = {row.base_course_code for row in rows if row.department_id == "CPE"}
-    ece_codes = {row.base_course_code for row in rows if row.department_id == "ECE"}
-    shared_codes = cpe_codes.intersection(ece_codes)
+    rows: list[CsvRow] = []
+    if cpe_csv:
+        rows.extend(_read_csv_rows(cpe_csv, "CPE"))
+    if ece_csv:
+        rows.extend(_read_csv_rows(ece_csv, "ECE"))
+    if civil_csv:
+        rows.extend(_read_csv_rows(civil_csv, "CE"))
+    if math_csv:
+        rows.extend(_read_csv_rows(math_csv, "MATH"))
+    if bio_csv:
+        rows.extend(_read_csv_rows(bio_csv, "BIO"))
+
+    if not rows:
+        raise ValueError(
+            "No CSV inputs were provided. Pass at least one of --cpe, --ece, --civil, --math, or --bio."
+        )
+
+    target_departments = {row.department_id for row in rows}
+    codes_by_department: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        codes_by_department[row.department_id].add(row.base_course_code)
+
+    shared_codes: set[str] = set()
+    department_code_sets = list(codes_by_department.values())
+    for index, code_set in enumerate(department_code_sets):
+        for other in department_code_sets[index + 1 :]:
+            shared_codes.update(code_set.intersection(other))
 
     new_course_map, new_course_departments = _build_courses(rows, shared_codes)
     new_course_codes = set(new_course_map)
@@ -570,12 +659,12 @@ def sync_seed(
     old_target_codes = {
         _normalize_spaces(item.get("course_code"))
         for item in existing_course_departments
-        if _normalize_spaces(item.get("department_id")) in TARGET_DEPARTMENTS and _normalize_spaces(item.get("course_code"))
+        if _normalize_spaces(item.get("department_id")) in target_departments and _normalize_spaces(item.get("course_code"))
     }
     non_target_codes = {
         _normalize_spaces(item.get("course_code"))
         for item in existing_course_departments
-        if _normalize_spaces(item.get("department_id")) not in TARGET_DEPARTMENTS and _normalize_spaces(item.get("course_code"))
+        if _normalize_spaces(item.get("department_id")) not in target_departments and _normalize_spaces(item.get("course_code"))
     }
     replaced_codes = old_target_codes.union(new_course_codes)
 
@@ -592,7 +681,7 @@ def sync_seed(
     preserved_course_departments = [
         item
         for item in existing_course_departments
-        if _normalize_spaces(item.get("department_id")) not in TARGET_DEPARTMENTS
+        if _normalize_spaces(item.get("department_id")) not in target_departments
     ]
     snapshot["course_departments"] = sorted(
         preserved_course_departments + new_course_departments,
@@ -625,7 +714,7 @@ def sync_seed(
     snapshot["course_offerings"] = new_offerings + [
         item
         for item in snapshot.get("course_offerings", [])
-        if _normalize_spaces(item.get("department_id")) not in TARGET_DEPARTMENTS
+        if _normalize_spaces(item.get("department_id")) not in target_departments
     ]
     snapshot["course_offerings"].sort(
         key=lambda item: (
@@ -640,7 +729,7 @@ def sync_seed(
     snapshot["course_offering_professors"] = new_offering_professors + [
         item
         for item in snapshot.get("course_offering_professors", [])
-        if _normalize_spaces(item.get("department_id")) not in TARGET_DEPARTMENTS
+        if _normalize_spaces(item.get("department_id")) not in target_departments
     ]
     snapshot["course_offering_professors"].sort(
         key=lambda item: (
@@ -666,6 +755,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", default=str(DEFAULT_SEED_PATH), help="Input seed snapshot JSON path")
     parser.add_argument("--cpe", default=str(DEFAULT_CPE_CSV), help="CPE CSV path")
     parser.add_argument("--ece", default=str(DEFAULT_ECE_CSV), help="ECE CSV path")
+    parser.add_argument("--civil", default="", help="Civil CSV path (optional)")
+    parser.add_argument("--math", default="", help="Math CSV path (optional)")
+    parser.add_argument("--bio", default="", help="Biology CSV path (optional)")
     parser.add_argument("--prof-data", default=str(DEFAULT_PROF_DATA_CSV), help="Prof Data.csv path")
     parser.add_argument("--out", default="", help="Output path (defaults to overwrite seed)")
     return parser
@@ -675,8 +767,11 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     output_path = sync_seed(
         seed_path=Path(args.seed),
-        cpe_csv=Path(args.cpe),
-        ece_csv=Path(args.ece),
+        cpe_csv=_optional_path_arg(args.cpe),
+        ece_csv=_optional_path_arg(args.ece),
+        civil_csv=_optional_path_arg(args.civil),
+        math_csv=_optional_path_arg(args.math),
+        bio_csv=_optional_path_arg(args.bio),
         prof_data_csv=Path(args.prof_data),
         out_path=Path(args.out) if args.out else None,
     )
