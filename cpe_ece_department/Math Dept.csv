@@ -1,0 +1,144 @@
+Program,Academic Year,Year Level,Section,Course Code,Course Name,Curriculum Version,Semester,Lab,Credit Units,Pay Units,Pay Units Lec,Pay Units Lab ,Professor Name,Room,Number of Enlisted
+Mathematics,2025-2026,1st,N1Am,MTHR101,PRE-CALCULUS FOR ENGINEERING AND SCIENCES,2018-2019,1st,No,5,5,5,0,"NAVAL, ROGEL JOHN",D214,20
+Mathematics,2025-2026,1st,N1Am,MTHS101,Mathematics in the Modern World,2018-2019,1st,No,3,3,3,0,"BALOLOY, ENGELBERT",AL414,29
+Mathematics,2025-2026,1st,N1Am,CSDC101,Fundamentals of Programming,2018-2019,1st,Yes,3,5,2,3,*MATH_Prof02,P217,6
+Mathematics,2025-2026,1st,N1Am,NSCS101,"Science, Technology, and Society",2018-2019,1st,No,3,3,3,0,"SORIANO, IAN",P211,39
+Mathematics,2025-2026,1st,N1Am,MTHC131,Calculus A,2018-2019,2nd,No,4,4,4,0,"DELLORO, MARIVIC",A216B,8
+Mathematics,2025-2026,1st,N1Am,MTHC113,Introduction to Abstract Mathematics,2018-2019,2nd,No,3,3,3,0,"ESCOBER, ERIC JAN",A216A,6
+Mathematics,2025-2026,2nd,N1Am,MTHC132,Calculus B,2018-2019,1st,No,4,4,4,0,"DELLORO, Francis",A216A,16
+Mathematics,2025-2026,2nd,N1Am,MTHC115,Elementary Linear Algebra,2018-2019,1st,No,3,3,3,0,"OLAYTA, SOLOMON",P116,28
+Mathematics,2025-2026,2nd,N1Am,MTHC233,Calculus C,2018-2019,2nd,No,4,4,4,0,"DELLORO, Francis",A216A,4
+Mathematics,2025-2026,2nd,N1Am,MTHC251,Elementary Number Theory,2018-2019,2nd,No,3,3,3,0,"DELLORO, Francis",A216A,14
+Mathematics,2025-2026,2nd,GC11Am,GESC213,General Physics with Calculus (Lecture),2018-2019,2nd,No,3,3,3,0,"LABRADOR, CORNELIO",AL313,35
+Mathematics,2025-2026,2nd,GC11Am,GESC214,General Physics with Calculus (Laboratory),2018-2019,2nd,Yes,1,3,0,3,"LABRADOR, CORNELIO",PSLAB1,18
+Mathematics,2025-2026,3rd,N1Am,MTHC234,Fundamentals of Numerical Analysis,2018-2019,1st,No,3,3,3,0,"BALOLOY, ENGELBERT",A216A,5
+Mathematics,2025-2026,3rd,N1Am,MTHC235,Differential Equations A,2018-2019,1st,No,3,3,3,0,"DELLORO, Francis",AR114,2
+Mathematics,2025-2026,3rd,N1Am,MTHC272,Theory of Probability,2018-2019,1st,No,3,3,3,0,"DELLORO, Francis",P113,15
+Mathematics,2025-2026,3rd,N1Am,CSME203,Math Elective 1: Graph Theory,2018-2019,1st,No,3,3,3,0,"OLAYTA, SOLOMON",D217,20
+Mathematics,2025-2026,3rd,PYN1Am,GENE223,Fundamentals of Genetics,2018-2019,2nd,No,3,3,3,0,"MAGNO, DONNABEL",D212,34
+Mathematics,2025-2026,3rd,N1Am,MTHC221,Abstract Algebra A,2018-2019,2nd,No,3,3,3,0,"OLAYTA, SOLOMON",A216B,2
+Mathematics,2025-2026,3rd,N1Am,MTHC241,Introduction to Real Analysis A,2018-2019,2nd,No,3,3,3,0,"ESCOBER, ERIC JAN",A216A,2
+Mathematics,2025-2026,3rd,N1Am,MTHC262,Euclidean and Non-Euclidean Geometry,2018-2019,2nd,No,3,3,3,0,"BALOLOY, ENGELBERT",A216A,2
+Mathematics,2025-2026,3rd,N1Am,MTHE284,Math Elective 2: Operation Research A,2018-2019,2nd,No,3,3,3,0,"QUINTO, GLENDA",A216B,2
+Mathematics,2025-2026,4th,N1Am,MTHC242,Measure and Integration Theory,2018-2019,1st,No,3,3,3,0,"ESCOBER, ERIC JAN",A216B,2
+Mathematics,2025-2026,4th,N1Am,MTHC243,Functions of a Complex Variable,2018-2019,1st,No,3,3,3,0,"ESCOBER, ERIC JAN",A216B,2
+Mathematics,2025-2026,4th,N1Am,MTHC274,Theory of Statistics,2018-2019,1st,No,3,3,3,0,"QUINTO, GLENDA",A216A,2
+Mathematics,2025-2026,4th,N1Am,MTHE237,Math Elective 3: Differential Equations B,2018-2019,1st,No,3,3,3,0,"DELLORO, Francis",A216A,2
+Mathematics,2025-2026,4th,*N1Am,*MTHE001,Qualified Elective/Cognate 1,2018-2019,1st,No,3,3,3,0,*MATH_Prof01,*MATH_Room01,*5
+Mathematics,2025-2026,4th,N1Am,MTHS273,Nonparametric Statistics,2018-2019,2nd,No,3,3,3,0,"QUINTO, GLENDA",A216B,3
+Mathematics,2025-2026,4th,*N1Am,*MTHE002,Qualified Elective/Cognate 2,2018-2019,2nd,No,3,3,3,0,*MATH_Prof01,*MATH_Room01,*5
+Mathematics,2025-2026,4th,N1Am,MTHC299,Undergraduate Research in Mathematics,2018-2019,2nd,No,3,3,3,0,"DELLORO, Francis",DEPT R,1
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,
+,,, ,,,,,,,,,,,,

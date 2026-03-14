@@ -463,22 +463,22 @@ export default function ManualUpload() {
 				<div className="mt-4 space-y-3">
 					{violations.map((violation, index) => (
 						<div key={`${String(violation.rule_code || 'rule')}-${index}`} className="rounded-xl border border-slate-200 bg-white p-4">
-							<div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-								<div className="min-w-0 flex-1 space-y-2">
-									<div className="flex flex-wrap items-center gap-2">
+							<div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start">
+								<div className="min-w-0 space-y-2">
+									<div className="flex flex-wrap items-center gap-2 min-w-0">
 										<div className={`rounded-full px-2.5 py-1 text-xs font-semibold ${accentClasses.badge}`}>{String(violation.rule_code || '-')}</div>
-										<div className="text-sm font-medium text-slate-900">{offeringLabel(violation)}</div>
+										<div className="min-w-0 text-sm font-medium text-slate-900 break-words">{offeringLabel(violation)}</div>
 									</div>
-									<p className="text-sm leading-6 text-slate-700">{detailsText(violation) || 'No details were returned for this violation.'}</p>
+									<p className="text-sm leading-6 text-slate-700 break-words">{detailsText(violation) || 'No details were returned for this violation.'}</p>
 								</div>
-								<div className="grid shrink-0 gap-2 text-sm sm:grid-cols-3 lg:min-w-[23rem]">
+								<div className="grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-3">
 									<div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
 										<div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Room</div>
-										<div className="mt-1 text-slate-900">{roomLabel(violation)}</div>
+										<div className="mt-1 text-slate-900 break-words">{roomLabel(violation)}</div>
 									</div>
 									<div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
 										<div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Day</div>
-										<div className="mt-1 text-slate-900">{String(violation.day_of_week || '-')}</div>
+										<div className="mt-1 text-slate-900 break-words">{String(violation.day_of_week || '-')}</div>
 									</div>
 									<div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
 										<div className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">Time</div>

@@ -40,6 +40,10 @@ echo "✅ Database is ready!"
 AUTO_SEED=${AUTO_SEED_ON_STARTUP:-1}
 AUTO_SEED_FORCE=${AUTO_SEED_FORCE:-0}
 AUTO_SEED_SOURCE=${AUTO_SEED_SOURCE:-final}
+# Prefer a persistent snapshot path stored in the uploads volume.
+# Fallback to the bundled snapshot in the image when needed.
+AUTO_SEED_FINAL_SNAPSHOT_PATH=${AUTO_SEED_FINAL_SNAPSHOT_PATH:-/data/uploads/final_seed_snapshot.json}
+AUTO_SEED_FINAL_SNAPSHOT_FALLBACK=${AUTO_SEED_FINAL_SNAPSHOT_FALLBACK:-seed_data/final_seed_snapshot.json}
 
 should_seed="0"
 
@@ -88,12 +92,29 @@ except Exception as e:
             python seed.py final --purge-all --academic-year "${AUTO_SEED_ACADEMIC_YEAR:-2025}" --section-id "${AUTO_SEED_SECTION_ID:-A}"
             echo "Seeding completed successfully (csv source)."
         else
-            echo "Auto-seeding database from seed_data/final_seed_snapshot.json..."
-            if [ -f "seed_data/final_seed_snapshot.json" ]; then
-                python seed_snapshot.py apply --in seed_data/final_seed_snapshot.json --purge
+            # Resolve the final snapshot path in this order:
+            # 1) persistent volume path (/data/uploads/...)
+            # 2) bundled in-image fallback (seed_data/...)
+            # If fallback exists and persistent file is missing, copy it once.
+            final_snapshot_path=""
+            if [ -f "$AUTO_SEED_FINAL_SNAPSHOT_PATH" ]; then
+                final_snapshot_path="$AUTO_SEED_FINAL_SNAPSHOT_PATH"
+            elif [ -f "$AUTO_SEED_FINAL_SNAPSHOT_FALLBACK" ]; then
+                mkdir -p "$(dirname "$AUTO_SEED_FINAL_SNAPSHOT_PATH")"
+                cp "$AUTO_SEED_FINAL_SNAPSHOT_FALLBACK" "$AUTO_SEED_FINAL_SNAPSHOT_PATH"
+                final_snapshot_path="$AUTO_SEED_FINAL_SNAPSHOT_PATH"
+                echo "Copied fallback snapshot to persistent path: $AUTO_SEED_FINAL_SNAPSHOT_PATH"
+            fi
+
+            if [ -n "$final_snapshot_path" ] && [ -f "$final_snapshot_path" ]; then
+                echo "Auto-seeding database from final snapshot: $final_snapshot_path"
+                python seed_snapshot.py apply --in "$final_snapshot_path" --purge
                 echo "Seeding completed successfully (final snapshot source)."
             else
-                echo "Warning: seed_data/final_seed_snapshot.json not found; skipping seed."
+                echo "Warning: final snapshot not found. Checked:"
+                echo "  - $AUTO_SEED_FINAL_SNAPSHOT_PATH"
+                echo "  - $AUTO_SEED_FINAL_SNAPSHOT_FALLBACK"
+                echo "Skipping auto-seed final snapshot."
             fi
         fi
     fi
