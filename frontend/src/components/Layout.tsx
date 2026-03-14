@@ -2,11 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type UIEventHandler } 
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useUIStore } from '../store'
 import { Menu, X, LayoutDashboard, Landmark, BookCheck, Eye, Building2, Users, BookOpen, Calendar, Clock, FileText, Shield, AlertTriangle } from 'lucide-react'
-import { CHAIR_MODE_LABELS, CHAIR_MODE_OPTIONS } from '../utils/chairMode'
+import { CHAIR_MODE_LABELS } from '../utils/chairMode'
 
 export default function Layout() {
   const location = useLocation()
-  const { sidebarOpen, chairMode, toggleSidebar, setChairMode } = useUIStore()
+  const { sidebarOpen, chairMode, toggleSidebar } = useUIStore()
 
   const sidebarScrollStorageKey = 'ui.sidebarNav.scrollTop'
   const navRef = useRef<HTMLElement | null>(null)
@@ -102,48 +102,42 @@ export default function Layout() {
           </div>
         </div>
 
-        <div className="px-4 py-4 border-b border-gray-800 space-y-2">
-          <label htmlFor="chairMode" className="block text-xs font-bold text-gray-500 uppercase tracking-wider">
-            Chair View
-          </label>
-          <select
-            id="chairMode"
-            value={chairMode}
-            onChange={(e) => setChairMode(e.target.value as any)}
-            className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white outline-none transition-colors focus:border-blue-500"
+        <div className="px-4 py-4 border-b border-gray-800 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Chair View</p>
+            <p className="text-sm text-white font-medium mt-1">{CHAIR_MODE_LABELS[chairMode]}</p>
+          </div>
+          <Link
+            to="/"
+            className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
           >
-            {CHAIR_MODE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-gray-400">Viewing as {CHAIR_MODE_LABELS[chairMode]}.</p>
+            Switch
+          </Link>
         </div>
 
         <nav ref={navRef} onScroll={handleNavScroll} className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
           <ul className="space-y-1">
-            <NavItem to="/" icon={LayoutDashboard} label="Dashboard" />
+            <NavItem to="/dashboard" icon={LayoutDashboard} label="Dashboard" />
 
             <NavHeader label="Master Data" />
-            <NavItem to="/departments" icon={Landmark} label="Programs" />
-            <NavItem to="/professors" icon={Users} label="Professors" />
-            <NavItem to="/rooms" icon={Building2} label="Rooms" />
-            <NavItem to="/courses" icon={BookOpen} label="Courses" />
-            <NavItem to="/offerings" icon={FileText} label="Course Offerings" />
-            <NavItem to="/timeslots" icon={Clock} label="Timeslots" />
+            <NavItem to="/dashboard/departments" icon={Landmark} label="Programs" />
+            <NavItem to="/dashboard/professors" icon={Users} label="Professors" />
+            <NavItem to="/dashboard/rooms" icon={Building2} label="Rooms" />
+            <NavItem to="/dashboard/courses" icon={BookOpen} label="Courses" />
+            <NavItem to="/dashboard/offerings" icon={FileText} label="Course Offerings" />
+            <NavItem to="/dashboard/timeslots" icon={Clock} label="Timeslots" />
 
             <NavHeader label="Constraints & Scoring" />
-            <NavItem to="/custodians" icon={Shield} label="Custodian Timeslots" />
-            <NavItem to="/professor-timeslots" icon={Users} label="Professor Timeslots" />
-            <NavItem to="/course-timeslots" icon={BookOpen} label="Course Timeslots" />
-            <NavItem to="/course-rooms" icon={Building2} label="Course Rooms" />
-            <NavItem to="/violation-rules" icon={AlertTriangle} label="Violation Rules" />
+            <NavItem to="/dashboard/custodians" icon={Shield} label="Custodian Timeslots" />
+            <NavItem to="/dashboard/professor-timeslots" icon={Users} label="Professor Timeslots" />
+            <NavItem to="/dashboard/course-timeslots" icon={BookOpen} label="Course Timeslots" />
+            <NavItem to="/dashboard/course-rooms" icon={Building2} label="Course Rooms" />
+            <NavItem to="/dashboard/violation-rules" icon={AlertTriangle} label="Violation Rules" />
 
             <NavHeader label="Scheduling Tools" />
-            <NavItem to="/scheduler" icon={Calendar} label="Scheduler" />
-            <NavItem to="/schedules" icon={Eye} label="View Schedules" />
-            <NavItem to="/manual-checker" icon={BookCheck} label="Manual Checker" />
+            <NavItem to="/dashboard/scheduler" icon={Calendar} label="Scheduler" />
+            <NavItem to="/dashboard/schedules" icon={Eye} label="View Schedules" />
+            <NavItem to="/dashboard/manual-checker" icon={BookCheck} label="Manual Checker" />
           </ul>
         </nav>
       </aside>

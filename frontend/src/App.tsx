@@ -16,13 +16,18 @@ import ViolationRules from './pages/ViolationRules'
 import ProfessorTimeslots from './pages/ProfessorTimeslots'
 import CourseTimeslots from './pages/CourseTimeslots'
 import CourseRooms from './pages/CourseRooms'
+import RolePicker from './pages/RolePicker'
+import { hasChosenRole } from './utils/chairMode'
 
 function App() {
   return (
     <Router>
       <Toast />
       <Routes>
-        <Route path="/" element={<Layout />}>
+        {/* Landing – role picker (no sidebar) */}
+        <Route path="/" element={<RolePicker />} />
+
+        <Route path="/dashboard" element={<Layout />}>
           <Route index element={<Dashboard />} />
           
           {/* Master Data Routes */}
@@ -37,8 +42,8 @@ function App() {
           <Route path="scheduler" element={<Scheduler />} />
           <Route path="schedules" element={<Schedules />} />
           <Route path="manual-checker" element={<ManualUpload />} />
-          <Route path="manual-reconstruct" element={<Navigate to="/manual-checker" replace />} />
-          <Route path="manual-upload" element={<Navigate to="/manual-checker" replace />} />
+          <Route path="manual-reconstruct" element={<Navigate to="/dashboard/manual-checker" replace />} />
+          <Route path="manual-upload" element={<Navigate to="/dashboard/manual-checker" replace />} />
 
           {/* Constraints & Scoring */}
           <Route path="custodians" element={<Custodians />} />
@@ -47,9 +52,12 @@ function App() {
           <Route path="course-timeslots" element={<CourseTimeslots />} />
           <Route path="course-rooms" element={<CourseRooms />} />
           
-          {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Fallback – stay in app */}
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
+
+        {/* Global fallback */}
+        <Route path="*" element={hasChosenRole() ? <Navigate to="/dashboard" replace /> : <Navigate to="/" replace />} />
       </Routes>
     </Router>
   )

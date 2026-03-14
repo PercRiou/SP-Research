@@ -16,6 +16,7 @@ import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
+import { getChairModeDepartmentIds } from '../utils/chairMode'
 import {
 	courseAPI,
 	custodianAPI,
@@ -403,22 +404,35 @@ export default function Schedules() {
 		})).sort(compareScheduleRows)
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
 
+	const chairMode = useUIStore((s) => s.chairMode)
+	const allowedDepartmentIds = useMemo(() => {
+		const ids = getChairModeDepartmentIds(chairMode)
+		return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
+	}, [chairMode])
+
 	const availablePrograms = useMemo(() => {
 		const byId = new Map<string, string>()
 		for (const row of schedules || []) {
 			const id = row.department_id
 			if (!id) continue
+			if (allowedDepartmentIds && !allowedDepartmentIds.has(String(id).toUpperCase())) continue
 			byId.set(String(id), row.department)
 		}
 		return Array.from(byId.entries())
 			.map(([id, label]) => ({ id, label }))
 			.sort((a, b) => a.label.localeCompare(b.label))
-	}, [schedules])
+	}, [schedules, allowedDepartmentIds])
 
 	const visibleSchedules = useMemo(() => {
-		if (!selectedProgramId) return schedules
-		return (schedules || []).filter((s) => String(s.department_id || '') === String(selectedProgramId))
-	}, [schedules, selectedProgramId])
+		let filtered = schedules || []
+		if (allowedDepartmentIds) {
+			filtered = filtered.filter((s) => s.department_id && allowedDepartmentIds.has(String(s.department_id).toUpperCase()))
+		}
+		if (selectedProgramId) {
+			filtered = filtered.filter((s) => String(s.department_id || '') === String(selectedProgramId))
+		}
+		return filtered
+	}, [schedules, selectedProgramId, allowedDepartmentIds])
 
 	const selectedProgramLabel = useMemo(() => {
 		if (!selectedProgramId) return ''

@@ -6,7 +6,7 @@ export const CHAIR_MODE_LABELS: Record<ChairMode, string> = {
   all: 'All Programs',
   'ece-cpe': 'ECE/CPE',
   'ce-arch': 'CE/Archi',
-  bio: 'Bio',
+  bio: 'NatSci',
   math: 'Math',
 }
 
@@ -14,7 +14,7 @@ export const CHAIR_MODE_OPTIONS = [
   { value: 'all', label: 'All Programs' },
   { value: 'ece-cpe', label: 'ECE/CPE' },
   { value: 'ce-arch', label: 'CE/Archi' },
-  { value: 'bio', label: 'Bio' },
+  { value: 'bio', label: 'NatSci' },
   { value: 'math', label: 'Math' },
 ] as const
 
@@ -44,6 +44,15 @@ export function persistChairMode(mode: ChairMode): void {
   try {
     window.localStorage.setItem(CHAIR_MODE_STORAGE_KEY, mode)
   } catch {
+  }
+}
+
+export function hasChosenRole(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(CHAIR_MODE_STORAGE_KEY) !== null
+  } catch {
+    return false
   }
 }
 
