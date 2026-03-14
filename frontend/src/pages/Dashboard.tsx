@@ -107,7 +107,7 @@ export default function Dashboard() {
           </h1>
         </div>
         <div className="flex gap-3">
-          <Link to="/scheduler" className="btn btn-primary flex items-center gap-2 shadow-lg shadow-blue-500/20">
+          <Link to="/dashboard/scheduler" className="btn btn-primary flex items-center gap-2 shadow-lg shadow-blue-500/20">
             <Play size={18} />
             Generate Schedule
           </Link>
@@ -121,28 +121,28 @@ export default function Dashboard() {
           value={stats.departments}
           icon={Landmark}
           colorClass="text-blue-600"
-          link="/departments"
+          link="/dashboard/departments"
         />
         <StatCard
           title="Professors"
           value={stats.professors}
           icon={Users}
           colorClass="text-purple-600"
-          link="/professors"
+          link="/dashboard/professors"
         />
         <StatCard
           title="Rooms"
           value={stats.rooms}
           icon={Building2}
           colorClass="text-orange-600"
-          link="/rooms"
+          link="/dashboard/rooms"
         />
         <StatCard
           title="Courses"
           value={stats.courses}
           icon={BookOpen}
           colorClass="text-green-600"
-          link="/courses"
+          link="/dashboard/courses"
         />
       </div>
 
@@ -161,31 +161,31 @@ export default function Dashboard() {
                   step: 1,
                   title: 'Master Data Setup',
                   desc: 'Define Programs, Professors, Rooms, and Courses.',
-                  link: '/departments',
+                  link: '/dashboard/departments',
                 },
                 {
                   step: 2,
                   title: 'Course Offerings',
                   desc: 'Create course offerings per year level for the semester (optional curriculum note).',
-                  link: '/offerings',
+                  link: '/dashboard/offerings',
                 },
                 {
                   step: 3,
                   title: 'Constraints',
                   desc: 'Configure timeslot preferences, room custodians, and violation rules.',
-                  link: '/violation-rules',
+                  link: '/dashboard/violation-rules',
                 },
                 {
                   step: 4,
                   title: 'Generate Schedule',
                   desc: 'Run the automated solver (LP or ASP) to generate timetables.',
-                  link: '/scheduler',
+                  link: '/dashboard/scheduler',
                 },
                 {
                   step: 5,
                   title: 'Review & Publish',
                   desc: 'Analyze violations, make manual adjustments, and finalize.',
-                  link: '/schedules',
+                  link: '/dashboard/schedules',
                 },
               ].map((item) => (
                 <Link
@@ -227,7 +227,7 @@ export default function Dashboard() {
               </div>
               <div className="pt-2">
                 <Link
-                  to="/scheduler"
+                  to="/dashboard/scheduler"
                   className="w-full btn bg-white/10 hover:bg-white/20 text-white border-0 flex justify-center"
                 >
                   View History

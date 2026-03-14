@@ -6,6 +6,8 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { Building2, FlaskConical, Plus, School, X } from 'lucide-react'
+import { useUIStore } from '../store'
+import { getChairModeDepartmentIds } from '../utils/chairMode'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([])
@@ -26,6 +28,12 @@ export default function Rooms() {
   const [bulkError, setBulkError] = useState('')
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+
+  const chairMode = useUIStore((s) => s.chairMode)
+  const allowedDepartmentIds = useMemo(() => {
+    const ids = getChairModeDepartmentIds(chairMode)
+    return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
+  }, [chairMode])
 
   useEffect(() => {
     void loadAll()
@@ -340,12 +348,13 @@ export default function Rooms() {
   const departmentOptions = useMemo(
     () =>
       (departments || [])
+        .filter((d) => !allowedDepartmentIds || allowedDepartmentIds.has(String(d.id).toUpperCase()))
         .map((d) => ({
           value: String(d.id),
           label: `${d.department_code} - ${d.department_name}`,
         }))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [departments]
+    [departments, allowedDepartmentIds]
   )
 
   const programFilterSet = useMemo(() => {
@@ -377,14 +386,23 @@ export default function Rooms() {
     }
   }, [programFilterOpen])
 
-  const filteredRooms = useMemo(() => {
-    if (programFilterSet.size === 0) return rooms
+  const chairFilteredRooms = useMemo(() => {
+    if (!allowedDepartmentIds) return rooms
     return rooms.filter((r) => {
+      const deptIds = (roomDeptIdsMap[r.id] || []).map(String)
+      if (deptIds.length === 0) return false
+      return deptIds.some((id) => allowedDepartmentIds.has(id.toUpperCase()))
+    })
+  }, [rooms, roomDeptIdsMap, allowedDepartmentIds])
+
+  const filteredRooms = useMemo(() => {
+    if (programFilterSet.size === 0) return chairFilteredRooms
+    return chairFilteredRooms.filter((r) => {
       const deptIds = (roomDeptIdsMap[r.id] || []).map(String)
       if (deptIds.length === 0) return false
       return deptIds.some((id) => programFilterSet.has(id))
     })
-  }, [rooms, roomDeptIdsMap, programFilterSet])
+  }, [chairFilteredRooms, roomDeptIdsMap, programFilterSet])
 
   const hasCpeEce = useMemo(() => {
     const ids = new Set((departments || []).map((d) => String(d.id)))

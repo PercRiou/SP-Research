@@ -1104,7 +1104,7 @@ export default function Scheduler() {
               <div className="self-end flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => navigate(`/schedules?runId=${selectedRun}`)}
+                  onClick={() => navigate(`/dashboard/schedules?runId=${selectedRun}`)}
                   disabled={schedulesLoading}
                   className="btn btn-view-schedule flex items-center gap-2"
                 >

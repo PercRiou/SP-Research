@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark } from 'lucide-react'
+import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark, Lock } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
@@ -17,6 +17,8 @@ export default function CourseOfferings() {
     courses,
     professors,
     departments,
+    rooms,
+    timeslots,
     grouped,
   } = useCourseOfferingsCatalog()
 
@@ -142,6 +144,53 @@ export default function CourseOfferings() {
     })
   }, [visibleProfessors])
 
+  const DAY_SHORT: Record<string, string> = { Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri', Saturday: 'Sat', Sunday: 'Sun' }
+  const DAY_ORDER: Record<string, number> = { Monday: 0, Tuesday: 1, Wednesday: 2, Thursday: 3, Friday: 4, Saturday: 5, Sunday: 6 }
+
+  const timeslotOptions = useMemo(() => {
+    const sorted = [...(timeslots || [])].filter((t: any) => !t.is_blocked).sort((a: any, b: any) => {
+      const dayDiff = (DAY_ORDER[a.day_of_week] ?? 99) - (DAY_ORDER[b.day_of_week] ?? 99)
+      if (dayDiff !== 0) return dayDiff
+      return (a.start_time || '').localeCompare(b.start_time || '')
+    })
+    return [
+      { value: '', label: 'No Lock' },
+      ...sorted.map((t: any) => ({
+        value: t.id,
+        label: `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${(t.start_time || '').slice(0, 5)} - ${(t.end_time || '').slice(0, 5)} (${t.duration_hours}h)`,
+        group: t.day_of_week,
+      }))
+    ]
+  }, [timeslots])
+
+  const lockRoomOptions = useMemo(() => {
+    const sorted = [...(rooms || [])].sort((a: any, b: any) => (a.room_code || '').localeCompare(b.room_code || ''))
+    return [
+      { value: '', label: 'No Lock' },
+      ...sorted.map((r: any) => ({
+        value: r.id,
+        label: `${r.room_code}${r.capacity ? ` (Cap: ${r.capacity})` : ''}`,
+        group: r.is_lab ? 'Lab Rooms' : 'Lecture Rooms',
+      }))
+    ]
+  }, [rooms])
+
+  const timeslotLabelById = useMemo(() => {
+    const map: Record<number, string> = {}
+    for (const t of (timeslots || []) as any[]) {
+      map[t.id] = `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${(t.start_time || '').slice(0, 5)}-${(t.end_time || '').slice(0, 5)}`
+    }
+    return map
+  }, [timeslots])
+
+  const roomLabelById = useMemo(() => {
+    const map: Record<number, string> = {}
+    for (const r of (rooms || []) as any[]) {
+      map[r.id] = r.room_code || `Room#${r.id}`
+    }
+    return map
+  }, [rooms])
+
   const allOfferings = useMemo(() => {
     return visibleGrouped.flatMap((deptGroup: any) => deptGroup.year_groups.flatMap((yearGroup: any) => yearGroup.offerings))
   }, [visibleGrouped])
@@ -161,6 +210,10 @@ export default function CourseOfferings() {
       auto_split: true,
       curriculum_note: '',
       notes: '',
+      locked_lecture_room_id: '',
+      locked_lecture_timeslot_id: '',
+      locked_lab_room_id: '',
+      locked_lab_timeslot_id: '',
     })
     setFormError('')
     setShowModal(true)
@@ -182,6 +235,10 @@ export default function CourseOfferings() {
       auto_split: false,
       curriculum_note: row.curriculum_note ?? '',
       notes: row.notes ?? '',
+      locked_lecture_room_id: row.locked_lecture_room_id ?? '',
+      locked_lecture_timeslot_id: row.locked_lecture_timeslot_id ?? '',
+      locked_lab_room_id: row.locked_lab_room_id ?? '',
+      locked_lab_timeslot_id: row.locked_lab_timeslot_id ?? '',
     })
     setFormError('')
     setShowModal(true)
@@ -312,6 +369,10 @@ export default function CourseOfferings() {
               r.expected_student_count === '' || r.expected_student_count == null ? null : Number(r.expected_student_count),
             curriculum_note: r.curriculum_note === '' || r.curriculum_note == null ? null : String(r.curriculum_note),
             notes: r.notes ? String(r.notes) : null,
+            locked_lecture_room_id: r.locked_lecture_room_id === '' || r.locked_lecture_room_id == null ? null : Number(r.locked_lecture_room_id),
+            locked_lecture_timeslot_id: r.locked_lecture_timeslot_id === '' || r.locked_lecture_timeslot_id == null ? null : Number(r.locked_lecture_timeslot_id),
+            locked_lab_room_id: r.locked_lab_room_id === '' || r.locked_lab_room_id == null ? null : Number(r.locked_lab_room_id),
+            locked_lab_timeslot_id: r.locked_lab_timeslot_id === '' || r.locked_lab_timeslot_id == null ? null : Number(r.locked_lab_timeslot_id),
           }
 
           const updated = await offeringAPI.update(Number(r.id), payload)
@@ -390,6 +451,10 @@ export default function CourseOfferings() {
             : Number(values.expected_student_count),
         curriculum_note: values.curriculum_note === '' || values.curriculum_note == null ? null : String(values.curriculum_note),
         notes: values.notes ? String(values.notes) : null,
+        locked_lecture_room_id: values.locked_lecture_room_id === '' || values.locked_lecture_room_id == null ? null : Number(values.locked_lecture_room_id),
+        locked_lecture_timeslot_id: values.locked_lecture_timeslot_id === '' || values.locked_lecture_timeslot_id == null ? null : Number(values.locked_lecture_timeslot_id),
+        locked_lab_room_id: values.locked_lab_room_id === '' || values.locked_lab_room_id == null ? null : Number(values.locked_lab_room_id),
+        locked_lab_timeslot_id: values.locked_lab_timeslot_id === '' || values.locked_lab_timeslot_id == null ? null : Number(values.locked_lab_timeslot_id),
       }
 
       if (!payload.course_id || !payload.department_id || !payload.academic_year || !payload.semester || !payload.section_id) {
@@ -477,6 +542,27 @@ export default function CourseOfferings() {
       width: '90px',
       render: (v) => (v ? 'Yes' : 'No'),
     },
+    {
+      header: 'Time/Room Locks',
+      key: 'id' as keyof OfferingRow,
+      width: '180px',
+      render: (_v, row) => {
+        const parts: React.ReactNode[] = []
+        if (row.locked_lecture_timeslot_id) parts.push(
+          <span key="lt" className="inline-block px-1.5 py-0.5 text-xs rounded bg-blue-100 text-blue-700">Lec: {timeslotLabelById[row.locked_lecture_timeslot_id] || '?'}</span>
+        )
+        if (row.locked_lecture_room_id) parts.push(
+          <span key="lr" className="inline-block px-1.5 py-0.5 text-xs rounded bg-blue-50 text-blue-600">Lec Rm: {roomLabelById[row.locked_lecture_room_id] || '?'}</span>
+        )
+        if (row.locked_lab_timeslot_id) parts.push(
+          <span key="labt" className="inline-block px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">Lab: {timeslotLabelById[row.locked_lab_timeslot_id] || '?'}</span>
+        )
+        if (row.locked_lab_room_id) parts.push(
+          <span key="labr" className="inline-block px-1.5 py-0.5 text-xs rounded bg-green-50 text-green-600">Lab Rm: {roomLabelById[row.locked_lab_room_id] || '?'}</span>
+        )
+        return parts.length > 0 ? <div className="flex flex-wrap gap-1">{parts}</div> : <span className="text-gray-400">—</span>
+      },
+    },
   ]
 
   const fields: FormField[] = [
@@ -528,6 +614,12 @@ export default function CourseOfferings() {
       disabled: editingId != null,
     },
 
+    // --- Time & Room Locks ---
+    { name: 'locked_lecture_timeslot_id', label: 'Lock Lecture Timeslot', type: 'select', options: timeslotOptions },
+    { name: 'locked_lecture_room_id', label: 'Lock Lecture Room', type: 'select', options: lockRoomOptions },
+    { name: 'locked_lab_timeslot_id', label: 'Lock Lab Timeslot', type: 'select', options: timeslotOptions },
+    { name: 'locked_lab_room_id', label: 'Lock Lab Room', type: 'select', options: lockRoomOptions },
+
     // Curriculum Note
     { name: 'curriculum_note', label: 'Curriculum Note', type: 'text', colSpan: 2 },
 
@@ -569,6 +661,10 @@ export default function CourseOfferings() {
       disabled: true,
       defaultValue: false,
     },
+    { name: 'locked_lecture_timeslot_id', label: 'Lock Lecture Timeslot', type: 'select', options: timeslotOptions },
+    { name: 'locked_lecture_room_id', label: 'Lock Lecture Room', type: 'select', options: lockRoomOptions },
+    { name: 'locked_lab_timeslot_id', label: 'Lock Lab Timeslot', type: 'select', options: timeslotOptions },
+    { name: 'locked_lab_room_id', label: 'Lock Lab Room', type: 'select', options: lockRoomOptions },
     { name: 'curriculum_note', label: 'Curriculum Note', type: 'text', colSpan: 2 },
     { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
   ]
