@@ -766,82 +766,98 @@ export default function Rooms() {
         </div>
       )}
 
-      {grouped.lectureGroups.length > 0 && (
-        <div className="mb-8">
-          <h3 className="text-xl font-semibold mb-3 text-gray-700">Lecture Rooms</h3>
-          <div className="space-y-3">
-            {grouped.lectureGroups.map((g) => {
-              const expanded = !!expandedGroups[g.key]
-              return (
-                <div key={g.key} className="border border-gray-200 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(g.key)}
-                    className="w-full flex items-center justify-between px-4 py-3 text-left"
-                  >
-                    <span className="font-semibold">{g.label}</span>
-                    <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
-                  </button>
+      {(grouped.lectureGroups.length > 0 || grouped.labGroups.length > 0) && (
+        <div className="card">
+          <div className="space-y-8">
+            {grouped.lectureGroups.length > 0 && (
+              <div>
+                <h3 className="text-xl font-semibold mb-3 text-gray-700 flex items-center gap-2">
+                  <School size={18} className="text-orange-600" />
+                  <span>Lecture Rooms</span>
+                </h3>
+                <div className="space-y-3">
+                  {grouped.lectureGroups.map((g) => {
+                    const expanded = !!expandedGroups[g.key]
+                    return (
+                      <div key={g.key} className="border border-gray-200 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(g.key)}
+                          className="w-full flex items-center justify-between px-4 py-3 text-left"
+                        >
+                          <span className="font-semibold">{g.label}</span>
+                          <span className="text-sm text-gray-500">
+                            {expanded ? 'Hide' : 'Show'} ({g.items.length})
+                          </span>
+                        </button>
 
-                  {expanded && (
-                    <div className="px-2 pb-2">
-                      <DataTable
-                        title={undefined}
-                        data={g.items}
-                        columns={columns}
-                        fitToScreen
-                        onEdit={handleEdit}
-                        onDelete={handleDelete}
-                        rowActionsIconOnly
-                        onBulkEdit={openBulkEdit}
-                        onBulkDelete={handleBulkDelete}
-                        isLoading={isLoading}
-                      />
-                    </div>
-                  )}
+                        {expanded && (
+                          <div className="px-2 pb-2">
+                            <DataTable
+                              title={undefined}
+                              data={g.items}
+                              columns={columns}
+                              fitToScreen
+                              onEdit={handleEdit}
+                              onDelete={handleDelete}
+                              rowActionsIconOnly
+                              onBulkEdit={openBulkEdit}
+                              onBulkDelete={handleBulkDelete}
+                              isLoading={isLoading}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
+              </div>
+            )}
 
-      {grouped.labGroups.length > 0 && (
-        <div>
-          <h3 className="text-xl font-semibold mb-3 text-gray-700">Laboratories</h3>
-          <div className="space-y-3">
-            {grouped.labGroups.map((g) => {
-              const expanded = !!expandedGroups[g.key]
-              return (
-                <div key={g.key} className="border border-gray-200 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup(g.key)}
-                    className="w-full flex items-center justify-between px-4 py-3 text-left"
-                  >
-                    <span className="font-semibold">{g.label}</span>
-                    <span className="text-sm text-gray-500">{expanded ? 'Hide' : 'Show'} ({g.items.length})</span>
-                  </button>
+            {grouped.labGroups.length > 0 && (
+              <div>
+                <h3 className="text-xl font-semibold mb-3 text-gray-700 flex items-center gap-2">
+                  <FlaskConical size={18} className="text-purple-600" />
+                  <span>Laboratories</span>
+                </h3>
+                <div className="space-y-3">
+                  {grouped.labGroups.map((g) => {
+                    const expanded = !!expandedGroups[g.key]
+                    return (
+                      <div key={g.key} className="border border-gray-200 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(g.key)}
+                          className="w-full flex items-center justify-between px-4 py-3 text-left"
+                        >
+                          <span className="font-semibold">{g.label}</span>
+                          <span className="text-sm text-gray-500">
+                            {expanded ? 'Hide' : 'Show'} ({g.items.length})
+                          </span>
+                        </button>
 
-                  {expanded && (
-                    <div className="px-2 pb-2">
-                      <DataTable
-                        title={undefined}
-                        data={g.items}
-                        columns={columns}
-                        fitToScreen
-                        onEdit={handleEdit}
-                        onDelete={handleDelete}
-                        rowActionsIconOnly
-                        onBulkEdit={openBulkEdit}
-                        onBulkDelete={handleBulkDelete}
-                        isLoading={isLoading}
-                      />
-                    </div>
-                  )}
+                        {expanded && (
+                          <div className="px-2 pb-2">
+                            <DataTable
+                              title={undefined}
+                              data={g.items}
+                              columns={columns}
+                              fitToScreen
+                              onEdit={handleEdit}
+                              onDelete={handleDelete}
+                              rowActionsIconOnly
+                              onBulkEdit={openBulkEdit}
+                              onBulkDelete={handleBulkDelete}
+                              isLoading={isLoading}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
-              )
-            })}
+              </div>
+            )}
           </div>
         </div>
       )}

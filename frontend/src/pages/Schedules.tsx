@@ -32,6 +32,7 @@ type ScheduleRow = {
 	schedule_id: number
 	offering_id: number
 	days_list?: string[]
+	department_id: string | null
 	department: string
 	year_level: number | null
 	academic_year: number | null
@@ -104,6 +105,7 @@ export default function Schedules() {
 	const [lookupsError, setLookupsError] = useState<string>('')
 	// Selected run to display. Defaulted once solver runs are loaded.
 	const [selectedRunId, setSelectedRunId] = useState<string>('')
+	const [selectedProgramId, setSelectedProgramId] = useState<string>('')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
@@ -112,6 +114,7 @@ export default function Schedules() {
 
 	const handleRunChange = (nextRunId: string) => {
 		setSelectedRunId(nextRunId)
+		setSelectedProgramId('')
 		setYearSectionFilters({})
 		setExpandedSchedule(null)
 		const runId = Number(nextRunId)
@@ -343,6 +346,7 @@ export default function Schedules() {
 				id: s.schedule_id,
 				schedule_id: s.schedule_id,
 				offering_id: Number(s.offering_id),
+				department_id: offering?.department_id ?? null,
 				department: deptLabel,
 				year_level: yearLevel,
 				academic_year: ay,
@@ -399,6 +403,32 @@ export default function Schedules() {
 		})).sort(compareScheduleRows)
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
 
+	const availablePrograms = useMemo(() => {
+		const byId = new Map<string, string>()
+		for (const row of schedules || []) {
+			const id = row.department_id
+			if (!id) continue
+			byId.set(String(id), row.department)
+		}
+		return Array.from(byId.entries())
+			.map(([id, label]) => ({ id, label }))
+			.sort((a, b) => a.label.localeCompare(b.label))
+	}, [schedules])
+
+	const visibleSchedules = useMemo(() => {
+		if (!selectedProgramId) return schedules
+		return (schedules || []).filter((s) => String(s.department_id || '') === String(selectedProgramId))
+	}, [schedules, selectedProgramId])
+
+	const selectedProgramLabel = useMemo(() => {
+		if (!selectedProgramId) return ''
+		return (
+			availablePrograms.find((p) => p.id === selectedProgramId)?.label
+			|| visibleSchedules?.[0]?.department
+			|| ''
+		)
+	}, [availablePrograms, selectedProgramId, visibleSchedules])
+
 	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
 		const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -407,10 +437,28 @@ export default function Schedules() {
 		const ROW_HEIGHT_PX = 28
 		const PX_PER_MINUTE = ROW_HEIGHT_PX / GRID_MINUTES
 
-		const normalizeTime = (value: string) => {
-			const s = String(value || '')
-			// API returns HH:MM:SS; show/compare using HH:MM.
-			return s.length >= 5 ? s.slice(0, 5) : s
+		const parseTimeToMinutes = (value: unknown): number | null => {
+			const raw = String(value ?? '').trim()
+			if (!raw) return null
+			// Accept: "HH:MM", "H:MM", optional seconds, optional AM/PM suffix.
+			// Examples: 07:30, 07:30:00, 7:30 PM, 7:30:00AM
+			const upper = raw.toUpperCase()
+			const ampmMatch = upper.match(/\b(AM|PM)\b/)
+			const match = upper.match(/(\d{1,2})\s*:\s*(\d{2})/)
+			if (!match) return null
+			let hours = Number(match[1])
+			const minutes = Number(match[2])
+			if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null
+			if (minutes < 0 || minutes >= 60) return null
+			if (hours < 0 || hours > 23) return null
+
+			if (ampmMatch) {
+				const ampm = ampmMatch[1]
+				// In 12-hour time, 12 AM = 00, 12 PM = 12.
+				if (hours === 12) hours = 0
+				if (ampm === 'PM') hours += 12
+			}
+			return hours * 60 + minutes
 		}
 
 		const compactMeetingType = (value: string) => {
@@ -420,17 +468,19 @@ export default function Schedules() {
 			return value
 		}
 
-		const toMinutes = (hhmm: string) => {
-			const [h, m] = String(hhmm || '').split(':')
-			const hh = Number(h || 0)
-			const mm = Number(m || 0)
-			return hh * 60 + mm
-		}
-
 		const formatHHMM = (mins: number) => {
 			const h = Math.floor(Math.max(0, mins) / 60)
 			const m = Math.floor(Math.max(0, mins) % 60)
 			return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+		}
+
+		const normalizeTime = (value: unknown) => {
+			const mins = parseTimeToMinutes(value)
+			if (mins == null) {
+				const s = String(value ?? '')
+				return s.length >= 5 ? s.slice(0, 5) : s
+			}
+			return formatHHMM(mins)
 		}
 
 		const floorToGrid = (mins: number) => Math.floor(mins / GRID_MINUTES) * GRID_MINUTES
@@ -449,12 +499,12 @@ export default function Schedules() {
 		const allDayEvents = useMemo(() => {
 			const list: DayEvent[] = []
 			for (const it of items || []) {
-				const st = normalizeTime(it.start_time)
-				const et = normalizeTime(it.end_time)
-				if (!st || !et) continue
-				const startMin = toMinutes(st)
-				const endMin = toMinutes(et)
+				const startMin = parseTimeToMinutes(it.start_time)
+				const endMin = parseTimeToMinutes(it.end_time)
+				if (startMin == null || endMin == null) continue
 				if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) continue
+				const st = formatHHMM(startMin)
+				const et = formatHHMM(endMin)
 				const itDays = it.days_list && it.days_list.length > 0 ? it.days_list : [it.day_of_week]
 				for (const d of itDays || []) {
 					const day = String(d)
@@ -483,8 +533,8 @@ export default function Schedules() {
 
 			// Fallback range if nothing is scheduled.
 			if (!Number.isFinite(minStart) || !Number.isFinite(maxEnd)) {
-				minStart = toMinutes('07:00')
-				maxEnd = toMinutes('21:00')
+				minStart = 7 * 60
+				maxEnd = 21 * 60
 			}
 
 			// Round to the 30-min grid.
@@ -499,7 +549,8 @@ export default function Schedules() {
 
 		const timeSlots = useMemo(() => {
 			const list: number[] = []
-			for (let t = timeBounds.startMin; t <= timeBounds.endMin; t += GRID_MINUTES) {
+			// Render one row per grid interval. (The end bound is a boundary, not a row.)
+			for (let t = timeBounds.startMin; t < timeBounds.endMin; t += GRID_MINUTES) {
 				list.push(t)
 			}
 			return list
@@ -576,7 +627,7 @@ export default function Schedules() {
 			return out
 		}, [allDayEvents, days])
 
-		const totalHeight = Math.max(0, (timeBounds.endMin - timeBounds.startMin) * PX_PER_MINUTE)
+		const totalHeight = Math.max(0, timeSlots.length * ROW_HEIGHT_PX)
 
 		return (
 			<div className="p-3">
@@ -612,7 +663,7 @@ export default function Schedules() {
 							{days.map((day) => {
 								const dayEvents = layoutByDay[day] || []
 								return (
-									<div key={day} className="relative border-l border-gray-200" style={{ height: totalHeight }}>
+									<div key={day} className="relative border-l border-gray-200 overflow-hidden" style={{ height: totalHeight }}>
 										{/* Background grid lines */}
 										<div className="absolute inset-0 pointer-events-none">
 											{timeSlots.map((t, idx) => {
@@ -638,6 +689,10 @@ export default function Schedules() {
 												const widthPct = 100 / cols
 												const leftPct = col * widthPct
 												const gapPx = 4
+												// Keep a consistent pixel gap between overlap columns without pushing later
+												// columns outside the day boundary (which can hide/overpaint events).
+												const widthGapPx = (gapPx * (cols - 1)) / cols
+												const leftGapPx = (gapPx * col) / cols
 												const compactMode = height < 72 || widthPct < 55
 												const ultraCompactMode = height < 44 || widthPct < 34
 												const showRoomAndTypeLine = !ultraCompactMode
@@ -671,37 +726,37 @@ export default function Schedules() {
 														style={{
 															top,
 															height,
-															left: `calc(${leftPct}% + ${col * gapPx}px)`,
-															width: `calc(${widthPct}% - ${gapPx}px)`,
+															left: `calc(${leftPct}% + ${leftGapPx}px)`,
+															width: `calc(${widthPct}% - ${widthGapPx}px)`,
 													}}
 													>
 														<div className={`h-full ${compactMode ? 'px-1.5 py-1' : 'px-2 py-1'} flex flex-col justify-start`}>
-															<div className={`${ultraCompactMode ? 'text-[10px]' : 'text-xs'} font-semibold text-gray-800 truncate leading-tight`} title={ev.item.course_code}>
+															<div className={`${ultraCompactMode ? 'text-[10px]' : 'text-xs'} font-semibold text-gray-800 whitespace-normal break-words leading-tight`} title={ev.item.course_code}>
 																{ev.item.course_code}
 															</div>
 															{ev.item.section ? (
 																<div className="mt-0.5 min-w-0">
 																	<span className={`inline-flex max-w-full rounded bg-gray-100 px-1.5 py-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[10px]'} font-semibold uppercase tracking-wide text-gray-700`} title={`Section ${ev.item.section}`}>
-																		<span className="truncate">Section {ev.item.section}</span>
+																		<span className="whitespace-normal break-words">Section {ev.item.section}</span>
 																	</span>
 																</div>
 															) : null}
-															<div className={`mt-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-500 leading-tight truncate`} title={timeLabel}>
+															<div className={`mt-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-500 leading-tight whitespace-normal break-words`} title={timeLabel}>
 																{timeLabel}
 															</div>
 														{showRoomAndTypeLine ? (
-															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 truncate leading-tight`} title={roomAndType}>
+															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={roomAndType}>
 																<span className="font-medium">{ev.item.room}</span>
 																<span className="text-gray-400"> • </span>
 																<span className="capitalize">{ev.item.meeting_type}</span>
 															</div>
 														) : (
-															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 truncate leading-tight`} title={compactLine}>
+															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={compactLine}>
 																{compactLine}
 															</div>
 														)}
 														{showProfessorOwnLine ? (
-															<div className="text-[11px] text-gray-600 truncate leading-tight" title={ev.item.professor}>
+															<div className="text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={ev.item.professor}>
 																{ev.item.professor}
 															</div>
 														) : null}
@@ -753,7 +808,7 @@ export default function Schedules() {
 		// Department → Year Level (selected run only)
 		const deptMap = new Map<string, Map<string, ScheduleRow[]>>()
 
-		for (const s of schedules) {
+		for (const s of visibleSchedules) {
 			const dept = s.department || 'Unknown Department'
 			const year = s.year_level ?? null
 			const yearKey = year == null ? 'NA' : String(year)
@@ -798,7 +853,7 @@ export default function Schedules() {
 		}
 		departments.sort((a, b) => a.department.localeCompare(b.department))
 		return departments
-	}, [schedules])
+	}, [visibleSchedules])
 
 	useEffect(() => {
 		setYearSectionFilters((previous) => {
@@ -827,19 +882,19 @@ export default function Schedules() {
 	}
 
 	useEffect(() => {
-		// Default to a manageable view: expand only the first dept/year/version.
-		// Users can expand more via headers or Expand All.
+		// Default view: expand all programs, and expand Year 1 within each program.
+		// Users can still expand/collapse via headers or Expand/Collapse All.
 		if (Object.keys(expandedGroups).length > 0) return
 		if (!grouped || grouped.length === 0) return
 
-		const firstDept = grouped[0]
-		const firstYear = firstDept?.years?.[0]
-		if (!firstDept) return
+		const nextExpanded: Record<string, boolean> = {}
+		for (const dept of grouped) {
+			nextExpanded[dept.key] = true
+			const year1 = (dept.years || []).find((yr) => Number(yr.year_level) === 1)
+			if (year1) nextExpanded[year1.key] = true
+		}
 
-		setExpandedGroups({
-			[firstDept.key]: true,
-			...(firstYear ? { [firstYear.key]: true } : {}),
-		})
+		setExpandedGroups(nextExpanded)
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [grouped])
 
@@ -852,9 +907,112 @@ export default function Schedules() {
 
 	const { addNotification } = useUIStore()
 
+	const downloadSelectedProgramCsv = async () => {
+		try {
+			setError('')
+			const runIdNum = Number(selectedRunId)
+			if (!Number.isFinite(runIdNum) || runIdNum <= 0) {
+				setError('Select a schedule run first.')
+				return
+			}
+			if (!selectedProgramId) {
+				setError('Select a program to export.')
+				return
+			}
+
+			const rows = visibleSchedules || []
+			if (rows.length === 0) {
+				setError('No schedules available for the selected program.')
+				return
+			}
+
+			const escapeCsv = (value: unknown) => {
+				const raw = value == null ? '' : String(value)
+				const escaped = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/"/g, '""')
+				return /[\n",]/.test(escaped) ? `"${escaped}"` : escaped
+			}
+
+			const header = [
+				'Program',
+				'Year Level',
+				'Academic Year',
+				'Semester',
+				'Course Code',
+				'Course Name',
+				'Section',
+				'Professor',
+				'Room',
+				'Custodian',
+				'Day(s)',
+				'Start',
+				'End',
+				'Type',
+			]
+
+			const lines = [header.map(escapeCsv).join(',')]
+			for (const r of rows) {
+				lines.push(
+					[
+						r.department,
+						r.year_level ?? '',
+						r.academic_year_pair,
+						r.semester ?? '',
+						r.course_code,
+						r.course_name,
+						r.section,
+						r.professor,
+						r.room,
+						r.custodian,
+						r.day_of_week,
+						r.start_time,
+						r.end_time,
+						r.meeting_type,
+					]
+						.map(escapeCsv)
+						.join(',')
+				)
+			}
+
+			const filePart = (value: string) =>
+				String(value || '')
+					.trim()
+					.replace(/\s+/g, '_')
+					.replace(/[^a-zA-Z0-9_-]+/g, '')
+					.slice(0, 48)
+					|| 'program'
+
+			const programLabel = availablePrograms.find((p) => p.id === selectedProgramId)?.label
+				|| rows[0]?.department
+				|| 'program'
+
+			const target = await chooseSaveTarget({
+				suggestedName: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
+				types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
+			})
+			if (!target) return
+
+			setIsLoading(true)
+			const csv = `${lines.join('\n')}\n`
+			const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+			await saveBlobToTarget(blob, target)
+			addNotification('success', 'Program schedule downloaded')
+		} catch (err: any) {
+			const message = err?.message || 'Failed to download program schedule'
+			setError(message)
+		} finally {
+			setIsLoading(false)
+		}
+	}
+
 	const downloadExcel = async () => {
 		try {
 			setError('')
+			if (selectedProgramId) {
+				addNotification(
+					'info',
+					'Note: The Excel export includes all schedules, not just the program you’ve filtered.'
+				)
+			}
 
 			const params: any = {}
 			let label = 'all'
@@ -1013,6 +1171,24 @@ export default function Schedules() {
 							</select>
 						</div>
 
+						{/* Program filter */}
+						<div className="flex items-center gap-2">
+							<label className="text-sm text-gray-700 whitespace-nowrap">Program:</label>
+							<select
+								value={selectedProgramId}
+								onChange={(e) => setSelectedProgramId(e.target.value)}
+								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[220px]"
+								disabled={(availablePrograms || []).length === 0}
+							>
+								<option value="">All Programs</option>
+								{availablePrograms.map((p) => (
+									<option key={`prog-${p.id}`} value={p.id}>
+										{p.label}
+									</option>
+								))}
+							</select>
+						</div>
+
 						{/* Refresh button */}
 						<button
 							type="button"
@@ -1049,9 +1225,20 @@ export default function Schedules() {
 							</button>
 						</div>
 					</div>
+				</div>
+			</div>
 
-					{/* Export row */}
-					<div className="flex flex-wrap items-center gap-3 pt-3 border-t border-gray-200">
+			{/* Export / Download Card */}
+			<div className="card">
+				<div className="flex flex-col gap-4">
+					<div className="flex items-center gap-2">
+						<span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+							<Download size={20} />
+						</span>
+						<h3 className="text-xl font-bold">Export / Download</h3>
+					</div>
+
+					<div className="flex flex-wrap items-center gap-3">
 						{/* Export scope dropdown + button */}
 						<div className="flex items-center gap-2">
 							<label className="text-sm text-gray-700 whitespace-nowrap">Export:</label>
@@ -1075,8 +1262,8 @@ export default function Schedules() {
 								onClick={() => void downloadExcel()}
 								disabled={isLoading}
 								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-								aria-label="Download Excel"
-								title="Download Excel"
+								aria-label="Download ALL SCHEDULES Excel"
+								title="Download ALL SCHEDULES Excel"
 							>
 								<Download size={18} />
 							</button>
@@ -1109,6 +1296,23 @@ export default function Schedules() {
 							</button>
 						</div>
 
+						{/* Program export */}
+						<div className="flex items-center gap-2">
+							<span className="text-sm text-gray-700 whitespace-nowrap">Program:</span>
+							<span className="text-sm text-gray-600 min-w-[220px] truncate" title={selectedProgramLabel || 'Select a program above'}>
+								{selectedProgramLabel || 'Select a program above'}
+							</span>
+							<button
+								type="button"
+								onClick={() => void downloadSelectedProgramCsv()}
+								disabled={isLoading || !selectedProgramId}
+								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+								aria-label="Download Program CSV"
+								title={selectedProgramLabel ? `Download Program CSV (${selectedProgramLabel})` : 'Download Program CSV'}
+							>
+								<Download size={18} />
+							</button>
+						</div>
 					</div>
 				</div>
 			</div>
