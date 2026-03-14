@@ -1955,7 +1955,7 @@
     {
       "room_code": "AL313",
       "room_name": "Alingal Room 1",
-      "capacity": 45,
+      "capacity": 47,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
@@ -1963,7 +1963,7 @@
     {
       "room_code": "AL314",
       "room_name": "Alingal Room 2",
-      "capacity": 45,
+      "capacity": 47,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
@@ -2171,7 +2171,7 @@
     {
       "room_code": "D212",
       "room_name": "Dolan Room 1",
-      "capacity": 40,
+      "capacity": 45,
       "is_lab": false,
       "custodian_employee_id": null,
       "notes": null
@@ -2299,7 +2299,7 @@
     {
       "room_code": "D411",
       "room_name": "Drawing Laboratory",
-      "capacity": 25,
+      "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C07",
       "notes": null
@@ -2307,7 +2307,7 @@
     {
       "room_code": "D413",
       "room_name": "CISCO Laboratory",
-      "capacity": 35,
+      "capacity": 40,
       "is_lab": true,
       "custodian_employee_id": "C01",
       "notes": "Auto-added from CSEA department CSV sync"
@@ -120038,6 +120038,14 @@
       "notes": null
     },
     {
+      "course_code": "ARCH226",
+      "room_code": "EB114",
+      "meeting_type": "any",
+      "is_preferred": false,
+      "priority": 0,
+      "notes": null
+    },
+    {
       "course_code": "ARCH228",
       "room_code": "AL316",
       "meeting_type": "any",
@@ -120568,6 +120576,14 @@
     {
       "course_code": "CENG326",
       "room_code": "AL316",
+      "meeting_type": "any",
+      "is_preferred": false,
+      "priority": 0,
+      "notes": null
+    },
+    {
+      "course_code": "CENG326",
+      "room_code": "EB213",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
@@ -121992,6 +122008,14 @@
     {
       "course_code": "QECP010",
       "room_code": "D414",
+      "meeting_type": "any",
+      "is_preferred": false,
+      "priority": 0,
+      "notes": null
+    },
+    {
+      "course_code": "QECP010",
+      "room_code": "D413",
       "meeting_type": "any",
       "is_preferred": false,
       "priority": 0,
