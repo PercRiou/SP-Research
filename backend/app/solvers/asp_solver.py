@@ -297,6 +297,43 @@ def run_asp_solver_from_db(
         "true",
         "yes",
     }
+    # Optional mode: first attempt hard-forbids night classes for 2nd-4th year offerings.
+    # If this causes UNSAT, later attempts can relax it automatically.
+    asp_night_hard_first_attempt_2to4 = (
+        os.getenv("ASP_NIGHT_HARD_FIRST_ATTEMPT_2TO4", "0") or "0"
+    ).strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    # Option 3: keep hard-first behavior in a single solve by allowing clingo to
+    # relax hard bans only when needed (at a higher optimization priority).
+    asp_inline_relax_hard_bans = (os.getenv("ASP_INLINE_RELAX_HARD_BANS", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    try:
+        _default_inline_relax_priority = int(sc_primary_priority) + 5
+    except Exception:
+        _default_inline_relax_priority = 55
+    try:
+        asp_inline_relax_priority = int(
+            (os.getenv("ASP_INLINE_RELAX_PRIORITY", str(_default_inline_relax_priority)) or str(_default_inline_relax_priority)).strip()
+        )
+    except Exception:
+        asp_inline_relax_priority = int(_default_inline_relax_priority)
+    asp_inline_relax_priority = max(int(sc_primary_priority) + 1, int(asp_inline_relax_priority))
+    try:
+        asp_inline_relax_weekend_penalty = int((os.getenv("ASP_INLINE_RELAX_WEEKEND_PENALTY", "1") or "1").strip())
+    except Exception:
+        asp_inline_relax_weekend_penalty = 1
+    asp_inline_relax_weekend_penalty = max(1, int(asp_inline_relax_weekend_penalty))
+    try:
+        asp_inline_relax_night_2to4_penalty = int((os.getenv("ASP_INLINE_RELAX_NIGHT_2TO4_PENALTY", "1") or "1").strip())
+    except Exception:
+        asp_inline_relax_night_2to4_penalty = 1
+    asp_inline_relax_night_2to4_penalty = max(1, int(asp_inline_relax_night_2to4_penalty))
 
     try:
         asp_friday_class_penalty = int((os.getenv("ASP_FRIDAY_CLASS_PENALTY", "2") or "2").strip())
@@ -1207,11 +1244,15 @@ def run_asp_solver_from_db(
             lab_hours = 0.0
         use_lab_hours_as_lecture = _use_lab_hours_as_lecture_for_course(off)
 
+        try:
+            course_year_level = int(getattr(off.course, "year_level", 0) or 0)
+        except Exception:
+            course_year_level = 0
+        if 2 <= int(course_year_level) <= 4:
+            facts.append(f"upper_year_2to4({int(off.offering_id)}).")
+
         if apply_sc4:
-            try:
-                yl = int(getattr(off.course, "year_level", 0) or 0)
-            except Exception:
-                yl = 0
+            yl = int(course_year_level)
             if yl == 1:
                 facts.append(f"first_year({int(off.offering_id)}).")
 
@@ -1390,7 +1431,9 @@ def run_asp_solver_from_db(
             facts.append(f"friday_ts({int(ts.timeslot_id)}).")
         if (asp_fri_sat_hard_first_attempt or int(asp_saturday_class_penalty) > 0) and day == "Saturday":
             facts.append(f"saturday_ts({int(ts.timeslot_id)}).")
-        if int(asp_night_class_penalty) > 0 and (st >= int(asp_night_cutoff_minutes) or et > int(asp_night_cutoff_minutes)):
+        if (asp_night_hard_first_attempt_2to4 or int(asp_night_class_penalty) > 0) and (
+            st >= int(asp_night_cutoff_minutes) or et > int(asp_night_cutoff_minutes)
+        ):
             facts.append(f"night_ts({int(ts.timeslot_id)}).")
 
         if apply_sc4 and (st >= int(sc4_cutoff_minutes) or et > int(sc4_cutoff_minutes)):
@@ -2056,6 +2099,11 @@ def run_asp_solver_from_db(
         enforce_lab_day_pairing: bool,
         enforce_split_lecture_distinct_days: bool,
         enforce_no_fri_sat_hard: bool = False,
+        enforce_no_night_2to4_hard: bool = False,
+        inline_relax_hard_bans: bool = False,
+        inline_relax_priority: int = 55,
+        inline_relax_weekend_penalty: int = 1,
+        inline_relax_night_2to4_penalty: int = 1,
         enforce_3plus_same_start: bool = True,
     ) -> str:
         rules: list[str] = [
@@ -2552,11 +2600,33 @@ def run_asp_solver_from_db(
             # Optional hard mode (per-attempt): disallow Friday/Saturday assignments.
             *(
                 [
-                    ":- assign(_,_,T,_), friday_ts(T).",
-                    ":- assign(_,_,T,_), saturday_ts(T).",
+                    "{relax_wknd_hard}.",
+                    ":- assign(_,_,T,_), friday_ts(T), not relax_wknd_hard.",
+                    ":- assign(_,_,T,_), saturday_ts(T), not relax_wknd_hard.",
+                    f":~ relax_wknd_hard. [{int(inline_relax_weekend_penalty)}@{int(inline_relax_priority)},relax_wknd_hard]",
                 ]
-                if enforce_no_fri_sat_hard
-                else []
+                if enforce_no_fri_sat_hard and inline_relax_hard_bans
+                else (
+                    [
+                        ":- assign(_,_,T,_), friday_ts(T).",
+                        ":- assign(_,_,T,_), saturday_ts(T).",
+                    ]
+                    if enforce_no_fri_sat_hard
+                    else []
+                )
+            ),
+            *(
+                [
+                    "{relax_night_hard_2to4}.",
+                    ":- upper_year_2to4(O), assign(O,_,T,_), night_ts(T), not relax_night_hard_2to4.",
+                    f":~ relax_night_hard_2to4. [{int(inline_relax_night_2to4_penalty)}@{int(inline_relax_priority)},relax_night_hard_2to4]",
+                ]
+                if enforce_no_night_2to4_hard and inline_relax_hard_bans
+                else (
+                    [":- upper_year_2to4(O), assign(O,_,T,_), night_ts(T)."]
+                    if enforce_no_night_2to4_hard
+                    else []
+                )
             ),
 
             # Schedule aesthetics (soft): minimize Friday/Saturday classes and night classes.
@@ -2625,14 +2695,30 @@ def run_asp_solver_from_db(
             + rules
         )
 
-    def _attempt_label(*, lp: bool, sp: bool, ms: bool, lbc: bool, lb: bool, dd: bool, wknd_hard: bool = False) -> str:
+    def _attempt_label(
+        *,
+        lp: bool,
+        sp: bool,
+        ms: bool,
+        lbc: bool,
+        lb: bool,
+        dd: bool,
+        wknd_hard: bool = False,
+        night_hard_2to4: bool = False,
+        inline_relax: bool = False,
+    ) -> str:
         return (
             f"daypat={int(lp)}, pairstart={int(sp)}, singlepair={int(ms)}, "
-            f"labpaircnt={int(lbc)}, labpair={int(lb)}, distinctdays={int(dd)}, wkndhard={int(wknd_hard)}"
+            f"labpaircnt={int(lbc)}, labpair={int(lb)}, distinctdays={int(dd)}, "
+            f"wkndhard={int(wknd_hard)}, nighthard24={int(night_hard_2to4)}, inlinerelax={int(inline_relax)}"
         )
 
     attempt_specs: list[tuple[str, str]] = []
     baseline_wknd_hard = bool(asp_fri_sat_hard_first_attempt)
+    baseline_night_hard_2to4 = bool(asp_night_hard_first_attempt_2to4)
+    baseline_inline_relax = bool(
+        asp_inline_relax_hard_bans and (baseline_wknd_hard or baseline_night_hard_2to4)
+    )
     # Baseline attempt
     attempt_specs.append(
         (
@@ -2644,6 +2730,8 @@ def run_asp_solver_from_db(
                 lb=asp_enforce_lab_day_pairing,
                 dd=asp_enforce_split_lecture_distinct_days,
                 wknd_hard=baseline_wknd_hard,
+                night_hard_2to4=baseline_night_hard_2to4,
+                inline_relax=baseline_inline_relax,
             ),
             _build_program(
                 enforce_lecture_day_patterns=asp_enforce_lecture_day_patterns,
@@ -2653,15 +2741,20 @@ def run_asp_solver_from_db(
                 enforce_lab_day_pairing=asp_enforce_lab_day_pairing,
                 enforce_split_lecture_distinct_days=asp_enforce_split_lecture_distinct_days,
                 enforce_no_fri_sat_hard=baseline_wknd_hard,
+                enforce_no_night_2to4_hard=baseline_night_hard_2to4,
+                inline_relax_hard_bans=baseline_inline_relax,
+                inline_relax_priority=asp_inline_relax_priority,
+                inline_relax_weekend_penalty=asp_inline_relax_weekend_penalty,
+                inline_relax_night_2to4_penalty=asp_inline_relax_night_2to4_penalty,
                 enforce_3plus_same_start=asp_enforce_3plus_same_start,
             ),
         )
     )
 
-    # If weekend-hard mode is on for baseline, immediately queue a fallback attempt
-    # with the same policies but without hard Fri/Sat bans.
+    # If hard modes are on for baseline, immediately queue a fallback attempt
+    # with the same policies but without hard bans.
     # This fallback is only reached when an earlier attempt is UNSAT.
-    if baseline_wknd_hard:
+    if (baseline_wknd_hard or baseline_night_hard_2to4) and (not baseline_inline_relax):
         attempt_specs.append(
             (
                 _attempt_label(
@@ -2672,6 +2765,8 @@ def run_asp_solver_from_db(
                     lb=asp_enforce_lab_day_pairing,
                     dd=asp_enforce_split_lecture_distinct_days,
                     wknd_hard=False,
+                    night_hard_2to4=False,
+                    inline_relax=False,
                 ),
                 _build_program(
                     enforce_lecture_day_patterns=asp_enforce_lecture_day_patterns,
@@ -2681,6 +2776,8 @@ def run_asp_solver_from_db(
                     enforce_lab_day_pairing=asp_enforce_lab_day_pairing,
                     enforce_split_lecture_distinct_days=asp_enforce_split_lecture_distinct_days,
                     enforce_no_fri_sat_hard=False,
+                    enforce_no_night_2to4_hard=False,
+                    inline_relax_hard_bans=False,
                     enforce_3plus_same_start=asp_enforce_3plus_same_start,
                 ),
             )
@@ -2793,7 +2890,17 @@ def run_asp_solver_from_db(
                 continue
             attempt_specs.append(
                 (
-                    _attempt_label(lp=lp_flag, sp=sp_flag, ms=ms_flag, lbc=lbc_flag, lb=lb_flag, dd=dd_flag, wknd_hard=False),
+                    _attempt_label(
+                        lp=lp_flag,
+                        sp=sp_flag,
+                        ms=ms_flag,
+                        lbc=lbc_flag,
+                        lb=lb_flag,
+                        dd=dd_flag,
+                        wknd_hard=False,
+                        night_hard_2to4=False,
+                        inline_relax=False,
+                    ),
                     _build_program(
                         enforce_lecture_day_patterns=lp_flag,
                         enforce_lecture_pair_same_start=sp_flag,
@@ -2802,6 +2909,8 @@ def run_asp_solver_from_db(
                         enforce_lab_day_pairing=lb_flag,
                         enforce_split_lecture_distinct_days=dd_flag,
                         enforce_no_fri_sat_hard=False,
+                        enforce_no_night_2to4_hard=False,
+                        inline_relax_hard_bans=False,
                         enforce_3plus_same_start=asp_enforce_3plus_same_start and sp_flag,
                     ),
                 )
