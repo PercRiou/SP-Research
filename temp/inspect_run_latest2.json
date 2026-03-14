@@ -1,23 +1,23 @@
 {
   "solver_run": {
-    "solver_run_id": 4,
+    "solver_run_id": 6,
     "academic_year": 2025,
     "semester": 1,
     "solver_type": "lp",
-    "status": "running",
-    "total_violations": 0,
-    "total_penalty_points": 0,
+    "status": "completed",
+    "total_violations": 376,
+    "total_penalty_points": 3780,
     "error_message": null,
-    "run_timestamp": "2026-03-12 06:47:01",
-    "solver_time_seconds": null
+    "run_timestamp": "2026-03-14 06:30:45",
+    "solver_time_seconds": "588.56"
   },
   "counts": {
     "timeslots_blocked": 0,
     "course_timeslots_total": 0,
     "course_timeslots_required": 0,
-    "total_offerings": 55,
-    "has_professor": 55,
-    "professor_locked": 55,
+    "total_offerings": 184,
+    "has_professor": 184,
+    "professor_locked": 181,
     "locked_lecture_timeslot": 0,
     "locked_lab_timeslot": 0,
     "locked_lecture_room": 0,

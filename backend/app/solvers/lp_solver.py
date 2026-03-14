@@ -491,13 +491,13 @@ def run_lp_solver_from_db(
             pass
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
-    # Keep SC3 available for validation/reporting, but exclude it from LP optimization
-    # unless explicitly requested.
+    # Optimize SC3 by default so custodian-availability violations are actively minimized.
+    # Set LP_OPTIMIZE_SC3=0 to disable optimization while keeping validator reporting.
     optimize_sc3 = False
     try:
-        optimize_sc3 = apply_sc3 and ((os.getenv("LP_OPTIMIZE_SC3", "0") or "0").strip().lower() in {"1", "true", "yes"})
+        optimize_sc3 = apply_sc3 and ((os.getenv("LP_OPTIMIZE_SC3", "1") or "1").strip().lower() in {"1", "true", "yes"})
     except Exception:
-        optimize_sc3 = False
+        optimize_sc3 = bool(apply_sc3)
 
     # SC1 (Professor Preference): penalize assignments outside professor's preferred timeslots.
     sc1_enabled = True
@@ -519,6 +519,16 @@ def run_lp_solver_from_db(
         except Exception:
             pass
     apply_sc1 = bool(sc1_enabled and int(sc1_penalty_points) > 0)
+
+    # Additional SC1 count-minimization weight multiplier.
+    # SC1 is case-heavy on some datasets; this adds explicit pressure to reduce
+    # professor non-preferred assignment cases.
+    try:
+        SC1_COUNT_BASE_POINTS = int(os.getenv("LP_SC1_COUNT_BASE_POINTS", "8") or 8)
+    except Exception:
+        SC1_COUNT_BASE_POINTS = 8
+    if SC1_COUNT_BASE_POINTS < 0:
+        SC1_COUNT_BASE_POINTS = 0
 
     # SC6 (Teaching Days Gap): prefer <=4 distinct teaching days per professor and
     # prefer teaching days to be consecutive (clustered into a continuous block).
@@ -615,6 +625,16 @@ def run_lp_solver_from_db(
         SC5_COUNT_BASE_MINUTES = 60
     if SC5_COUNT_BASE_MINUTES < 0:
         SC5_COUNT_BASE_MINUTES = 0
+
+    # Additional SC6 count-minimization weight multiplier.
+    # SC6 violations are count-based (extra days + internal day-gaps), so this directly
+    # increases pressure to reduce violation *cases*.
+    try:
+        SC6_COUNT_BASE_POINTS = int(os.getenv("LP_SC6_COUNT_BASE_POINTS", "3") or 3)
+    except Exception:
+        SC6_COUNT_BASE_POINTS = 3
+    if SC6_COUNT_BASE_POINTS < 0:
+        SC6_COUNT_BASE_POINTS = 0
 
     # Add a fixed base penalty for ANY SC3 violation to reduce violation *count*.
     # This is expressed in "base minutes" and then multiplied by SC3 penalty points.
@@ -1202,6 +1222,8 @@ def run_lp_solver_from_db(
     candidates: dict[tuple[int, str], list[tuple[int, int]]] = {}
     # soft penalties per assignment
     penalty_nonpreferred: dict[tuple[int, str, int, int], int] = {}
+    # track SC1-specific nonpreferred assignment keys (professor preference only)
+    penalty_prof_nonpreferred: dict[tuple[int, str, int, int], int] = {}
     penalty_custodian: dict[tuple[int, str, int, int], int] = {}
     # room-level soft penalties (e.g., course preferred rooms)
     penalty_room_nonpreferred: dict[tuple[int, str, int], int] = {}
@@ -1751,7 +1773,9 @@ def run_lp_solver_from_db(
 
                 preferred = preferred_map.get(prof_id)
                 if apply_sc1 and preferred and ts.timeslot_id not in preferred:
-                    penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = int(sc1_penalty_points)
+                    k_sc1 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
+                    penalty_nonpreferred[k_sc1] = int(sc1_penalty_points)
+                    penalty_prof_nonpreferred[k_sc1] = 1
 
                 if optimize_sc3 and sc3_pen > 0:
                     key_sc3 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
@@ -1796,7 +1820,9 @@ def run_lp_solver_from_db(
 
                     preferred = preferred_map.get(prof_id)
                     if apply_sc1 and preferred and ts.timeslot_id not in preferred:
-                        penalty_nonpreferred[(off_id, meeting_type_label, room.room_id, ts.timeslot_id)] = int(sc1_penalty_points)
+                        k_sc1 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
+                        penalty_nonpreferred[k_sc1] = int(sc1_penalty_points)
+                        penalty_prof_nonpreferred[k_sc1] = 1
 
                     if optimize_sc3 and sc3_pen > 0:
                         key_sc3 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
@@ -3213,6 +3239,17 @@ def run_lp_solver_from_db(
         FIRST_YEAR_LATE_PENALTY = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
     except Exception:
         FIRST_YEAR_LATE_PENALTY = 50
+    if FIRST_YEAR_LATE_PENALTY < 0:
+        FIRST_YEAR_LATE_PENALTY = 0
+
+    # Severity scaling for SC4 soft penalties.
+    # Example with step=60: 18:00-19:00 => x1, 18:00-20:00 => x2.
+    try:
+        SC4_LATE_MINUTES_STEP = int(os.getenv("LP_SC4_LATE_MINUTES_STEP", "60") or 60)
+    except Exception:
+        SC4_LATE_MINUTES_STEP = 60
+    if int(SC4_LATE_MINUTES_STEP) <= 0:
+        SC4_LATE_MINUTES_STEP = 60
 
     # Default to HARD: first-year students should not have classes starting from the cutoff onward.
     # Override with LP_FIRST_YEAR_LATE_HARD=0 or configure SC4 as soft/disabled in Violation Rules.
@@ -3307,14 +3344,32 @@ def run_lp_solver_from_db(
                         exempt_oids.add(oid)
             first_year_off_ids -= exempt_oids
 
+    def _sc4_late_minutes(ts: models.Timeslot | None) -> int:
+        """Return minutes of a timeslot that lie at/after the SC4 cutoff."""
+        if ts is None:
+            return 0
+        try:
+            start_m = _tmin(ts.start_time)
+            end_m = _tmin(ts.end_time)
+            cutoff_m = _tmin(first_year_late_cutoff)
+        except Exception:
+            return 0
+        if int(end_m) <= int(cutoff_m):
+            return 0
+        return max(1, int(end_m) - max(int(start_m), int(cutoff_m)))
+
     late_ts_ids: set[int] = set()
+    sc4_late_scale_by_ts_id: dict[int, int] = {}
     if FIRST_YEAR_LATE_PENALTY > 0 or FIRST_YEAR_LATE_HARD:
         for tid, ts in timeslot_by_id.items():
             try:
-                # Treat a timeslot as "late" if it starts at/after the cutoff OR ends after it.
-                # This avoids assigning first-year courses to slots like 16:30–18:30.
-                if ts.start_time >= first_year_late_cutoff or ts.end_time > first_year_late_cutoff:
+                # Treat a timeslot as "late" when it includes any time at/after cutoff.
+                # This avoids assigning first-year courses to slots like 16:30-18:30.
+                mins_late = int(_sc4_late_minutes(ts))
+                if mins_late > 0:
                     late_ts_ids.add(int(tid))
+                    scale = max(1, (int(mins_late) + int(SC4_LATE_MINUTES_STEP) - 1) // int(SC4_LATE_MINUTES_STEP))
+                    sc4_late_scale_by_ts_id[int(tid)] = int(scale)
             except Exception:
                 continue
 
@@ -3648,10 +3703,10 @@ def run_lp_solver_from_db(
         sc6_count_terms: list = []
         for v in excess_days.values():
             sc6_count_terms.append(v)
-            sc6_penalty_terms.append(int(sc6_penalty_points) * v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * int(SC6_COUNT_BASE_POINTS) * v)
         for v in gap.values():
             sc6_count_terms.append(v)
-            sc6_penalty_terms.append(int(sc6_penalty_points) * v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * int(SC6_COUNT_BASE_POINTS) * v)
         if sc6_count_terms:
             sc6_count_expr = lp.lpSum(sc6_count_terms)
 
@@ -3659,12 +3714,15 @@ def run_lp_solver_from_db(
     for key, var in x.items():
         off_id, mtype, room_id, ts_id = key
         soft_terms.append(int(penalty_nonpreferred.get(key, 0)) * var)
+        if int(SC1_COUNT_BASE_POINTS) > 0 and int(penalty_prof_nonpreferred.get(key, 0)) > 0:
+            soft_terms.append(int(sc1_penalty_points) * int(SC1_COUNT_BASE_POINTS) * var)
         soft_terms.append(int(penalty_custodian.get(key, 0)) * var)
         if optimize_sc3 and int(SC3_COUNT_BASE_MINUTES) > 0 and int(penalty_custodian.get(key, 0)) > 0:
             soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
         soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids and int(ts_id) in late_ts_ids:
-            soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * var)
+            scale = int(sc4_late_scale_by_ts_id.get(int(ts_id), 1))
+            soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(scale) * var)
         if int(saturday_class_penalty) > 0:
             ts = timeslot_by_id.get(int(ts_id))
             if (
@@ -3678,6 +3736,10 @@ def run_lp_solver_from_db(
         k1 = (off_id, mtype, room_id, ts1_id)
         k2 = (off_id, mtype, room_id, ts2_id)
         soft_terms.append(int(penalty_nonpreferred.get(k1, 0) + penalty_nonpreferred.get(k2, 0)) * var)
+        if int(SC1_COUNT_BASE_POINTS) > 0:
+            sc1_cnt = int(penalty_prof_nonpreferred.get(k1, 0) > 0) + int(penalty_prof_nonpreferred.get(k2, 0) > 0)
+            if sc1_cnt > 0:
+                soft_terms.append(int(sc1_penalty_points) * int(SC1_COUNT_BASE_POINTS) * int(sc1_cnt) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
         if optimize_sc3 and int(SC3_COUNT_BASE_MINUTES) > 0 and (
             int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0
@@ -3685,9 +3747,13 @@ def run_lp_solver_from_db(
             soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
         soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids:
-            late_cnt = int(int(ts1_id) in late_ts_ids) + int(int(ts2_id) in late_ts_ids)
-            if late_cnt:
-                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * late_cnt * var)
+            late_scale = 0
+            if int(ts1_id) in late_ts_ids:
+                late_scale += int(sc4_late_scale_by_ts_id.get(int(ts1_id), 1))
+            if int(ts2_id) in late_ts_ids:
+                late_scale += int(sc4_late_scale_by_ts_id.get(int(ts2_id), 1))
+            if late_scale > 0:
+                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * var)
         if int(saturday_class_penalty) > 0:
             ts1 = timeslot_by_id.get(int(ts1_id))
             ts2 = timeslot_by_id.get(int(ts2_id))
@@ -3708,6 +3774,10 @@ def run_lp_solver_from_db(
         k1 = (off_id, mtype, room_id, ts1_id)
         k2 = (off_id, mtype, room_id, ts2_id)
         soft_terms.append(int(penalty_nonpreferred.get(k1, 0) + penalty_nonpreferred.get(k2, 0)) * var)
+        if int(SC1_COUNT_BASE_POINTS) > 0:
+            sc1_cnt = int(penalty_prof_nonpreferred.get(k1, 0) > 0) + int(penalty_prof_nonpreferred.get(k2, 0) > 0)
+            if sc1_cnt > 0:
+                soft_terms.append(int(sc1_penalty_points) * int(SC1_COUNT_BASE_POINTS) * int(sc1_cnt) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
         if optimize_sc3 and int(SC3_COUNT_BASE_MINUTES) > 0 and (
             int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0
@@ -3715,9 +3785,13 @@ def run_lp_solver_from_db(
             soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
         soft_terms.append(int(penalty_room_nonpreferred.get((off_id, mtype, room_id), 0)) * var)
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in first_year_off_ids:
-            late_cnt = int(int(ts1_id) in late_ts_ids) + int(int(ts2_id) in late_ts_ids)
-            if late_cnt:
-                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * late_cnt * var)
+            late_scale = 0
+            if int(ts1_id) in late_ts_ids:
+                late_scale += int(sc4_late_scale_by_ts_id.get(int(ts1_id), 1))
+            if int(ts2_id) in late_ts_ids:
+                late_scale += int(sc4_late_scale_by_ts_id.get(int(ts2_id), 1))
+            if late_scale > 0:
+                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * var)
         if int(saturday_class_penalty) > 0:
             ts1 = timeslot_by_id.get(int(ts1_id))
             if (
@@ -3760,20 +3834,22 @@ def run_lp_solver_from_db(
     # ------------------------------------------------------------------
     sc1_count_expr = None
     if apply_sc1:
-        sc1_count_terms: list[lp.LpVariable] = []
+        sc1_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
         for key, var in x.items():
-            if int(penalty_nonpreferred.get(key, 0)) > 0:
+            if int(penalty_prof_nonpreferred.get(key, 0)) > 0:
                 sc1_count_terms.append(var)
         for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
             k1 = (off_id, mtype, room_id, ts1_id)
             k2 = (off_id, mtype, room_id, ts2_id)
-            if int(penalty_nonpreferred.get(k1, 0)) > 0 or int(penalty_nonpreferred.get(k2, 0)) > 0:
-                sc1_count_terms.append(var)
+            sc1_cnt = int(penalty_prof_nonpreferred.get(k1, 0) > 0) + int(penalty_prof_nonpreferred.get(k2, 0) > 0)
+            if sc1_cnt > 0:
+                sc1_count_terms.append(int(sc1_cnt) * var)
         for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
             k1 = (off_id, mtype, room_id, ts1_id)
             k2 = (off_id, mtype, room_id, ts2_id)
-            if int(penalty_nonpreferred.get(k1, 0)) > 0 or int(penalty_nonpreferred.get(k2, 0)) > 0:
-                sc1_count_terms.append(var)
+            sc1_cnt = int(penalty_prof_nonpreferred.get(k1, 0) > 0) + int(penalty_prof_nonpreferred.get(k2, 0) > 0)
+            if sc1_cnt > 0:
+                sc1_count_terms.append(int(sc1_cnt) * var)
         if sc1_count_terms:
             sc1_count_expr = lp.lpSum(sc1_count_terms)
 
@@ -3941,11 +4017,10 @@ def run_lp_solver_from_db(
             return problem.solve(highs_solver)
 
         # Multi-phase soft-constraint count minimization:
-        # - Phase 1: minimize SC6 violation COUNT (extra teaching days + internal day gaps)
-        # - Phase 2: minimize SC3 violation COUNT (meetings outside custodian hours)
-        # - Final: optimize the original objective under the best-known count bounds.
+        # - Early phases: minimize selected soft-violation counts (SC4/SC1/SC5/SC6/SC3)
+        # - Final phase: optimize the original objective under those best-known count bounds.
         #
-        # This keeps SC3/SC6 soft (no infeasibility), but strongly reduces violation *cases*.
+        # This keeps soft constraints feasible while strongly reducing violation *cases*.
         status: int
 
         try:
@@ -4006,29 +4081,37 @@ def run_lp_solver_from_db(
                 sc3_count_expr = lp.lpSum(sc3_count_terms)
 
         phases: list[tuple[str, object]] = []
-        if bool(enable_sc1_two_phase) and bool(apply_sc1) and sc1_count_expr is not None and float(solve_budget) >= 20.0:
+        if bool(enable_sc1_two_phase) and bool(apply_sc1) and sc1_count_expr is not None and float(solve_budget) >= 15.0:
             phases.append(("SC1", sc1_count_expr))
-        if bool(enable_sc4_two_phase) and sc4_count_expr is not None and float(solve_budget) >= 20.0:
-            phases.append(("SC4", sc4_count_expr))
-        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 20.0:
+        # Prioritize SC5/SC6 first to aggressively reduce violation cases.
+        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 30.0:
             phases.append(("SC5", sc5_count_expr))
-        if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 20.0:
+        if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 30.0:
             phases.append(("SC6", sc6_count_expr))
         if sc3_count_expr is not None:
             phases.append(("SC3", sc3_count_expr))
+        if bool(enable_sc4_two_phase) and sc4_count_expr is not None and float(solve_budget) >= 20.0:
+            phases.append(("SC4", sc4_count_expr))
 
         if phases:
             # Allocate time: keep most budget for the final objective optimization.
             if len(phases) == 1:
-                p1 = min(max(5.0, float(solve_budget) * 0.35), max(5.0, float(solve_budget) - 5.0))
+                p1 = min(max(3.0, float(solve_budget) * 0.20), max(3.0, float(solve_budget) * 0.40))
                 phase_seconds = [float(p1)]
             else:
                 # Multiple count-min phases: allocate based on priority.
-                # Keep at least ~5s for each active phase when possible.
-                weights = {"SC1": 0.15, "SC4": 0.10, "SC5": 0.20, "SC6": 0.15, "SC3": 0.10}
-                raw_secs = [max(5.0, float(solve_budget) * float(weights.get(name, 0.10))) for name, _expr in phases]
+                # Reserve a substantial final phase budget so feasibility/objective search
+                # is not starved by early count-min phases.
+                weights = {"SC1": 0.28, "SC5": 0.08, "SC6": 0.08, "SC3": 0.10, "SC4": 0.08}
+                raw_secs = [max(3.0, float(solve_budget) * float(weights.get(name, 0.10))) for name, _expr in phases]
 
-                cap = max(5.0, float(solve_budget) - 5.0)  # leave >=5s for final phase
+                try:
+                    phase_budget_cap_ratio = float(os.getenv("LP_PHASE_BUDGET_CAP_RATIO", "0.40") or 0.40)
+                except Exception:
+                    phase_budget_cap_ratio = 0.40
+                phase_budget_cap_ratio = max(0.10, min(0.80, float(phase_budget_cap_ratio)))
+
+                cap = min(max(3.0, float(solve_budget) * phase_budget_cap_ratio), max(3.0, float(solve_budget) - 3.0))
                 total = float(sum(raw_secs))
                 if total > cap:
                     scale = float(cap) / float(total) if total > 0 else 1.0
