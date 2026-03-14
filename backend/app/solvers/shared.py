@@ -361,6 +361,55 @@ def lecture_day_patterns_for_count(n: int) -> dict[str, set[str]]:
     return {}
 
 
+def lab_day_patterns_for_count(n: int) -> dict[str, set[str]]:
+    """Allowed lab day patterns by number of lab meetings.
+
+    Labs follow paired-day logic:
+    - 2 labs: MW / TTh / FriSat (classic pairs)
+    - 3 labs: pair + one extra day (e.g., MW + F)
+    - 4 labs: two complete pairs (e.g., MW + TTh)
+
+    Day strings must match `Timeslot.day_of_week` values.
+    """
+    try:
+        count = int(n)
+    except Exception:
+        return {}
+
+    if count == 2:
+        return {
+            "MW": {"Monday", "Wednesday"},
+            "TTh": {"Tuesday", "Thursday"},
+            "FriSat": {"Friday", "Saturday"},
+        }
+
+    if count == 3:
+        # A pair + one extra day from another pair.
+        return {
+            "MWF": {"Monday", "Wednesday", "Friday"},
+            "MWSat": {"Monday", "Wednesday", "Saturday"},
+            "MWTh": {"Monday", "Wednesday", "Thursday"},
+            "MWTu": {"Monday", "Tuesday", "Wednesday"},
+            "TThM": {"Monday", "Tuesday", "Thursday"},
+            "TThF": {"Tuesday", "Thursday", "Friday"},
+            "TThSat": {"Tuesday", "Thursday", "Saturday"},
+            "TThW": {"Tuesday", "Wednesday", "Thursday"},
+            "FSatM": {"Monday", "Friday", "Saturday"},
+            "FSatW": {"Wednesday", "Friday", "Saturday"},
+            "FSatTh": {"Thursday", "Friday", "Saturday"},
+        }
+
+    if count == 4:
+        # Two complete pairs.
+        return {
+            "MWTTh": {"Monday", "Tuesday", "Wednesday", "Thursday"},
+            "MWFSat": {"Monday", "Wednesday", "Friday", "Saturday"},
+            "TThFSat": {"Tuesday", "Thursday", "Friday", "Saturday"},
+        }
+
+    return {}
+
+
 def _term_start_date(academic_year: int, semester: int) -> dt_date:
     """Convert (academic_year start, semester) to an approximate term start date."""
 
