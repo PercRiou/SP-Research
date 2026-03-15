@@ -6,6 +6,7 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import TimeslotBulkAddModal from '../components/TimeslotBulkAddModal'
+import { formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 
 export default function Timeslots() {
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
@@ -241,7 +242,7 @@ export default function Timeslots() {
           created.push(res.value as any)
         } else {
           const msg = (res.reason as any)?.response?.data?.detail || (res.reason as any)?.message || 'Failed'
-          failures.push(`${p.day_of_week} ${p.start_time} - ${p.end_time}: ${simplifyTimeslotCreateError(msg)}`)
+          failures.push(`${p.day_of_week} ${formatTimeRange12(p.start_time, p.end_time)}: ${simplifyTimeslotCreateError(msg)}`)
         }
       }
 
@@ -314,10 +315,12 @@ export default function Timeslots() {
     {
       header: 'Start Time',
       key: 'start_time',
+      render: (v) => formatTime12(v),
     },
     {
       header: 'End Time',
       key: 'end_time',
+      render: (v) => formatTime12(v),
     },
     {
       header: 'Duration (hours)',
@@ -342,14 +345,14 @@ export default function Timeslots() {
       name: 'start_time',
       label: 'Start Time',
       type: 'time',
-      placeholder: 'HH:MM',
+      placeholder: 'HH:MM AM/PM',
       required: true,
     },
     {
       name: 'end_time',
       label: 'End Time',
       type: 'time',
-      placeholder: 'HH:MM',
+      placeholder: 'HH:MM AM/PM',
       required: true,
     },
     {
@@ -508,7 +511,7 @@ export default function Timeslots() {
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading}
         error={bulkError}
-        rowLabel={(r: any) => `${r.day_of_week} ${r.start_time}-${r.end_time}`}
+        rowLabel={(r: any) => `${r.day_of_week} ${formatTimeRange12(r.start_time, r.end_time)}`}
       />
     </div>
   )

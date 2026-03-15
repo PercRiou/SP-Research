@@ -20,6 +20,7 @@ import {
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
+import { formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 
@@ -566,6 +567,8 @@ export default function Scheduler() {
       })
       if (!target) return
 
+      addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
+
       params.solver_run_id = selectedRun
 
       setSchedulesLoading(true)
@@ -776,9 +779,6 @@ export default function Scheduler() {
               <h3 className="text-lg font-semibold text-gray-900">Generate New Schedule</h3>
               <p className="text-sm text-gray-600">Choose the term, scope, and solver configuration before launching a run.</p>
             </div>
-            <div className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-medium text-blue-700">
-              Active chair view: {CHAIR_MODE_LABELS[chairMode]}
-            </div>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)]">
@@ -907,20 +907,20 @@ export default function Scheduler() {
 
           <div className="mt-4 space-y-3">
             {selectedDepartmentId === CHAIR_SCOPE_VALUE && canGenerateChairScope && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                This run will solve the whole {selectedChairDepartmentLabel} grouping while the current all-departments scheduler remains unchanged.
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                This run will solve the whole {selectedChairDepartmentLabel} department while keeping the current all-departments schedule unchanged.
               </div>
             )}
 
             {selectedDepartmentId !== 'all' && selectedDepartment && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                This run will solve only {selectedDepartment.department_code} while the current all-departments scheduler remains unchanged.
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                This run will create a schedule for the {selectedDepartment.department_code} program while keeping the current all-departments schedule unchanged.
               </div>
             )}
 
             {selectedDepartmentId === 'all' && chairMode !== 'all' && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                Chair view is set to {CHAIR_MODE_LABELS[chairMode]}. Selecting All Departments will still run the full-school scheduler; the chair view only changes defaults and filtered page views.
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                The system is currently in {CHAIR_MODE_LABELS[chairMode]} view. Running All DEPARTMENTS will still generate the complete CSEA DEPARTMENTS schedule. This view only affects default selections and page filtering.
               </div>
             )}
           </div>
@@ -1222,8 +1222,8 @@ export default function Scheduler() {
                                             <td className="px-3 py-2">{r.room}</td>
                                             <td className="px-3 py-2">{r.semester ?? '-'}</td>
                                             <td className="px-3 py-2">{r.day_of_week}</td>
-                                            <td className="px-3 py-2 font-mono text-xs">{r.start_time}</td>
-                                            <td className="px-3 py-2 font-mono text-xs">{r.end_time}</td>
+                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{formatTime12(r.start_time)}</td>
+                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{formatTime12(r.end_time)}</td>
                                             <td className="px-3 py-2">{r.meeting_type || '-'}</td>
                                             <td className="px-3 py-2">{r.schedule_source || '-'}</td>
                                           </tr>
@@ -1384,7 +1384,7 @@ export default function Scheduler() {
                                         const hasViolations = (vHC.length + vSC.length) > 0 || (Number.isFinite(points) && points > 0)
 
                                         const dayText = String(r?.day_of_week || '')
-                                        const timeText = `${String(r?.start_time || '').slice(0, 5)} - ${String(r?.end_time || '').slice(0, 5)}`
+                                        const timeText = formatTimeRange12(r?.start_time, r?.end_time)
                                         const typeText = String(r?.meeting_type || '-')
 
                                         return (
@@ -1493,7 +1493,7 @@ export default function Scheduler() {
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
+                                        {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
                                       </td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}
@@ -1551,7 +1551,7 @@ export default function Scheduler() {
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
+                                        {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
                                       </td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}

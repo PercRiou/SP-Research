@@ -89,7 +89,7 @@ export default function ViolationRules() {
               constraint_type: 'soft',
               enabled: true,
               penalty_points: 10,
-              description: 'First-year and Second-year classes may be avoided from being scheduled at or after 18:00 (6:00pm).',
+              description: 'First-year and Second-year classes may be avoided from being scheduled at or after 6:00 PM.',
             } as any)
             allRules.push(created as any)
           } catch (e) {

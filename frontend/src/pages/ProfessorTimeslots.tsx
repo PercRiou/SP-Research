@@ -7,6 +7,7 @@ import { Department, Professor, Timeslot } from '../api/types'
 import { AlertCircle, Check, Clock, Grid3X3, Undo2, Users, X } from 'lucide-react'
 import { useUIStore } from '../store'
 import { getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import { formatMinutes12, formatTimeRange12 } from '../utils/timeFormat'
 
 type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
 type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
@@ -215,12 +216,6 @@ export default function ProfessorTimeslots() {
     return hh * 60 + mm
   }
 
-  const formatMinutesHHMM = (minutes: number): string => {
-    const hh = Math.floor(minutes / 60)
-    const mm = minutes % 60
-    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
-  }
-
   const alwaysBlockedWindowsByDay = useMemo(() => {
     // All ranges are [start, end) in minutes.
     return {
@@ -237,9 +232,7 @@ export default function ProfessorTimeslots() {
   const calendarTimeRows = useMemo(() => {
     const rows: Array<{ startMin: number; label: string }> = []
     for (let m = CALENDAR_START_MIN; m < CALENDAR_END_MIN; m += CALENDAR_STEP_MIN) {
-      const hh = Math.floor(m / 60)
-      const mm = m % 60
-      rows.push({ startMin: m, label: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}` })
+      rows.push({ startMin: m, label: formatMinutes12(m) })
     }
     return rows
   }, [CALENDAR_START_MIN, CALENDAR_END_MIN, CALENDAR_STEP_MIN])
@@ -402,21 +395,37 @@ export default function ProfessorTimeslots() {
     if (!selectedProfessorId) return
     const desired = nextTypeFromBrush(brush)
 
-    // Synchronize across duration views: apply the same edit to all non-blocked
-    // timeslots that share the same day + start time.
     const desiredByTimeslotId: Record<number, ConstraintType | null> = {}
-    for (const ts of timeslots || []) {
-      if (ts.day_of_week !== day) continue
-      if (ts.is_blocked) continue
+
+    if (selectedDurationMin === 0) {
+      // “All” is the master synchronized view: apply to all non-blocked
+      // timeslots that share the same day + start time (across all durations).
+      for (const ts of timeslots || []) {
+        if (ts.day_of_week !== day) continue
+        if (ts.is_blocked) continue
+
+        const tsStart = parseStartMinutes(ts.start_time)
+        if (tsStart !== startMin) continue
+
+        const tsEnd = parseStartMinutes(ts.end_time)
+        if (tsStart < CALENDAR_START_MIN) continue
+        if (tsEnd > CALENDAR_END_MIN) continue
+
+        if (overlapsBlockedWindow(day, tsStart, tsEnd)) continue
+        desiredByTimeslotId[Number(ts.id)] = desired
+      }
+    } else {
+      // Duration-specific views are independent: only update the selected duration.
+      const key = `${day}__${startMin}`
+      const ts = startTimeslotByDayStart.get(key)
+      if (!ts) return
 
       const tsStart = parseStartMinutes(ts.start_time)
-      if (tsStart !== startMin) continue
-
       const tsEnd = parseStartMinutes(ts.end_time)
-      if (tsStart < CALENDAR_START_MIN) continue
-      if (tsEnd > CALENDAR_END_MIN) continue
+      if (tsStart < CALENDAR_START_MIN) return
+      if (tsEnd > CALENDAR_END_MIN) return
+      if (overlapsBlockedWindow(day, tsStart, tsEnd)) return
 
-      if (overlapsBlockedWindow(day, tsStart, tsEnd)) continue
       desiredByTimeslotId[Number(ts.id)] = desired
     }
 
@@ -643,9 +652,10 @@ export default function ProfessorTimeslots() {
         const value = `${spec.a}__${spec.b}__${timeKey}`
         const daysKey = `${spec.a}__${spec.b}`
         const group = pairingGroupLabel(daysKey)
+        const timeLabel = formatTimeRange12(a.start_time, a.end_time, '-')
         options.push({
           value,
-          label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
+          label: `${spec.a}/${spec.b} ${timeLabel}`,
           timeslotIds: [a.id, b.id],
           durationHours: Number.isFinite(durA) ? durA : null,
           daysKey,
@@ -745,7 +755,7 @@ export default function ProfessorTimeslots() {
       const durLabel = Number.isFinite(dur) ? `${dur}h ` : ''
       return {
         value: t.id,
-        label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+        label: `${durLabel}${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
         group: String(t.day_of_week || '').trim() || 'Other',
       }
     })
@@ -1048,7 +1058,7 @@ export default function ProfessorTimeslots() {
       key: 'timeslot_id',
       render: (v) => {
         const ts = timeslotsById[Number(v)]
-        return ts ? `${ts.day_of_week} ${ts.start_time}-${ts.end_time}` : `#${String(v)}`
+        return ts ? `${ts.day_of_week} ${formatTimeRange12(ts.start_time, ts.end_time, '-')}` : `#${String(v)}`
       },
     },
     {
@@ -1207,7 +1217,7 @@ export default function ProfessorTimeslots() {
               <Grid3X3 size={18} className="text-blue-700" />
               <span>Time Preferences</span>
             </h3>
-            <div className="mt-1 text-sm text-gray-600">Choose a professor to set their schedule preferences.</div>
+            <div className="mt-1 text-sm text-gray-600">Choose a professor to set their schedule preferences. "All" duration applies to all time durations.</div>
           </div>
 
           <div className="space-y-3">
@@ -1382,7 +1392,7 @@ export default function ProfessorTimeslots() {
                           ) : null
 
                         const titleParts: string[] = []
-                        titleParts.push(formatMinutesHHMM(startMin))
+                        titleParts.push(formatMinutes12(startMin))
                         titleParts.push(merged.isMixed ? 'Mixed across durations' : 'All durations')
                         if (merged.isMixed && merged.present.length > 0) {
                           titleParts.push(`Present: ${merged.present.join(', ')}`)
@@ -1401,7 +1411,7 @@ export default function ProfessorTimeslots() {
                                   cls +
                                   (effective ? ' hover:brightness-95' : ' hover:bg-gray-50 hover:border-gray-400')
                                 }
-                                aria-label={`${d} ${formatMinutesHHMM(startMin)} all durations ${effective ?? (merged.present.length > 0 ? merged.present.join(' + ') : merged.isMixed ? 'mixed' : 'unset')}`}
+                                aria-label={`${d} ${formatMinutes12(startMin)} all durations ${effective ?? (merged.present.length > 0 ? merged.present.join(' + ') : merged.isMixed ? 'mixed' : 'unset')}`}
                                 title={title}
                               >
                                 {icon}
@@ -1452,8 +1462,8 @@ export default function ProfessorTimeslots() {
                                 cls +
                                 (current ? ' hover:brightness-95' : ' hover:bg-gray-50 hover:border-gray-400')
                               }
-                              aria-label={`${d} ${formatMinutesHHMM(startMin)}-${formatMinutesHHMM(endMin)} ${current ?? 'unset'}`}
-                              title={`${formatMinutesHHMM(startMin)}-${formatMinutesHHMM(endMin)}`}
+                              aria-label={`${d} ${formatMinutes12(startMin)}-${formatMinutes12(endMin)} ${current ?? 'unset'}`}
+                              title={`${formatMinutes12(startMin)}-${formatMinutes12(endMin)}`}
                             >
                               {icon}
                             </button>

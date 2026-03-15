@@ -7,6 +7,7 @@ import { offeringAPI } from '../api/endpoints'
 import { useCourseOfferingsCatalog, type OfferingRow } from '../hooks/useCourseOfferingsCatalog'
 import { useUIStore } from '../store'
 import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import { formatTimeRange12 } from '../utils/timeFormat'
 
 export default function CourseOfferings() {
   const chairMode = useUIStore((state) => state.chairMode)
@@ -157,7 +158,7 @@ export default function CourseOfferings() {
       { value: '', label: 'No Lock' },
       ...sorted.map((t: any) => ({
         value: t.id,
-        label: `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${(t.start_time || '').slice(0, 5)} - ${(t.end_time || '').slice(0, 5)} (${t.duration_hours}h)`,
+        label: `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time)} (${t.duration_hours}h)`,
         group: t.day_of_week,
       }))
     ]
@@ -178,7 +179,7 @@ export default function CourseOfferings() {
   const timeslotLabelById = useMemo(() => {
     const map: Record<number, string> = {}
     for (const t of (timeslots || []) as any[]) {
-      map[t.id] = `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${(t.start_time || '').slice(0, 5)}-${(t.end_time || '').slice(0, 5)}`
+      map[t.id] = `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`
     }
     return map
   }, [timeslots])
@@ -684,38 +685,57 @@ export default function CourseOfferings() {
             <span>Course Offerings</span>
           </h2>
           <div className="flex items-center gap-2">
-            <select
-              value={selectedDepartmentId}
-              onChange={(e) => setSelectedDepartmentId(e.target.value)}
-              className="px-4 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              aria-label="Filter offerings by department"
-            >
-              <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
-              {departmentOptions.map((option) => (
-                <option key={String(option.value)} value={String(option.value)}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
             <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
               <Plus size={20} />
               Add New
             </button>
           </div>
         </div>
+      </div>
 
-        {selectedDepartment && (
-          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            Showing offerings for {selectedDepartment.department_code}. New offerings will default to this program.
-          </div>
-        )}
+      <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <label htmlFor="offeringsDepartment" className="text-sm font-medium text-gray-700 whitespace-nowrap">
+            Program
+          </label>
+          <select
+            id="offeringsDepartment"
+            value={selectedDepartmentId}
+            onChange={(e) => setSelectedDepartmentId(e.target.value)}
+            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            aria-label="Filter offerings by department"
+          >
+            <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
+            {departmentOptions.map((option) => (
+              <option key={String(option.value)} value={String(option.value)}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        {!selectedDepartment && chairMode !== 'all' && (
-          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            Showing offerings for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+        {selectedDepartment ? (
+          <div className="text-sm text-gray-600">
+            Showing offerings for {selectedDepartment.department_code} - {selectedDepartment.department_name}
           </div>
+        ) : chairMode !== 'all' ? (
+          <div className="text-sm text-gray-600">Showing offerings for {CHAIR_MODE_LABELS[chairMode]}</div>
+        ) : (
+          <div className="text-sm text-gray-600">Showing offerings across all programs</div>
         )}
       </div>
+
+      {selectedDepartment && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          Showing offerings for {selectedDepartment.department_code} - {selectedDepartment.department_name}. New offerings will default to this program.
+        </div>
+      )}
+
+      {!selectedDepartment && chairMode !== 'all' && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          Showing grouped offerings for {CHAIR_MODE_LABELS[chairMode]}.
+        </div>
+      )}
 
       <div className="space-y-6">
         {visibleGrouped.length === 0 ? (
