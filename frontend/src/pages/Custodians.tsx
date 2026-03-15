@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import { formatTime12 } from '../utils/timeFormat'
 import { custodianAPI, departmentAPI } from '../api/endpoints'
 import { Custodian, Department } from '../api/types'
 import { Shield } from 'lucide-react'
@@ -202,8 +203,8 @@ export default function Custodians() {
       },
       width: '140px',
     },
-    { header: 'Work Start', key: 'work_start_time', width: '120px' },
-    { header: 'Work End', key: 'work_end_time', width: '120px' },
+    { header: 'Work Start', key: 'work_start_time', width: '120px', render: (v) => formatTime12(v) },
+    { header: 'Work End', key: 'work_end_time', width: '120px', render: (v) => formatTime12(v) },
     { header: 'Max Daily Hours', key: 'max_daily_hours', width: '170px' },
   ]
 
@@ -224,8 +225,8 @@ export default function Custodians() {
     { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions, colSpan: 2 },
 
     // Work Start | Work End
-    { name: 'work_start_time', label: 'Work Start Time (HH:MM:SS)', type: 'text', required: true },
-    { name: 'work_end_time', label: 'Work End Time (HH:MM:SS)', type: 'text', required: true },
+    { name: 'work_start_time', label: 'Work Start Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
+    { name: 'work_end_time', label: 'Work End Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
 
     // Max Daily Hours
     { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true, colSpan: 2 },

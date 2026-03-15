@@ -704,7 +704,7 @@ export default function Courses() {
             Showing courses for {selectedDepartment.department_code} - {selectedDepartment.department_name}
           </div>
         ) : chairMode !== 'all' ? (
-          <div className="text-sm text-gray-600">Showing courses for the {CHAIR_MODE_LABELS[chairMode]} chair view</div>
+          <div className="text-sm text-gray-600">Showing courses for{CHAIR_MODE_LABELS[chairMode]}</div>
         ) : (
           <div className="text-sm text-gray-600">Showing courses across all programs</div>
         )}
@@ -718,7 +718,7 @@ export default function Courses() {
 
       {!selectedDepartment && chairMode !== 'all' && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-          Showing grouped courses for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+          Showing grouped courses for {CHAIR_MODE_LABELS[chairMode]}.
         </div>
       )}
 

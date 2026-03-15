@@ -7,6 +7,7 @@ import { Course, Department, Professor, Timeslot } from '../api/types'
 import { BookOpen, Clock } from 'lucide-react'
 import { useUIStore } from '../store'
 import { getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import { formatTimeRange12 } from '../utils/timeFormat'
 
 type CourseTimeslotRow = {
   id: number
@@ -392,7 +393,7 @@ export default function CourseTimeslots() {
         const daysKey = `${spec.a}__${spec.b}`
         options.push({
           value,
-          label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
+          label: `${spec.a}/${spec.b} ${formatTimeRange12(a.start_time, a.end_time, '-')}`,
           timeslotIds: [a.id, b.id],
           durationHours: Number.isFinite(durA) ? durA : null,
           daysKey,
@@ -441,7 +442,7 @@ export default function CourseTimeslots() {
       const value = `MWF__${timeKey}`
       options.push({
         value,
-        label: `Mon/Wed/Fri ${a.start_time}-${a.end_time}`,
+        label: `Mon/Wed/Fri ${formatTimeRange12(a.start_time, a.end_time, '-')}`,
         timeslotIds: [a.id, b.id, c.id],
         durationHours: durHours,
       })
@@ -480,7 +481,7 @@ export default function CourseTimeslots() {
 
     return list.map((t) => ({
       value: t.id,
-      label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+      label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
     }))
   }, [timeslots])
 
@@ -542,7 +543,7 @@ export default function CourseTimeslots() {
 
     return list.map((t) => ({
       value: t.id,
-      label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+      label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
     }))
   }, [timeslots])
 
@@ -649,7 +650,7 @@ export default function CourseTimeslots() {
       const durLabel = Number.isFinite(dur) ? `${dur}h ` : ''
       return {
         value: t.id,
-        label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+        label: `${durLabel}${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
         group: String(t.day_of_week || '').trim() || 'Other',
       }
     })
@@ -999,7 +1000,7 @@ export default function CourseTimeslots() {
       key: 'timeslot_id',
       render: (v) => {
         const ts = timeslotsById[Number(v)]
-        return ts ? `${ts.day_of_week} ${ts.start_time}-${ts.end_time}` : `#${String(v)}`
+        return ts ? `${ts.day_of_week} ${formatTimeRange12(ts.start_time, ts.end_time, '-')}` : `#${String(v)}`
       },
     },
     {
@@ -1073,7 +1074,7 @@ export default function CourseTimeslots() {
                   })
                   .map((t) => ({
                     value: t.id,
-                    label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+                    label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
                     group: dayGroupLabel(t.day_of_week),
                   })),
               } as FormField,
@@ -1134,7 +1135,7 @@ export default function CourseTimeslots() {
                         })
                         .map((t) => ({
                           value: t.id,
-                          label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+                          label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
                           group: dayGroupLabel(t.day_of_week),
                         })),
                     } as FormField,

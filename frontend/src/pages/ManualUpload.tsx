@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, BookCheck, CheckCircle, Download, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
+import { formatTimeRange12 } from '../utils/timeFormat'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 import { useUIStore } from '../store'
 
@@ -200,10 +201,8 @@ const roomLabel = (violation: ViolationItem) => {
 const detailsText = (violation: ViolationItem) => String(violation.violation_details_human || violation.violation_details || '').trim()
 
 const timeRangeLabel = (violation: ViolationItem) => {
-	const start = String(violation.violation_start_time ?? violation.start_time ?? '').slice(0, 5)
-	const end = String(violation.violation_end_time ?? violation.end_time ?? '').slice(0, 5)
-	if (start && end) return `${start} - ${end}`
-	return start || end || '-'
+	const label = formatTimeRange12(violation.violation_start_time ?? violation.start_time, violation.violation_end_time ?? violation.end_time)
+	return label || '-'
 }
 
 export default function ManualUpload() {

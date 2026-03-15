@@ -1,12 +1,12 @@
 import { useNavigate } from 'react-router-dom'
 import { useUIStore } from '../store'
 import { ChairMode, CHAIR_MODE_LABELS } from '../utils/chairMode'
-import { Shield, Cpu, Building2, FlaskConical, Calculator, ChevronRight } from 'lucide-react'
+import { User2, Cpu, PencilRuler, Microscope, Calculator, ChevronRight } from 'lucide-react'
 
-const ROLES: { mode: ChairMode; icon: typeof Shield; accent: string; iconBg: string; description: string }[] = [
+const ROLES: { mode: ChairMode; icon: typeof User2; accent: string; iconBg: string; description: string }[] = [
   {
     mode: 'all',
-    icon: Shield,
+    icon: User2,
     accent: 'text-white',
     iconBg: 'bg-indigo-600',
     description: 'Full access to all departments and settings',
@@ -20,14 +20,14 @@ const ROLES: { mode: ChairMode; icon: typeof Shield; accent: string; iconBg: str
   },
   {
     mode: 'ce-arch',
-    icon: Building2,
+    icon: PencilRuler,
     accent: 'text-white',
     iconBg: 'bg-orange-600',
     description: 'Civil Engineering & Architecture programs',
   },
   {
     mode: 'bio',
-    icon: FlaskConical,
+    icon: Microscope,
     accent: 'text-white',
     iconBg: 'bg-teal-600',
     description: 'Natural Sciences program',

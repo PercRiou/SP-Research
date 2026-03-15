@@ -17,6 +17,7 @@ import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 import { getChairModeDepartmentIds } from '../utils/chairMode'
+import { formatMinutes12, formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import {
 	courseAPI,
 	custodianAPI,
@@ -488,15 +489,6 @@ export default function Schedules() {
 			return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 		}
 
-		const normalizeTime = (value: unknown) => {
-			const mins = parseTimeToMinutes(value)
-			if (mins == null) {
-				const s = String(value ?? '')
-				return s.length >= 5 ? s.slice(0, 5) : s
-			}
-			return formatHHMM(mins)
-		}
-
 		const floorToGrid = (mins: number) => Math.floor(mins / GRID_MINUTES) * GRID_MINUTES
 		const ceilToGrid = (mins: number) => Math.ceil(mins / GRID_MINUTES) * GRID_MINUTES
 
@@ -667,7 +659,7 @@ export default function Schedules() {
 											className={`px-2 text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
 											style={{ height: ROW_HEIGHT_PX }}
 										>
-											{formatHHMM(t)}
+											{formatMinutes12(t)}
 										</div>
 									)
 								})}
@@ -713,7 +705,7 @@ export default function Schedules() {
 												const showProfessorOwnLine = !compactMode && height >= 78
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
 												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
-												const timeLabel = `${normalizeTime(ev.item.start_time)}-${normalizeTime(ev.item.end_time)}`
+													const timeLabel = formatTimeRange12(ev.item.start_time, ev.item.end_time, '-')
 												const roomAndType = `${ev.item.room} • ${compactMeetingType(ev.item.meeting_type)}`
 												const compactLine = ev.item.professor ? `${roomAndType} • ${ev.item.professor}` : roomAndType
 												const cardTitle = [
@@ -799,7 +791,7 @@ export default function Schedules() {
 		{ header: 'Room', key: 'room', width: '80px' },
 		{ header: 'Custodian', key: 'custodian', width: '160px' },
 		{ header: 'Day(s)', key: 'day_of_week', width: '100px' },
-		{ header: 'Time', key: 'start_time', width: '140px', render: (_, row) => `${row.start_time} - ${row.end_time}` },
+		{ header: 'Time', key: 'start_time', width: '160px', render: (_, row) => formatTimeRange12(row.start_time, row.end_time) },
 		{ header: 'Type', key: 'meeting_type', width: '90px', render: (v) => v === 'lecture' ? 'Lec' : v === 'lab' ? 'Lab' : String(v) },
 	]
 
@@ -978,8 +970,8 @@ export default function Schedules() {
 						r.room,
 						r.custodian,
 						r.day_of_week,
-						r.start_time,
-						r.end_time,
+						formatTime12(r.start_time),
+						formatTime12(r.end_time),
 						r.meeting_type,
 					]
 						.map(escapeCsv)
@@ -1021,6 +1013,7 @@ export default function Schedules() {
 	const downloadExcel = async () => {
 		try {
 			setError('')
+			addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
 			if (selectedProgramId) {
 				addNotification(
 					'info',
@@ -1080,6 +1073,7 @@ export default function Schedules() {
 	const downloadInstructorExcel = async () => {
 		try {
 			setError('')
+			addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
 			const profIdNum = Number(exportProfessorId)
 			if (!Number.isFinite(profIdNum) || profIdNum <= 0) {
 				setError('Select an instructor to export.')
@@ -1475,7 +1469,7 @@ export default function Schedules() {
 						<div className="grid grid-cols-1 gap-3 px-5 py-4 text-sm text-gray-700 sm:grid-cols-2">
 							<div><span className="font-semibold text-gray-900">Section:</span> {expandedSchedule.section || '-'}</div>
 							<div><span className="font-semibold text-gray-900">Day(s):</span> {expandedSchedule.day_of_week || '-'}</div>
-							<div><span className="font-semibold text-gray-900">Time:</span> {expandedSchedule.start_time} - {expandedSchedule.end_time}</div>
+							<div><span className="font-semibold text-gray-900">Time:</span> {formatTimeRange12(expandedSchedule.start_time, expandedSchedule.end_time)}</div>
 							<div><span className="font-semibold text-gray-900">Type:</span> {expandedSchedule.meeting_type}</div>
 							<div><span className="font-semibold text-gray-900">Room:</span> {expandedSchedule.room}</div>
 							<div><span className="font-semibold text-gray-900">Professor:</span> {expandedSchedule.professor}</div>
