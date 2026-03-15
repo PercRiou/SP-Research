@@ -85,11 +85,11 @@ export default function ViolationRules() {
           try {
             const created = await violationAPI.create({
               rule_code: 'SC4',
-              rule_name: 'Avoid 1st-year classes at/after 18:00',
+              rule_name: '1st and 2nd Year Night Class Avoidance',
               constraint_type: 'soft',
               enabled: true,
-              penalty_points: 50,
-              description: 'LP preference: penalize first-year schedules starting at/after 18:00. Tune via LP_FIRST_YEAR_LATE_CUTOFF / LP_FIRST_YEAR_LATE_PENALTY.',
+              penalty_points: 10,
+              description: 'First-year and Second-year classes may be avoided from being scheduled at or after 18:00 (6:00pm).',
             } as any)
             allRules.push(created as any)
           } catch (e) {

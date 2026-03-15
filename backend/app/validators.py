@@ -704,14 +704,62 @@ class ScheduleValidator:
         except Exception:
             return True, "OK", None
         
-        if yl == 1:
+        if yl in (1, 2):
+            year_label = "First-year" if yl == 1 else "Second-year"
             msg = (
-                f"First-year course {offering.course.course_code} is scheduled {start_time}–{end_time} "
+                f"{year_label} course {offering.course.course_code} is scheduled {start_time}–{end_time} "
                 f"(cutoff {cutoff})"
             )
             return False, msg, "SC4"
             
         return True, "OK", None
+
+    def check_sc7_avoid_saturday(self, offering_id: int, day_of_week: str) -> Tuple[bool, str, str | None]:
+        """SC7: Discourage classes on Saturday (all year levels)."""
+        rule = self._get_rule("SC7") or self._get_rule("S7")
+        if rule and hasattr(rule, "enabled") and not rule.enabled:
+            return True, "OK", None
+
+        # Soft rule with no penalty has no effect.
+        try:
+            if rule is not None and int(getattr(rule, "penalty_points", None) or 0) <= 0:
+                return True, "OK", None
+        except Exception:
+            pass
+
+        if str(day_of_week or "").strip() != "Saturday":
+            return True, "OK", None
+
+        offering = self.db.query(CourseOffering).filter(CourseOffering.offering_id == offering_id).first()
+        if not offering or not offering.course:
+            return True, "OK", None
+
+        # If the assigned professor explicitly prefers any Saturday timeslot,
+        # SC7 should not trigger.
+        try:
+            prof_id = int(getattr(offering, "professor_id", 0) or 0)
+        except Exception:
+            prof_id = 0
+        if prof_id > 0:
+            try:
+                has_sat_pref = (
+                    self.db.query(ProfessorTimeslot)
+                    .join(Timeslot, Timeslot.timeslot_id == ProfessorTimeslot.timeslot_id)
+                    .filter(
+                        ProfessorTimeslot.professor_id == int(prof_id),
+                        ProfessorTimeslot.constraint_type == "preferred",
+                        Timeslot.day_of_week == "Saturday",
+                    )
+                    .first()
+                    is not None
+                )
+            except Exception:
+                has_sat_pref = False
+            if has_sat_pref:
+                return True, "OK", None
+
+        msg = f"Course {offering.course.course_code} is scheduled on Saturday"
+        return False, msg, "SC7"
     
     def validate_schedule_entry(
         self,
@@ -808,6 +856,11 @@ class ScheduleValidator:
                 results["is_valid"] = False
             else:
                 results["warnings"].append({"rule_code": code, "message": msg})
+
+        # SC7: avoid Saturday classes for all year levels
+        valid, msg, code = self.check_sc7_avoid_saturday(offering_id, day_of_week)
+        if not valid:
+            results["warnings"].append({"rule_code": code, "message": msg})
 
         # Get offering to get professor
         offering = self.db.query(CourseOffering).filter(

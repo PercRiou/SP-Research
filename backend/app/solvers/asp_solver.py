@@ -240,6 +240,9 @@ def run_asp_solver_from_db(
     # those days to be consecutive (clustered into a continuous block).
     # Policy: treat as a SOFT constraint in ASP to avoid infeasibility.
     sc6_enabled, sc6_is_hard, sc6_penalty = _rule_cfg("SC6", default_enabled=True, default_penalty=10)
+    # SC7: avoid Saturday classes for all year levels.
+    # Keep this as SOFT by policy.
+    sc7_enabled, sc7_is_hard, sc7_penalty = _rule_cfg("SC7", default_enabled=True, default_penalty=10)
 
     # Keep in sync with LP/validator semantics: preferred max distinct teaching days.
     try:
@@ -271,12 +274,42 @@ def run_asp_solver_from_db(
 
     # SC6 is also treated as always-soft in ASP (even if configured as hard in DB).
     sc6_is_hard = False
+    # SC7 is modeled as a soft preference.
+    sc7_is_hard = False
 
     apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
     apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
     apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
     apply_sc6 = bool(sc6_enabled and int(sc6_penalty) > 0)
+    apply_sc7 = bool(sc7_enabled and int(sc7_penalty) > 0)
+
+    # SC7 strengthening knobs (ASP only):
+    # - use a slightly higher optimization priority than SC1-SC6 by default
+    # - increase per-assignment penalty weight
+    # - add a count-bias penalty for each meeting that uses Saturday at all
+    try:
+        _default_sc7_priority = int(sc_primary_priority) + 1
+    except Exception:
+        _default_sc7_priority = 51
+    try:
+        sc7_priority = int((os.getenv("ASP_SC7_PRIORITY", str(_default_sc7_priority)) or str(_default_sc7_priority)).strip())
+    except Exception:
+        sc7_priority = int(_default_sc7_priority)
+    sc7_priority = max(int(sc_primary_priority), int(sc7_priority))
+
+    try:
+        sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        sc7_weight_multiplier = 3
+    sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
+    sc7_effective_penalty = int(sc7_penalty) * int(sc7_weight_multiplier)
+
+    try:
+        sc7_count_bias = int((os.getenv("ASP_SC7_COUNT_BIAS", "1") or "1").strip())
+    except Exception:
+        sc7_count_bias = 1
+    sc7_count_bias = max(0, int(sc7_count_bias))
 
     # Optional objective shaping for SC3/SC5 and schedule aesthetics.
     # Keep these lower than SC primary priority so SC1-SC6 stay dominant.
@@ -1253,7 +1286,7 @@ def run_asp_solver_from_db(
 
         if apply_sc4:
             yl = int(course_year_level)
-            if yl == 1:
+            if yl in (1, 2):
                 facts.append(f"first_year({int(off.offering_id)}).")
 
         # Mark 5-unit offerings (lecture-only) so we can enforce the requested
@@ -1511,7 +1544,7 @@ def run_asp_solver_from_db(
         is_first_year = False
         if apply_sc4:
             try:
-                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
                 is_first_year = False
 
@@ -1721,7 +1754,7 @@ def run_asp_solver_from_db(
         is_first_year = False
         if apply_sc4:
             try:
-                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
                 is_first_year = False
 
@@ -2597,6 +2630,20 @@ def run_asp_solver_from_db(
                       else [])
             ),
 
+            # SC7: discourage Saturday classes for all year levels.
+            "sat_pref(P) :- pref(P,T), saturday_ts(T).",
+            "sc7_sat_used(O,M,P) :- meeting(O,M,P,_,_,_), assign(O,M,T,_), saturday_ts(T), not sat_pref(P).",
+            *(
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not sat_pref(P). [{int(sc7_effective_penalty)}@{int(sc7_priority)},O,M,T,P]"]
+                if apply_sc7 and int(sc7_effective_penalty) > 0
+                else []
+            ),
+            *(
+                [f":~ sc7_sat_used(O,M,P). [{int(sc7_count_bias) * int(sc7_effective_penalty)}@{int(sc7_priority)},O,M,P,count]"]
+                if apply_sc7 and int(sc7_effective_penalty) > 0 and int(sc7_count_bias) > 0
+                else []
+            ),
+
             # Optional hard mode (per-attempt): disallow Friday/Saturday assignments.
             *(
                 [
@@ -2640,7 +2687,7 @@ def run_asp_solver_from_db(
             ),
             *(
                 [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
-                if int(asp_saturday_class_penalty) > 0
+                if (int(asp_saturday_class_penalty) > 0) and (not apply_sc7)
                 else []
             ),
             *(

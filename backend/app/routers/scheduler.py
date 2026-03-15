@@ -1911,7 +1911,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     yl = 0
 
                 st = getattr(s, "start_time", None)
-                if yl != 1 or st is None:
+                if yl not in (1, 2) or st is None:
                     continue
                 try:
                     if st < cutoff:
@@ -1928,7 +1928,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     "rule_name": synthetic_name,
                     "constraint_type": synthetic_type,
                     "penalty_points": int(penalty_points),
-                    "violation_details": f"First-year scheduled at/after {cutoff.strftime('%H:%M')}.",
+                    "violation_details": f"1st/2nd-year scheduled at/after {cutoff.strftime('%H:%M')}.",
                     "course_code": course_code,
                     "day_of_week": s.day_of_week,
                     "start_time": str(s.start_time) if s.start_time else None,
@@ -1942,6 +1942,92 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     "constraint_type": synthetic_type,
                     "penalty_points": int(penalty_points),
                     "count": int(fy_late_count),
+                }
+
+        # Synthetic SC7: discourage Saturday classes for all year levels.
+        sc7_rule = (
+            db.query(models.ViolationRule)
+            .filter(models.ViolationRule.rule_code.in_(["SC7", "S7"]))
+            .order_by(models.ViolationRule.rule_code.desc())
+            .first()
+        )
+
+        try:
+            if sc7_rule is not None and hasattr(sc7_rule, "enabled") and bool(getattr(sc7_rule, "enabled")) is False:
+                sc7_rule = None
+        except Exception:
+            pass
+
+        try:
+            sc7_penalty_points = int(getattr(sc7_rule, "penalty_points", None) or 0)
+        except Exception:
+            sc7_penalty_points = 0
+        if sc7_penalty_points <= 0 and solver_type == "lp":
+            try:
+                sc7_penalty_points = int(os.getenv("LP_SATURDAY_CLASS_PENALTY", "3") or 3)
+            except Exception:
+                sc7_penalty_points = 3
+
+        if int(sc7_penalty_points) > 0:
+            synthetic_code = "SC7"
+            try:
+                synthetic_name = str(getattr(sc7_rule, "rule_name", "") or "").strip() or "Avoid Saturday classes"
+            except Exception:
+                synthetic_name = "Avoid Saturday classes"
+            synthetic_type = "soft"
+
+            sc7_sat_pref_professor_ids: set[int] = set()
+            try:
+                sat_pref_rows = (
+                    db.query(models.ProfessorTimeslot.professor_id)
+                    .join(models.Timeslot, models.Timeslot.timeslot_id == models.ProfessorTimeslot.timeslot_id)
+                    .filter(
+                        models.ProfessorTimeslot.constraint_type == "preferred",
+                        models.Timeslot.day_of_week == "Saturday",
+                    )
+                    .all()
+                )
+                sc7_sat_pref_professor_ids = {int(r[0]) for r in sat_pref_rows if r and r[0] is not None}
+            except Exception:
+                sc7_sat_pref_professor_ids = set()
+
+            sc7_count = 0
+            for s in schedules:
+                if str(getattr(s, "day_of_week", "") or "") != "Saturday":
+                    continue
+
+                off = getattr(s, "offering", None)
+                course = getattr(off, "course", None) if off is not None else None
+                try:
+                    prof_id = int(getattr(off, "professor_id", 0) or 0) if off is not None else 0
+                except Exception:
+                    prof_id = 0
+                if prof_id and int(prof_id) in sc7_sat_pref_professor_ids:
+                    continue
+
+                sc7_count += 1
+                course_code = getattr(course, "course_code", None) or "Unknown"
+                violation_list.append({
+                    "violation_id": None,
+                    "schedule_id": s.schedule_id,
+                    "rule_code": synthetic_code,
+                    "rule_name": synthetic_name,
+                    "constraint_type": synthetic_type,
+                    "penalty_points": int(sc7_penalty_points),
+                    "violation_details": "Scheduled on Saturday.",
+                    "course_code": course_code,
+                    "day_of_week": s.day_of_week,
+                    "start_time": str(s.start_time) if s.start_time else None,
+                    "end_time": str(s.end_time) if s.end_time else None,
+                })
+
+            if sc7_count > 0:
+                summary[synthetic_code] = {
+                    "rule_code": synthetic_code,
+                    "rule_name": synthetic_name,
+                    "constraint_type": synthetic_type,
+                    "penalty_points": int(sc7_penalty_points),
+                    "count": int(sc7_count),
                 }
 
     # ------------------------------------------------------------------
