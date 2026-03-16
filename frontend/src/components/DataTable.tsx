@@ -14,6 +14,14 @@ interface DataTableProps<T extends { id: string | number }> {
   onAdd?: () => void
   onEdit?: (row: T) => void
   onDelete?: (id: T['id']) => void
+  /** Optional row-level permission checks for rendering actions. */
+  canEditRow?: (row: T) => boolean
+  /** Optional tooltip/message when edit is disabled for a row. */
+  getEditDisabledReason?: (row: T) => string | null | undefined
+  /** Optional row-level permission checks for rendering actions. */
+  canDeleteRow?: (row: T) => boolean
+  /** Optional tooltip/message when delete is disabled for a row. */
+  getDeleteDisabledReason?: (row: T) => string | null | undefined
   onBulkEdit?: (ids: Array<T['id']>) => void | Promise<void>
   onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
   isLoading?: boolean
@@ -68,6 +76,10 @@ export default function DataTable<T extends { id: string | number }>({
   onAdd,
   onEdit,
   onDelete,
+  canEditRow,
+  getEditDisabledReason,
+  canDeleteRow,
+  getDeleteDisabledReason,
   onBulkEdit,
   onBulkDelete,
   isLoading = false,
@@ -392,44 +404,88 @@ export default function DataTable<T extends { id: string | number }>({
                             : 'flex gap-2'
                         })()}
                       >
-                        {onEdit && (
-                          <button
-                            onClick={() => onEdit(row)}
-                            className={
-                              rowActionsIconOnly
-                                ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-edit)] focus-visible:ring-offset-2'
-                                : 'btn btn-sm btn-edit flex items-center gap-1'
-                            }
-                            title="Edit"
-                            aria-label="Edit"
-                          >
-                            <Edit2 size={16} />
-                            {!rowActionsIconOnly && 'Edit'}
-                          </button>
-                        )}
-                        {onDelete && (
-                          <button
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  'Are you sure you want to delete this item?'
-                                )
-                              ) {
-                                onDelete(row.id)
-                              }
-                            }}
-                            className={
-                              rowActionsIconOnly
-                                ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error)] focus-visible:ring-offset-2'
-                                : 'btn btn-sm btn-danger flex items-center gap-1'
-                            }
-                            title="Delete"
-                            aria-label="Delete"
-                          >
-                            <Trash2 size={16} />
-                            {!rowActionsIconOnly && 'Delete'}
-                          </button>
-                        )}
+                        {(() => {
+                          if (!onEdit) return null
+                          const allowed = canEditRow ? Boolean(canEditRow(row)) : true
+                          if (allowed) {
+                            return (
+                              <button
+                                onClick={() => onEdit(row)}
+                                className={
+                                  rowActionsIconOnly
+                                    ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-edit)] focus-visible:ring-offset-2'
+                                    : 'btn btn-sm btn-edit flex items-center gap-1'
+                                }
+                                title="Edit"
+                                aria-label="Edit"
+                              >
+                                <Edit2 size={16} />
+                                {!rowActionsIconOnly && 'Edit'}
+                              </button>
+                            )
+                          }
+
+                          const reason = getEditDisabledReason ? getEditDisabledReason(row) : ''
+                          const disabledClasses = rowActionsIconOnly
+                            ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center opacity-50 cursor-not-allowed'
+                            : 'btn btn-sm btn-edit flex items-center gap-1 opacity-50 cursor-not-allowed'
+
+                          return (
+                            <button
+                              type="button"
+                              disabled
+                              className={disabledClasses}
+                              title={reason || 'Edit is not available for this row'}
+                              aria-label="Edit (disabled)"
+                            >
+                              <Edit2 size={16} />
+                              {!rowActionsIconOnly && 'Edit'}
+                            </button>
+                          )
+                        })()}
+                        {(() => {
+                          if (!onDelete) return null
+                          const allowed = canDeleteRow ? Boolean(canDeleteRow(row)) : true
+                          if (allowed) {
+                            return (
+                              <button
+                                onClick={() => {
+                                  if (window.confirm('Are you sure you want to delete this item?')) {
+                                    onDelete(row.id)
+                                  }
+                                }}
+                                className={
+                                  rowActionsIconOnly
+                                    ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error)] focus-visible:ring-offset-2'
+                                    : 'btn btn-sm btn-danger flex items-center gap-1'
+                                }
+                                title="Delete"
+                                aria-label="Delete"
+                              >
+                                <Trash2 size={16} />
+                                {!rowActionsIconOnly && 'Delete'}
+                              </button>
+                            )
+                          }
+
+                          const reason = getDeleteDisabledReason ? getDeleteDisabledReason(row) : ''
+                          const disabledClasses = rowActionsIconOnly
+                            ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center opacity-50 cursor-not-allowed'
+                            : 'btn btn-sm btn-danger flex items-center gap-1 opacity-50 cursor-not-allowed'
+
+                          return (
+                            <button
+                              type="button"
+                              disabled
+                              className={disabledClasses}
+                              title={reason || 'Delete is not available for this row'}
+                              aria-label="Delete (disabled)"
+                            >
+                              <Trash2 size={16} />
+                              {!rowActionsIconOnly && 'Delete'}
+                            </button>
+                          )
+                        })()}
                       </div>
                     </td>
                   )}

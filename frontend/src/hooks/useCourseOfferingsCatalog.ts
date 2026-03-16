@@ -55,6 +55,9 @@ export function useCourseOfferingsCatalog() {
   const [rooms, setRooms] = useState<Room[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
 
+  const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string[]>>({})
+  const [courseDeptMapKey, setCourseDeptMapKey] = useState<string>('')
+
   const [rawOfferings, setRawOfferings] = useState<any[]>([])
 
   const coursesById = useMemo(() => Object.fromEntries((courses || []).map((c) => [c.id, c])) as Record<number, Course>, [courses])
@@ -183,12 +186,58 @@ export function useCourseOfferingsCatalog() {
         timeslotAPI.list(0, 5000),
       ])
 
+      const deptList = normalizeList(ds) as Department[]
+      const offeringList = normalizeList(offs)
+
       setCourses(normalizeList(cs) as Course[])
       setProfessors(normalizeList(ps) as Professor[])
-      setDepartments(normalizeList(ds) as Department[])
-      setRawOfferings(normalizeList(offs))
+      setDepartments(deptList)
+      setRawOfferings(offeringList)
       setRooms(normalizeList(rs) as Room[])
       setTimeslots(normalizeList(ts) as Timeslot[])
+
+      // Build course→department mapping from authoritative department→courses endpoint.
+      // Cache by department-id set so we don't refetch on every filter reload.
+      const deptKey = deptList
+        .map((d) => String(d.id))
+        .filter(Boolean)
+        .sort()
+        .join('|')
+
+      if (deptKey && deptKey !== courseDeptMapKey) {
+        const deptCourseMap: Record<number, string[]> = {}
+
+        await Promise.all(
+          deptList.map(async (dept) => {
+            try {
+              const deptCourses = await departmentAPI.getCourses(dept.id)
+              const deptCourseList = normalizeList(deptCourses)
+
+              for (const dc of deptCourseList) {
+                const courseId = Number((dc as any).course_id ?? (dc as any).id)
+                if (!Number.isFinite(courseId)) continue
+
+                if (!deptCourseMap[courseId]) deptCourseMap[courseId] = []
+                if (!deptCourseMap[courseId].includes(String(dept.id))) {
+                  deptCourseMap[courseId].push(String(dept.id))
+                }
+              }
+            } catch {
+              // Ignore per-department mapping failures; partial mapping is still useful.
+            }
+          })
+        )
+
+        // If mappings are missing for some courses, avoid wiping out a previously loaded map.
+        // Prefer the new map when it has any entries.
+        if (Object.keys(deptCourseMap).length > 0) {
+          setCourseDeptMap(deptCourseMap)
+          setCourseDeptMapKey(deptKey)
+        } else {
+          // Still update the key so we don't retry endlessly if the endpoint is unavailable.
+          setCourseDeptMapKey(deptKey)
+        }
+      }
     } catch (e: any) {
       setError(e?.response?.data?.detail || 'Failed to load course offerings catalog')
     } finally {
@@ -224,6 +273,7 @@ export function useCourseOfferingsCatalog() {
     departments,
     rooms,
     timeslots,
+    courseDeptMap,
     grouped,
     upsertOffering,
     removeOffering,
