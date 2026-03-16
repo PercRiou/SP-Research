@@ -1858,9 +1858,11 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
 
         # Prefer using the configured ViolationRule for display (SC4), falling back to env defaults (LP).
         sc4_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
+        sc4_disabled = False
 
         try:
             if sc4_rule is not None and hasattr(sc4_rule, "enabled") and bool(getattr(sc4_rule, "enabled")) is False:
+                sc4_disabled = True
                 sc4_rule = None
         except Exception:
             pass
@@ -1869,7 +1871,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             penalty_points = int(getattr(sc4_rule, "penalty_points", None) or 0)
         except Exception:
             penalty_points = 0
-        if penalty_points <= 0 and solver_type == "lp":
+        if penalty_points <= 0 and solver_type == "lp" and not sc4_disabled:
             try:
                 penalty_points = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
             except Exception:
@@ -1881,10 +1883,10 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             sc4_type_for_gate = str(getattr(sc4_rule, "constraint_type", "soft") or "soft").strip().lower() if sc4_rule is not None else "soft"
         except Exception:
             sc4_type_for_gate = "soft"
-        if solver_type == "asp" and sc4_type_for_gate == "soft" and int(penalty_points) <= 0:
+        if solver_type == "asp" and sc4_rule is not None and sc4_type_for_gate == "soft" and int(penalty_points) <= 0:
             penalty_points = 50
 
-        if (sc4_type_for_gate == "hard") or (int(penalty_points) > 0):
+        if (not sc4_disabled) and ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0)):
             sc4_active = True
             synthetic_code = "SC4"
             try:

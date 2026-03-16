@@ -1037,7 +1037,7 @@ export default function Scheduler() {
                         <StatusBadge status={run.status} />
                       </td>
                       <td className="px-4 py-2">
-                        {run.total_violations ? (
+                        {run.status === 'completed' && run.total_violations ? (
                           <button
                             onClick={(e) => handleShowViolations(run.id, e, 'violations')}
                             className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
@@ -1052,6 +1052,7 @@ export default function Scheduler() {
                       <td className="px-4 py-2">
                         {(() => {
                           const points = Number((run as any)?.total_penalty_points)
+                          if (run.status !== 'completed') return '-'
                           if (!Number.isFinite(points) || points <= 0) return '-'
                           return (
                             <button

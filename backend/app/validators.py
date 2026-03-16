@@ -2008,6 +2008,17 @@ class ScheduleValidator:
                     _add_consecutive_lab_violations("section_id", str(section), day, a, b)
 
         # SC2: professor should not exceed their max_teaching_units per semester.
+        # Respect ViolationRule.enabled so disabling SC2 fully suppresses this check.
+        sc2_rule = self._get_rule("SC2")
+        sc2_enabled = True
+        try:
+            if sc2_rule is not None and hasattr(sc2_rule, "enabled") and bool(getattr(sc2_rule, "enabled")) is False:
+                sc2_enabled = False
+        except Exception:
+            sc2_enabled = True
+        if not sc2_enabled:
+            return results
+
         # Teaching load is computed from course.pay_units (fallback to course.units).
         # Gather professor max_teaching_units from database
         prof_ids_in_run = set()

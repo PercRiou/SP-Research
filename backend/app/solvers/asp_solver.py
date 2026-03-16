@@ -3806,6 +3806,8 @@ def run_asp_solver_from_db(
     validator = ScheduleValidator(db)
     total_violations = 0
     total_penalty = 0
+    soft_total_violations = 0
+    soft_total_penalty = 0
 
     timeslot_by_id = {ts.timeslot_id: ts for ts in timeslots}
     room_by_id = {r.room_id: r for r in rooms}
@@ -4045,9 +4047,18 @@ def run_asp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft":
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
         for w in val.get("warnings", []):
             rule_code = w.get("rule_code") if isinstance(w, dict) else None
@@ -4057,9 +4068,18 @@ def run_asp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft":
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
         db.commit()
 
@@ -4071,8 +4091,14 @@ def run_asp_solver_from_db(
         rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
         if not rule:
             continue
+        try:
+            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                continue
+        except Exception:
+            pass
         db.add(models.ScheduleViolation(schedule_id=schedule_id, rule_id=rule.rule_id, violation_details=message))
         total_violations += 1
+        is_soft = str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft"
         if str(rule_code).strip().upper() == "SC2":
             try:
                 mult = int(rec.get("sc2_overflow_count") or 1)
@@ -4080,9 +4106,17 @@ def run_asp_solver_from_db(
                 mult = 1
             if mult <= 0:
                 mult = 1
-            total_penalty += int(rule.penalty_points or 0) * int(mult)
+            penalty_points = int(rule.penalty_points or 0) * int(mult)
+            total_penalty += penalty_points
+            if is_soft:
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
         else:
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if is_soft:
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
     db.commit()
 
@@ -4099,8 +4133,10 @@ def run_asp_solver_from_db(
 
     duration = _time.time() - start
     solver_run.solver_time_seconds = round(duration, 2)
-    solver_run.total_violations = total_violations
-    solver_run.total_penalty_points = total_penalty
+    # Expose soft-only totals in run summaries. Hard violations are surfaced via
+    # run status/error and detailed violations endpoints.
+    solver_run.total_violations = soft_total_violations
+    solver_run.total_penalty_points = soft_total_penalty
 
     if hard_count > 0:
         hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)
@@ -4110,8 +4146,9 @@ def run_asp_solver_from_db(
             f"Invalid schedule: {hard_count} hard constraint violation(s) detected. Schedules were discarded."
             + ("\n" + hard_summary if hard_summary else "")
         )
-        solver_run.total_violations = total_violations
-        solver_run.total_penalty_points = total_penalty
+        # Failed runs should not display stale/partial soft totals on the list page.
+        solver_run.total_violations = 0
+        solver_run.total_penalty_points = 0
         db.commit()
         db.refresh(solver_run)
         return solver_run

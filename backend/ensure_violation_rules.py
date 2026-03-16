@@ -126,7 +126,7 @@ _ensure_rule(
         "constraint_type": "soft",
         "enabled": True,
         "penalty_points": 10,
-        "description": "Prefer breaks (class–free–class) for the same professor on the same day, but penalize only when the middle (idle) slot duration exceeds 90 minutes (configurable via SC5_MAX_GAP_MINUTES).",
+        "description": "Prefer breaks (class–free–class) for the same professor on the same day, but penalize only when the middle (idle) slot duration exceeds 90 minutes.",
     },
 )
 
