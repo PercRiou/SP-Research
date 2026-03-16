@@ -597,8 +597,10 @@ def run_lp_solver_from_db(
         sc_gap_boost_multiplier = 2
 
     # Soft preference: minimize Saturday classes when feasible.
-    # Morning Saturday classes are acceptable; penalize only starts at/after cutoff.
-    # This is intentionally low-priority and never hard to avoid infeasibility.
+    # Default semantics align with validator/ASP SC7: any Saturday class counts
+    # unless the professor explicitly prefers Saturday. Set
+    # LP_SC7_ONLY_AFTER_CUTOFF=1 to use legacy cutoff-only behavior.
+    # This is intentionally soft to avoid infeasibility.
     try:
         saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "3") or "3").strip())
         saturday_class_penalty = max(0, int(saturday_class_penalty))
@@ -610,6 +612,28 @@ def run_lp_solver_from_db(
         saturday_morning_cutoff_minutes = max(0, (int(hh) * 60) + int(mm))
     except Exception:
         saturday_morning_cutoff_minutes = 12 * 60
+
+    # SC7 (Saturday avoidance): keep LP behavior aligned with ViolationRule config
+    # when available (enabled + penalty_points), while preserving env fallback.
+    sc7_enabled = True
+    sc7_penalty_points = int(saturday_class_penalty)
+    try:
+        sc7_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code.in_(["SC7", "S7"])).first()
+    except Exception:
+        sc7_rule = None
+    if sc7_rule is not None:
+        try:
+            sc7_enabled = bool(getattr(sc7_rule, "enabled", True))
+        except Exception:
+            sc7_enabled = True
+        try:
+            sc7_penalty_points = int(getattr(sc7_rule, "penalty_points", sc7_penalty_points) or 0)
+        except Exception:
+            sc7_penalty_points = int(saturday_class_penalty)
+    saturday_class_penalty = max(0, int(sc7_penalty_points)) if bool(sc7_enabled) else 0
+
+    sc7_only_after_cutoff = (os.getenv("LP_SC7_ONLY_AFTER_CUTOFF", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    sc7_respect_sat_prof_pref = (os.getenv("LP_SC7_RESPECT_SATURDAY_PROF_PREFERENCE", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
         sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "8") or "8").strip())
         sc7_count_base_points = max(1, int(sc7_count_base_points))
@@ -3580,14 +3604,39 @@ def run_lp_solver_from_db(
             except Exception:
                 continue
 
-    def _is_sc7_sat_violation(ts: models.Timeslot | None) -> bool:
+    sat_pref_prof_ids: set[int] = set()
+    if bool(sc7_respect_sat_prof_pref):
+        try:
+            for _pid, _ts_ids in preferred_map.items():
+                try:
+                    pid_int = int(_pid)
+                except Exception:
+                    continue
+                has_sat_pref = False
+                for _pref_ts_id in _ts_ids or set():
+                    ts_pref = timeslot_by_id.get(int(_pref_ts_id))
+                    if ts_pref is not None and str(getattr(ts_pref, "day_of_week", "") or "") == "Saturday":
+                        has_sat_pref = True
+                        break
+                if has_sat_pref:
+                    sat_pref_prof_ids.add(pid_int)
+        except Exception:
+            sat_pref_prof_ids = set()
+
+    def _is_sc7_sat_violation(ts: models.Timeslot | None, offering_id: int | None = None) -> bool:
         if ts is None or int(saturday_class_penalty) <= 0:
             return False
         try:
-            return (
-                str(getattr(ts, "day_of_week", "") or "") == "Saturday"
-                and _tmin(ts.start_time) >= int(saturday_morning_cutoff_minutes)
-            )
+            if str(getattr(ts, "day_of_week", "") or "") != "Saturday":
+                return False
+            if bool(sc7_only_after_cutoff) and _tmin(ts.start_time) < int(saturday_morning_cutoff_minutes):
+                return False
+            if bool(sc7_respect_sat_prof_pref) and offering_id is not None:
+                off = offering_by_id.get(int(offering_id))
+                prof_id = getattr(off, "professor_id", None) if off is not None else None
+                if prof_id is not None and int(prof_id) in sat_pref_prof_ids:
+                    return False
+            return True
         except Exception:
             return False
 
@@ -3947,7 +3996,7 @@ def run_lp_solver_from_db(
             scale = int(sc4_late_scale_by_ts_id.get(int(ts_id), 1))
             yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
             soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(scale) * int(yr_mul) * var)
-        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id))):
+        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id)), int(off_id)):
             soft_terms.append(int(saturday_class_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
@@ -3984,7 +4033,7 @@ def run_lp_solver_from_db(
         if int(saturday_class_penalty) > 0:
             ts1 = timeslot_by_id.get(int(ts1_id))
             ts2 = timeslot_by_id.get(int(ts2_id))
-            sat_cnt = int(_is_sc7_sat_violation(ts1)) + int(_is_sc7_sat_violation(ts2))
+            sat_cnt = int(_is_sc7_sat_violation(ts1, int(off_id))) + int(_is_sc7_sat_violation(ts2, int(off_id)))
             if sat_cnt > 0:
                 soft_terms.append(int(saturday_class_penalty) * sat_cnt * var)
 
@@ -4019,7 +4068,7 @@ def run_lp_solver_from_db(
             if late_scale > 0:
                 yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
                 soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * int(yr_mul) * var)
-        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id))):
+        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(off_id)):
             soft_terms.append(int(saturday_class_penalty) * var)
 
     for mk, pcands in pair_candidates.items():
@@ -4148,16 +4197,16 @@ def run_lp_solver_from_db(
         sc7_case_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
         sc7_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
         for (_off_id, _mtype, _room_id, ts_id), var in x.items():
-            if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id))):
+            if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id)), int(_off_id)):
                 sc7_case_terms.append(var)
                 sc7_count_terms.append(int(sc7_count_base_points) * var)
         for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in y.items():
-            sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id))))
+            sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(_off_id))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id)), int(_off_id)))
             if sat_cnt > 0:
                 sc7_case_terms.append(int(sat_cnt) * var)
                 sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
         for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in z.items():
-            sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id))))
+            sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(_off_id))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id)), int(_off_id)))
             if sat_cnt > 0:
                 sc7_case_terms.append(int(sat_cnt) * var)
                 sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)

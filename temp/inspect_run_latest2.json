@@ -1,6 +1,6 @@
 {
   "solver_run": {
-    "solver_run_id": 14,
+    "solver_run_id": 17,
     "academic_year": 2025,
     "semester": 1,
     "solver_type": "lp",
@@ -8,7 +8,7 @@
     "total_violations": 0,
     "total_penalty_points": 0,
     "error_message": null,
-    "run_timestamp": "2026-03-16 06:51:26",
+    "run_timestamp": "2026-03-16 07:19:17",
     "solver_time_seconds": null
   },
   "counts": {
