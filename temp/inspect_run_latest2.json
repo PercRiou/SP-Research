@@ -1,15 +1,15 @@
 {
   "solver_run": {
-    "solver_run_id": 6,
+    "solver_run_id": 14,
     "academic_year": 2025,
     "semester": 1,
     "solver_type": "lp",
-    "status": "completed",
-    "total_violations": 376,
-    "total_penalty_points": 3780,
+    "status": "running",
+    "total_violations": 0,
+    "total_penalty_points": 0,
     "error_message": null,
-    "run_timestamp": "2026-03-14 06:30:45",
-    "solver_time_seconds": "588.56"
+    "run_timestamp": "2026-03-16 06:51:26",
+    "solver_time_seconds": null
   },
   "counts": {
     "timeslots_blocked": 0,

@@ -610,6 +610,11 @@ def run_lp_solver_from_db(
         saturday_morning_cutoff_minutes = max(0, (int(hh) * 60) + int(mm))
     except Exception:
         saturday_morning_cutoff_minutes = 12 * 60
+    try:
+        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "8") or "8").strip())
+        sc7_count_base_points = max(1, int(sc7_count_base_points))
+    except Exception:
+        sc7_count_base_points = 8
 
     # ASP-aligned schedule aesthetics: discourage night classes globally when the
     # assigned timeslot is outside professor preference.
@@ -3327,6 +3332,36 @@ def run_lp_solver_from_db(
     if int(SC4_LATE_MINUTES_STEP) <= 0:
         SC4_LATE_MINUTES_STEP = 60
 
+    # SC4 target: aggressively push late cases (1st/2nd year) down to a small cap.
+    # A slack can be used when the cap is infeasible; slack is heavily penalized.
+    try:
+        sc4_case_target = int((os.getenv("LP_SC4_CASE_TARGET", "10") or "10").strip())
+        sc4_case_target = max(0, int(sc4_case_target))
+    except Exception:
+        sc4_case_target = 10
+    sc4_enforce_case_target = (os.getenv("LP_SC4_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    sc4_allow_case_target_slack = (os.getenv("LP_SC4_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    try:
+        sc4_case_target_penalty = int((os.getenv("LP_SC4_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
+        sc4_case_target_penalty = max(1, int(sc4_case_target_penalty))
+    except Exception:
+        sc4_case_target_penalty = int(max(1, int(RELAX_PENALTY)))
+
+    # SC7 target: aggressively reduce Saturday classes (using current SC7 semantics:
+    # Saturday starts at/after LP_SATURDAY_MORNING_CUTOFF).
+    try:
+        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "10") or "10").strip())
+        sc7_case_target = max(0, int(sc7_case_target))
+    except Exception:
+        sc7_case_target = 10
+    sc7_enforce_case_target = (os.getenv("LP_SC7_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    try:
+        sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
+        sc7_case_target_penalty = max(1, int(sc7_case_target_penalty))
+    except Exception:
+        sc7_case_target_penalty = int(max(1, int(RELAX_PENALTY)))
+
     # Default to HARD: first-year students should not have classes starting from the cutoff onward.
     # Override with LP_FIRST_YEAR_LATE_HARD=0 or configure SC4 as soft/disabled in Violation Rules.
     FIRST_YEAR_LATE_HARD = (os.getenv("LP_FIRST_YEAR_LATE_HARD", "1") or "").strip().lower() in {"1", "true", "yes"}
@@ -3352,8 +3387,8 @@ def run_lp_solver_from_db(
 
     sc4_target_year_levels = _parse_year_levels(os.getenv("LP_SC4_TARGET_YEAR_LEVELS", "1,2"), {1, 2})
     sc4_hard_year_levels = _parse_year_levels(
-        os.getenv("LP_SC4_HARD_YEAR_LEVELS", "1" if FIRST_YEAR_LATE_HARD else ""),
-        ({1} if FIRST_YEAR_LATE_HARD else set()),
+        os.getenv("LP_SC4_HARD_YEAR_LEVELS", "1,2" if FIRST_YEAR_LATE_HARD else ""),
+        ({1, 2} if FIRST_YEAR_LATE_HARD else set()),
     )
 
     # If SC4 exists in Violation Rules, let it control enable/disable and hard/soft behavior.
@@ -3545,11 +3580,22 @@ def run_lp_solver_from_db(
             except Exception:
                 continue
 
+    def _is_sc7_sat_violation(ts: models.Timeslot | None) -> bool:
+        if ts is None or int(saturday_class_penalty) <= 0:
+            return False
+        try:
+            return (
+                str(getattr(ts, "day_of_week", "") or "") == "Saturday"
+                and _tmin(ts.start_time) >= int(saturday_morning_cutoff_minutes)
+            )
+        except Exception:
+            return False
+
     # Optional hard constraint: forbid selected target-year meetings in late timeslots.
     # Note: If the instance is infeasible without late slots, this can make the model infeasible.
     # By default, this stays hard even when relax_hard_constraints is enabled.
     # Set LP_ALLOW_RELAX_FIRST_YEAR_LATE=1 to allow minimal late violations via slack.
-    allow_relax_first_year_late = (os.getenv("LP_ALLOW_RELAX_FIRST_YEAR_LATE", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    allow_relax_first_year_late = (os.getenv("LP_ALLOW_RELAX_FIRST_YEAR_LATE", "1") or "1").strip().lower() in {"1", "true", "yes"}
     if FIRST_YEAR_LATE_HARD and sc4_hard_off_ids and late_ts_ids:
         late_vars_by_mk: dict[tuple[int, str], list[lp.LpVariable]] = {}
 
@@ -3901,14 +3947,8 @@ def run_lp_solver_from_db(
             scale = int(sc4_late_scale_by_ts_id.get(int(ts_id), 1))
             yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
             soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(scale) * int(yr_mul) * var)
-        if int(saturday_class_penalty) > 0:
-            ts = timeslot_by_id.get(int(ts_id))
-            if (
-                ts is not None
-                and str(getattr(ts, "day_of_week", "") or "") == "Saturday"
-                and _tmin(ts.start_time) >= int(saturday_morning_cutoff_minutes)
-            ):
-                soft_terms.append(int(saturday_class_penalty) * var)
+        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id))):
+            soft_terms.append(int(saturday_class_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -3944,16 +3984,7 @@ def run_lp_solver_from_db(
         if int(saturday_class_penalty) > 0:
             ts1 = timeslot_by_id.get(int(ts1_id))
             ts2 = timeslot_by_id.get(int(ts2_id))
-            sat_cnt = int(
-                ts1 is not None
-                and str(getattr(ts1, "day_of_week", "") or "") == "Saturday"
-                and _tmin(ts1.start_time) >= int(saturday_morning_cutoff_minutes)
-            )
-            sat_cnt += int(
-                ts2 is not None
-                and str(getattr(ts2, "day_of_week", "") or "") == "Saturday"
-                and _tmin(ts2.start_time) >= int(saturday_morning_cutoff_minutes)
-            )
+            sat_cnt = int(_is_sc7_sat_violation(ts1)) + int(_is_sc7_sat_violation(ts2))
             if sat_cnt > 0:
                 soft_terms.append(int(saturday_class_penalty) * sat_cnt * var)
 
@@ -3988,14 +4019,8 @@ def run_lp_solver_from_db(
             if late_scale > 0:
                 yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
                 soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * int(yr_mul) * var)
-        if int(saturday_class_penalty) > 0:
-            ts1 = timeslot_by_id.get(int(ts1_id))
-            if (
-                ts1 is not None
-                and str(getattr(ts1, "day_of_week", "") or "") == "Saturday"
-                and _tmin(ts1.start_time) >= int(saturday_morning_cutoff_minutes)
-            ):
-                soft_terms.append(int(saturday_class_penalty) * var)
+        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id))):
+            soft_terms.append(int(saturday_class_penalty) * var)
 
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk
@@ -4053,39 +4078,103 @@ def run_lp_solver_from_db(
             sc1_count_expr = lp.lpSum(sc1_count_terms)
 
     # ------------------------------------------------------------------
-    # SC4 count expression: count target-year assignments to late timeslots.
-    # Used by two-phase optimization to minimize total SC4 violations.
+    # SC4 expressions:
+    # - sc4_case_expr: count late "cases" (per late slot occurrence).
+    # - sc4_count_expr: weighted severity used by count-min phase.
     # ------------------------------------------------------------------
+    sc4_case_expr = None
     sc4_count_expr = None
     if (FIRST_YEAR_LATE_PENALTY > 0) and sc4_target_off_ids and late_ts_ids:
+        sc4_case_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
         sc4_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
         for (off_id, mtype, _room_id, ts_id), var in x.items():
             if int(off_id) in sc4_target_off_ids and int(ts_id) in late_ts_ids:
+                sc4_case_terms.append(var)
                 scale = int(sc4_late_scale_by_ts_id.get(int(ts_id), 1))
                 yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
                 sc4_count_terms.append(int(sc4_count_base_points) * int(scale) * int(yr_mul) * var)
         for (off_id, mtype, _room_id, ts1_id, ts2_id), var in y.items():
             if int(off_id) in sc4_target_off_ids:
                 late_scale = 0
+                late_cnt = 0
                 if int(ts1_id) in late_ts_ids:
                     late_scale += int(sc4_late_scale_by_ts_id.get(int(ts1_id), 1))
+                    late_cnt += 1
                 if int(ts2_id) in late_ts_ids:
                     late_scale += int(sc4_late_scale_by_ts_id.get(int(ts2_id), 1))
+                    late_cnt += 1
+                if late_cnt > 0:
+                    sc4_case_terms.append(int(late_cnt) * var)
                 if late_scale > 0:
                     yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
                     sc4_count_terms.append(int(sc4_count_base_points) * int(late_scale) * int(yr_mul) * var)
         for (off_id, mtype, _room_id, ts1_id, ts2_id), var in z.items():
             if int(off_id) in sc4_target_off_ids:
                 late_scale = 0
+                late_cnt = 0
                 if int(ts1_id) in late_ts_ids:
                     late_scale += int(sc4_late_scale_by_ts_id.get(int(ts1_id), 1))
+                    late_cnt += 1
                 if int(ts2_id) in late_ts_ids:
                     late_scale += int(sc4_late_scale_by_ts_id.get(int(ts2_id), 1))
+                    late_cnt += 1
+                if late_cnt > 0:
+                    sc4_case_terms.append(int(late_cnt) * var)
                 if late_scale > 0:
                     yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
                     sc4_count_terms.append(int(sc4_count_base_points) * int(late_scale) * int(yr_mul) * var)
+        if sc4_case_terms:
+            sc4_case_expr = lp.lpSum(sc4_case_terms)
         if sc4_count_terms:
             sc4_count_expr = lp.lpSum(sc4_count_terms)
+
+    # Optional explicit target cap for SC4 late cases.
+    if bool(sc4_enforce_case_target) and sc4_case_expr is not None:
+        if bool(sc4_allow_case_target_slack):
+            sc4_target_slack = lp.LpVariable("slack_sc4_case_target", lowBound=0)
+            model += sc4_case_expr <= int(sc4_case_target) + sc4_target_slack
+            relax_terms.append(int(sc4_case_target_penalty) * sc4_target_slack)
+        else:
+            model += sc4_case_expr <= int(sc4_case_target)
+
+    # ------------------------------------------------------------------
+    # SC7 expressions:
+    # - sc7_case_expr: count Saturday-avoidance cases under SC7 semantics.
+    # - sc7_count_expr: weighted severity used by count-min phase.
+    # ------------------------------------------------------------------
+    sc7_case_expr = None
+    sc7_count_expr = None
+    if int(saturday_class_penalty) > 0:
+        sc7_case_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
+        sc7_count_terms: list[lp.LpAffineExpression | lp.LpVariable] = []
+        for (_off_id, _mtype, _room_id, ts_id), var in x.items():
+            if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id))):
+                sc7_case_terms.append(var)
+                sc7_count_terms.append(int(sc7_count_base_points) * var)
+        for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in y.items():
+            sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id))))
+            if sat_cnt > 0:
+                sc7_case_terms.append(int(sat_cnt) * var)
+                sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
+        for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in z.items():
+            sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id))))
+            if sat_cnt > 0:
+                sc7_case_terms.append(int(sat_cnt) * var)
+                sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
+
+        if sc7_case_terms:
+            sc7_case_expr = lp.lpSum(sc7_case_terms)
+        if sc7_count_terms:
+            sc7_count_expr = lp.lpSum(sc7_count_terms)
+
+    # Optional explicit target cap for SC7 Saturday-avoidance cases.
+    if bool(sc7_enforce_case_target) and sc7_case_expr is not None:
+        if bool(sc7_allow_case_target_slack):
+            sc7_target_slack = lp.LpVariable("slack_sc7_case_target", lowBound=0)
+            model += sc7_case_expr <= int(sc7_case_target) + sc7_target_slack
+            relax_terms.append(int(sc7_case_target_penalty) * sc7_target_slack)
+        else:
+            model += sc7_case_expr <= int(sc7_case_target)
 
     # Build one combined objective to avoid accidental overwrite.
     objective_terms: list = []
@@ -4263,6 +4352,11 @@ def run_lp_solver_from_db(
         except Exception:
             enable_sc4_two_phase = True
 
+        try:
+            enable_sc7_two_phase = _env_bool_local("LP_SC7_TWO_PHASE", True)
+        except Exception:
+            enable_sc7_two_phase = True
+
         relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
         original_objective = model.objective
 
@@ -4297,8 +4391,10 @@ def run_lp_solver_from_db(
 
         phases: list[tuple[str, object]] = []
         # Prioritize requested quality terms first: SC4 (night avoidance), SC6 (teaching-day gaps), SC3 (custodian).
-        if bool(enable_sc4_two_phase) and sc4_count_expr is not None and float(solve_budget) >= 20.0:
-            phases.append(("SC4", sc4_count_expr))
+        if bool(enable_sc4_two_phase) and (sc4_case_expr is not None or sc4_count_expr is not None) and float(solve_budget) >= 10.0:
+            phases.append(("SC4", sc4_case_expr if sc4_case_expr is not None else sc4_count_expr))
+        if bool(enable_sc7_two_phase) and (sc7_case_expr is not None or sc7_count_expr is not None) and float(solve_budget) >= 10.0:
+            phases.append(("SC7", sc7_case_expr if sc7_case_expr is not None else sc7_count_expr))
         if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 30.0:
             phases.append(("SC6", sc6_count_expr))
         if sc3_count_expr is not None:
@@ -4318,10 +4414,11 @@ def run_lp_solver_from_db(
                 # Reserve a substantial final phase budget so feasibility/objective search
                 # is not starved by early count-min phases.
                 weights = {
-                    "SC4": 0.14,
-                    "SC6": 0.14,
-                    "SC3": 0.16,
-                    "SC1": 0.18,
+                    "SC4": 0.20,
+                    "SC7": 0.18,
+                    "SC6": 0.12,
+                    "SC3": 0.14,
+                    "SC1": 0.10,
                     "SC5": 0.08,
                 }
                 raw_secs = [max(3.0, float(solve_budget) * float(weights.get(name, 0.10))) for name, _expr in phases]
