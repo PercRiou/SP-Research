@@ -9,6 +9,8 @@ export interface FormField {
   placeholder?: string
   required?: boolean
   disabled?: boolean
+  /** If true, the field renders without its own label (useful for grouped inputs). */
+  hideLabel?: boolean
   options?: { value: string | number; label: string; group?: string; subtext?: string; icon?: string }[]
   defaultValue?: any
   min?: number
@@ -275,7 +277,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
 
   return (
     <div>
-      {!checkboxInline && (
+      {!checkboxInline && !field.hideLabel && (
         <label className="block text-sm font-medium text-gray-700 mb-1">
           {field.label}
           {field.required && <span className="text-red-500">*</span>}

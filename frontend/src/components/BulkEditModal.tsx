@@ -19,6 +19,12 @@ interface BulkEditModalProps {
   error?: string
   rowLabel?: (row: BulkEditRow) => string
 
+  /**
+   * Optional hook to dynamically adjust a field (typically its options) based on
+   * the current values.
+   */
+  resolveField?: (field: FormField, ctx: { mode: 'bulk' | 'row'; values: Record<string, any>; row?: BulkEditRow }) => FormField
+
   /** Tailwind max-width class for the modal content. Defaults to 'max-w-3xl'. */
   maxWidthClassName?: string
 }
@@ -34,6 +40,7 @@ export default function BulkEditModal({
   error,
   rowLabel,
   maxWidthClassName,
+  resolveField,
 }: BulkEditModalProps) {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
   const initialValuesById = useMemo(() => {
@@ -80,6 +87,53 @@ export default function BulkEditModal({
     setBulkEnabled(enabledInit)
     setBulkValues(valuesInit)
   }, [isOpen, fields])
+
+  useEffect(() => {
+    if (!isOpen) return
+    if (!resolveField) return
+    if (rows.length === 0 || fields.length === 0) return
+
+    // Keep select values valid when dynamic option sets change.
+    // Also auto-select when only one option is available.
+    setValuesById((prev) => {
+      let changed = false
+      const next: Record<string | number, Record<string, any>> = { ...prev }
+
+      for (const r of rows) {
+        const currentRow = next[r.id] || {}
+        let updatedRow: Record<string, any> | null = null
+
+        for (const f of fieldsForMode(normalizeSharingMode(currentRow?.sharing_mode ?? (r as any)?.sharing_mode))) {
+          if (f.type !== 'select') continue
+
+          const resolved = resolveField(f, { mode: 'row', values: currentRow, row: r })
+          const opts = resolved.options || []
+          const allowed = new Set(opts.map((o: any) => String(o.value)))
+          const v = currentRow[f.name]
+          const vStr = v === '' || v == null ? '' : String(v)
+
+          if (vStr && !allowed.has(vStr)) {
+            if (!updatedRow) updatedRow = { ...currentRow }
+            updatedRow[f.name] = ''
+            changed = true
+          }
+
+          if ((!vStr || !allowed.has(vStr)) && opts.length === 1) {
+            const only = String(opts[0].value)
+            if (only) {
+              if (!updatedRow) updatedRow = { ...currentRow }
+              updatedRow[f.name] = only
+              changed = true
+            }
+          }
+        }
+
+        if (updatedRow) next[r.id] = updatedRow
+      }
+
+      return changed ? next : prev
+    })
+  }, [fields, isOpen, resolveField, rows])
 
   if (!isOpen) return null
 
@@ -154,6 +208,9 @@ export default function BulkEditModal({
                 {fieldsForMode(bulkMode).map((field) => {
                   const enabled = Boolean(bulkEnabled[field.name])
                   const fieldDisabled = Boolean(field.disabled)
+                  const resolvedField = resolveField
+                    ? resolveField(field, { mode: 'bulk', values: bulkValues })
+                    : field
                   return (
                     <div
                       key={field.name}
@@ -181,7 +238,7 @@ export default function BulkEditModal({
 
                       <div className={enabled ? 'flex-1' : 'flex-1 opacity-60'}>
                         <FieldControl
-                          field={field}
+                          field={resolvedField}
                           value={bulkValues[field.name]}
                           onChange={(v) => setBulkValues((prev) => ({ ...prev, [field.name]: v }))}
                           disabled={fieldDisabled || !enabled || isLoading}
@@ -218,7 +275,7 @@ export default function BulkEditModal({
                         }
                       >
                         <FieldControl
-                          field={field}
+                          field={resolveField ? resolveField(field, { mode: 'row', values: (valuesById[row.id] ?? {}), row }) : field}
                           value={(valuesById[row.id] ?? {})[field.name]}
                           onChange={(v) => setValue(row.id, field.name, v)}
                           disabled={Boolean(field.disabled) || isLoading}
@@ -404,6 +461,80 @@ function FieldControl({
   }
 
   if (field.type === 'select') {
+    const opts = field.options || []
+    const hasGroups = opts.some((o: any) => Boolean(o?.group && String(o.group).trim()))
+
+    if (!hasGroups) {
+      return (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            {field.label}
+            {field.required && <span className="text-red-500">*</span>}
+          </label>
+          <select
+            name={field.name}
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            required={field.required}
+            disabled={disabled}
+            className={baseClasses}
+          >
+            <option value="">Select {field.label}</option>
+            {opts.map((opt: any) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )
+    }
+
+    const groups = new Map<string, typeof opts>()
+    for (const opt of opts as any[]) {
+      const g = String((opt as any).group || 'Other').trim() || 'Other'
+      if (!groups.has(g)) groups.set(g, [])
+      groups.get(g)!.push(opt)
+    }
+
+    const groupOrderKey = (g: string): number => {
+      const gg = String(g || '').trim()
+
+      // Desired paired-day ordering (MW, TTh, FSa).
+      const pairOrder: Record<string, number> = {
+        'Mon/Wed': 0,
+        'Tue/Thu': 1,
+        'Fri/Sat': 2,
+      }
+      if (gg in pairOrder) return 10 + pairOrder[gg]
+
+      // Desired weekday ordering (Mon..Sat).
+      const dayOrder: Record<string, number> = {
+        Monday: 0,
+        Tuesday: 1,
+        Wednesday: 2,
+        Thursday: 3,
+        Friday: 4,
+        Saturday: 5,
+        Sunday: 6,
+      }
+      if (gg in dayOrder) return 100 + dayOrder[gg]
+
+      // Duration groups like "1.5h each".
+      const m = gg.match(/^\s*(\d+(?:\.\d+)?)h\s+each\s*$/i)
+      if (m) return 200 + Math.round(Number(m[1]) * 10)
+
+      if (gg.toLowerCase() === 'other') return 10_000
+      return 1000
+    }
+
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+      const ka = groupOrderKey(a)
+      const kb = groupOrderKey(b)
+      if (ka !== kb) return ka - kb
+      return a.localeCompare(b)
+    })
+
     return (
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -419,10 +550,14 @@ function FieldControl({
           className={baseClasses}
         >
           <option value="">Select {field.label}</option>
-          {field.options?.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
+          {groupLabels.map((g) => (
+            <optgroup key={g} label={g}>
+              {(groups.get(g) || []).map((opt: any) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </div>

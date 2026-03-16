@@ -6,7 +6,7 @@ import BulkEditModal from '../components/BulkEditModal'
 import { offeringAPI } from '../api/endpoints'
 import { useCourseOfferingsCatalog, type OfferingRow } from '../hooks/useCourseOfferingsCatalog'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import { CHAIR_MODE_LABELS, getChairGroupLabelForDepartmentId, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 import { formatTimeRange12 } from '../utils/timeFormat'
 
 export default function CourseOfferings() {
@@ -20,6 +20,7 @@ export default function CourseOfferings() {
     departments,
     rooms,
     timeslots,
+    courseDeptMap,
     grouped,
   } = useCourseOfferingsCatalog()
 
@@ -93,15 +94,113 @@ export default function CourseOfferings() {
 
   const courseOptions = useMemo(() => {
     const list = [...(courses || [])]
-    list.sort((a, b) => a.course_code.localeCompare(b.course_code))
-    return list.map((c) => ({ value: c.id, label: `${c.course_code} - ${c.course_name}` }))
+    list.sort((a, b) => {
+      const ya = Number(a.year_level ?? 999)
+      const yb = Number(b.year_level ?? 999)
+      if (ya !== yb) return ya - yb
+      return a.course_code.localeCompare(b.course_code)
+    })
+    return list.map((c) => ({
+      value: c.id,
+      label: `${c.course_code} - ${c.course_name}`,
+      group: c.year_level != null ? `Year ${c.year_level}` : 'Other',
+    }))
   }, [courses])
+
+  const filteredCourseOptions = useMemo(() => {
+    const hasMap = courseDeptMap && Object.keys(courseDeptMap).length > 0
+    if (!hasMap) return courseOptions
+
+    const formDeptRaw = formValues.department_id
+    const formDeptId = formDeptRaw === '' || formDeptRaw == null ? '' : String(formDeptRaw)
+
+    // Scope priority:
+    // 1) If a Program is selected in the form, show only that program's curriculum courses.
+    // 2) Else if the page is filtered to a Program, use that.
+    // 3) Else if chair mode has a department scope, use that scope.
+    const scopeDeptIds: string[] = []
+    if (formDeptId) scopeDeptIds.push(formDeptId)
+    else if (selectedDepartmentId !== 'all') scopeDeptIds.push(selectedDepartmentId)
+    else if (allowedDepartmentIds.length > 0) scopeDeptIds.push(...allowedDepartmentIds)
+
+    if (scopeDeptIds.length === 0) return courseOptions
+
+    const allowed = new Set(scopeDeptIds.map((x) => String(x).trim().toUpperCase()).filter(Boolean))
+
+    return courseOptions.filter((opt: any) => {
+      const courseId = Number(opt.value)
+      if (!Number.isFinite(courseId)) return false
+      const depts = courseDeptMap?.[courseId] || []
+      if (!Array.isArray(depts) || depts.length === 0) return false
+      return depts.some((d: any) => allowed.has(String(d).trim().toUpperCase()))
+    })
+  }, [allowedDepartmentIds, courseDeptMap, courseOptions, formValues.department_id, selectedDepartmentId])
 
   const departmentOptions = useMemo(() => {
     const list = [...visibleDepartments]
     list.sort((a: any, b: any) => String(a.department_code || '').localeCompare(String(b.department_code || '')))
-    return list.map((d: any) => ({ value: d.id, label: `${d.department_code} - ${d.department_name}` }))
+    return list.map((d: any) => {
+      const group = getChairGroupLabelForDepartmentId(String(d.id)) || 'Other'
+      return { value: d.id, label: `${d.department_code} - ${d.department_name}`, group }
+    })
   }, [visibleDepartments])
+
+  const filteredDepartmentOptions = useMemo(() => {
+    const courseIdRaw = formValues.course_id
+    const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+    if (courseId == null || !Number.isFinite(courseId)) return departmentOptions
+
+    const associated = courseDeptMap?.[courseId] || []
+    if (!Array.isArray(associated) || associated.length === 0) return departmentOptions
+
+    const allowed = new Set(associated.map((x: any) => String(x).trim().toUpperCase()).filter(Boolean))
+    return departmentOptions.filter((opt: any) => allowed.has(String(opt.value).trim().toUpperCase()))
+  }, [courseDeptMap, departmentOptions, formValues.course_id])
+
+  useEffect(() => {
+    if (!showModal) return
+
+    const courseIdRaw = formValues.course_id
+    const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+    if (courseId == null || !Number.isFinite(courseId)) return
+
+    const nextOptions = filteredCourseOptions
+    if (!Array.isArray(nextOptions) || nextOptions.length === 0) return
+
+    const allowedSet = new Set(nextOptions.map((o: any) => String(o.value)))
+    if (!allowedSet.has(String(courseId))) {
+      setFormValues((prev) => ({ ...prev, course_id: '' }))
+    }
+  }, [filteredCourseOptions, formValues.course_id, showModal])
+
+  useEffect(() => {
+    if (!showModal) return
+
+    const courseIdRaw = formValues.course_id
+    const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+    if (courseId == null || !Number.isFinite(courseId)) return
+
+    const nextOptions = filteredDepartmentOptions
+    if (!Array.isArray(nextOptions) || nextOptions.length === 0) return
+
+    setFormValues((prev) => {
+      const currentDeptId = prev.department_id === '' || prev.department_id == null ? '' : String(prev.department_id)
+      const allowedSet = new Set(nextOptions.map((o: any) => String(o.value)))
+
+      // If the current selection becomes invalid for the selected course, clear it.
+      if (currentDeptId && !allowedSet.has(currentDeptId)) {
+        return { ...prev, department_id: '' }
+      }
+
+      // If there's exactly one valid program, auto-select it.
+      if ((!currentDeptId || !allowedSet.has(currentDeptId)) && nextOptions.length === 1) {
+        const only = String(nextOptions[0].value)
+        if (only && currentDeptId !== only) return { ...prev, department_id: only }
+      }
+
+      return prev
+    })
+  }, [filteredDepartmentOptions, formValues.course_id, showModal])
 
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -568,10 +667,10 @@ export default function CourseOfferings() {
 
   const fields: FormField[] = [
     // Program
-    { name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions, colSpan: 2 },
+    { name: 'department_id', label: 'Program', type: 'select', required: true, options: filteredDepartmentOptions, colSpan: 2 },
 
     // Course
-    { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions, colSpan: 2 },
+    { name: 'course_id', label: 'Course', type: 'select', required: true, options: filteredCourseOptions, colSpan: 2 },
 
     // Academic Year (Start) | Semester
     { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
@@ -581,8 +680,8 @@ export default function CourseOfferings() {
       type: 'select',
       required: true,
       options: [
-        { value: 1, label: '1' },
-        { value: 2, label: '2' },
+        { value: 1, label: '1st Semester' },
+        { value: 2, label: '2nd Semester' },
       ],
     },
 
@@ -638,8 +737,8 @@ export default function CourseOfferings() {
       type: 'select',
       required: true,
       options: [
-        { value: 1, label: '1' },
-        { value: 2, label: '2' },
+        { value: 1, label: '1st Semester' },
+        { value: 2, label: '2nd Semester' },
       ],
     },
     { name: 'section_id', label: 'Section', type: 'text', required: true },
@@ -669,6 +768,53 @@ export default function CourseOfferings() {
     { name: 'curriculum_note', label: 'Curriculum Note', type: 'text', colSpan: 2 },
     { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
   ]
+
+  const resolveBulkField = useMemo(() => {
+    const filterDepartmentOptionsByCourse = (courseIdRaw: any) => {
+      const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+      if (courseId == null || !Number.isFinite(courseId)) return departmentOptions
+
+      const associated = courseDeptMap?.[courseId] || []
+      if (!Array.isArray(associated) || associated.length === 0) return departmentOptions
+
+      const allowed = new Set(associated.map((x: any) => String(x).trim().toUpperCase()).filter(Boolean))
+      return departmentOptions.filter((opt: any) => allowed.has(String(opt.value).trim().toUpperCase()))
+    }
+
+    const filterCourseOptionsByDeptScope = (departmentIdRaw: any) => {
+      const hasMap = courseDeptMap && Object.keys(courseDeptMap).length > 0
+      if (!hasMap) return courseOptions
+
+      const deptId = departmentIdRaw === '' || departmentIdRaw == null ? '' : String(departmentIdRaw)
+      const scopeDeptIds: string[] = []
+      if (deptId) scopeDeptIds.push(deptId)
+      else if (selectedDepartmentId !== 'all') scopeDeptIds.push(selectedDepartmentId)
+      else if (allowedDepartmentIds.length > 0) scopeDeptIds.push(...allowedDepartmentIds)
+
+      if (scopeDeptIds.length === 0) return courseOptions
+
+      const allowed = new Set(scopeDeptIds.map((x) => String(x).trim().toUpperCase()).filter(Boolean))
+      return courseOptions.filter((opt: any) => {
+        const courseId = Number(opt.value)
+        if (!Number.isFinite(courseId)) return false
+        const depts = courseDeptMap?.[courseId] || []
+        if (!Array.isArray(depts) || depts.length === 0) return false
+        return depts.some((d: any) => allowed.has(String(d).trim().toUpperCase()))
+      })
+    }
+
+    return (field: FormField, ctx: { mode: 'bulk' | 'row'; values: Record<string, any> }) => {
+      if (field.name === 'department_id') {
+        const nextOptions = filterDepartmentOptionsByCourse(ctx.values.course_id)
+        return { ...field, options: nextOptions }
+      }
+      if (field.name === 'course_id') {
+        const nextOptions = filterCourseOptionsByDeptScope(ctx.values.department_id)
+        return { ...field, options: nextOptions }
+      }
+      return field
+    }
+  }, [allowedDepartmentIds, courseDeptMap, courseOptions, departmentOptions, selectedDepartmentId])
 
   return (
     <div className="space-y-6">
@@ -861,6 +1007,7 @@ export default function CourseOfferings() {
         error={bulkError}
         rowLabel={(r: any) => `${r.course} (${r.section_id})`}
         maxWidthClassName="max-w-4xl"
+        resolveField={resolveBulkField as any}
       />
     </div>
   )

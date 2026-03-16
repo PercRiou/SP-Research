@@ -61,6 +61,18 @@ export function getChairModeDepartmentIds(mode: ChairMode): string[] {
   return CHAIR_MODE_DEPARTMENT_IDS[mode]
 }
 
+export function getChairGroupLabelForDepartmentId(departmentId: string | null | undefined): string | null {
+  const normalized = String(departmentId || '').trim().toUpperCase()
+  if (!normalized) return null
+
+  const modes = Object.keys(CHAIR_MODE_DEPARTMENT_IDS) as Array<Exclude<ChairMode, 'all'>>
+  for (const mode of modes) {
+    const ids = CHAIR_MODE_DEPARTMENT_IDS[mode]
+    if (ids.includes(normalized)) return CHAIR_MODE_LABELS[mode]
+  }
+  return null
+}
+
 export function isDepartmentAllowedForChairMode(mode: ChairMode, departmentId: string | null | undefined): boolean {
   if (mode === 'all') return true
   const normalized = String(departmentId || '').trim().toUpperCase()
