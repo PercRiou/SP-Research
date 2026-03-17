@@ -270,6 +270,70 @@ def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
     )
 
 
+def _recompute_run_totals_by_rules(db: Session, run_ids: list[int]) -> dict[int, tuple[int, int]]:
+    """Recompute totals per run using current enabled HC/SC ViolationRule penalties.
+
+    Returns: {solver_run_id: (total_violations, total_penalty_points)}
+    """
+    normalized_ids = sorted({int(rid) for rid in (run_ids or []) if int(rid) > 0})
+    if not normalized_ids:
+        return {}
+
+    agg_rows = (
+        db.query(
+            models.GeneratedSchedule.solver_run_id.label("run_id"),
+            models.ViolationRule.rule_code.label("rule_code"),
+            models.ViolationRule.enabled.label("enabled"),
+            models.ViolationRule.penalty_points.label("penalty_points"),
+            func.count(models.ScheduleViolation.violation_id).label("cnt"),
+        )
+        .join(models.ScheduleViolation, models.ScheduleViolation.schedule_id == models.GeneratedSchedule.schedule_id)
+        .join(models.ViolationRule, models.ViolationRule.rule_id == models.ScheduleViolation.rule_id)
+        .filter(models.GeneratedSchedule.solver_run_id.in_(normalized_ids))
+        .group_by(
+            models.GeneratedSchedule.solver_run_id,
+            models.ViolationRule.rule_code,
+            models.ViolationRule.enabled,
+            models.ViolationRule.penalty_points,
+        )
+        .all()
+    )
+
+    totals: dict[int, tuple[int, int]] = {rid: (0, 0) for rid in normalized_ids}
+    for row in agg_rows:
+        try:
+            rid = int(getattr(row, "run_id", 0) or 0)
+        except Exception:
+            continue
+        if rid <= 0:
+            continue
+
+        code = str(getattr(row, "rule_code", "") or "").strip().upper()
+        if not (code.startswith("HC") or code.startswith("SC")):
+            continue
+
+        try:
+            enabled = bool(getattr(row, "enabled", True))
+        except Exception:
+            enabled = True
+        if not enabled:
+            continue
+
+        try:
+            cnt = int(getattr(row, "cnt", 0) or 0)
+        except Exception:
+            cnt = 0
+        try:
+            penalty = int(getattr(row, "penalty_points", 0) or 0)
+        except Exception:
+            penalty = 0
+
+        prev_cnt, prev_pts = totals.get(rid, (0, 0))
+        totals[rid] = (int(prev_cnt) + int(cnt), int(prev_pts) + (int(cnt) * int(penalty)))
+
+    return totals
+
+
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
     """Validate HC10 mastery for offerings.
 
@@ -1496,7 +1560,20 @@ def list_solver_runs(
         query = query.filter(models.SolverRun.status == status)
     
     runs = query.order_by(models.SolverRun.run_timestamp.desc()).offset(skip).limit(limit).all()
-    return [_serialize_solver_run(run) for run in runs]
+    totals_map = _recompute_run_totals_by_rules(db, [int(r.solver_run_id) for r in runs if getattr(r, "solver_run_id", None) is not None])
+
+    payload: list[schemas.SolverRunResponse] = []
+    for run in runs:
+        item = _serialize_solver_run(run)
+        if str(getattr(run, "status", "") or "").strip().lower() == "completed":
+            rid = int(getattr(run, "solver_run_id", 0) or 0)
+            if rid in totals_map:
+                cnt, pts = totals_map[rid]
+                item.total_violations = int(cnt)
+                item.total_penalty_points = int(pts)
+        payload.append(item)
+
+    return payload
 
 @router.get("/runs/{solver_run_id}", response_model=schemas.SolverRunResponse)
 def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
@@ -1511,7 +1588,14 @@ def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
             detail=f"Solver run with id {solver_run_id} not found"
         )
     
-    return _serialize_solver_run(run)
+    item = _serialize_solver_run(run)
+    if str(getattr(run, "status", "") or "").strip().lower() == "completed":
+        totals_map = _recompute_run_totals_by_rules(db, [int(solver_run_id)])
+        if int(solver_run_id) in totals_map:
+            cnt, pts = totals_map[int(solver_run_id)]
+            item.total_violations = int(cnt)
+            item.total_penalty_points = int(pts)
+    return item
 
 @router.get("/runs/{solver_run_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
 def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):
@@ -1740,8 +1824,6 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 overflow = 1
             sc2_prof_overflow_counts[int(prof_id)] = int(overflow)
 
-    sc2_penalty_applied: set[int] = set()
-
     for v, rule, schedule in violations:
         try:
             if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
@@ -1773,22 +1855,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 if total_units is not None:
                     violation_details = f"{name} total teaching pay units {int(total_units)} exceeds {int(cap)}"
 
-        # Effective penalty for SC2 should reflect overflow offerings beyond cap,
-        # even though we only display one SC2 row per professor.
         effective_penalty_points = int(getattr(rule, "penalty_points", 0) or 0)
-        if str(getattr(rule, "rule_code", "")) == "SC2" and professor_id is not None:
-            try:
-                mult = int(sc2_prof_overflow_counts.get(int(professor_id), 1) or 1)
-            except Exception:
-                mult = 1
-            if mult <= 0:
-                mult = 1
-            # Guard against unexpected duplicates: only count SC2 penalty once per professor.
-            if int(professor_id) in sc2_penalty_applied:
-                effective_penalty_points = 0
-            else:
-                effective_penalty_points = int(getattr(rule, "penalty_points", 0) or 0) * int(mult)
-                sc2_penalty_applied.add(int(professor_id))
 
         # SC5 (Professor long idle gap): show the IDLE slot time (not the occupied class time).
         # The validator formats SC5 details with an "idle HH:MM-HH:MM" segment.
@@ -1830,6 +1897,14 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 "count": 0,
             }
         summary[key]["count"] += 1
+
+    # If SC4/SC7 are already persisted as ScheduleViolation rows for this run,
+    # do not add synthetic copies below. This keeps history totals and modal totals consistent.
+    existing_rule_codes = {
+        str(k or "").strip().upper()
+        for k in summary.keys()
+        if str(k or "").strip()
+    }
 
     # ------------------------------------------------------------------
     # Synthetic SC4: discourage/forbid first-year late classes
@@ -1886,7 +1961,11 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         if solver_type == "asp" and sc4_rule is not None and sc4_type_for_gate == "soft" and int(penalty_points) <= 0:
             penalty_points = 50
 
-        if (not sc4_disabled) and ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0)):
+        if (
+            (not sc4_disabled)
+            and ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0))
+            and ("SC4" not in existing_rule_codes)
+        ):
             sc4_active = True
             synthetic_code = "SC4"
             try:
@@ -1970,7 +2049,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             except Exception:
                 sc7_penalty_points = 3
 
-        if int(sc7_penalty_points) > 0:
+        if int(sc7_penalty_points) > 0 and ("SC7" not in existing_rule_codes) and ("S7" not in existing_rule_codes):
             synthetic_code = "SC7"
             try:
                 synthetic_name = str(getattr(sc7_rule, "rule_name", "") or "").strip() or "Avoid Saturday classes"

@@ -1484,6 +1484,7 @@ export default function Scheduler() {
                                     <th className="px-3 py-2 text-left">Course</th>
                                     <th className="px-3 py-2 text-left">Day</th>
                                     <th className="px-3 py-2 text-left">Time</th>
+                                    <th className="px-3 py-2 text-left">Points</th>
                                     <th className="px-3 py-2 text-left">Details</th>
                                   </tr>
                                 </thead>
@@ -1496,6 +1497,7 @@ export default function Scheduler() {
                                       <td className="px-3 py-2 font-mono text-xs">
                                         {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
                                       </td>
+                                      <td className="px-3 py-2 font-mono text-xs">{Number(v.penalty_points ?? 0) || 0}</td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}
                                       </td>
@@ -1542,6 +1544,7 @@ export default function Scheduler() {
                                     <th className="px-3 py-2 text-left">Course</th>
                                     <th className="px-3 py-2 text-left">Day</th>
                                     <th className="px-3 py-2 text-left">Time</th>
+                                    <th className="px-3 py-2 text-left">Points</th>
                                     <th className="px-3 py-2 text-left">Details</th>
                                   </tr>
                                 </thead>
@@ -1554,6 +1557,7 @@ export default function Scheduler() {
                                       <td className="px-3 py-2 font-mono text-xs">
                                         {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
                                       </td>
+                                      <td className="px-3 py-2 font-mono text-xs">{Number(v.penalty_points ?? 0) || 0}</td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}
                                       </td>
