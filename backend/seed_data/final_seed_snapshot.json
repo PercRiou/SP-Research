@@ -3451,7 +3451,7 @@
       "max_teaching_units": 12,
       "min_teaching_units": 6,
       "max_consecutive_classes": 3,
-      "notes": "Prof Data.csv Professor_ID=CEAPRF05 (merged CEAPRF16); programs=Architecture, Civil Engineering; preferred_days=Monday, Tuesday, Wednesday, Thursday; preferred_morning=10:00 AM - 12:00 PM | 8:00am - 12:00pm | 9:00am - 12:00pm; preferred_afternoon=1:30 PM - 4:30 PM; subject_mastery_1st=ARCH114, CENG412, CENG413, CENG415; subject_mastery_2nd=ARCH423, CENG423, CENG424"
+      "notes": "Prof Data.csv Professor_ID=CEAPRF05; programs=Architecture; preferred_days=Monday, Wednesday; preferred_morning=10:0 AM -12:00 PM; preferred_afternoon=1:30 PM - 4:30 PM; subject_mastery_1st=ARCH114; subject_mastery_2nd=ARCH423"
     },
     {
       "employee_id": "CEAPRF12",
@@ -3672,6 +3672,16 @@
       "min_teaching_units": 6,
       "max_consecutive_classes": 3,
       "notes": "Prof Data.csv Professor_ID=CEAPRF14; programs=Civil Engineering; preferred_days=Monday, Wednesday, Thursday, Friday; preferred_morning=7:30am -12:00pm; preferred_afternoon=1:30pm - 4:30pm | 1:30pm - 9:00pm; subject_mastery_1st=CENG415, CENG417, CENG418; subject_mastery_2nd=CENG325, CENG326"
+    },
+    {
+      "employee_id": "CEAPRF16",
+      "first_name": "Alyanna mari trina",
+      "last_name": "De villa",
+      "department_id": "CE",
+      "max_teaching_units": 12,
+      "min_teaching_units": 6,
+      "max_consecutive_classes": 3,
+      "notes": "Prof Data.csv Professor_ID=CEAPRF16; programs=Civil Engineering; preferred_days=Monday, Tuesday, Wednesday, Thursday; preferred_morning=9:00am -12:00pm | 8:00am -12:00pm; preferred_afternoon=1:30pm - 4:30pm; subject_mastery_1st=CENG412, CENG413, CENG415; subject_mastery_2nd=CENG423, CENG424"
     },
     {
       "employee_id": "CEAPRF17",
@@ -118581,7 +118591,7 @@
       "semester": 1,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -118599,7 +118609,7 @@
       "semester": 1,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -118743,7 +118753,7 @@
       "semester": 1,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -118761,7 +118771,7 @@
       "semester": 1,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -122037,7 +122047,7 @@
       "semester": 2,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -122055,7 +122065,7 @@
       "semester": 2,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -122181,7 +122191,7 @@
       "semester": 2,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -122199,7 +122209,7 @@
       "semester": 2,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "is_professor_locked": true,
       "locked_lecture_room_code": null,
       "locked_lab_room_code": null,
@@ -124945,7 +124955,7 @@
       "semester": 1,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG413",
@@ -124953,7 +124963,7 @@
       "semester": 1,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG414",
@@ -125017,7 +125027,7 @@
       "semester": 1,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG413",
@@ -125025,7 +125035,7 @@
       "semester": 1,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG414",
@@ -127473,7 +127483,7 @@
       "semester": 2,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG424",
@@ -127481,7 +127491,7 @@
       "semester": 2,
       "section_id": "GC41",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG425",
@@ -127529,7 +127539,7 @@
       "semester": 2,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG424",
@@ -127537,7 +127547,7 @@
       "semester": 2,
       "section_id": "GC42",
       "department_id": "CE",
-      "professor_employee_id": "CEAPRF05"
+      "professor_employee_id": "CEAPRF16"
     },
     {
       "course_code": "CENG425",
@@ -128662,7 +128672,7 @@
       "is_primary": true
     },
     {
-      "professor_employee_id": "CEAPRF05",
+      "professor_employee_id": "CEAPRF16",
       "department_id": "CE",
       "is_primary": true
     },
