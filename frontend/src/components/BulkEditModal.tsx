@@ -43,6 +43,18 @@ export default function BulkEditModal({
   resolveField,
 }: BulkEditModalProps) {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+  
+  const [showApplyToast, setShowApplyToast] = useState(false)
+
+  const rowsKey = useMemo(() => {
+    // Stable key based on ids only; avoids re-initializing form state when the
+    // parent recreates the rows array on each render.
+    return rows
+      .map((r) => String(r.id))
+      .sort()
+      .join('|')
+  }, [rows])
+
   const initialValuesById = useMemo(() => {
     const init: Record<string | number, Record<string, any>> = {}
     for (const r of rows) {
@@ -57,7 +69,7 @@ export default function BulkEditModal({
       init[r.id] = base
     }
     return init
-  }, [rows, fields])
+  }, [rowsKey, fields])
 
   const [valuesById, setValuesById] = useState<Record<string | number, Record<string, any>>>(initialValuesById)
 
@@ -73,8 +85,9 @@ export default function BulkEditModal({
     })
 
   useEffect(() => {
+    if (!isOpen) return
     setValuesById(initialValuesById)
-  }, [initialValuesById])
+  }, [initialValuesById, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -156,19 +169,28 @@ export default function BulkEditModal({
 
   const applyBulkToAll = () => {
     if (rows.length === 0) return
+
     const overrides: Record<string, any> = {}
+
     for (const f of fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode))) {
       if (f.disabled) continue
       if (!bulkEnabled[f.name]) continue
       overrides[f.name] = bulkValues[f.name]
     }
+
     setValuesById((prev) => {
       const next: Record<string | number, Record<string, any>> = { ...prev }
+
       for (const r of rows) {
         next[r.id] = { ...(next[r.id] || {}), ...overrides }
       }
+
       return next
     })
+
+    // Show success toast
+    setShowApplyToast(true)
+    setTimeout(() => setShowApplyToast(false), 2500)
   }
 
   const bulkMode = normalizeSharingMode(bulkValues.sharing_mode)
@@ -179,7 +201,13 @@ export default function BulkEditModal({
       {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
       <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
         <div className={`bg-white rounded-lg shadow-lg w-full ${resolvedMaxWidthClassName} max-h-[90vh] overflow-y-auto`}>
-        {/* Header */}
+        {/* Header */}        
+        {showApplyToast && (
+            <div className="absolute top-6 right-6 bg-green-600 text-white text-sm px-4 py-2 rounded-lg shadow-lg">
+              Applied to all sections!
+            </div>
+          )}
+        
         <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
         </div>
@@ -195,7 +223,8 @@ export default function BulkEditModal({
                 <div className="text-sm font-semibold text-gray-700">Apply same values to all selected</div>
                 <button
                   type="button"
-                  className="btn btn-sm btn-apply-to-all"
+                  // className="btn btn-sm btn-apply-to-all"
+                  className="btn btn-sm btn-apply-to-all active:scale-95 transition-transform"
                   disabled={isLoading || !anyBulkEnabled}
                   onClick={applyBulkToAll}
                   title="Apply enabled fields to all selected rows"
@@ -320,16 +349,42 @@ function FieldControl({
   const baseClasses =
     'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
+  const [multiSearch, setMultiSearch] = useState('')
+
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
     if (v == null || v === '') return []
     return [String(v)]
   }
 
+  const allMultiOptions = field.options || []
+  const selectedMulti = new Set(normalizedMultiValue(value))
+  const filteredMultiOptions = useMemo(() => {
+    const query = String(multiSearch || '').trim().toLowerCase()
+    if (!query) return allMultiOptions
+
+    const byQuery = allMultiOptions.filter((o: any) => {
+      const label = String(o?.label || '').toLowerCase()
+      const group = String(o?.group || '').toLowerCase()
+      return label.includes(query) || group.includes(query)
+    })
+
+    const selectedOpts = allMultiOptions.filter((o: any) => selectedMulti.has(String(o.value)))
+    const merged: any[] = []
+    const seen = new Set<string>()
+    for (const o of selectedOpts.concat(byQuery)) {
+      const k = String(o.value)
+      if (seen.has(k)) continue
+      seen.add(k)
+      merged.push(o)
+    }
+    return merged
+  }, [allMultiOptions, multiSearch, value])
+
   const renderMultiSelectOptions = () => {
-    const opts = field.options || []
+    const opts = filteredMultiOptions
     const hasGroups = opts.some((o: any) => Boolean(o?.group && String(o.group).trim()))
-    const selected = new Set(normalizedMultiValue(value))
+    const selected = selectedMulti
 
     const toggle = (v: string) => {
       const next = new Set(normalizedMultiValue(value))
@@ -381,7 +436,16 @@ function FieldControl({
       if (!groups.has(g)) groups.set(g, [])
       groups.get(g)!.push(opt)
     }
-    const groupLabels = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))
+
+    const preferred = String((field as any).preferredGroup || '').trim()
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+      if (preferred) {
+        const ap = a === preferred
+        const bp = b === preferred
+        if (ap !== bp) return ap ? -1 : 1
+      }
+      return a.localeCompare(b)
+    })
 
     return (
       <div className="max-h-48 overflow-y-auto p-2 space-y-2">
@@ -456,6 +520,33 @@ function FieldControl({
           placeholder={field.placeholder}
           disabled={disabled}
         />
+      </div>
+    )
+  }
+
+  if (field.type === 'multiselect') {
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500">*</span>}
+        </label>
+
+        <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+          {(field as any).searchable ? (
+            <div className="p-2 border-b border-gray-200 bg-white">
+              <input
+                type="text"
+                value={multiSearch}
+                onChange={(e) => setMultiSearch(e.target.value)}
+                placeholder={(field as any).searchPlaceholder || 'Search...'}
+                disabled={disabled}
+                className="w-full px-2.5 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          ) : null}
+          {renderMultiSelectOptions()}
+        </div>
       </div>
     )
   }
@@ -560,20 +651,6 @@ function FieldControl({
             </optgroup>
           ))}
         </select>
-      </div>
-    )
-  }
-
-  if (field.type === 'multiselect') {
-    return (
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          {field.label}
-          {field.required && <span className="text-red-500">*</span>}
-        </label>
-        <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
-          {renderMultiSelectOptions()}
-        </div>
       </div>
     )
   }

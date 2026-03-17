@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import TimeSuggestionInput from './TimeSuggestionInput'
 import { useUIStore } from '../store'
 
@@ -12,6 +12,13 @@ export interface FormField {
   /** If true, the field renders without its own label (useful for grouped inputs). */
   hideLabel?: boolean
   options?: { value: string | number; label: string; group?: string; subtext?: string; icon?: string }[]
+
+  /** Optional: show a small search box for multiselect fields. */
+  searchable?: boolean
+  /** Optional placeholder for multiselect search box. */
+  searchPlaceholder?: string
+  /** Optional: when options are grouped, show this group first. */
+  preferredGroup?: string
   defaultValue?: any
   min?: number
   max?: number
@@ -169,16 +176,43 @@ function FormField({ field, value, onChange }: FormFieldProps) {
   const baseClasses =
     'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
+  const [multiSearch, setMultiSearch] = useState('')
+
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
     if (v == null || v === '') return []
     return [String(v)]
   }
 
+  const allMultiOptions = field.options || []
+  const selectedMulti = new Set(normalizedMultiValue(value))
+  const filteredMultiOptions = useMemo(() => {
+    const query = String(multiSearch || '').trim().toLowerCase()
+    if (!query) return allMultiOptions
+
+    const byQuery = allMultiOptions.filter((o) => {
+      const label = String(o.label || '').toLowerCase()
+      const group = String(o.group || '').toLowerCase()
+      return label.includes(query) || group.includes(query)
+    })
+
+    // Keep selected items visible even when filtered out.
+    const selectedOpts = allMultiOptions.filter((o) => selectedMulti.has(String(o.value)))
+    const merged: typeof allMultiOptions = []
+    const seen = new Set<string>()
+    for (const o of selectedOpts.concat(byQuery)) {
+      const k = String(o.value)
+      if (seen.has(k)) continue
+      seen.add(k)
+      merged.push(o)
+    }
+    return merged
+  }, [allMultiOptions, multiSearch, value])
+
   const renderMultiSelectOptions = () => {
-    const opts = field.options || []
+    const opts = filteredMultiOptions
     const hasGroups = opts.some((o) => Boolean(o.group && String(o.group).trim()))
-    const selected = new Set(normalizedMultiValue(value))
+    const selected = selectedMulti
 
     const toggle = (v: string) => {
       const next = new Set(normalizedMultiValue(value))
@@ -231,7 +265,15 @@ function FormField({ field, value, onChange }: FormFieldProps) {
       groups.get(g)!.push(opt)
     }
 
-    const groupLabels = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))
+    const preferred = String(field.preferredGroup || '').trim()
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+      if (preferred) {
+        const ap = a === preferred
+        const bp = b === preferred
+        if (ap !== bp) return ap ? -1 : 1
+      }
+      return a.localeCompare(b)
+    })
 
     return (
       <div className="max-h-48 overflow-y-auto p-2 space-y-2">
@@ -421,6 +463,18 @@ function FormField({ field, value, onChange }: FormFieldProps) {
         })()
       ) : field.type === 'multiselect' ? (
         <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+          {field.searchable ? (
+            <div className="p-2 border-b border-gray-200 bg-white">
+              <input
+                type="text"
+                value={multiSearch}
+                onChange={(e) => setMultiSearch(e.target.value)}
+                placeholder={field.searchPlaceholder || 'Search...'}
+                disabled={field.disabled}
+                className="w-full px-2.5 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          ) : null}
           {renderMultiSelectOptions()}
         </div>
       ) : field.type === 'checkbox' ? (
