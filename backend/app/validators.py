@@ -299,6 +299,263 @@ class ScheduleValidator:
                 return [int(first.timeslot_id)] + tail
 
         return [int(timeslot_id)]
+
+    def _find_covering_timeslot_ids_for_interval(
+        self,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        *,
+        include_blocked: bool = True,
+    ) -> List[int]:
+        day_slots_query = self.db.query(Timeslot).filter(Timeslot.day_of_week == day_of_week)
+        if not include_blocked:
+            day_slots_query = day_slots_query.filter(Timeslot.is_blocked == False)  # noqa: E712
+
+        day_slots = (
+            day_slots_query
+            .order_by(Timeslot.start_time.asc(), Timeslot.end_time.asc(), Timeslot.timeslot_id.asc())
+            .all()
+        )
+        if not day_slots:
+            return []
+
+        by_start: dict[time, list[Timeslot]] = {}
+        for slot in day_slots:
+            by_start.setdefault(slot.start_time, []).append(slot)
+
+        memo: dict[time, list[int] | None] = {}
+
+        def _search(cur: time) -> list[int] | None:
+            if cur == end_time:
+                memo[cur] = []
+                return []
+            if cur in memo:
+                return memo[cur]
+
+            options = by_start.get(cur, [])
+            for opt in options:
+                if opt.end_time <= opt.start_time or opt.end_time > end_time:
+                    continue
+                tail = _search(opt.end_time)
+                if tail is not None:
+                    memo[cur] = [int(opt.timeslot_id)] + tail
+                    return memo[cur]
+
+            memo[cur] = None
+            return None
+
+        path = _search(start_time)
+        return path or []
+
+    def _overlapping_timeslots_for_interval(
+        self,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        *,
+        include_blocked: bool = True,
+    ) -> List[Timeslot]:
+        query = self.db.query(Timeslot).filter(Timeslot.day_of_week == day_of_week)
+        if not include_blocked:
+            query = query.filter(Timeslot.is_blocked == False)  # noqa: E712
+        slots = query.order_by(Timeslot.start_time.asc(), Timeslot.end_time.asc(), Timeslot.timeslot_id.asc()).all()
+        return [slot for slot in slots if self._times_overlap(start_time, end_time, slot.start_time, slot.end_time)]
+
+    def check_timeslot_duration_manual(self, day_of_week: str, start_time: time, end_time: time) -> Tuple[bool, str, str | None, List[int]]:
+        covered_ids = self._find_covering_timeslot_ids_for_interval(day_of_week, start_time, end_time, include_blocked=True)
+        if not covered_ids:
+            sched_minutes = (end_time.hour * 60 + end_time.minute) - (start_time.hour * 60 + start_time.minute)
+            return False, f"Scheduled duration {sched_minutes}min does not align with the configured timeslot grid", "HC6", []
+        return True, "OK", None, covered_ids
+
+    def check_activity_period_manual(self, day_of_week: str, start_time: time, end_time: time) -> Tuple[bool, str, str | None]:
+        blocked = [
+            slot for slot in self._overlapping_timeslots_for_interval(day_of_week, start_time, end_time, include_blocked=True)
+            if bool(getattr(slot, "is_blocked", False))
+        ]
+        if blocked:
+            return False, "Timeslot overlaps a blocked/activity period", "HC12"
+        return True, "OK", None
+
+    def check_professor_timeslot_constraints_manual(
+        self,
+        professor_id: int,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        covered_ids: List[int] | None = None,
+    ) -> Tuple[bool, str, str | None]:
+        rows = (
+            self.db.query(ProfessorTimeslot)
+            .join(Timeslot, Timeslot.timeslot_id == ProfessorTimeslot.timeslot_id)
+            .filter(ProfessorTimeslot.professor_id == professor_id)
+            .all()
+        )
+        if not rows:
+            return True, "OK", None
+
+        covered_set = {int(x) for x in (covered_ids or [])}
+        forbidden_ids = {int(r.timeslot_id) for r in rows if r.constraint_type == "forbidden"}
+        fixed_ids = {int(r.timeslot_id) for r in rows if r.constraint_type == "fixed"}
+        overlapping_ids = {
+            int(r.timeslot_id)
+            for r in rows
+            if getattr(r, "timeslot", None) is not None
+            and str(getattr(r.timeslot, "day_of_week", "")) == str(day_of_week)
+            and self._times_overlap(start_time, end_time, r.timeslot.start_time, r.timeslot.end_time)
+        }
+
+        if covered_set and covered_set.intersection(forbidden_ids):
+            prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+            p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+            return False, f"Professor {p_name} has forbidden timeslot", "HC13"
+        if not covered_set and overlapping_ids.intersection(forbidden_ids):
+            prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+            p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+            return False, f"Professor {p_name} has forbidden timeslot", "HC13"
+
+        if fixed_ids:
+            if covered_set:
+                inside_fixed = covered_set.issubset(fixed_ids)
+            else:
+                inside_fixed = bool(overlapping_ids.intersection(fixed_ids))
+            if not inside_fixed:
+                prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+                p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+                return False, f"Professor {p_name} scheduled outside fixed timeslot availability", "HC13"
+
+        return True, "OK", None
+
+    def check_professor_preference_manual(
+        self,
+        professor_id: int,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        covered_ids: List[int] | None = None,
+    ) -> Tuple[bool, str, str | None]:
+        preferred = (
+            self.db.query(ProfessorTimeslot)
+            .join(Timeslot, Timeslot.timeslot_id == ProfessorTimeslot.timeslot_id)
+            .filter(
+                ProfessorTimeslot.professor_id == professor_id,
+                ProfessorTimeslot.constraint_type == 'preferred',
+            )
+            .all()
+        )
+        if not preferred:
+            return True, "OK", None
+
+        preferred_ids = {int(p.timeslot_id) for p in preferred}
+        covered_set = {int(x) for x in (covered_ids or [])}
+        if covered_set and covered_set.intersection(preferred_ids):
+            return True, "OK", None
+
+        overlaps_preferred = any(
+            getattr(p, "timeslot", None) is not None
+            and str(getattr(p.timeslot, "day_of_week", "")) == str(day_of_week)
+            and self._times_overlap(start_time, end_time, p.timeslot.start_time, p.timeslot.end_time)
+            for p in preferred
+        )
+        if overlaps_preferred:
+            return True, "OK", None
+
+        prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+        p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+        return False, f"Professor {p_name} scheduled outside preferred timeslot", "SC1"
+
+    def check_course_timeslot_requirement_manual(
+        self,
+        course_id: int,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        meeting_type: str,
+        covered_ids: List[int] | None = None,
+    ) -> Tuple[bool, str, str | None]:
+        rows = (
+            self.db.query(CourseTimeslot)
+            .join(Timeslot, Timeslot.timeslot_id == CourseTimeslot.timeslot_id)
+            .filter(
+                CourseTimeslot.course_id == course_id,
+                CourseTimeslot.meeting_type == meeting_type,
+            )
+            .all()
+        )
+        if not rows:
+            return True, "OK", None
+
+        required_ids = {int(r.timeslot_id) for r in rows if bool(r.is_required)}
+        if not required_ids:
+            return True, "OK", None
+
+        allowed_ids = {int(r.timeslot_id) for r in rows}
+        covered_set = {int(x) for x in (covered_ids or [])}
+        course = self.db.query(Course).filter(Course.course_id == course_id).first()
+        c_code = course.course_code if course else str(course_id)
+
+        if covered_set:
+            if any(int(tid) not in allowed_ids for tid in covered_set):
+                return False, f"Course {c_code} not allowed at one or more timeslots for {meeting_type}", "HC16"
+            if not any(int(tid) in required_ids for tid in covered_set):
+                return False, f"Course {c_code} must be scheduled in a required timeslot for {meeting_type}", "HC16"
+            return True, "OK", None
+
+        overlaps_required = any(
+            getattr(r, "timeslot", None) is not None
+            and str(getattr(r.timeslot, "day_of_week", "")) == str(day_of_week)
+            and self._times_overlap(start_time, end_time, r.timeslot.start_time, r.timeslot.end_time)
+            and int(r.timeslot_id) in required_ids
+            for r in rows
+        )
+        if overlaps_required:
+            return True, "OK", None
+        return False, f"Course {c_code} must be scheduled in a required timeslot for {meeting_type}", "HC16"
+
+    def check_offering_room_timeslot_locks_manual(
+        self,
+        offering_id: int,
+        *,
+        meeting_type: str | None,
+        room_id: int,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+    ) -> List[Tuple[bool, str, str | None]]:
+        checks = self.check_offering_room_timeslot_locks(
+            offering_id,
+            meeting_type=meeting_type,
+            room_id=room_id,
+            timeslot_id=None,
+        )
+        filtered = [check for check in checks if not (len(check) >= 3 and check[2] == "HC15" and "timeslot_id=" in str(check[1]))]
+
+        offering = self.db.query(CourseOffering).filter(CourseOffering.offering_id == offering_id).first()
+        if not offering or not meeting_type:
+            return filtered or [(True, "OK", None)]
+
+        if meeting_type == "lecture":
+            locked_ts_id = getattr(offering, "locked_lecture_timeslot_id", None)
+        elif meeting_type == "lab":
+            locked_ts_id = getattr(offering, "locked_lab_timeslot_id", None)
+        else:
+            locked_ts_id = None
+
+        if locked_ts_id is not None:
+            locked_ts = self.db.query(Timeslot).filter(Timeslot.timeslot_id == int(locked_ts_id)).first()
+            c_code = offering.course.course_code if offering.course else "Unknown"
+            if locked_ts is None:
+                filtered.append((False, f"Offering {c_code} is locked to an unknown timeslot_id={locked_ts_id} for {meeting_type}", "HC15"))
+            else:
+                same_day = str(getattr(locked_ts, "day_of_week", "")) == str(day_of_week)
+                overlaps = same_day and self._times_overlap(start_time, end_time, locked_ts.start_time, locked_ts.end_time)
+                if not overlaps:
+                    filtered.append((False, f"Offering {c_code} is locked to {locked_ts.day_of_week} {locked_ts.start_time}-{locked_ts.end_time} for {meeting_type}", "HC15"))
+
+        if not filtered:
+            return [(True, "OK", None)]
+        return filtered
     
     def check_professor_timeslot_constraints(self, professor_id: int, timeslot_id: int) -> Tuple[bool, str, str | None]:
         """Hard constraint: professor forbidden/fixed timeslots.
@@ -775,6 +1032,8 @@ class ScheduleValidator:
         exclude_schedule_id: int | None = None,
         override_professor_id: int | None = None,
         override_enlisted_count: int | None = None,
+        validation_mode: str = "default",
+        skip_professor_db_checks: bool = False,
     ) -> Dict:
         """Run all validation checks and return results"""
         results = {
@@ -782,6 +1041,7 @@ class ScheduleValidator:
             "violations": [],
             "warnings": []
         }
+        manual_covered_ids: List[int] = []
         
         # Room capacity check (HC4)
         valid, msg, code = self.check_room_capacity(offering_id, room_id, override_enlisted_count=override_enlisted_count)
@@ -818,6 +1078,23 @@ class ScheduleValidator:
                 if not valid:
                     results["violations"].append({"rule_code": code, "message": msg})
                     results["is_valid"] = False
+        else:
+            if str(validation_mode or "default").strip().lower() == "manual_upload":
+                manual_covered_ids = self._find_covering_timeslot_ids_for_interval(
+                    str(day_of_week),
+                    start_time,
+                    end_time,
+                    include_blocked=True,
+                )
+            else:
+                valid, msg, code, manual_covered_ids = self.check_timeslot_duration_manual(str(day_of_week), start_time, end_time)
+                if not valid:
+                    results["violations"].append({"rule_code": code, "message": msg})
+                    results["is_valid"] = False
+            valid, msg, code = self.check_activity_period_manual(str(day_of_week), start_time, end_time)
+            if not valid:
+                results["violations"].append({"rule_code": code, "message": msg})
+                results["is_valid"] = False
 
         # Duration check (HC6)
         if timeslot_id:
@@ -826,15 +1103,20 @@ class ScheduleValidator:
                 results["violations"].append({"rule_code": code, "message": msg})
                 results["is_valid"] = False
 
+        # Manual-upload evaluation is intentionally CSV-first: skip HC10/HC14
+        # so historical uploads are not penalized by current offering metadata.
+        skip_mastery_and_lock_checks = str(validation_mode or "").strip().lower() == "manual_upload"
+
         # Mastery check (HC10) + professor-lock check (HC14)
-        valid, msg, code = self.check_professor_mastery(offering_id, override_professor_id=override_professor_id)
-        if not valid:
-            # HC10 is optionally treated as a preference (soft) to allow cross-department teaching.
-            if str(code) == "HC10" and self._treat_hc10_as_preference():
-                results["warnings"].append({"rule_code": code, "message": msg})
-            else:
-                results["violations"].append({"rule_code": code, "message": msg})
-                results["is_valid"] = False
+        if not skip_professor_db_checks and not skip_mastery_and_lock_checks:
+            valid, msg, code = self.check_professor_mastery(offering_id, override_professor_id=override_professor_id)
+            if not valid:
+                # HC10 is optionally treated as a preference (soft) to allow cross-department teaching.
+                if str(code) == "HC10" and self._treat_hc10_as_preference():
+                    results["warnings"].append({"rule_code": code, "message": msg})
+                else:
+                    results["violations"].append({"rule_code": code, "message": msg})
+                    results["is_valid"] = False
 
         # Custodian availability (SC3)
         valid, msg, code = self.check_custodian_availability(room_id, start_time, end_time)
@@ -871,12 +1153,23 @@ class ScheduleValidator:
             # HC18 removed: do not validate section overlap
 
             # Offering-level locked room/timeslot (HC15)
-            for valid, msg, code in self.check_offering_room_timeslot_locks(
-                offering_id,
-                meeting_type=meeting_type,
-                room_id=room_id,
-                timeslot_id=timeslot_id,
-            ):
+            if timeslot_id is not None:
+                lock_checks = self.check_offering_room_timeslot_locks(
+                    offering_id,
+                    meeting_type=meeting_type,
+                    room_id=room_id,
+                    timeslot_id=timeslot_id,
+                )
+            else:
+                lock_checks = self.check_offering_room_timeslot_locks_manual(
+                    offering_id,
+                    meeting_type=meeting_type,
+                    room_id=room_id,
+                    day_of_week=str(day_of_week),
+                    start_time=start_time,
+                    end_time=end_time,
+                )
+            for valid, msg, code in lock_checks:
                 if not valid:
                     results["violations"].append({"rule_code": code, "message": msg})
                     results["is_valid"] = False
@@ -933,24 +1226,32 @@ class ScheduleValidator:
                     results["violations"].append({"rule_code": code, "message": msg})
                     results["is_valid"] = False
 
-            # Professor-related checks only apply when a professor is assigned.
+            # Professor-related checks.
+            # When skip_professor_db_checks is True (CSV teacher not in DB):
+            #   - HC2 overlap is skipped (handled by name-based post-processing)
+            #   - HC10 mastery is already skipped above
+            #   - HC13 and SC1 still run using the offering's assigned professor
+            #     as the best available proxy for availability/preference data.
             active_prof_id = override_professor_id if override_professor_id is not None else offering.professor_id
             if active_prof_id is not None:
-                # Professor conflict check
-                valid, msg, code = self.check_professor_conflicts(
-                    active_prof_id,
-                    day_of_week,
-                    start_time,
-                    end_time,
-                    exclude_schedule_id=exclude_schedule_id,
-                    solver_run_id=solver_run_id,
-                    upload_id=upload_id,
-                )
-                if not valid:
-                    results["violations"].append({"rule_code": code, "message": msg})
-                    results["is_valid"] = False
+                # Professor conflict check (HC2) — skip when teacher is unresolved
+                # because name-based overlap is used instead.
+                if not skip_professor_db_checks:
+                    valid, msg, code = self.check_professor_conflicts(
+                        active_prof_id,
+                        day_of_week,
+                        start_time,
+                        end_time,
+                        exclude_schedule_id=exclude_schedule_id,
+                        solver_run_id=solver_run_id,
+                        upload_id=upload_id,
+                    )
+                    if not valid:
+                        results["violations"].append({"rule_code": code, "message": msg})
+                        results["is_valid"] = False
 
-                # Hard: professor forbidden/fixed timeslot constraints (HC13)
+                # HC13 and SC1 always run — they use DB availability/preference
+                # data which exists regardless of whether the CSV teacher resolved.
                 if timeslot_id:
                     covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
                     for tid in covered_ids:
@@ -965,6 +1266,27 @@ class ScheduleValidator:
                         valid, msg, code = self.check_professor_preference(active_prof_id, tid)
                         if not valid:
                             results["warnings"].append({"rule_code": code, "message": msg})
+                else:
+                    valid, msg, code = self.check_professor_timeslot_constraints_manual(
+                        active_prof_id,
+                        str(day_of_week),
+                        start_time,
+                        end_time,
+                        covered_ids=manual_covered_ids,
+                    )
+                    if not valid:
+                        results["violations"].append({"rule_code": code, "message": msg})
+                        results["is_valid"] = False
+
+                    valid, msg, code = self.check_professor_preference_manual(
+                        active_prof_id,
+                        str(day_of_week),
+                        start_time,
+                        end_time,
+                        covered_ids=manual_covered_ids,
+                    )
+                    if not valid:
+                        results["warnings"].append({"rule_code": code, "message": msg})
 
             # Course timeslot requirement check
             if meeting_type:
@@ -987,7 +1309,14 @@ class ScheduleValidator:
                                 results["violations"].append({"rule_code": "HC16", "message": f"Course {offering.course_id} must be scheduled in a required timeslot for {meeting_type}"})
                                 results["is_valid"] = False
                 else:
-                    valid, msg, code = self.check_course_timeslot_requirement(offering.course_id, timeslot_id, meeting_type)
+                    valid, msg, code = self.check_course_timeslot_requirement_manual(
+                        offering.course_id,
+                        str(day_of_week),
+                        start_time,
+                        end_time,
+                        meeting_type,
+                        covered_ids=manual_covered_ids,
+                    )
                     if not valid:
                         results["violations"].append({"rule_code": code, "message": msg})
                         results["is_valid"] = False
@@ -1151,7 +1480,12 @@ class ScheduleValidator:
             if not off:
                 continue
             day = str(s.day_of_week)
-            prof_id = s.professor_id_snapshot if s.professor_id_snapshot is not None else off.professor_id
+            prof_id = s.professor_id_snapshot
+            if prof_id is None and not s.professor_name_snapshot:
+                # Only fall back to offering professor when no CSV teacher name was set.
+                # When professor_name_snapshot is populated but professor_id_snapshot is None,
+                # the CSV teacher did not resolve in the DB — do not borrow the offering professor.
+                prof_id = off.professor_id if off else None
             if prof_id is not None:
                 by_prof_day.setdefault((int(prof_id), day), []).append(s)
 
@@ -1318,6 +1652,10 @@ class ScheduleValidator:
                 for s in items:
                     ts1_id = getattr(s, "timeslot_id", None)
                     if ts1_id is None:
+                        inferred_ids = self._find_covering_timeslot_ids_for_interval(str(day), s.start_time, s.end_time, include_blocked=False)
+                        for inferred_id in inferred_ids:
+                            occ.add((int(prof_id), str(day), int(inferred_id)))
+                            occ_to_sched.setdefault((int(prof_id), str(day), int(inferred_id)), int(s.schedule_id))
                         continue
                     try:
                         ts1_id_i = int(ts1_id)
@@ -1860,6 +2198,10 @@ class ScheduleValidator:
                 for s in items:
                     ts1_id = getattr(s, "timeslot_id", None)
                     if ts1_id is None:
+                        inferred_ids = self._find_covering_timeslot_ids_for_interval(str(day), s.start_time, s.end_time, include_blocked=False)
+                        for inferred_id in inferred_ids:
+                            occ.add((int(prof_id), str(day), int(inferred_id)))
+                            occ_to_sched.setdefault((int(prof_id), str(day), int(inferred_id)), int(s.schedule_id))
                         continue
                     try:
                         ts1_id_i = int(ts1_id)
