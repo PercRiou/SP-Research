@@ -17,7 +17,7 @@ from datetime import time
 from app.database import get_db
 from app import models, schemas
 from app.validators import ScheduleValidator
-from app.solvers.shared import get_offering_snapshot, lecture_day_patterns_for_count
+from app.solvers.shared import _build_consecutive_triplets, get_offering_snapshot, lecture_day_patterns_for_count
 
 
 def _build_course_id_to_code(db: Session) -> dict[int, str]:
@@ -539,6 +539,11 @@ def _compute_upload_local_report(
 
         offering = offerings[0] if offerings else None
         override_professor_id = int(uploaded_teacher_professor.professor_id) if uploaded_teacher_professor is not None else None
+        active_prof_id = None
+        if override_professor_id is not None:
+            active_prof_id = int(override_professor_id)
+        elif offering is not None and getattr(offering, 'professor_id', None) is not None:
+            active_prof_id = int(getattr(offering, 'professor_id'))
         year_level = _parse_optional_int(getattr(raw_row, 'year_level', None))
         if year_level is None and offering is not None and getattr(offering, 'course', None) is not None:
             try:
@@ -575,6 +580,7 @@ def _compute_upload_local_report(
                 'room_id': int(room.room_id),
                 'teacher_name': teacher_name,
                 'teacher_key': _normalize_text(teacher_name) if teacher_name else '',
+                'teacher_gap_key': f"PROF:{int(active_prof_id)}" if active_prof_id is not None else (_normalize_text(teacher_name) if teacher_name else ''),
                 'day_of_week': str(day_value),
                 'start_time': start_time,
                 'end_time': end_time,
@@ -612,12 +618,6 @@ def _compute_upload_local_report(
 
             if str(day_value) == 'Saturday':
                 _append_violation('SC7', f"Course {course_code or 'Unknown'} is scheduled on Saturday", row_index=row_index, constraint_type='soft')
-
-            active_prof_id = None
-            if override_professor_id is not None:
-                active_prof_id = int(override_professor_id)
-            elif offering is not None and getattr(offering, 'professor_id', None) is not None:
-                active_prof_id = int(getattr(offering, 'professor_id'))
 
             if active_prof_id is not None:
                 if timeslot_id is not None:
@@ -736,6 +736,7 @@ def _compute_upload_local_report(
     by_room_day: dict[tuple[int, str], list[dict[str, object]]] = defaultdict(list)
     by_teacher_day: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     by_teacher: dict[str, set[str]] = defaultdict(set)
+    by_teacher_gap_day: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     by_section_day: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     by_local_hc17_group: dict[tuple[str, str, str, str], list[dict[str, object]]] = defaultdict(list)
 
@@ -745,6 +746,9 @@ def _compute_upload_local_report(
         if teacher_key:
             by_teacher_day[(teacher_key, str(entry['day_of_week']))].append(entry)
             by_teacher[teacher_key].add(str(entry['day_of_week']))
+        teacher_gap_key = str(entry.get('teacher_gap_key', '') or '')
+        if teacher_gap_key:
+            by_teacher_gap_day[(teacher_gap_key, str(entry['day_of_week']))].append(entry)
         by_section_day[(str(entry['section_group']), str(entry['day_of_week']))].append(entry)
         if entry.get('meeting_type') == 'lecture' and entry.get('offering') is None:
             by_local_hc17_group[(
@@ -876,6 +880,107 @@ def _compute_upload_local_report(
                     )
                     _append_violation('SC6', msg, row_index=int(teacher_entries[0].get('row_index', 0) or 0), constraint_type='soft')
 
+    sc5_rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == 'SC5').first()
+    sc5_enabled = True
+    try:
+        if sc5_rule is not None and hasattr(sc5_rule, 'enabled') and bool(getattr(sc5_rule, 'enabled')) is False:
+            sc5_enabled = False
+    except Exception:
+        sc5_enabled = True
+
+    try:
+        sc5_max_gap_min = int((os.getenv('SC5_MAX_GAP_MINUTES', '90') or '90').strip())
+        sc5_max_gap_min = max(0, sc5_max_gap_min)
+    except Exception:
+        sc5_max_gap_min = 90
+
+    if sc5_enabled:
+        non_blocked_timeslots = session.query(models.Timeslot).filter(models.Timeslot.is_blocked == False).all()  # noqa: E712
+        ts_by_id = {
+            int(ts.timeslot_id): ts
+            for ts in non_blocked_timeslots
+            if ts is not None and getattr(ts, 'timeslot_id', None) is not None
+        }
+        triplets_by_day: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
+        for t1, t2, t3 in _build_consecutive_triplets(non_blocked_timeslots):
+            ts1 = ts_by_id.get(int(t1))
+            if ts1 is None:
+                continue
+            triplets_by_day[str(ts1.day_of_week)].append((int(t1), int(t2), int(t3)))
+
+        def _fmt_gap_time(value: object) -> str:
+            try:
+                return value.strftime('%H:%M')
+            except Exception:
+                return str(value)
+
+        seen_gap_signatures: set[tuple[str, str, int, int, int]] = set()
+        for (teacher_gap_key, day_value), entries in by_teacher_gap_day.items():
+            occupancy: set[int] = set()
+            occupancy_entries: dict[int, list[dict[str, object]]] = defaultdict(list)
+            ordered_entries = sorted(entries, key=lambda x: (x['start_time'], x['end_time'], x['entry_id']))
+            for entry in ordered_entries:
+                covered_ids = [
+                    int(tid)
+                    for tid in list(entry.get('covered_ids') or [])
+                    if int(tid) in ts_by_id
+                ]
+                if not covered_ids:
+                    covered_ids = [
+                        int(tid)
+                        for tid in validator._find_covering_timeslot_ids_for_interval(
+                            str(day_value),
+                            entry['start_time'],
+                            entry['end_time'],
+                            include_blocked=False,
+                        )
+                        if int(tid) in ts_by_id
+                    ]
+                for tid in covered_ids:
+                    occupancy.add(int(tid))
+                    occupancy_entries[int(tid)].append(entry)
+
+            if not occupancy:
+                continue
+
+            teacher_label = str(ordered_entries[0].get('teacher_name') or teacher_gap_key)
+            for t1, t2, t3 in triplets_by_day.get(str(day_value), []):
+                if int(t1) not in occupancy or int(t3) not in occupancy or int(t2) in occupancy:
+                    continue
+
+                ts1 = ts_by_id.get(int(t1))
+                ts2 = ts_by_id.get(int(t2))
+                ts3 = ts_by_id.get(int(t3))
+                if ts1 is None or ts2 is None or ts3 is None:
+                    continue
+
+                gap_minutes = max(
+                    0,
+                    (int(ts2.end_time.hour) * 60 + int(ts2.end_time.minute))
+                    - (int(ts2.start_time.hour) * 60 + int(ts2.start_time.minute)),
+                )
+                if gap_minutes <= int(sc5_max_gap_min):
+                    continue
+
+                left_entries = occupancy_entries.get(int(t1), [])
+                right_entries = occupancy_entries.get(int(t3), [])
+                if not left_entries or not right_entries:
+                    continue
+
+                signature = (str(teacher_gap_key), str(day_value), int(t1), int(t2), int(t3))
+                if signature in seen_gap_signatures:
+                    continue
+                seen_gap_signatures.add(signature)
+
+                excess = int(gap_minutes) - int(sc5_max_gap_min)
+                message = (
+                    f"Professor {teacher_label} has a long gap on {day_value} between consecutive classes: "
+                    f"occupied {_fmt_gap_time(ts1.start_time)}-{_fmt_gap_time(ts1.end_time)}, "
+                    f"idle {_fmt_gap_time(ts2.start_time)}-{_fmt_gap_time(ts2.end_time)} ({int(gap_minutes)} min; max {int(sc5_max_gap_min)} min, excess {int(excess)} min), "
+                    f"occupied {_fmt_gap_time(ts3.start_time)}-{_fmt_gap_time(ts3.end_time)}"
+                )
+                _append_for_entries('SC5', message, [left_entries[0], right_entries[0]], constraint_type='soft')
+
     for (_section_group, day_value), entries in by_section_day.items():
         ordered = sorted(entries, key=lambda x: (x['start_time'], x['end_time'], x['entry_id']))
         section_label = str(ordered[0].get('section_display') or ordered[0].get('section_id') or 'Unknown')
@@ -966,12 +1071,6 @@ def _get_manual_upload_skipped_constraints() -> list[dict[str, str]]:
             'reason': 'Manual uploads are not penalized by current offering professor-lock metadata.',
         },
         {
-            'rule_code': 'SC5',
-            'label': 'Professor gap preference',
-            'applies_when': 'Always skipped in manual upload',
-            'reason': 'The manual checker does not build the full consecutive-triplet occupancy model used by SC5, so it is omitted instead of approximated.',
-        },
-        {
             'rule_code': 'HC2',
             'label': 'Professor overlap',
             'applies_when': 'Skipped only for rows whose uploaded teacher cannot be resolved to a DB professor',
@@ -1005,7 +1104,7 @@ def _get_manual_upload_skipped_constraints() -> list[dict[str, str]]:
 
 
 def _get_manual_upload_metric_rule_penalty_sum(session) -> int:
-    skipped_rule_codes = {'HC10', 'HC14', 'SC5'}
+    skipped_rule_codes = {'HC10', 'HC14'}
     rules = session.query(models.ViolationRule).all()
 
     total = 0
@@ -1275,12 +1374,60 @@ def _expand_day_value(raw: object) -> List[str]:
         'F': ['Friday'],
         'S': ['Saturday'],
         'MW': ['Monday', 'Wednesday'],
+        'M/W': ['Monday', 'Wednesday'],
+        'M-W': ['Monday', 'Wednesday'],
         'TTH': ['Tuesday', 'Thursday'],
+        'T/TH': ['Tuesday', 'Thursday'],
+        'T-TH': ['Tuesday', 'Thursday'],
+        'TUE/THU': ['Tuesday', 'Thursday'],
+        'TUE-THU': ['Tuesday', 'Thursday'],
         'THS': ['Thursday', 'Saturday'],
+        'TH/S': ['Thursday', 'Saturday'],
+        'TH-S': ['Thursday', 'Saturday'],
+        'THU/SAT': ['Thursday', 'Saturday'],
+        'THU-SAT': ['Thursday', 'Saturday'],
         'FSA': ['Friday', 'Saturday'],
+        'F/S': ['Friday', 'Saturday'],
+        'F-S': ['Friday', 'Saturday'],
+        'FRI/SAT': ['Friday', 'Saturday'],
+        'FRI-SAT': ['Friday', 'Saturday'],
     }
     if text in exact:
         return exact[text]
+
+    if re.search(r'[^A-Z]', text):
+        token_map = {
+            'MONDAY': 'Monday',
+            'MON': 'Monday',
+            'M': 'Monday',
+            'TUESDAY': 'Tuesday',
+            'TUES': 'Tuesday',
+            'TUE': 'Tuesday',
+            'TU': 'Tuesday',
+            'T': 'Tuesday',
+            'WEDNESDAY': 'Wednesday',
+            'WED': 'Wednesday',
+            'W': 'Wednesday',
+            'THURSDAY': 'Thursday',
+            'THURS': 'Thursday',
+            'THU': 'Thursday',
+            'TH': 'Thursday',
+            'FRIDAY': 'Friday',
+            'FRI': 'Friday',
+            'F': 'Friday',
+            'SATURDAY': 'Saturday',
+            'SAT': 'Saturday',
+            'SA': 'Saturday',
+            'S': 'Saturday',
+            'SUNDAY': 'Sunday',
+            'SUN': 'Sunday',
+            'SU': 'Sunday',
+        }
+        parts = [part for part in re.split(r'[^A-Z]+', text) if part]
+        if parts:
+            days = [token_map[part] for part in parts if part in token_map]
+            if len(days) == len(parts):
+                return list(dict.fromkeys(days))
 
     # Generic token scan fallback (supports variants like MWF, TTH, etc.)
     tokens = []
