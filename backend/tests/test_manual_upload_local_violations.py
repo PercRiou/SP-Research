@@ -3,6 +3,7 @@ import io
 from datetime import time
 
 from fastapi import UploadFile
+import pandas as pd
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -798,5 +799,54 @@ def test_upload_summary_counts_only_matching_related_data_differences():
         assert 'Unknown Program' in (program_error_row.status_message or '')
         assert "Row 3: Teacher 'Missing, Person' was not found in the current DB snapshot" in upload.error_summary
         assert 'Row 5: No offering found for course MISSING101, section Z, program Computer Engineering, AY 2025, semester 1' in upload.error_summary
+    finally:
+        session.close()
+
+
+def test_upload_manual_schedule_accepts_xlsx_files():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_base_entities(session)
+        session.commit()
+
+        workbook = io.BytesIO()
+        pd.DataFrame([
+            {
+                'Program': 'Computer Engineering',
+                'Year Level': 2,
+                'SUBJ_CODE': 'CPE101',
+                'SECTION': 'A',
+                'SUBJECT_TITLE': 'Intro to CPE',
+                'PAY_UNITS': 3,
+                'LEC': 3,
+                'LAB': 0,
+                'DAY': 'M',
+                'TIMEFROM': '07:30',
+                'TIMETO': '09:00',
+                'ROOM': 'R101',
+                'TEACHER': 'Teacher, Alpha',
+                'NO_OF_ENLISTED': 30,
+            }
+        ]).to_excel(workbook, index=False)
+        workbook.seek(0)
+
+        upload_file = UploadFile(
+            file=workbook,
+            filename='manual.xlsx',
+        )
+
+        upload = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        assert upload.validation_status == 'validated'
+        assert 'Missing data rows: 0/1 (0.00%).' in (upload.error_summary or '')
+        assert 'Data difference rows: 0/1 (0.00%).' in (upload.error_summary or '')
     finally:
         session.close()
