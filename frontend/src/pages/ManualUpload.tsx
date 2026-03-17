@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookCheck, CheckCircle, Download, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
+import { AlertTriangle, BookCheck, CheckCircle, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
 import { formatTimeRange12 } from '../utils/timeFormat'
-import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
 import { useUIStore } from '../store'
 
 const MANUAL_UPLOADS_CACHE_KEY = 'manual-checker-recent-uploads'
@@ -295,7 +294,6 @@ export default function ManualUpload() {
 	const [showViolationsModal, setShowViolationsModal] = useState(false)
 	const [violationsLoading, setViolationsLoading] = useState(false)
 	const [violationsData, setViolationsData] = useState<ViolationsPayload | null>(null)
-	const [downloadingUploadId, setDownloadingUploadId] = useState<number | null>(null)
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
 
 	const { addNotification, sidebarOpen } = useUIStore()
@@ -446,26 +444,6 @@ export default function ManualUpload() {
 			addNotification?.('error', err?.response?.data?.detail || 'Failed to load violations')
 		} finally {
 			setViolationsLoading(false)
-		}
-	}
-
-	const downloadUploadCsv = async (uploadId: number) => {
-		const target = await chooseSaveTarget({
-			suggestedName: `manual_upload_${uploadId}.csv`,
-			types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
-		})
-		if (!target) return
-
-		setDownloadingUploadId(uploadId)
-		try {
-			const { data } = await uploadAPI.downloadUploadCsv(uploadId)
-			const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
-			await saveBlobToTarget(blob, target)
-			addNotification?.('success', 'CSV downloaded')
-		} catch (err: any) {
-			addNotification?.('error', err?.response?.data?.detail || 'Failed to download checked upload')
-		} finally {
-			setDownloadingUploadId(null)
 		}
 	}
 
@@ -837,16 +815,6 @@ export default function ManualUpload() {
 													<button type="button" onClick={() => void openViolations(upload.upload_id)} className="btn btn-sm btn-apply-to-all flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
 														<Eye size={16} />
 														View violations
-													</button>
-													<button
-														type="button"
-														onClick={() => void downloadUploadCsv(upload.upload_id)}
-														disabled={downloadingUploadId === upload.upload_id}
-														className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-														aria-label="Download CSV"
-														title={downloadingUploadId === upload.upload_id ? 'Downloading...' : 'Download CSV'}
-													>
-														<Download size={18} />
 													</button>
 												</>
 											) : null}
