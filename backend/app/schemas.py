@@ -497,6 +497,13 @@ class SolverRunResponse(BaseModel):
 # ============================================================================
 # MANUAL_SCHEDULE_UPLOADS
 # ============================================================================
+class SkippedConstraintInfo(BaseModel):
+    rule_code: str
+    label: str
+    applies_when: str
+    reason: str
+
+
 class ManualUploadResponse(BaseModel):
     upload_id: int
     filename: str
@@ -506,6 +513,7 @@ class ManualUploadResponse(BaseModel):
     semester: int
     evaluation_mode: str = 'partial'
     completeness_score: float = 0.0
+    similarity_score: Optional[float] = None
     total_raw_rows: int = 0
     total_entries: int
     total_violations: int
@@ -514,6 +522,7 @@ class ManualUploadResponse(BaseModel):
     soft_violation_count: int = 0
     validation_status: ValidationStatus
     error_summary: Optional[str] = None
+    skipped_constraints: List[SkippedConstraintInfo] = []
     created_at: datetime
     
     class Config:
