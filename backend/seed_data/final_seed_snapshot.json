@@ -9,42 +9,81 @@
       "user": "root"
     }
   },
+  "department_groups": [
+    {
+      "group_id": "ECE_CPE",
+      "group_code": "ECE_CPE",
+      "group_name": "ECE/CPE Department",
+      "description": null
+    },
+    {
+      "group_id": "NATSCI",
+      "group_code": "NATSCI",
+      "group_name": "Natural Sciences Department",
+      "description": null
+    },
+    {
+      "group_id": "CIVIL_ARCH",
+      "group_code": "CIVIL_ARCH",
+      "group_name": "Civil/Architecture Department",
+      "description": null
+    },
+    {
+      "group_id": "MATH",
+      "group_code": "MATH",
+      "group_name": "Mathematics Department",
+      "description": null
+    }
+  ],
   "departments": [
     {
       "department_id": "CPE",
       "department_code": "CPE",
       "department_name": "Computer Engineering",
-      "description": "CPE sample department (seeded)"
+      "description": "CPE sample department (seeded)",
+      "department_group_id": "ECE_CPE"
     },
     {
       "department_id": "ECE",
       "department_code": "ECE",
       "department_name": "Electrical and Electronics Engineering",
-      "description": "ECE sample department (seeded)"
+      "description": "ECE sample department (seeded)",
+      "department_group_id": "ECE_CPE"
     },
     {
       "department_id": "MATH",
       "department_code": "MATH",
       "department_name": "Mathematics",
-      "description": "Auto-added from Room Data.csv"
+      "description": "Auto-added from Room Data.csv",
+      "department_group_id": "MATH"
     },
     {
       "department_id": "BIO",
       "department_code": "BIO",
       "department_name": "Biology",
-      "description": "Auto-added from Room Data.csv"
+      "description": "Auto-added from Room Data.csv",
+      "department_group_id": "NATSCI"
     },
     {
       "department_id": "ARCH",
       "department_code": "ARCH",
       "department_name": "Architecture",
-      "description": "Auto-added from Room Data.csv"
+      "description": "Auto-added from Room Data.csv",
+      "department_group_id": "CIVIL_ARCH"
     },
     {
       "department_id": "CE",
       "department_code": "CE",
       "department_name": "Civil Engineering",
-      "description": "Auto-added from Room Data.csv"
+      "description": "Auto-added from Room Data.csv",
+      "department_group_id": "CIVIL_ARCH"
+    },
+    {
+      "department_id": "ENVI",
+      "department_code": "ENVI",
+      "department_name": "Environmental Management",
+      "description": null,
+      "department_group_id": "NATSCI"
     }
   ],
   "timeslots": [

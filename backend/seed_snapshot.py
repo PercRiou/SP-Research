@@ -92,6 +92,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                 },
             },
             "departments": [],
+            "department_groups": [],
             "timeslots": [],
             "custodians": [],
             "rooms": [],
@@ -109,6 +110,16 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
         }
 
         # Master tables
+        for dg in db.query(models.DepartmentGroup).order_by(models.DepartmentGroup.group_id.asc()).all():
+            payload["department_groups"].append(
+                {
+                    "group_id": dg.group_id,
+                    "group_code": dg.group_code,
+                    "group_name": dg.group_name,
+                    "description": dg.description,
+                }
+            )
+
         for d in db.query(models.Department).order_by(models.Department.department_id.asc()).all():
             payload["departments"].append(
                 {
@@ -116,6 +127,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                     "department_code": d.department_code,
                     "department_name": d.department_name,
                     "description": d.description,
+                    "department_group_id": d.department_group_id,
                 }
             )
 
@@ -544,6 +556,8 @@ def _purge_seeded_tables(db) -> None:
     db.query(models.Custodian).delete(synchronize_session=False)
     db.query(models.Timeslot).delete(synchronize_session=False)
     db.query(models.Department).delete(synchronize_session=False)
+    if hasattr(models, 'DepartmentGroup'):
+        db.query(models.DepartmentGroup).delete(synchronize_session=False)
 
     db.query(models.ViolationRule).delete(synchronize_session=False)
 
@@ -626,16 +640,29 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
             _purge_seeded_tables(db)
             db.commit()
 
+        # 0) Department Groups (before departments, since departments reference them)
+        for dg in snapshot.get("department_groups", []):
+            existing = db.query(models.DepartmentGroup).filter_by(group_id=dg["group_id"]).one_or_none()
+            if existing is None:
+                existing = models.DepartmentGroup(**{k: dg.get(k) for k in ["group_id", "group_code", "group_name", "description"]})
+                db.add(existing)
+            else:
+                existing.group_code = dg.get("group_code")
+                existing.group_name = dg.get("group_name")
+                existing.description = dg.get("description")
+        db.flush()
+
         # 1) Departments
         for d in snapshot.get("departments", []):
             existing = db.query(models.Department).filter_by(department_id=d["department_id"]).one_or_none()
             if existing is None:
-                existing = models.Department(**{k: d.get(k) for k in ["department_id", "department_code", "department_name", "description"]})
+                existing = models.Department(**{k: d.get(k) for k in ["department_id", "department_code", "department_name", "description", "department_group_id"]})
                 db.add(existing)
             else:
                 existing.department_code = d.get("department_code")
                 existing.department_name = d.get("department_name")
                 existing.description = d.get("description")
+                existing.department_group_id = d.get("department_group_id")
         db.flush()
 
         # 2) Timeslots

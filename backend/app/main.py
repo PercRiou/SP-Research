@@ -93,12 +93,13 @@ def root():
 from app.routers import (
     departments, professors, rooms, timeslots, courses,
     offerings, violations, scheduler, manual_upload, schedules, custodians,
-    course_rooms
+    course_rooms, department_groups
 )
 
 # ============================================================================
 # INCLUDE ROUTERS
 # ============================================================================
+app.include_router(department_groups.router, prefix="/api/department-groups", tags=["department_groups"])
 app.include_router(departments.router, prefix="/api/departments", tags=["departments"])
 app.include_router(professors.router, prefix="/api/professors", tags=["professors"])
 app.include_router(custodians.router, prefix="/api/custodians", tags=["custodians"])
@@ -553,6 +554,56 @@ def _ensure_schema_on_startup() -> None:
             """))
             db.commit()
             logger.info("Applied schema patch: created course_rooms table")
+
+        # Create department_groups table if missing (introduced 2026-03 updates).
+        dept_groups_exists = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'department_groups'
+                """
+            )
+        ).scalar_one()
+
+        if int(dept_groups_exists or 0) == 0:
+            db.execute(text("""
+                CREATE TABLE department_groups (
+                    group_id VARCHAR(20) PRIMARY KEY,
+                    group_code VARCHAR(20) NOT NULL UNIQUE,
+                    group_name VARCHAR(150) NOT NULL,
+                    description TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """))
+            db.commit()
+            logger.info("Applied schema patch: created department_groups table")
+
+        # Add departments.department_group_id FK if missing.
+        dept_group_fk_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'departments'
+                  AND COLUMN_NAME = 'department_group_id'
+                """
+            )
+        ).scalar_one()
+
+        if int(dept_group_fk_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE departments ADD COLUMN department_group_id VARCHAR(20) NULL"))
+            db.execute(text("ALTER TABLE departments ADD INDEX idx_department_group (department_group_id)"))
+            db.execute(text("""
+                ALTER TABLE departments
+                ADD CONSTRAINT fk_dept_group
+                FOREIGN KEY (department_group_id) REFERENCES department_groups(group_id) ON DELETE SET NULL
+            """))
+            db.commit()
+            logger.info("Applied schema patch: added departments.department_group_id")
 
         # Create course_offering_professors table if missing (introduced 2026-01 updates).
         # Provides explicit eligible-professor lists per offering (used by HC10).

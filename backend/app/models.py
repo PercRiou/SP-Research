@@ -9,7 +9,24 @@ from datetime import datetime, date, time
 from typing import List
 
 # ============================================================================
-# 1. DEPARTMENTS
+# 0. DEPARTMENT GROUPS (real academic departments / colleges)
+# ============================================================================
+class DepartmentGroup(Base):
+    __tablename__ = "department_groups"
+
+    group_id = Column(String(20), primary_key=True)
+    group_code = Column(String(20), unique=True, nullable=False)
+    group_name = Column(String(150), nullable=False)
+    description = Column(Text)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+    # Relationships
+    programs = relationship("Department", back_populates="department_group")
+
+
+# ============================================================================
+# 1. DEPARTMENTS  (a.k.a. "Programs" in the UI)
 # ============================================================================
 class Department(Base):
     __tablename__ = "departments"
@@ -17,11 +34,13 @@ class Department(Base):
     department_id = Column(String(10), primary_key=True)
     department_code = Column(String(10), unique=True, nullable=False)
     department_name = Column(String(100), nullable=False)
+    department_group_id = Column(String(20), ForeignKey("department_groups.group_id", ondelete="SET NULL"), nullable=True)
     description = Column(Text)
     created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
     
     # Relationships
+    department_group = relationship("DepartmentGroup", back_populates="programs")
     professors = relationship("Professor", back_populates="department", cascade="all, delete-orphan")
     professor_departments = relationship("ProfessorDepartment", back_populates="department", cascade="all, delete-orphan")
     room_departments = relationship("RoomDepartment", back_populates="department", cascade="all, delete-orphan")

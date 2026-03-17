@@ -71,11 +71,35 @@ class UnmatchedSolverEntryResponse(UnmatchedSolverEntryBase):
         from_attributes = True
 
 # ============================================================================
-# DEPARTMENTS
+# DEPARTMENT GROUPS
+# ============================================================================
+class DepartmentGroupBase(BaseModel):
+    group_code: str
+    group_name: str
+    description: Optional[str] = None
+
+class DepartmentGroupCreate(DepartmentGroupBase):
+    pass
+
+class DepartmentGroupUpdate(BaseModel):
+    group_name: Optional[str] = None
+    description: Optional[str] = None
+
+class DepartmentGroupResponse(DepartmentGroupBase):
+    group_id: str
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# DEPARTMENTS  (a.k.a. "Programs")
 # ============================================================================
 class DepartmentBase(BaseModel):
     department_code: str
     department_name: str
+    department_group_id: Optional[str] = None
     description: Optional[str] = None
 
 class DepartmentCreate(DepartmentBase):
@@ -83,6 +107,7 @@ class DepartmentCreate(DepartmentBase):
 
 class DepartmentUpdate(BaseModel):
     department_name: Optional[str] = None
+    department_group_id: Optional[str] = None
     description: Optional[str] = None
 
 class DepartmentResponse(DepartmentBase):
