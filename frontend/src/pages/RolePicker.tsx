@@ -1,58 +1,126 @@
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { departmentGroupAPI } from '../api/endpoints'
+import { DepartmentGroup } from '../api/types'
 import { useUIStore } from '../store'
 import { ChairMode, CHAIR_MODE_LABELS } from '../utils/chairMode'
 import { User2, Cpu, PencilRuler, Microscope, Calculator, ChevronRight } from 'lucide-react'
 
-const ROLES: { mode: ChairMode; icon: typeof User2; accent: string; iconBg: string; description: string }[] = [
-  {
-    mode: 'all',
-    icon: User2,
-    accent: 'text-white',
-    iconBg: 'bg-indigo-600',
-    description: 'Full access to all departments and settings',
-  },
-  {
-    mode: 'ece-cpe',
+type RoleCardConfig = {
+  mode: ChairMode
+  title: string
+  icon: typeof User2
+  accent: string
+  iconBg: string
+  description: string
+}
+
+const ADMIN_ROLE: RoleCardConfig = {
+  mode: 'all',
+  title: 'Administrator',
+  icon: User2,
+  accent: 'text-white',
+  iconBg: 'bg-indigo-600',
+  description: 'Full access to all departments and settings',
+}
+
+const CHAIR_ROLE_CONFIG: Record<Exclude<ChairMode, 'all'>, Omit<RoleCardConfig, 'mode'>> = {
+  'ece-cpe': {
     icon: Cpu,
     accent: 'text-white',
     iconBg: 'bg-emerald-600',
     description: 'Electronics & Computer Engineering programs',
   },
-  {
-    mode: 'ce-arch',
+  'ce-arch': {
     icon: PencilRuler,
     accent: 'text-white',
     iconBg: 'bg-orange-600',
     description: 'Civil Engineering & Architecture programs',
   },
-  {
-    mode: 'bio',
+  bio: {
     icon: Microscope,
     accent: 'text-white',
     iconBg: 'bg-teal-600',
     description: 'Natural Sciences program',
   },
-  {
-    mode: 'math',
+  math: {
     icon: Calculator,
     accent: 'text-white',
     iconBg: 'bg-blue-600',
     description: 'Mathematics program',
   },
-]
+}
+
+function mapDepartmentGroupToChairMode(group: DepartmentGroup): Exclude<ChairMode, 'all'> | null {
+  const code = String(group.group_code || group.id || '').trim().toUpperCase()
+  if (code === 'ECE_CPE') return 'ece-cpe'
+  if (code === 'CIVIL_ARCH' || code === 'CE_ARCH') return 'ce-arch'
+  if (code === 'NATSCI' || code === 'BIO') return 'bio'
+  if (code === 'MATH') return 'math'
+  return null
+}
 
 export default function RolePicker() {
   const navigate = useNavigate()
   const setChairMode = useUIStore((s) => s.setChairMode)
+  const [groups, setGroups] = useState<DepartmentGroup[]>([])
 
   const roleTitle = (mode: ChairMode): string => {
     if (mode === 'all') return 'Administrator'
     if (mode === 'ece-cpe') return 'ECE/CPE Department'
-    if (mode === 'ce-arch') return 'CE Department'
+    if (mode === 'ce-arch') return 'Civil/Architecture Department'
     if (mode === 'bio') return 'Natural Sciences Department'
     if (mode === 'math') return 'Mathematics Department'
     return `${CHAIR_MODE_LABELS[mode]} Department`
   }
+
+  useEffect(() => {
+    const loadGroups = async () => {
+      try {
+        const response = await departmentGroupAPI.list(0, 100)
+        setGroups(Array.isArray(response) ? response : response.items || [])
+      } catch {
+        setGroups([])
+      }
+    }
+
+    void loadGroups()
+  }, [])
+
+  const roles = useMemo(() => {
+    const mapped = groups
+      .map((group) => {
+        const mode = mapDepartmentGroupToChairMode(group)
+        if (!mode) return null
+
+        const config = CHAIR_ROLE_CONFIG[mode]
+        return {
+          mode,
+          title: group.group_name || roleTitle(mode),
+          icon: config.icon,
+          accent: config.accent,
+          iconBg: config.iconBg,
+          description: group.description || config.description,
+        } satisfies RoleCardConfig
+      })
+      .filter((role): role is RoleCardConfig => Boolean(role))
+
+    if (mapped.length === 0) {
+      return [
+        ADMIN_ROLE,
+        ...Object.entries(CHAIR_ROLE_CONFIG).map(([mode, config]) => ({
+          mode: mode as Exclude<ChairMode, 'all'>,
+          title: roleTitle(mode as Exclude<ChairMode, 'all'>),
+          icon: config.icon,
+          accent: config.accent,
+          iconBg: config.iconBg,
+          description: config.description,
+        })),
+      ]
+    }
+
+    return [ADMIN_ROLE, ...mapped]
+  }, [groups])
 
   const pick = (mode: ChairMode) => {
     setChairMode(mode)
@@ -84,7 +152,7 @@ export default function RolePicker() {
           {/* Role card */}
           <div className="mx-auto mt-10 w-full max-w-xl rounded-2xl border border-white/10 bg-slate-600/25 p-6 shadow-2xl shadow-black/30">
             <div className="space-y-4">
-              {ROLES.map(({ mode, icon: Icon, accent, iconBg, description }) => (
+              {roles.map(({ mode, title, icon: Icon, accent, iconBg, description }) => (
                 <button
                   key={mode}
                   type="button"
@@ -96,7 +164,7 @@ export default function RolePicker() {
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-white">
-                      {roleTitle(mode)}
+                      {title}
                     </p>
                     <p className="text-xs text-slate-200 truncate">{description}</p>
                   </div>
