@@ -107,6 +107,10 @@ export default function Dashboard() {
           </h1>
         </div>
         <div className="flex gap-3">
+          <Link to="/dashboard/scheduler" className="btn btn-secondary flex items-center gap-2">
+            <Calendar size={18} />
+            View History
+          </Link>
           <Link to="/dashboard/scheduler" className="btn btn-primary flex items-center gap-2 shadow-lg shadow-blue-500/20">
             <Play size={18} />
             Generate Schedule

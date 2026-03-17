@@ -14,10 +14,10 @@ function normalizeDepartmentId(id: unknown): string {
 
 function getProfessorCodePrefixForDepartment(departmentId: string): string {
   const dep = normalizeDepartmentId(departmentId)
-  if (dep === 'ECE' || dep === 'CPE') return 'ECPEPRF '
-  if (dep === 'CE' || dep === 'ARCH') return 'CEAPRF '
-  if (dep === 'BIO') return 'EBPRF '
-  if (dep === 'MATH') return 'MPRF '
+  if (dep === 'ECE' || dep === 'CPE') return 'ECPEPRF'
+  if (dep === 'CE' || dep === 'ARCH') return 'CEAPRF'
+  if (dep === 'BIO') return 'EBPRF'
+  if (dep === 'MATH') return 'MPRF'
   return ''
 }
 
@@ -35,7 +35,7 @@ function buildProfessorCode(departmentId: string, codeNumber: unknown): { ok: bo
   if (!prefix) return { ok: false, value: '', error: 'Unknown department prefix for Professor Code' }
   const normalized = normalizeProfessorCodeNumber(codeNumber)
   if (!normalized.ok) return { ok: false, value: '', error: normalized.error }
-  return { ok: true, value: `${prefix}-${normalized.value}` }
+  return { ok: true, value: `${prefix}${normalized.value}` }
 }
 
 export default function Professors() {
@@ -208,9 +208,9 @@ export default function Professors() {
     setEditingId(null)
     setFormValues({
       department_id: initialDepartmentId,
-      professor_code_prefix: initialDepartmentId ? `${getProfessorCodePrefixForDepartment(initialDepartmentId)}-` : '',
+      professor_code_prefix: initialDepartmentId ? getProfessorCodePrefixForDepartment(initialDepartmentId) : '',
       professor_code_number: '',
-      employee_id: initialDepartmentId ? `${getProfessorCodePrefixForDepartment(initialDepartmentId)}-` : '',
+      employee_id: initialDepartmentId ? getProfessorCodePrefixForDepartment(initialDepartmentId) : '',
       professor_name: '',
       department_ids: initialDepartmentId ? [initialDepartmentId] : [],
       min_teaching_units: 1,
@@ -724,8 +724,8 @@ export default function Professors() {
             const dept = normalizeDepartmentId(next.department_id)
             const built = dept ? buildProfessorCode(dept, next.professor_code_number) : { ok: false, value: '' }
             const prefix = dept ? getProfessorCodePrefixForDepartment(dept) : ''
-            next.professor_code_prefix = prefix ? `${prefix}-` : ''
-            next.employee_id = built.ok ? built.value : (prefix ? `${prefix}-` : '')
+            next.professor_code_prefix = prefix || ''
+            next.employee_id = built.ok ? built.value : (prefix || '')
           }
 
           setFormValues(next)

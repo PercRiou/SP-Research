@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import Layout from './components/Layout'
 import Toast from './components/Toast'
 import Dashboard from './pages/Dashboard'
+import DepartmentGroups from './pages/DepartmentGroups'
 import Departments from './pages/Departments'
 import Professors from './pages/Professors'
 import Rooms from './pages/Rooms'
@@ -31,6 +32,7 @@ function App() {
           <Route index element={<Dashboard />} />
           
           {/* Master Data Routes */}
+          <Route path="department-groups" element={<DepartmentGroups />} />
           <Route path="departments" element={<Departments />} />
           <Route path="professors" element={<Professors />} />
           <Route path="rooms" element={<Rooms />} />

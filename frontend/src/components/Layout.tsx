@@ -122,6 +122,7 @@ export default function Layout() {
             <NavItem to="/dashboard" icon={LayoutDashboard} label="Dashboard" />
 
             <NavHeader label="Master Data" />
+            <NavItem to="/dashboard/department-groups" icon={Building2} label="Departments" />
             <NavItem to="/dashboard/departments" icon={Landmark} label="Programs" />
             <NavItem to="/dashboard/professors" icon={Users} label="Professors" />
             <NavItem to="/dashboard/rooms" icon={Building2} label="Rooms" />

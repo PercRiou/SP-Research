@@ -594,12 +594,12 @@ export default function Rooms() {
     },
     {
       name: 'sharing_mode',
-      label: 'Usage',
+      label: 'Program Access',
       type: 'select',
       defaultValue: 'single',
       options: [
-        { value: 'single', label: 'Single program' },
-        { value: 'shared', label: 'Shared (multiple programs)' },
+        { value: 'single', label: 'Single Program' },
+        { value: 'shared', label: 'Shared Across Programs' },
       ],
     },
     {
