@@ -837,6 +837,15 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
         # Clear & re-add for deterministic idempotence.
         db.query(models.ProfessorTimeslot).delete(synchronize_session=False)
         db.flush()
+        # Guard against duplicate (professor_id, timeslot_id) rows in snapshots.
+        # The DB unique key ignores constraint_type, so we collapse conflicts here.
+        constraint_priority = {
+            "forbidden": 3,
+            "fixed": 2,
+            "preferred": 1,
+        }
+        best_prof_timeslot: dict[tuple[int, int], tuple[str, str | None]] = {}
+
         for pt in snapshot.get("professor_timeslots", []):
             prof_emp = pt.get("professor_employee_id")
             ts = pt.get("timeslot")
@@ -848,12 +857,27 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
             ts_obj = timeslot_by_key.get((ts.get("day_of_week"), ts.get("start_time"), ts.get("end_time")))
             if ts_obj is None:
                 continue
+
+            key = (int(prof.professor_id), int(ts_obj.timeslot_id))
+            constraint_type = (pt.get("constraint_type") or "preferred").strip().lower()
+            notes = pt.get("notes")
+
+            existing = best_prof_timeslot.get(key)
+            if existing is None:
+                best_prof_timeslot[key] = (constraint_type, notes)
+                continue
+
+            existing_type, _ = existing
+            if constraint_priority.get(constraint_type, 0) > constraint_priority.get(existing_type, 0):
+                best_prof_timeslot[key] = (constraint_type, notes)
+
+        for (professor_id, timeslot_id), (constraint_type, notes) in best_prof_timeslot.items():
             db.add(
                 models.ProfessorTimeslot(
-                    professor_id=prof.professor_id,
-                    timeslot_id=ts_obj.timeslot_id,
-                    constraint_type=pt.get("constraint_type") or "preferred",
-                    notes=pt.get("notes"),
+                    professor_id=professor_id,
+                    timeslot_id=timeslot_id,
+                    constraint_type=constraint_type or "preferred",
+                    notes=notes,
                 )
             )
         db.flush()
