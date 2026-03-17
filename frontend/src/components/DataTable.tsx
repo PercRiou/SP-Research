@@ -14,6 +14,8 @@ interface DataTableProps<T extends { id: string | number }> {
   onAdd?: () => void
   onEdit?: (row: T) => void
   onDelete?: (id: T['id']) => void
+  /** If false, DataTable will call onDelete directly (parent handles confirmation). */
+  confirmDelete?: boolean
   /** Optional row-level permission checks for rendering actions. */
   canEditRow?: (row: T) => boolean
   /** Optional tooltip/message when edit is disabled for a row. */
@@ -23,7 +25,11 @@ interface DataTableProps<T extends { id: string | number }> {
   /** Optional tooltip/message when delete is disabled for a row. */
   getDeleteDisabledReason?: (row: T) => string | null | undefined
   onBulkEdit?: (ids: Array<T['id']>) => void | Promise<void>
-  onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
+  onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void | boolean>
+  /** If false, skips the built-in bulk delete confirmation (parent handles confirmation). */
+  confirmBulkDelete?: boolean
+  /** When this key changes, any current row selections are cleared. */
+  selectionResetKey?: string | number
   isLoading?: boolean
   title?: React.ReactNode
   headerExtra?: React.ReactNode
@@ -76,12 +82,15 @@ export default function DataTable<T extends { id: string | number }>({
   onAdd,
   onEdit,
   onDelete,
+  confirmDelete = true,
   canEditRow,
   getEditDisabledReason,
   canDeleteRow,
   getDeleteDisabledReason,
   onBulkEdit,
   onBulkDelete,
+  confirmBulkDelete = true,
+  selectionResetKey,
   isLoading = false,
   title,
   headerExtra,
@@ -145,6 +154,12 @@ export default function DataTable<T extends { id: string | number }>({
 
   useEffect(() => {
     if (!selectionEnabled) return
+    setSelectedIds(new Set())
+    setCurrentPage(1)
+  }, [selectionEnabled, selectionResetKey])
+
+  useEffect(() => {
+    if (!selectionEnabled) return
     if (!selectAllRef.current) return
     selectAllRef.current.indeterminate = someSelected && !allSelected
   }, [selectionEnabled, someSelected, allSelected])
@@ -173,11 +188,16 @@ export default function DataTable<T extends { id: string | number }>({
   const handleBulkDelete = async () => {
     if (!onBulkDelete) return
     if (selectedCount === 0) return
-    const ok = window.confirm(`Delete ${selectedCount} selected item(s)?`)
-    if (!ok) return
+
+    if (confirmBulkDelete) {
+      const ok = window.confirm(`Delete ${selectedCount} selected item(s)?`)
+      if (!ok) return
+    }
+
     const ids = Array.from(selectedIds)
-    await onBulkDelete(ids)
-    setSelectedIds(new Set())
+    const res = await onBulkDelete(ids)
+    // Parent can return false to keep selections (e.g., while a custom modal is open).
+    if (res !== false) setSelectedIds(new Set())
   }
 
   const handleBulkEdit = async () => {
@@ -450,9 +470,12 @@ export default function DataTable<T extends { id: string | number }>({
                             return (
                               <button
                                 onClick={() => {
-                                  if (window.confirm('Are you sure you want to delete this item?')) {
+                                  if (!confirmDelete) {
                                     onDelete(row.id)
+                                    return
                                   }
+
+                                  if (window.confirm('Are you sure you want to delete this item?')) onDelete(row.id)
                                 }}
                                 className={
                                   rowActionsIconOnly

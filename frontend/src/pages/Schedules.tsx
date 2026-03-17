@@ -113,7 +113,8 @@ export default function Schedules() {
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 	const [yearSectionFilters, setYearSectionFilters] = useState<Record<string, string>>({})
 	const [expandedSchedule, setExpandedSchedule] = useState<ScheduleRow | null>(null)
-
+	const [calendarRefreshKey, setCalendarRefreshKey] = useState(0)
+	
 	const handleRunChange = (nextRunId: string) => {
 		setSelectedRunId(nextRunId)
 		setSelectedProgramId('')
@@ -254,9 +255,6 @@ export default function Schedules() {
 
 	const exportFilteredRawSchedules = useMemo(() => {
 		if (exportScope === 'all') return rawSchedules
-		if (exportScope === 'manual') {
-			return (rawSchedules || []).filter((s) => s.schedule_source === 'manual' || !s.solver_run_id)
-		}
 		if (exportScope === 'generated') {
 			return (rawSchedules || []).filter((s) => s.schedule_source === 'automated' || !!s.solver_run_id)
 		}
@@ -444,8 +442,15 @@ export default function Schedules() {
 		)
 	}, [availablePrograms, selectedProgramId, visibleSchedules])
 
-	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
-		const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+	// const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
+	const CalendarView = ({
+		items,
+		isLoading,
+	}: {
+		items: ScheduleRow[]
+		isLoading: boolean
+	}) => {
+	const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 		// 30-minute calendar grid with overlap rendering.
 		const GRID_MINUTES = 30
@@ -636,7 +641,16 @@ export default function Schedules() {
 		const totalHeight = Math.max(0, timeSlots.length * ROW_HEIGHT_PX)
 
 		return (
-			<div className="p-3">
+			<div className="p-3 relative">
+					{isLoading && (
+						<div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 backdrop-blur-sm rounded-lg">
+							<div className="flex flex-col items-center gap-2 text-gray-600">
+								<RefreshCw size={28} className="animate-spin text-gray-500" />
+								<span className="text-sm font-medium">Refreshing schedules...</span>
+							</div>
+						</div>
+					)}
+
 				<div className="overflow-auto max-h-[70vh]">
 					<div className="min-w-[980px] border border-gray-200 rounded-lg bg-white">
 						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
@@ -1026,9 +1040,6 @@ export default function Schedules() {
 
 			if (exportScope === 'all') {
 				// no filters – export everything
-			} else if (exportScope === 'manual') {
-				params.schedule_source = 'manual'
-				label = 'manual'
 			} else if (exportScope === 'generated') {
 				params.schedule_source = 'automated'
 				label = 'generated'
@@ -1085,9 +1096,6 @@ export default function Schedules() {
 
 			if (exportScope === 'all') {
 				// no filters
-			} else if (exportScope === 'manual') {
-				params.schedule_source = 'manual'
-				label = 'manual'
 			} else if (exportScope === 'generated') {
 				params.schedule_source = 'automated'
 				label = 'generated'
@@ -1200,7 +1208,10 @@ export default function Schedules() {
 						{/* Refresh button */}
 						<button
 							type="button"
-							onClick={() => void loadAll()}
+							// onClick={() => void loadAll()}
+							onClick={() => {
+								setCalendarRefreshKey(prev => prev + 1) // 🔧 ADDED
+								void loadAll()}}
 							disabled={isLoading}
 							className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-[color:var(--color-refresh)] transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
 							aria-label="Refresh"
@@ -1262,7 +1273,6 @@ export default function Schedules() {
 									</option>
 								))}
 								<option value="generated">Generated (All)</option>
-								<option value="manual">Manual (All)</option>
 								<option value="all">All Schedules</option>
 							</select>
 							<button
@@ -1434,7 +1444,11 @@ export default function Schedules() {
 																	isLoading={isLoading || !lookupsLoaded}
 																/>
 															) : (
-																<CalendarView items={yearVisibleItems} />
+																<CalendarView
+																	key={`calendar-${calendarRefreshKey}`}
+																	items={yearVisibleItems}
+																	isLoading={isLoading || !lookupsLoaded}
+																/>
 															)}
 														</div>
 													</div>

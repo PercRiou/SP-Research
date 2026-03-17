@@ -120,8 +120,14 @@ export default function Custodians() {
       }
 
       if (editingId) {
-        const updated = await custodianAPI.update(editingId, payload)
-        setCustodians(custodians.map((c) => (c.id === editingId ? updated : c)))
+        setCustodians((prev) =>
+          prev.map((c) =>
+            c.id === editingId
+              ? ({
+                  ...c,
+                  ...payload,
+                } as Custodian)
+              : c))
       } else {
         const created = await custodianAPI.create(payload)
         setCustodians([...custodians, created])
@@ -162,22 +168,29 @@ export default function Custodians() {
       setIsLoading(true)
       setBulkError('')
 
-      const updated = await Promise.all(
-        updatedRows.map((r) =>
-          custodianAPI.update(Number(r.id), {
-            employee_id: r.employee_id,
-            first_name: r.first_name,
-            last_name: r.last_name,
-            department_id: r.department_id || null,
-            work_start_time: r.work_start_time,
-            work_end_time: r.work_end_time,
-            max_daily_hours: Number(r.max_daily_hours),
-            notes: r.notes || undefined,
-          })
-        )
-      )
-      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
-      setCustodians((prev) => prev.map((c) => updatedById.get(c.id) ?? c))
+    await Promise.all(
+      updatedRows.map((r) =>
+        custodianAPI.update(Number(r.id), {
+          employee_id: r.employee_id,
+          first_name: r.first_name,
+          last_name: r.last_name,
+          department_id: r.department_id || null,
+          work_start_time: r.work_start_time,
+          work_end_time: r.work_end_time,
+          max_daily_hours: Number(r.max_daily_hours),
+          notes: r.notes || undefined,})))
+
+    setCustodians((prev) =>
+            prev.map((c) => {
+              const edited = updatedRows.find((r) => Number(r.id) === c.id)
+              return edited
+                ? ({
+                    ...c,
+                    ...edited,
+                    max_daily_hours: Number(edited.max_daily_hours),
+                  } as Custodian)
+                : c})) 
+      
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to edit all custodians'
