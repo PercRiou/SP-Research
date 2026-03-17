@@ -147,7 +147,6 @@ When a row resolves to a current offering, the checker can also use offering-bac
 
 - `HC10`: professor mastery
 - `HC14`: professor-lock enforcement
-- `SC5`: professor gap preference
 
 These are intentionally excluded from the manual-upload CSR denominator.
 
@@ -160,6 +159,7 @@ These are intentionally excluded from the manual-upload CSR denominator.
 - `CR2` when no exact offering match exists.
 
 `HC17` is no longer globally skipped for unmatched lecture rows; a local solver-pattern version is now applied.
+`SC5` is now evaluated in manual upload using upload-local consecutive-triplet occupancy.
 
 ## Frontend Features
 
@@ -212,6 +212,7 @@ This section summarizes the main manual-upload improvements that were recently i
 ### Local Rule Coverage Improvements
 
 - Added local `HC17` evaluation for unmatched lecture rows using shared solver day-pattern semantics.
+- Added local `SC5` professor-gap evaluation using the validator's consecutive-triplet gap model.
 - Kept `SC4`, `SC6`, and `SC7` explicitly covered in the manual checker with regression tests.
 
 ### Matching Improvements
@@ -228,7 +229,6 @@ This section summarizes the main manual-upload improvements that were recently i
 ## Known Limitations
 
 - Manual upload is still intentionally different from solver-run validation in some areas, because it favors CSV-first historical evaluation over strict dependence on current DB metadata.
-- `SC5` remains skipped because the manual checker does not build the full occupancy model required for that rule.
 - Some offering-dependent rules still require an exact matched offering and cannot be fully reconstructed from CSV alone.
 
 ## Recommended Mental Model

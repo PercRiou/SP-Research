@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models
 from app.database import Base
-from app.routers.manual_upload import _cell_text, _compute_upload_local_report, _get_cached_upload_violation_counts, _get_upload_counts_with_local_fallback, _query_upload_row_offerings, get_upload_violations, upload_manual_schedule
+from app.routers.manual_upload import _cell_text, _compute_upload_local_report, _expand_day_value, _get_cached_upload_violation_counts, _get_upload_counts_with_local_fallback, _query_upload_row_offerings, get_upload_violations, upload_manual_schedule
 from app.validators import ScheduleValidator
 
 
@@ -116,6 +116,13 @@ def test_cell_text_strips_leading_asterisks_for_all_upload_fields():
     assert _cell_text('* Room 101') == 'Room 101'
     assert _cell_text('* SOBREVILLA, Karla') == 'SOBREVILLA, Karla'
     assert _cell_text('plain value') == 'plain value'
+
+
+def test_expand_day_value_accepts_common_paired_day_variants():
+    assert _expand_day_value('M/W') == ['Monday', 'Wednesday']
+    assert _expand_day_value('T/Th') == ['Tuesday', 'Thursday']
+    assert _expand_day_value('Tue/Thu') == ['Tuesday', 'Thursday']
+    assert _expand_day_value('Fri/Sat') == ['Friday', 'Saturday']
 
 
 def test_upload_local_report_detects_hc17_for_matched_rows_in_local_mode():
@@ -405,6 +412,48 @@ def test_upload_local_report_detects_sc6_non_consecutive_teaching_days():
         session.close()
 
 
+def test_upload_local_report_detects_sc5_for_long_professor_gap():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC5', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Monday', time(9, 0), time(11, 0))
+        _seed_timeslot(session, 3, 'Monday', time(11, 0), time(12, 30))
+        upload = _seed_base_entities(session)
+
+        rows = [
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code=course_code,
+                section=section,
+                subject_title='Unknown Lecture',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day='M',
+                time_from=start,
+                time_to=end,
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='20',
+                row_index=index,
+                is_valid=True,
+            )
+            for index, (course_code, section, start, end) in enumerate([
+                ('MISSING101', 'Z', '07:30', '09:00'),
+                ('MISSING102', 'Y', '11:00', '12:30'),
+            ], start=1)
+        ]
+
+        report = _compute_upload_local_report(upload, rows, session)
+
+        sc5_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'SC5']
+        assert any('long gap on Monday between consecutive classes' in message for message in sc5_messages)
+    finally:
+        session.close()
+
+
 def test_upload_local_report_detects_cr2_room_preference_mismatch():
     session = _build_session()
     try:
@@ -683,12 +732,12 @@ def test_get_upload_violations_returns_manual_metrics_and_excludes_skipped_rules
         assert payload['soft_violation_count'] == 1
         assert payload['metrics']['schedule_count'] == 1
         assert payload['metrics']['total_penalty_points'] == 10
-        assert payload['metrics']['max_penalty_points'] == 10
-        assert payload['metrics']['points'] == 0
-        assert payload['metrics']['csr'] == 0.0
+        assert payload['metrics']['max_penalty_points'] == 20
+        assert payload['metrics']['points'] == 10
+        assert payload['metrics']['csr'] == 50.0
         assert payload['metrics']['similarity_score'] == 75.0
         assert payload['similarity_score'] == 75.0
-        assert any(item['rule_code'] == 'SC5' for item in payload['skipped_constraints'])
+        assert all(item['rule_code'] != 'SC5' for item in payload['skipped_constraints'])
         assert all(item['rule_code'] != 'HC17' for item in payload['skipped_constraints'])
         assert payload['violations'][0]['course_code'] == 'CPE101'
         assert payload['violations'][0]['section_id'] == 'A'
