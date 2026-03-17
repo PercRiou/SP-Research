@@ -97,6 +97,12 @@ if not _base_rules:
     ]
 
 
+# HC19 is deprecated and should no longer be seeded or exposed in the UI.
+_base_rules = [
+    r for r in _base_rules if str(r.get("rule_code") or "").strip().upper() != "HC19"
+]
+
+
 # Normalize canonical SC4 fields when loaded from snapshots.
 _update_rule_fields(
     _base_rules,
@@ -115,6 +121,30 @@ def _ensure_rule(rules: list[dict[str, object]], rule: dict[str, object]) -> Non
     if any(str(r.get("rule_code") or "").strip() == code for r in rules):
         return
     rules.append(rule)
+
+
+# HC10: Professor Mastery should remain a hard, high-priority rule.
+_ensure_rule(
+    _base_rules,
+    {
+        "rule_code": "HC10",
+        "rule_name": "Professor Mastery",
+        "constraint_type": "hard",
+        "enabled": True,
+        "penalty_points": 30,
+        "description": "Professors must only teach courses included in their mastery. Cross-department teaching is allowed.",
+    },
+)
+
+# Keep HC10 semantics + penalty in sync even when loaded from older snapshots.
+_update_rule_fields(
+    _base_rules,
+    "HC10",
+    rule_name="Professor Mastery",
+    constraint_type="hard",
+    penalty_points=30,
+    description="Professors must only teach courses included in their mastery. Cross-department teaching is allowed.",
+)
 
 
 # SC5: Professor gap (triple-based, duration-aware)

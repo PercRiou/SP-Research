@@ -100,7 +100,13 @@ export default function ViolationRules() {
       }
       // The backend seeds both thesis-aligned rules (HC*/SC*) and legacy rules (HR*/SR*).
       // To avoid showing near-duplicate definitions in the UI, only display HC/SC by default.
-      setRules(allRules.filter((r) => /^(HC|SC)\d+$/i.test(String(r.rule_code || '').trim())))
+      // HC19 is deprecated and should not appear in the Violation Rules page.
+      setRules(
+        allRules.filter((r) => {
+          const code = String(r.rule_code || '').trim().toUpperCase()
+          return /^(HC|SC)\d+$/.test(code) && code !== 'HC19'
+        })
+      )
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load violation rules'
       setError(message)

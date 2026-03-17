@@ -784,6 +784,9 @@ def _ensure_violation_rules_on_startup() -> None:
 
     db = SessionLocal()
     try:
+        # Remove deprecated HC19 so it no longer appears in Violation Rules.
+        db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC19").delete(synchronize_session=False)
+
         for rule_data in REQUIRED_RULES:
             existing = (
                 db.query(models.ViolationRule)
@@ -793,17 +796,12 @@ def _ensure_violation_rules_on_startup() -> None:
             if existing:
                 # Allow specific policy text changes to take effect on startup.
                 # (Used for rules whose wording is maintained in code.)
-                if existing.rule_code in ("HC10", "HC19", "SC5", "SC6", "SC7"):
+                if existing.rule_code in ("HC10", "SC5", "SC6", "SC7"):
                     existing.rule_name = rule_data.get("rule_name") or existing.rule_name
                     existing.constraint_type = rule_data.get("constraint_type") or existing.constraint_type
                     existing.description = rule_data.get("description") or existing.description
-                    try:
-                        if existing.rule_code == "HC10" and existing.penalty_points is not None and int(existing.penalty_points) == 30:
-                            existing.penalty_points = rule_data.get("penalty_points")
-                    except Exception:
-                        pass
-                    if existing.rule_code in ("SC6", "SC7"):
-                        # Keep SC6/SC7 penalties aligned with canonical rule definitions.
+                    if existing.rule_code in ("HC10", "SC6", "SC7"):
+                        # Keep HC10/SC6/SC7 penalties aligned with canonical rule definitions.
                         existing.penalty_points = rule_data.get("penalty_points")
                 elif existing.rule_code == "SC4":
                     # Keep SC4 canonical fields in sync with the canonical rule definition.
