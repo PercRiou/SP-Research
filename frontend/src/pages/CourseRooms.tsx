@@ -1,11 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Building2, BookOpen, Check, X, ChevronDown, ChevronRight, Search, Layers } from 'lucide-react'
-import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
-import { Course, Room, Department, CourseOffering } from '../api/types'
+import { Plus, Trash2, Building2, BookOpen, Check, X, ChevronDown, ChevronRight, Search, Layers, Clock } from 'lucide-react'
+import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, timeslotAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
+import { Course, Room, Department, CourseOffering, Timeslot } from '../api/types'
 import { useUIStore } from '../store'
 import { getChairModeDepartmentIds } from '../utils/chairMode'
 
 type MeetingType = 'lecture' | 'lab' | 'any'
+
+const dayAbbrev = (day: unknown) => {
+  const d = String(day || '')
+  if (!d) return ''
+  if (d.startsWith('Mon')) return 'Mon'
+  if (d.startsWith('Tue')) return 'Tue'
+  if (d.startsWith('Wed')) return 'Wed'
+  if (d.startsWith('Thu')) return 'Thu'
+  if (d.startsWith('Fri')) return 'Fri'
+  if (d.startsWith('Sat')) return 'Sat'
+  if (d.startsWith('Sun')) return 'Sun'
+  return d.slice(0, 3)
+}
+
+const hhmm = (time: unknown) => {
+  const raw = String(time || '')
+  if (!raw) return ''
+  // Supports 'HH:MM', 'HH:MM:SS', etc.
+  return raw.length >= 5 ? raw.slice(0, 5) : raw
+}
 
 const roomMatchesMeetingType = (room: Room, meetingType: MeetingType) => {
   if (meetingType === 'any') return true
@@ -23,6 +43,7 @@ export default function CourseRooms() {
   const [rooms, setRooms] = useState<Room[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [offerings, setOfferings] = useState<CourseOffering[]>([])
+  const [timeslots, setTimeslots] = useState<Timeslot[]>([])
 
   // Derived state for rigorous grouping
   // map course_id -> department_id (authoritative from departmentAPI.getCourses)
@@ -49,6 +70,7 @@ export default function CourseRooms() {
   const [addMeetingType, setAddMeetingType] = useState<MeetingType>('any')
   const [addRoomIds, setAddRoomIds] = useState<number[]>([])
   const [addIsPreferred, setAddIsPreferred] = useState(false)
+  const [addRoomSearch, setAddRoomSearch] = useState('')
 
   // Search/filter
   const [courseSearch, setCourseSearch] = useState('')
@@ -91,12 +113,13 @@ export default function CourseRooms() {
       setError('')
 
       // 1. Fetch base resources
-      const [courseData, roomData, coursesWithRoomsData, deptData, offeringData] = await Promise.all([
+      const [courseData, roomData, coursesWithRoomsData, deptData, offeringData, timeslotData] = await Promise.all([
         courseAPI.list(0, 5000),
         roomAPI.list(0, 500),
         courseRoomAPI.getCoursesWithRoomAssignments(),
         departmentAPI.list(0, 500),
         offeringAPI.list(0, 5000),
+        timeslotAPI.list(0, 5000),
       ])
 
       const loadedDepts = normalizeList(deptData) as Department[]
@@ -147,6 +170,7 @@ export default function CourseRooms() {
       setDepartments(scopedDepts)
       setOfferings(loadedOfferings)
       setCourseDeptMap(newCourseDeptMap)
+      setTimeslots(normalizeList(timeslotData) as Timeslot[])
 
       // Expand all visible departments by default
       setExpandedDepts(new Set(scopedDepts.map(d => d.id)))
@@ -304,6 +328,10 @@ export default function CourseRooms() {
     return Object.fromEntries(rooms.map((r) => [r.id, r])) as Record<number, Room>
   }, [rooms])
 
+  const timeslotsById = useMemo(() => {
+    return Object.fromEntries((timeslots || []).map((t) => [t.id, t])) as Record<number, Timeslot>
+  }, [timeslots])
+
   const coursesById = useMemo(() => {
     return Object.fromEntries(courses.map((c) => [c.id, c])) as Record<number, Course>
   }, [courses])
@@ -311,16 +339,20 @@ export default function CourseRooms() {
   const selectedCourse = selectedCourseId ? coursesById[selectedCourseId] : null
 
   const lockedRoomCountsByCourseId = useMemo(() => {
-    const map = new Map<number, { lecture: number; lab: number }>()
+    const map = new Map<number, { lecture_room: number; lab_room: number; lecture_timeslot: number; lab_timeslot: number }>()
     for (const off of offerings) {
-      const lectureLocked = Number((off as any)?.locked_lecture_room_id ?? 0) > 0
-      const labLocked = Number((off as any)?.locked_lab_room_id ?? 0) > 0
-      if (!lectureLocked && !labLocked) continue
+      const lectureRoomLocked = Number((off as any)?.locked_lecture_room_id ?? 0) > 0
+      const labRoomLocked = Number((off as any)?.locked_lab_room_id ?? 0) > 0
+      const lectureTimeslotLocked = Number((off as any)?.locked_lecture_timeslot_id ?? 0) > 0
+      const labTimeslotLocked = Number((off as any)?.locked_lab_timeslot_id ?? 0) > 0
+      if (!lectureRoomLocked && !labRoomLocked && !lectureTimeslotLocked && !labTimeslotLocked) continue
       const courseId = Number((off as any)?.course_id)
       if (!courseId) continue
-      const prev = map.get(courseId) ?? { lecture: 0, lab: 0 }
-      if (lectureLocked) prev.lecture += 1
-      if (labLocked) prev.lab += 1
+      const prev = map.get(courseId) ?? { lecture_room: 0, lab_room: 0, lecture_timeslot: 0, lab_timeslot: 0 }
+      if (lectureRoomLocked) prev.lecture_room += 1
+      if (labRoomLocked) prev.lab_room += 1
+      if (lectureTimeslotLocked) prev.lecture_timeslot += 1
+      if (labTimeslotLocked) prev.lab_timeslot += 1
       map.set(courseId, prev)
     }
     return map
@@ -513,6 +545,14 @@ export default function CourseRooms() {
       .filter((r) => roomMatchesMeetingType(r, addMeetingType))
   }, [rooms, assignments, addMeetingType])
 
+  const filteredAvailableRoomsForAdd = useMemo(() => {
+    const q = addRoomSearch.trim().toLowerCase()
+    if (!q) return availableRoomsForAdd
+    return availableRoomsForAdd.filter((r) => {
+      return String(r.room_code || '').toLowerCase().includes(q) || String(r.room_name || '').toLowerCase().includes(q)
+    })
+  }, [availableRoomsForAdd, addRoomSearch])
+
   useEffect(() => {
     // If the user switches meeting type, ensure previously selected rooms still match.
     if (addMeetingType === 'any') return
@@ -680,7 +720,7 @@ export default function CourseRooms() {
                                 {group.years[year].map(c => {
                                   const isSelected = selectedCourseId === c.course_id
                                   const lockCounts = lockedRoomCountsByCourseId.get(c.course_id)
-                                  const lockedOfferingCount = (lockCounts?.lecture || 0) + (lockCounts?.lab || 0)
+                                  const lockedOfferingCount = (lockCounts?.lecture_room || 0) + (lockCounts?.lab_room || 0) + (lockCounts?.lecture_timeslot || 0) + (lockCounts?.lab_timeslot || 0)
                                   return (
                                     <div
                                       key={c.course_id}
@@ -712,7 +752,7 @@ export default function CourseRooms() {
                                             )}
                                             {lockedOfferingCount > 0 && (
                                               <span
-                                                title={`Offering locks: lecture=${lockCounts?.lecture || 0}, lab=${lockCounts?.lab || 0}`}
+                                                title={`Offering locks (offerings with locks): room(lecture=${lockCounts?.lecture_room || 0}, lab=${lockCounts?.lab_room || 0}), timeslot(lecture=${lockCounts?.lecture_timeslot || 0}, lab=${lockCounts?.lab_timeslot || 0})`}
                                                 className="bg-red-100 text-red-700 text-[10px] px-1.5 py-0.5 rounded font-medium border border-red-200"
                                               >
                                                 LOCK
@@ -777,6 +817,7 @@ export default function CourseRooms() {
                         setAddMeetingType('any')
                         setAddRoomIds([])
                         setAddIsPreferred(false)
+                        setAddRoomSearch('')
                         setShowAddModal(true)
                       }}
                       className="flex items-center gap-2 px-4 py-2 bg-[color:var(--color-primary)] hover:opacity-90 text-white rounded-lg shadow-sm transition-all text-sm font-medium"
@@ -876,12 +917,33 @@ export default function CourseRooms() {
                                 </span>
                               )}
                               {o.locked_lecture_timeslot_id && (
-                                <span className="inline-flex items-center gap-2 px-2 py-1 rounded bg-gray-50 text-gray-700 border border-gray-200">
-                                  <span>Lecture TS: ID:{o.locked_lecture_timeslot_id}</span>
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-red-50 text-red-700 border border-red-200"
+                                  title={(() => {
+                                    const tsId = Number(o.locked_lecture_timeslot_id)
+                                    const ts = Number.isFinite(tsId) ? timeslotsById[tsId] : undefined
+                                    if (!ts) return `Locked lecture timeslot (ID:${o.locked_lecture_timeslot_id})`
+                                    const day = String(ts.day_of_week || '')
+                                    const start = hhmm(ts.start_time)
+                                    const end = hhmm(ts.end_time)
+                                    return `Locked lecture timeslot: ${day} ${start}-${end} (ID:${tsId})`
+                                  })()}
+                                >
+                                  <Clock size={14} className="text-red-600" />
+                                  <span>
+                                    Lecture: {(() => {
+                                      const tsId = Number(o.locked_lecture_timeslot_id)
+                                      const ts = Number.isFinite(tsId) ? timeslotsById[tsId] : undefined
+                                      if (!ts) return `ID:${o.locked_lecture_timeslot_id}`
+                                      const day = dayAbbrev(ts.day_of_week)
+                                      const start = hhmm(ts.start_time)
+                                      return start ? `${day} ${start}` : day
+                                    })()}
+                                  </span>
                                   {canUpdate && (
                                     <button
                                       onClick={() => handleClearOfferingLock(Number(o.offeringId), 'lecture_timeslot')}
-                                      className="text-[11px] underline hover:text-gray-900"
+                                      className="text-[11px] underline hover:text-red-900"
                                       title="Remove lecture timeslot lock"
                                     >
                                       Clear
@@ -890,12 +952,33 @@ export default function CourseRooms() {
                                 </span>
                               )}
                               {o.locked_lab_timeslot_id && (
-                                <span className="inline-flex items-center gap-2 px-2 py-1 rounded bg-gray-50 text-gray-700 border border-gray-200">
-                                  <span>Lab TS: ID:{o.locked_lab_timeslot_id}</span>
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-red-50 text-red-700 border border-red-200"
+                                  title={(() => {
+                                    const tsId = Number(o.locked_lab_timeslot_id)
+                                    const ts = Number.isFinite(tsId) ? timeslotsById[tsId] : undefined
+                                    if (!ts) return `Locked lab timeslot (ID:${o.locked_lab_timeslot_id})`
+                                    const day = String(ts.day_of_week || '')
+                                    const start = hhmm(ts.start_time)
+                                    const end = hhmm(ts.end_time)
+                                    return `Locked lab timeslot: ${day} ${start}-${end} (ID:${tsId})`
+                                  })()}
+                                >
+                                  <Clock size={14} className="text-red-600" />
+                                  <span>
+                                    Lab: {(() => {
+                                      const tsId = Number(o.locked_lab_timeslot_id)
+                                      const ts = Number.isFinite(tsId) ? timeslotsById[tsId] : undefined
+                                      if (!ts) return `ID:${o.locked_lab_timeslot_id}`
+                                      const day = dayAbbrev(ts.day_of_week)
+                                      const start = hhmm(ts.start_time)
+                                      return start ? `${day} ${start}` : day
+                                    })()}
+                                  </span>
                                   {canUpdate && (
                                     <button
                                       onClick={() => handleClearOfferingLock(Number(o.offeringId), 'lab_timeslot')}
-                                      className="text-[11px] underline hover:text-gray-900"
+                                      className="text-[11px] underline hover:text-red-900"
                                       title="Remove lab timeslot lock"
                                     >
                                       Clear
@@ -1042,6 +1125,17 @@ export default function CourseRooms() {
                   </span>
                 </div>
 
+                <div className="relative mb-2">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                  <input
+                    type="text"
+                    placeholder="Search rooms..."
+                    value={addRoomSearch}
+                    onChange={(e) => setAddRoomSearch(e.target.value)}
+                    className="w-full pl-9 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all shadow-sm"
+                  />
+                </div>
+
                 <div className="border border-gray-200 rounded-lg overflow-hidden h-64 flex flex-col">
                   {/* Header for list */}
                   <div className="bg-gray-50 border-b border-gray-200 px-3 py-2 text-xs font-semibold text-gray-500 flex">
@@ -1051,12 +1145,12 @@ export default function CourseRooms() {
                   </div>
 
                   <div className="overflow-y-auto p-0 flex-1 bg-white">
-                    {availableRoomsForAdd.length === 0 ? (
+                    {filteredAvailableRoomsForAdd.length === 0 ? (
                       <div className="h-full flex flex-col items-center justify-center text-gray-400 text-sm">
                         <p>No available rooms found for this criteria.</p>
                       </div>
                     ) : (
-                      availableRoomsForAdd.map(room => (
+                      filteredAvailableRoomsForAdd.map(room => (
                         <label
                           key={room.id}
                           className={`flex items-center px-3 py-2 border-b border-gray-50 hover:bg-blue-50 cursor-pointer transition-colors

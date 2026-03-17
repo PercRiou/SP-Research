@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
 	RefreshCw,
@@ -10,6 +10,7 @@ import {
 	Eye,
 	Maximize2,
 	Minimize2,
+	Search,
 	X,
 } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
@@ -111,9 +112,13 @@ export default function Schedules() {
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
+	const [exportProfessorQuery, setExportProfessorQuery] = useState<string>('')
+	const [exportProfessorOpen, setExportProfessorOpen] = useState(false)
 	const [yearSectionFilters, setYearSectionFilters] = useState<Record<string, string>>({})
 	const [expandedSchedule, setExpandedSchedule] = useState<ScheduleRow | null>(null)
 	const [calendarRefreshKey, setCalendarRefreshKey] = useState(0)
+	const exportProfessorRef = useRef<HTMLDivElement | null>(null)
+	const exportProfessorInputRef = useRef<HTMLInputElement | null>(null)
 	
 	const handleRunChange = (nextRunId: string) => {
 		setSelectedRunId(nextRunId)
@@ -233,6 +238,12 @@ export default function Schedules() {
 		return (runOptions || [])[0] || null
 	}, [runOptions])
 
+	const chairMode = useUIStore((s) => s.chairMode)
+	const allowedDepartmentIds = useMemo(() => {
+		const ids = getChairModeDepartmentIds(chairMode)
+		return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
+	}, [chairMode])
+
 	const runIdFromUrl = useMemo(() => {
 		const raw = searchParams.get('runId')
 		if (!raw) return null
@@ -278,9 +289,19 @@ export default function Schedules() {
 	const exportableProfessors = useMemo(() => {
 		// Show all instructors (not just those present in the current schedule scope).
 		// Dedupe by employee_id (same instructor can exist as multiple Professor rows across departments).
+		const inChairScope = (pAny: any) => {
+			if (!allowedDepartmentIds) return true
+			const deptIds = Array.isArray(pAny?.department_ids) && pAny.department_ids.length > 0
+				? pAny.department_ids
+				: (pAny?.department_id ? [pAny.department_id] : [])
+			if (!deptIds || deptIds.length === 0) return false
+			return deptIds.some((id: any) => allowedDepartmentIds.has(String(id).toUpperCase()))
+		}
+
 		const byKey = new Map<string, { id: number; label: string }>()
 		for (const pAny of Object.values(professorsById || {}) as any[]) {
 			if (!pAny) continue
+			if (!inChairScope(pAny)) continue
 			// professorAPI maps backend professor_id -> id
 			const id = Number(pAny.id)
 			if (!Number.isFinite(id)) continue
@@ -295,7 +316,46 @@ export default function Schedules() {
 		}
 
 		return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label))
-	}, [professorsById])
+	}, [allowedDepartmentIds, professorsById])
+
+	const filteredExportableProfessors = useMemo(() => {
+		const q = exportProfessorQuery.trim().toLowerCase()
+		if (!q) return exportableProfessors
+		return exportableProfessors.filter((p) => String(p.label || '').toLowerCase().includes(q))
+	}, [exportProfessorQuery, exportableProfessors])
+
+	const exportProfessorSelectedLabel = useMemo(() => {
+		if (!exportProfessorId) return ''
+		return exportableProfessors.find((p) => String(p.id) === String(exportProfessorId))?.label || ''
+	}, [exportProfessorId, exportableProfessors])
+
+	useEffect(() => {
+		if (!exportProfessorOpen) return
+		const onMouseDown = (e: MouseEvent) => {
+			const target = e.target as Node | null
+			if (!target) return
+			if (exportProfessorRef.current && exportProfessorRef.current.contains(target)) return
+			setExportProfessorOpen(false)
+			setExportProfessorQuery('')
+		}
+		document.addEventListener('mousedown', onMouseDown)
+		return () => document.removeEventListener('mousedown', onMouseDown)
+	}, [exportProfessorOpen])
+
+	useEffect(() => {
+		if (!exportProfessorOpen) return
+		// Focus search when opened.
+		setTimeout(() => exportProfessorInputRef.current?.focus(), 0)
+	}, [exportProfessorOpen])
+
+	useEffect(() => {
+		// If chair-mode filters change (or lookups refresh), ensure the selected instructor is still selectable.
+		if (!exportProfessorId) return
+		const exists = exportableProfessors.some((p) => String(p.id) === String(exportProfessorId))
+		if (!exists) {
+			setExportProfessorId('')
+		}
+	}, [exportProfessorId, exportableProfessors])
 
 	useEffect(() => {
 		// Default to the latest run that is viewable in this page.
@@ -402,12 +462,6 @@ export default function Schedules() {
 			day_of_week: formatDayPairing(b.days),
 		})).sort(compareScheduleRows)
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
-
-	const chairMode = useUIStore((s) => s.chairMode)
-	const allowedDepartmentIds = useMemo(() => {
-		const ids = getChairModeDepartmentIds(chairMode)
-		return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
-	}, [chairMode])
 
 	const availablePrograms = useMemo(() => {
 		const byId = new Map<string, string>()
@@ -1290,18 +1344,80 @@ export default function Schedules() {
 						{/* Instructor export */}
 						<div className="flex items-center gap-2">
 							<label className="text-sm text-gray-700 whitespace-nowrap">Instructor:</label>
-							<select
-								value={exportProfessorId}
-								onChange={(e) => setExportProfessorId(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[220px]"
-							>
-								<option value="">Select instructor…</option>
-								{exportableProfessors.map((p) => (
-									<option key={`prof-exp-${p.id}`} value={String(p.id)}>
-										{p.label}
-									</option>
-								))}
-							</select>
+							<div ref={exportProfessorRef} className="relative">
+								<button
+									type="button"
+									onClick={() => setExportProfessorOpen((v) => !v)}
+									onKeyDown={(e) => {
+										if (e.key === 'Escape') {
+											setExportProfessorOpen(false)
+											setExportProfessorQuery('')
+										}
+								}}
+									className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[280px] flex items-center justify-between gap-2 bg-white"
+									aria-haspopup="listbox"
+									aria-expanded={exportProfessorOpen}
+									role="combobox"
+									aria-label="Select instructor"
+									title={exportProfessorSelectedLabel || 'Select instructor…'}
+								>
+									<span className={`truncate ${exportProfessorSelectedLabel ? 'text-gray-900' : 'text-gray-500'}`}>
+										{exportProfessorSelectedLabel || 'Select instructor…'}
+									</span>
+									<ChevronDown size={16} className="text-gray-400" aria-hidden="true" />
+								</button>
+
+								{exportProfessorOpen && (
+									<div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden">
+										<div className="p-2 border-b border-gray-100 bg-gray-50">
+											<div className="relative">
+												<Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+												<input
+													ref={exportProfessorInputRef}
+													type="text"
+													value={exportProfessorQuery}
+													onChange={(e) => setExportProfessorQuery(e.target.value)}
+													placeholder="Search instructors..."
+													className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+													onKeyDown={(e) => {
+														if (e.key === 'Escape') {
+															setExportProfessorOpen(false)
+															setExportProfessorQuery('')
+														}
+													}}
+												/>
+											</div>
+										</div>
+
+										<div className="max-h-64 overflow-y-auto">
+											{filteredExportableProfessors.length === 0 ? (
+												<div className="px-3 py-3 text-sm text-gray-500">No instructors found.</div>
+											) : (
+												filteredExportableProfessors.map((p) => {
+													const selected = String(p.id) === String(exportProfessorId)
+													return (
+														<button
+															type="button"
+															key={`prof-exp-${p.id}`}
+															onClick={() => {
+																setExportProfessorId(String(p.id))
+																setExportProfessorOpen(false)
+																setExportProfessorQuery('')
+															}}
+															className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50 ${selected ? 'bg-blue-50 text-blue-700' : 'text-gray-800'}`}
+															role="option"
+															aria-selected={selected}
+															title={p.label}
+														>
+															<span className="block truncate">{p.label}</span>
+														</button>
+													)
+												})
+											)}
+										</div>
+									</div>
+								)}
+							</div>
 							<button
 								type="button"
 								onClick={() => void downloadInstructorExcel()}
