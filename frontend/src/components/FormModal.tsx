@@ -385,7 +385,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
                 disabled={field.disabled}
                 className={baseClasses}
               >
-                <option value="">Select {field.label}</option>
+                <option value="" disabled={field.required} hidden={field.required}>Select {field.label}</option>
                 {opts.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -448,7 +448,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
               disabled={field.disabled}
               className={baseClasses}
             >
-              <option value="">Select {field.label}</option>
+              <option value="" disabled={field.required} hidden={field.required}>Select {field.label}</option>
               {groupLabels.map((g) => (
                 <optgroup key={g} label={g}>
                   {(groups.get(g) || []).map((opt) => (
