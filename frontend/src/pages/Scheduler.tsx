@@ -68,6 +68,7 @@ export default function Scheduler() {
   const [timeLimitSeconds, setTimeLimitSeconds] = useState(DEFAULT_TIME_LIMIT_SECONDS)
   const [timeLimitInput, setTimeLimitInput] = useState(String(DEFAULT_TIME_LIMIT_SECONDS))
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
+  const [didAutoSelectRun, setDidAutoSelectRun] = useState(false)
   const [selectedRunIds, setSelectedRunIds] = useState<Set<number>>(new Set())
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
@@ -171,6 +172,34 @@ export default function Scheduler() {
       return !run.department_id || allowedDepartmentIds.includes(String(run.department_id))
     })
   }, [allowedDepartmentIds, runs])
+
+  useEffect(() => {
+    // Auto-open preview by selecting the latest visible run.
+    // This prevents the page from looking "blank" even when schedules already exist.
+    if (selectedRun != null) return
+    if (didAutoSelectRun) return
+    if (isLoading) return
+    if (!visibleRuns || visibleRuns.length === 0) return
+
+    const visibleById = new Map<number, any>(visibleRuns.map((r: any) => [Number(r.id), r]))
+    const currentId = Number((currentRun as any)?.id)
+    const preferred = Number.isFinite(currentId) && visibleById.has(currentId) ? currentId : null
+
+    const sorted = (visibleRuns as any[])
+      .slice()
+      .sort((a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0))
+
+    const latestCompleted = sorted.find((r) => String(r?.status) === 'completed')
+    const latest = sorted[0]
+
+    const chosenId = preferred ?? Number(latestCompleted?.id ?? latest?.id)
+    if (!Number.isFinite(chosenId) || chosenId <= 0) return
+
+    setSelectedRun(chosenId)
+    const chosenRun = visibleById.get(chosenId)
+    if (chosenRun) setCurrentRun(chosenRun)
+    setDidAutoSelectRun(true)
+  }, [currentRun, didAutoSelectRun, isLoading, selectedRun, setCurrentRun, visibleRuns])
 
   const visibleSelectedRunCount = useMemo(
     () => visibleRuns.filter((run) => selectedRunIds.has(run.id)).length,
