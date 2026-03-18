@@ -19,6 +19,7 @@ from .shared import (
     _build_adjacent_timeslot_pairs,
     _build_consecutive_triplets,
     _build_overlapping_timeslot_pairs,
+    build_professor_override_map,
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
@@ -969,28 +970,9 @@ def run_asp_solver_from_db(
     _unassigned_offerings = [o for o in offerings if o.professor_id is None and not bool(getattr(o, "is_professor_locked", True))]
     if _unassigned_offerings:
         _all_profs_for_assign = db.query(models.Professor).all()
-        for p in _all_profs_for_assign:
-            first = (p.first_name or "").strip()
-            last = (p.last_name or "").strip()
-            _prof_names[int(p.professor_id)] = f"{last}, {first}".strip(", ") if (first or last) else f"professor_id={int(p.professor_id)}"
-        for off in _unassigned_offerings:
-            eligible_ids = list(getattr(off, "eligible_professor_ids", []) or [])
-            if eligible_ids:
-                eligible_set = set(int(x) for x in eligible_ids)
-                candidates = [p for p in _all_profs_for_assign if int(p.professor_id) in eligible_set]
-            else:
-                # No mastery list — prefer professors from the same department as the offering.
-                _off_dept = str(off.department_id) if off.department_id else None
-                if _off_dept:
-                    candidates = [p for p in _all_profs_for_assign if _off_dept in (p.department_ids or [])]
-                else:
-                    candidates = []
-                if not candidates:
-                    candidates = list(_all_profs_for_assign)
-            if candidates:
-                candidates.sort(key=lambda p: p.professor_id)
-                _prof_overrides[int(off.offering_id)] = int(candidates[0].professor_id)
-                professor_ids.add(int(candidates[0].professor_id))
+        _prof_overrides, _prof_names = build_professor_override_map(offerings, _all_profs_for_assign)
+        for prof_id in _prof_overrides.values():
+            professor_ids.add(int(prof_id))
 
     professors_by_id: dict[int, models.Professor] = {}
     if apply_sc2 and professor_ids:

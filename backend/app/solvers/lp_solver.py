@@ -20,6 +20,7 @@ from .shared import (
     _build_adjacent_timeslot_pairs,
     _build_consecutive_triplets,
     _build_overlapping_timeslot_pairs,
+    build_professor_override_map,
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
@@ -411,13 +412,6 @@ def _run_lp_solver_core(
             db.refresh(solver_run)
             return solver_run
 
-        # Build professor name lookup once
-        _all_prof_by_id: dict[int, models.Professor] = {int(p.professor_id): p for p in all_professors}
-        for p in all_professors:
-            first = (p.first_name or "").strip()
-            last = (p.last_name or "").strip()
-            _prof_names[int(p.professor_id)] = f"{last}, {first}".strip(", ") if (first or last) else f"professor_id={int(p.professor_id)}"
-
         for off in offerings:
             if off.professor_id is not None:
                 continue
@@ -430,22 +424,12 @@ def _run_lp_solver_core(
                 db.refresh(solver_run)
                 return solver_run
 
-            eligible_ids = list(getattr(off, "eligible_professor_ids", []) or [])
-            if eligible_ids:
-                eligible_set = set(int(x) for x in eligible_ids)
-                candidates = [p for p in all_professors if int(p.professor_id) in eligible_set]
-            else:
-                # No mastery list — prefer professors from the same department as the offering.
-                _off_dept = str(off.department_id) if off.department_id else None
-                if _off_dept:
-                    candidates = [p for p in all_professors if _off_dept in (p.department_ids or [])]
-                else:
-                    candidates = []
-                if not candidates:
-                    # Fall back to all professors if no same-department match.
-                    candidates = list(all_professors)
+        _prof_overrides, _prof_names = build_professor_override_map(offerings, all_professors)
 
-            if not candidates:
+        for off in offerings:
+            if off.professor_id is not None or bool(getattr(off, "is_professor_locked", True)):
+                continue
+            if int(off.offering_id) not in _prof_overrides:
                 solver_run.status = "failed"
                 solver_run.error_message = (
                     f"{_fmt_meeting_name(off, 'lecture')}: no eligible professors found (eligible_professor_ids is empty or invalid)."
@@ -453,9 +437,6 @@ def _run_lp_solver_core(
                 db.commit()
                 db.refresh(solver_run)
                 return solver_run
-
-            candidates.sort(key=lambda p: p.professor_id)
-            _prof_overrides[int(off.offering_id)] = int(candidates[0].professor_id)
 
     if _tick("assigned_missing_professors"):
         return solver_run
