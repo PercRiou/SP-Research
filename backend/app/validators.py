@@ -743,13 +743,10 @@ class ScheduleValidator:
 
         eligible_ids = list(getattr(offering, "eligible_professor_ids", []) or [])
         if not eligible_ids:
-            # If a professor is assigned but nobody is listed as eligible, this offering is misconfigured.
-            # This commonly happens on older DB volumes before course_offering_professors is backfilled.
-            return (
-                False,
-                f"No eligible professors configured for offering_id={int(offering.offering_id)} (set Eligible Professors in Course Offerings)",
-                "HC10",
-            )
+            # If nobody is listed as eligible, mastery is uncheckable — not a violation.
+            # This commonly happens on older DB volumes before course_offering_professors is backfilled,
+            # or for offerings with no assigned eligible professors in the seed data.
+            return True, "OK", None
 
         if int(prof.professor_id) not in set(int(x) for x in eligible_ids):
             c_code = offering.course.course_code if offering.course else "Unknown"

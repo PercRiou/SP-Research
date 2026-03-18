@@ -40,17 +40,26 @@ class SnapshotData(TypedDict):
     section_id_snapshot: str | None
 
 
-def get_offering_snapshot(offering: models.CourseOffering | None) -> SnapshotData:
+def get_offering_snapshot(
+    offering: models.CourseOffering | None,
+    *,
+    professor_id_override: int | None = None,
+    professor_name_override: str | None = None,
+) -> SnapshotData:
     """
     Extract snapshot data from an offering for storing in GeneratedSchedule.
     
     This ensures historical schedules preserve the professor/course data
     as it was at generation time, even if the offering is later edited.
+
+    When *professor_id_override* / *professor_name_override* are supplied they
+    take precedence over the offering's own professor data.  This is used by the
+    solvers for in-memory professor auto-assignment (no DB mutation).
     """
     if offering is None:
         return SnapshotData(
-            professor_id_snapshot=None,
-            professor_name_snapshot=None,
+            professor_id_snapshot=professor_id_override,
+            professor_name_snapshot=professor_name_override,
             course_code_snapshot=None,
             course_name_snapshot=None,
             section_id_snapshot=None,
@@ -58,8 +67,10 @@ def get_offering_snapshot(offering: models.CourseOffering | None) -> SnapshotDat
     
     # Get professor name
     prof_name = None
-    prof_id = offering.professor_id
-    if offering.professor:
+    prof_id = professor_id_override if professor_id_override is not None else offering.professor_id
+    if professor_name_override is not None:
+        prof_name = professor_name_override
+    elif offering.professor:
         prof = offering.professor
         first = (prof.first_name or "").strip()
         last = (prof.last_name or "").strip()
