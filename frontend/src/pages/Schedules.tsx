@@ -17,7 +17,7 @@ import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
-import { getChairModeDepartmentIds } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
 import { formatMinutes12, formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import {
 	courseAPI,
@@ -240,9 +240,10 @@ export default function Schedules() {
 
 	const chairMode = useUIStore((s) => s.chairMode)
 	const allowedDepartmentIds = useMemo(() => {
-		const ids = getChairModeDepartmentIds(chairMode)
-		return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
-	}, [chairMode])
+		const deptList = Object.values(departmentsById || {}) as any[]
+		const ids = getChairModeDepartmentIdsFromDepartments(chairMode, deptList)
+		return ids.length > 0 ? new Set(ids.map((id) => String(id).toUpperCase())) : null
+	}, [chairMode, departmentsById])
 
 	const runIdFromUrl = useMemo(() => {
 		const raw = searchParams.get('runId')

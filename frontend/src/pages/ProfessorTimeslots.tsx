@@ -6,7 +6,7 @@ import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
 import { AlertCircle, Check, Clock, Grid3X3, Undo2, Users, X } from 'lucide-react'
 import { useUIStore } from '../store'
-import { getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments, getDefaultDepartmentIdForChairMode } from '../utils/chairMode'
 import { formatMinutes12, formatTimeRange12 } from '../utils/timeFormat'
 
 type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
@@ -49,11 +49,15 @@ const pairingGroupLabel = (daysKey: string): string => {
 
 export default function ProfessorTimeslots() {
   const chairMode = useUIStore((s) => s.chairMode)
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
 
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
+
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
   const [selectedProfessorId, setSelectedProfessorId] = useState<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
 
@@ -106,10 +110,10 @@ export default function ProfessorTimeslots() {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous
       if (previous && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? ''
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   useEffect(() => {
     if (chairMode === 'all') return

@@ -7,7 +7,7 @@ import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { Building2, FlaskConical, Plus, School, X } from 'lucide-react'
 import { useUIStore } from '../store'
-import { getChairModeDepartmentIds } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([])
@@ -32,9 +32,9 @@ export default function Rooms() {
   const chairMode = useUIStore((s) => s.chairMode)
   const addNotification = useUIStore((s) => s.addNotification)
   const allowedDepartmentIds = useMemo(() => {
-    const ids = getChairModeDepartmentIds(chairMode)
+    const ids = getChairModeDepartmentIdsFromDepartments(chairMode, departments)
     return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
-  }, [chairMode])
+  }, [chairMode, departments])
 
   useEffect(() => {
     void loadAll()
@@ -648,13 +648,14 @@ export default function Rooms() {
   ]
 
   const formMode = String(formValues.sharing_mode || 'single')
+  const adminOnlyTitle = 'Only editable in the Admin view.'
   const formFields: FormField[] = baseFields
     .map((f) => {
       if (f.name === 'room_code') return { ...f, disabled: Boolean(editingId) }
       // Chairperson edit should not change global room properties.
       const isChairEdit = Boolean(allowedDepartmentIds) && Boolean(editingId)
       if (isChairEdit && (f.name === 'capacity' || f.name === 'is_lab' || f.name === 'custodian_id')) {
-        return { ...f, disabled: true }
+        return { ...f, disabled: true, title: adminOnlyTitle }
       }
       return f
     })
@@ -671,7 +672,7 @@ export default function Rooms() {
       if (f.name === 'room_code') return { ...f, required: false, disabled: false }
       const isChairView = Boolean(allowedDepartmentIds)
       if (isChairView && (f.name === 'capacity' || f.name === 'is_lab' || f.name === 'custodian_id')) {
-        return { ...f, disabled: true }
+        return { ...f, disabled: true, title: adminOnlyTitle }
       }
       return f
     })

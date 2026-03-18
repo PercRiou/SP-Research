@@ -494,15 +494,18 @@ function FieldControl({
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
         </label>
-        <textarea
-          name={field.name}
-          value={value ?? ''}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder}
-          required={field.required}
-          disabled={disabled}
-          className={`${baseClasses} min-h-24 resize-none`}
-        />
+        <div title={field.title}>
+          <textarea
+            name={field.name}
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={field.placeholder}
+            title={field.title}
+            required={field.required}
+            disabled={disabled}
+            className={`${baseClasses} min-h-24 resize-none`}
+          />
+        </div>
       </div>
     )
   }
@@ -514,12 +517,14 @@ function FieldControl({
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
         </label>
-        <TimeSuggestionInput
-          value={String(value ?? '')}
-          onChange={onChange}
-          placeholder={field.placeholder}
-          disabled={disabled}
-        />
+        <div title={field.title}>
+          <TimeSuggestionInput
+            value={String(value ?? '')}
+            onChange={onChange}
+            placeholder={field.placeholder}
+            disabled={disabled}
+          />
+        </div>
       </div>
     )
   }
@@ -532,7 +537,7 @@ function FieldControl({
           {field.required && <span className="text-red-500">*</span>}
         </label>
 
-        <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+        <div title={field.title} className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
           {(field as any).searchable ? (
             <div className="p-2 border-b border-gray-200 bg-white">
               <input
@@ -562,21 +567,24 @@ function FieldControl({
             {field.label}
             {field.required && <span className="text-red-500">*</span>}
           </label>
-          <select
-            name={field.name}
-            value={value ?? ''}
-            onChange={(e) => onChange(e.target.value)}
-            required={field.required}
-            disabled={disabled}
-            className={baseClasses}
-          >
-            <option value="">Select {field.label}</option>
-            {opts.map((opt: any) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div title={field.title}>
+            <select
+              name={field.name}
+              value={value ?? ''}
+              onChange={(e) => onChange(e.target.value)}
+              title={field.title}
+              required={field.required}
+              disabled={disabled}
+              className={baseClasses}
+            >
+              <option value="">Select {field.label}</option>
+              {opts.map((opt: any) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )
     }
@@ -632,25 +640,28 @@ function FieldControl({
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
         </label>
-        <select
-          name={field.name}
-          value={value ?? ''}
-          onChange={(e) => onChange(e.target.value)}
-          required={field.required}
-          disabled={disabled}
-          className={baseClasses}
-        >
-          <option value="">Select {field.label}</option>
-          {groupLabels.map((g) => (
-            <optgroup key={g} label={g}>
-              {(groups.get(g) || []).map((opt: any) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <div title={field.title}>
+          <select
+            name={field.name}
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            title={field.title}
+            required={field.required}
+            disabled={disabled}
+            className={baseClasses}
+          >
+            <option value="">Select {field.label}</option>
+            {groupLabels.map((g) => (
+              <optgroup key={g} label={g}>
+                {(groups.get(g) || []).map((opt: any) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
       </div>
     )
   }
@@ -659,7 +670,7 @@ function FieldControl({
     const inputId = `${idPrefix || 'chk'}-${field.name}`
     const inline = Boolean(field.inlineLabel)
     return (
-      <div>
+      <div title={field.title}>
         {inline ? (
           <label
             htmlFor={inputId}
@@ -676,6 +687,7 @@ function FieldControl({
               onChange={(e) => onChange(e.target.checked)}
               disabled={disabled}
               className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              title={field.title}
             />
             <span className="text-sm font-medium text-gray-700">{field.label}</span>
             {field.required && <span className="text-red-500">*</span>}
@@ -693,6 +705,7 @@ function FieldControl({
               onChange={(e) => onChange(e.target.checked)}
               disabled={disabled}
               className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              title={field.title}
             />
           </>
         )}
@@ -706,19 +719,22 @@ function FieldControl({
         {field.label}
         {field.required && <span className="text-red-500">*</span>}
       </label>
-      <input
-        type={field.type}
-        name={field.name}
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={field.placeholder}
-        required={field.required}
-        disabled={disabled}
-        min={field.type === 'number' ? field.min : undefined}
-        max={field.type === 'number' ? field.max : undefined}
-        step={field.type === 'number' ? field.step : undefined}
-        className={baseClasses}
-      />
+      <div title={field.title}>
+        <input
+          type={field.type}
+          name={field.name}
+          value={value ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.placeholder}
+          title={field.title}
+          required={field.required}
+          disabled={disabled}
+          min={field.type === 'number' ? field.min : undefined}
+          max={field.type === 'number' ? field.max : undefined}
+          step={field.type === 'number' ? field.step : undefined}
+          className={baseClasses}
+        />
+      </div>
     </div>
   )
 }

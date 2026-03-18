@@ -3,7 +3,7 @@ import { Plus, Trash2, Building2, BookOpen, Check, X, ChevronDown, ChevronRight,
 import { courseAPI, roomAPI, courseRoomAPI, departmentAPI, offeringAPI, timeslotAPI, CourseRoomAssignment, CourseWithRoomCount } from '../api/endpoints'
 import { Course, Room, Department, CourseOffering, Timeslot } from '../api/types'
 import { useUIStore } from '../store'
-import { getChairModeDepartmentIds } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
 
 type MeetingType = 'lecture' | 'lab' | 'any'
 
@@ -36,7 +36,6 @@ const roomMatchesMeetingType = (room: Room, meetingType: MeetingType) => {
 export default function CourseRooms() {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
   const chairMode = useUIStore((s) => s.chairMode)
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
 
   // Lookup data
   const [courses, setCourses] = useState<Course[]>([])
@@ -44,6 +43,11 @@ export default function CourseRooms() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [offerings, setOfferings] = useState<CourseOffering[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
+
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
 
   // Derived state for rigorous grouping
   // map course_id -> department_id (authoritative from departmentAPI.getCourses)
@@ -123,8 +127,10 @@ export default function CourseRooms() {
       ])
 
       const loadedDepts = normalizeList(deptData) as Department[]
-      const scopedDepts = allowedDepartmentIds.length > 0
-        ? loadedDepts.filter((d) => allowedDepartmentIds.includes(String(d.id)))
+      // Resolve chair scope from the freshly loaded departments (do not rely on state).
+      const allowedIds = getChairModeDepartmentIdsFromDepartments(chairMode, loadedDepts)
+      const scopedDepts = allowedIds.length > 0
+        ? loadedDepts.filter((d) => allowedIds.includes(String(d.id)))
         : loadedDepts
 
       // 2. Authoritative Grouping: Fetch courses for each department
