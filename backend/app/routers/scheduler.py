@@ -270,6 +270,36 @@ def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
     )
 
 
+def _get_scope_department_ids(
+    *,
+    department_id: str | None = None,
+    department_ids: list[str] | None = None,
+    run: models.SolverRun | None = None,
+) -> set[str] | None:
+    if run is not None:
+        if run.department_ids:
+            return set(run.department_ids)
+        return None
+
+    if department_id is not None:
+        return {department_id}
+    if department_ids:
+        return set(department_ids)
+    return None
+
+
+def _scopes_overlap(left_scope: set[str] | None, right_scope: set[str] | None) -> bool:
+    if left_scope is None or right_scope is None:
+        return True
+    return bool(left_scope.intersection(right_scope))
+
+
+def _format_scope_label(scope_department_ids: set[str] | None) -> str:
+    if scope_department_ids is None:
+        return "all departments"
+    return ", ".join(sorted(scope_department_ids))
+
+
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
     """Validate HC10 mastery for offerings.
 
@@ -573,6 +603,8 @@ def trigger_solver_run(
     # LP-only: force relaxation mode (useful for diagnostics / "always produce something").
     # Default False to keep strict behavior.
     relax_hard_constraints: bool = Query(False),
+    # Force-start: auto-cancel any overlapping active runs instead of returning 409.
+    force: bool = Query(False),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ):
@@ -637,18 +669,52 @@ def trigger_solver_run(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Department with id {department_id_to_validate} not found"
             )
+
+    requested_scope_department_ids = _get_scope_department_ids(
+        department_id=department_id,
+        department_ids=normalized_department_ids,
+    )
     
-    # Check if already running
-    existing_run = db.query(models.SolverRun).filter(
+    # Auto-fail stale runs that have been stuck in running/pending for too long.
+    _STALE_RUN_THRESHOLD_SECONDS = 1800  # 30 minutes
+    stale_runs = db.query(models.SolverRun).filter(
         models.SolverRun.academic_year == academic_year,
         models.SolverRun.semester == semester,
-        models.SolverRun.status == 'running'
-    ).first()
-    
-    if existing_run:
+        models.SolverRun.status.in_(['pending', 'running']),
+    ).all()
+    now = datetime.utcnow()
+    for sr in stale_runs:
+        started = sr.run_timestamp or sr.created_at
+        if started and (now - started).total_seconds() > _STALE_RUN_THRESHOLD_SECONDS:
+            sr.status = "failed"
+            sr.error_message = "Auto-failed: run exceeded stale threshold (30 min)."
+            db.commit()
+
+    # Only overlapping scopes should block each other. Global runs still block everything.
+    active_runs = db.query(models.SolverRun).filter(
+        models.SolverRun.academic_year == academic_year,
+        models.SolverRun.semester == semester,
+        models.SolverRun.status.in_(['pending', 'running'])
+    ).all()
+
+    for active_run in active_runs:
+        active_scope_department_ids = _get_scope_department_ids(run=active_run)
+        if not _scopes_overlap(active_scope_department_ids, requested_scope_department_ids):
+            continue
+        if force:
+            # Auto-cancel the overlapping run so the new one can proceed.
+            active_run.status = "failed"
+            active_run.error_message = (
+                f"Auto-cancelled: superseded by new run (force=true)."
+            )
+            db.commit()
+            continue
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Solver already running for {academic_year}-{semester}"
+            detail=(
+                f"Solver already running for {academic_year}-{semester} "
+                f"with overlapping scope: {_format_scope_label(active_scope_department_ids)}"
+            ),
         )
     
     # Create solver run record

@@ -916,6 +916,9 @@ export const schedulerAPI = {
           }
           : {}),
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
+        // Always force-start: auto-cancel any overlapping active run so the user
+        // does not have to manually cancel before re-running the same scope.
+        force: true,
       },
     })
     return normalizeSolverRun(data)

@@ -25,6 +25,7 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-1}
       UPLOAD_DIRECTORY: /data/uploads
       # Auto-seed on startup: 1 = apply final_seed_snapshot.json, 0 = skip
       AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-1}

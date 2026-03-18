@@ -1,4 +1,6 @@
+import pytest
 from fastapi import BackgroundTasks
+from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from datetime import time
@@ -223,6 +225,156 @@ def test_trigger_solver_run_records_department_group_scope():
         assert grouped_run.department_ids == ["CPE", "ECE"]
         assert grouped_run.status == "running"
         assert len(grouped_tasks.tasks) == 1
+    finally:
+        session.close()
+
+
+def test_trigger_solver_run_allows_parallel_non_overlapping_department_scopes():
+    session = _build_session()
+    try:
+        session.add_all([
+            models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"),
+            models.Department(department_id="ECE", department_code="ECE", department_name="Electronics Engineering"),
+        ])
+        session.commit()
+
+        cpe_tasks = BackgroundTasks()
+        cpe_run = trigger_solver_run(
+            academic_year=2025,
+            semester=1,
+            department_id="CPE",
+            solver_type="lp",
+            time_limit_seconds=600,
+            background_tasks=cpe_tasks,
+            db=session,
+        )
+
+        ece_tasks = BackgroundTasks()
+        ece_run = trigger_solver_run(
+            academic_year=2025,
+            semester=1,
+            department_id="ECE",
+            solver_type="lp",
+            time_limit_seconds=600,
+            background_tasks=ece_tasks,
+            db=session,
+        )
+
+        assert cpe_run.department_ids == ["CPE"]
+        assert ece_run.department_ids == ["ECE"]
+        assert cpe_run.status == "running"
+        assert ece_run.status == "running"
+        assert len(cpe_tasks.tasks) == 1
+        assert len(ece_tasks.tasks) == 1
+    finally:
+        session.close()
+
+
+def test_trigger_solver_run_rejects_overlapping_department_scopes():
+    session = _build_session()
+    try:
+        session.add_all([
+            models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"),
+            models.Department(department_id="ECE", department_code="ECE", department_name="Electronics Engineering"),
+        ])
+        session.commit()
+
+        grouped_tasks = BackgroundTasks()
+        trigger_solver_run(
+            academic_year=2025,
+            semester=1,
+            department_ids=["CPE", "ECE"],
+            solver_type="lp",
+            time_limit_seconds=600,
+            force=False,
+            background_tasks=grouped_tasks,
+            db=session,
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            trigger_solver_run(
+                academic_year=2025,
+                semester=1,
+                department_id="ECE",
+                solver_type="lp",
+                time_limit_seconds=600,
+                force=False,
+                background_tasks=BackgroundTasks(),
+                db=session,
+            )
+
+        assert exc_info.value.status_code == 409
+        assert "overlapping scope" in str(exc_info.value.detail)
+    finally:
+        session.close()
+
+
+def test_trigger_solver_run_rejects_global_run_when_scoped_run_is_active():
+    session = _build_session()
+    try:
+        session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
+        session.commit()
+
+        trigger_solver_run(
+            academic_year=2025,
+            semester=1,
+            department_id="CPE",
+            solver_type="lp",
+            time_limit_seconds=600,
+            force=False,
+            background_tasks=BackgroundTasks(),
+            db=session,
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            trigger_solver_run(
+                academic_year=2025,
+                semester=1,
+                department_id=None,
+                solver_type="lp",
+                time_limit_seconds=600,
+                force=False,
+                background_tasks=BackgroundTasks(),
+                db=session,
+            )
+
+        assert exc_info.value.status_code == 409
+        assert "CPE" in str(exc_info.value.detail)
+    finally:
+        session.close()
+
+
+def test_trigger_solver_run_rejects_scoped_run_when_global_run_is_active():
+    session = _build_session()
+    try:
+        session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
+        session.commit()
+
+        trigger_solver_run(
+            academic_year=2025,
+            semester=1,
+            department_id=None,
+            solver_type="lp",
+            time_limit_seconds=600,
+            force=False,
+            background_tasks=BackgroundTasks(),
+            db=session,
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            trigger_solver_run(
+                academic_year=2025,
+                semester=1,
+                department_id="CPE",
+                solver_type="lp",
+                time_limit_seconds=600,
+                force=False,
+                background_tasks=BackgroundTasks(),
+                db=session,
+            )
+
+        assert exc_info.value.status_code == 409
+        assert "all departments" in str(exc_info.value.detail)
     finally:
         session.close()
 

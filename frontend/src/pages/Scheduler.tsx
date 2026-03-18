@@ -516,11 +516,20 @@ export default function Scheduler() {
       setError(null)
       const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
       if (safeTimeLimitSeconds !== timeLimitSeconds) setTimeLimitSeconds(safeTimeLimitSeconds)
-      const scope = selectedDepartmentId === CHAIR_SCOPE_VALUE
+      const effectiveSelectedDepartmentId = chairMode !== 'all' && selectedDepartmentId === 'all'
+        ? (canGenerateChairScope ? CHAIR_SCOPE_VALUE : (allowedDepartmentIds[0] ?? 'all'))
+        : selectedDepartmentId
+      const scope = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
         ? { department_ids: allowedDepartmentIds }
-        : selectedDepartmentId !== 'all'
-        ? { department_id: selectedDepartmentId }
+        : effectiveSelectedDepartmentId !== 'all'
+        ? { department_id: effectiveSelectedDepartmentId }
         : undefined
+      const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      const scopeLabel = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
+        ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
+        : scope?.department_id && selectedDepartment?.department_code
+        ? `${selectedDepartment.department_code} draft`
+        : 'all departments'
       const newRun = await schedulerAPI.triggerRun(
         academicYear,
         semester,
@@ -528,15 +537,14 @@ export default function Scheduler() {
         safeTimeLimitSeconds,
         scope,
       )
-      addRun(newRun)
-      setCurrentRun(newRun)
-      setSelectedRun(newRun.id)
-      const solverName = solverType === 'asp' ? 'ASP' : 'LP'
-      const scopeLabel = selectedDepartmentId === CHAIR_SCOPE_VALUE
-        ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
-        : scope?.department_id && selectedDepartment
-        ? `${selectedDepartment.department_code} draft`
-        : 'all departments'
+      const normalizedRunId = Number((newRun as any)?.id)
+      if (newRun) {
+        addRun(newRun)
+        setCurrentRun(newRun)
+      }
+      if (Number.isFinite(normalizedRunId) && normalizedRunId > 0) {
+        setSelectedRun(normalizedRunId)
+      }
       if ((newRun as any)?.status === 'failed') {
         const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
         addNotification('error', msg)
@@ -547,7 +555,7 @@ export default function Scheduler() {
       }
     } catch (err: any) {
       const message =
-        err.response?.data?.detail || 'Failed to generate schedule'
+        err?.response?.data?.detail || err?.message || 'Failed to generate schedule'
       setError(message)
       addNotification('error', message)
     } finally {
@@ -879,7 +887,7 @@ export default function Scheduler() {
                     onChange={(e) => setSelectedDepartmentId(e.target.value)}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="all">All Departments</option>
+                    {chairMode === 'all' && <option value="all">All Departments</option>}
                     {canGenerateChairScope && <option value={CHAIR_SCOPE_VALUE}>Whole {CHAIR_MODE_LABELS[chairMode]} Department</option>}
                     {visibleDepartments.map((department: any) => (
                       <option key={department.id} value={department.id}>
@@ -947,7 +955,7 @@ export default function Scheduler() {
 
                 <button
                   onClick={handleTriggerSolver}
-                  disabled={isLoading || currentRun?.status === 'running'}
+                  disabled={isLoading}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
                 >
                   <Play size={18} />
