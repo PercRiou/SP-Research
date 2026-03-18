@@ -52,11 +52,17 @@ if cors_origins_str:
     cors_origin_regex: str | None = None
     cors_allow_credentials = True
 else:
-    # Dev default: allow any origin, but disable credentials so browsers accept '*'.
-    # This avoids CORS preflight failures showing up as generic "Cannot reach API" errors.
-    cors_origins = ["*"]
+    # Safe local defaults for direct browser access during development.
+    cors_origins = [
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ]
     cors_origin_regex = None
-    cors_allow_credentials = False
+    cors_allow_credentials = True
 
 app.add_middleware(
     CORSMiddleware,

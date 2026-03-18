@@ -47,6 +47,68 @@ def run_lp_solver_from_db(
     enforce_lab_pair_by_count: bool | None = None,
     _attempt_history: list[str] | None = None,
 ) -> models.SolverRun:
+    """Wrapper that ensures LP auto-assigned professors are rolled back after solving.
+
+    The LP model requires every offering to have a professor_id.  For unlocked
+    offerings with professor_id=NULL the core solver temporarily picks the first
+    eligible professor and commits so constraints can reference it.  This wrapper
+    guarantees those temporary assignments are reverted once the solve finishes
+    (success or failure) so that subsequent ASP runs see the original NULL values.
+    """
+    _auto_assigned_ids: list[int] = []
+    try:
+        return _run_lp_solver_core(
+            db,
+            academic_year=academic_year,
+            semester=semester,
+            solver_run=solver_run,
+            time_limit_seconds=time_limit_seconds,
+            relax_hard_constraints=relax_hard_constraints,
+            lp_random_seed=lp_random_seed,
+            lp_tiebreak_eps=lp_tiebreak_eps,
+            enforce_lecture_pair_same_room_time=enforce_lecture_pair_same_room_time,
+            enforce_lecture_day_patterns=enforce_lecture_day_patterns,
+            enforce_6unit_lect_lab_pairing=enforce_6unit_lect_lab_pairing,
+            enforce_lab_pair_by_count=enforce_lab_pair_by_count,
+            _attempt_history=_attempt_history,
+            _auto_assigned_ids=_auto_assigned_ids,
+        )
+    finally:
+        # Roll back temporary professor assignments so they don't leak into
+        # the persistent course_offerings table and break other solvers.
+        if _auto_assigned_ids:
+            try:
+                db.query(models.CourseOffering).filter(
+                    models.CourseOffering.offering_id.in_(_auto_assigned_ids)
+                ).update(
+                    {models.CourseOffering.professor_id: None},
+                    synchronize_session="fetch",
+                )
+                db.commit()
+            except Exception:
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+
+
+def _run_lp_solver_core(
+    db: Session,
+    *,
+    academic_year: int,
+    semester: int,
+    solver_run: models.SolverRun,
+    time_limit_seconds: int = 1200,
+    relax_hard_constraints: bool = False,
+    lp_random_seed: int | None = None,
+    lp_tiebreak_eps: float | None = None,
+    enforce_lecture_pair_same_room_time: bool | None = None,
+    enforce_lecture_day_patterns: bool | None = None,
+    enforce_6unit_lect_lab_pairing: bool | None = None,
+    enforce_lab_pair_by_count: bool | None = None,
+    _attempt_history: list[str] | None = None,
+    _auto_assigned_ids: list[int] | None = None,
+) -> models.SolverRun:
     import sys
     import time as _time
     import os
@@ -399,6 +461,8 @@ def run_lp_solver_from_db(
 
             candidates.sort(key=lambda p: p.professor_id)
             off.professor_id = candidates[0].professor_id
+            if _auto_assigned_ids is not None:
+                _auto_assigned_ids.append(int(off.offering_id))
             db.add(off)
 
         db.commit()
