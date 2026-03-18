@@ -10,6 +10,7 @@ export default function ViolationRules() {
   const [rules, setRules] = useState<ViolationRule[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
+  const [pendingToggleIds, setPendingToggleIds] = useState<Set<number>>(new Set())
 
   const [sc4Ensured, setSc4Ensured] = useState(false)
 
@@ -147,9 +148,13 @@ export default function ViolationRules() {
     const nextEnabled = !(r.enabled ?? true)
     // Optimistic UI update; revert on failure.
     setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, enabled: nextEnabled } : x)))
+    setPendingToggleIds((prev) => {
+      const next = new Set(prev)
+      next.add(r.id)
+      return next
+    })
 
     try {
-      setIsLoading(true)
       setError('')
       const updated = await violationAPI.update(r.id, { enabled: nextEnabled })
       setRules((prev) => prev.map((x) => (x.id === r.id ? updated : x)))
@@ -158,7 +163,11 @@ export default function ViolationRules() {
       const message = err.response?.data?.detail || 'Failed to update rule'
       setError(message)
     } finally {
-      setIsLoading(false)
+      setPendingToggleIds((prev) => {
+        const next = new Set(prev)
+        next.delete(r.id)
+        return next
+      })
     }
   }
 
@@ -271,11 +280,12 @@ export default function ViolationRules() {
       width: '96px',
       render: (_v, row) => {
         const enabled = Boolean(row.enabled)
+        const pending = pendingToggleIds.has(row.id)
         return (
           <button
             type="button"
             onClick={() => void handleToggleEnabled(row)}
-            disabled={isLoading}
+            disabled={isLoading || pending}
             className={
               'px-2 py-1 text-xs font-normal rounded border ' +
               (enabled
@@ -286,7 +296,7 @@ export default function ViolationRules() {
             aria-label={`${row.rule_code} is ${enabled ? 'Active' : 'Inactive'} (click to toggle)`}
             title={`Click to set ${enabled ? 'Inactive' : 'Active'}`}
           >
-            {enabled ? 'Active' : 'Inactive'}
+            {pending ? 'Saving...' : enabled ? 'Active' : 'Inactive'}
           </button>
         )
       },

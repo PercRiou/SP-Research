@@ -8,7 +8,6 @@ If a course has entries, ONLY those rooms are considered during scheduling.
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from sqlalchemy import and_
 
 from app.database import get_db
 from app import models, schemas
@@ -196,42 +195,57 @@ def bulk_assign_rooms(
     data: schemas.CourseRoomBulkAssign,
     db: Session = Depends(get_db),
 ):
-    """Bulk assign multiple rooms to a course (replaces existing for that meeting_type)."""
+    """Bulk assign multiple rooms to a course (append-only for that meeting_type)."""
     # Validate course exists
     course = db.query(models.Course).filter(models.Course.course_id == data.course_id).first()
     if not course:
         raise HTTPException(status_code=404, detail=f"Course {data.course_id} not found")
-    
-    # Validate all rooms exist
+
+    # Deduplicate requested room IDs while preserving user-provided order.
+    normalized_room_ids: List[int] = []
+    seen_room_ids = set()
     for room_id in data.room_ids:
-        room = db.query(models.Room).filter(models.Room.room_id == room_id).first()
-        if not room:
-            raise HTTPException(status_code=404, detail=f"Room {room_id} not found")
-    
-    # Delete existing assignments for this course and meeting_type
-    db.query(models.CourseRoom).filter(
+        rid = int(room_id)
+        if rid in seen_room_ids:
+            continue
+        seen_room_ids.add(rid)
+        normalized_room_ids.append(rid)
+
+    # Validate all requested rooms exist.
+    existing_rooms = db.query(models.Room).filter(models.Room.room_id.in_(normalized_room_ids)).all() if normalized_room_ids else []
+    existing_room_ids = {int(r.room_id) for r in existing_rooms}
+    missing_room_ids = [rid for rid in normalized_room_ids if rid not in existing_room_ids]
+    if missing_room_ids:
+        missing = ', '.join(str(x) for x in missing_room_ids)
+        raise HTTPException(status_code=404, detail=f"Room(s) not found: {missing}")
+
+    # Keep existing rows and only append new ones for this course + meeting type.
+    existing_assignments = db.query(models.CourseRoom).filter(
         models.CourseRoom.course_id == data.course_id,
         models.CourseRoom.meeting_type == data.meeting_type,
-    ).delete(synchronize_session=False)
-    
-    # Create new assignments
-    created = []
-    for idx, room_id in enumerate(data.room_ids):
+    ).all()
+    existing_by_room = {int(cr.room_id): cr for cr in existing_assignments}
+    next_priority = max((int(cr.priority or 0) for cr in existing_assignments), default=0)
+
+    for room_id in normalized_room_ids:
+        if room_id in existing_by_room:
+            continue
+        next_priority += 1
         cr = models.CourseRoom(
             course_id=data.course_id,
             room_id=room_id,
             meeting_type=data.meeting_type,
             is_preferred=data.is_preferred,
-            priority=len(data.room_ids) - idx,  # Higher priority for earlier in list
+            priority=next_priority,
         )
         db.add(cr)
-        created.append(cr)
-    
+
     db.commit()
-    for cr in created:
-        db.refresh(cr)
-    
-    return created
+
+    return db.query(models.CourseRoom).filter(
+        models.CourseRoom.course_id == data.course_id,
+        models.CourseRoom.meeting_type == data.meeting_type,
+    ).order_by(models.CourseRoom.priority.desc(), models.CourseRoom.course_room_id.asc()).all()
 
 
 @router.delete("/course/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
