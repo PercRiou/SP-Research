@@ -424,7 +424,7 @@ def _run_lp_solver_core(
                 db.refresh(solver_run)
                 return solver_run
 
-        _prof_overrides, _prof_names = build_professor_override_map(offerings, all_professors)
+        _prof_overrides, _prof_names = build_professor_override_map(offerings, all_professors, db)
 
         for off in offerings:
             if off.professor_id is not None or bool(getattr(off, "is_professor_locked", True)):

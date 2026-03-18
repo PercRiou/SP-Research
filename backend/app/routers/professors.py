@@ -280,6 +280,12 @@ def delete_professor(professor_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot delete professor with {offering_count} course offerings"
         )
+
+    # A professor may still appear in the eligible-professor join table even when
+    # not directly assigned to any offering. Those rows should not block deletion.
+    db.query(models.CourseOfferingProfessor).filter(
+        models.CourseOfferingProfessor.professor_id == professor_id
+    ).delete(synchronize_session=False)
     
     db.delete(db_professor)
     db.commit()

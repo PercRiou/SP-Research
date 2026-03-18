@@ -62,6 +62,7 @@ def _offering_teaching_load(offering: models.CourseOffering | None) -> float:
 def build_professor_override_map(
     offerings: Iterable[models.CourseOffering],
     all_professors: Iterable[models.Professor],
+    db: Session | None = None,
 ) -> tuple[dict[int, int], dict[int, str]]:
     """Choose in-memory fallback professors for unlocked offerings.
 
@@ -88,7 +89,9 @@ def build_professor_override_map(
         return {}, prof_names
 
     load_by_professor: dict[int, float] = {int(p.professor_id): 0.0 for p in professor_rows}
+    historical_fallback_load_by_professor: dict[int, float] = {int(p.professor_id): 0.0 for p in professor_rows}
     fallback_count_by_professor: dict[int, int] = {int(p.professor_id): 0 for p in professor_rows}
+    historical_pair_count_by_offering_professor: dict[tuple[int, int], int] = {}
 
     for offering in offering_rows:
         prof_id = getattr(offering, "professor_id", None)
@@ -96,6 +99,63 @@ def build_professor_override_map(
             continue
         prof_key = int(prof_id)
         load_by_professor[prof_key] = load_by_professor.get(prof_key, 0.0) + _offering_teaching_load(offering)
+
+    if db is not None and offering_rows:
+        first_offering = offering_rows[0]
+        academic_year = int(getattr(first_offering, "academic_year", 0) or 0)
+        semester = int(getattr(first_offering, "semester", 0) or 0)
+        try:
+            historical_rows = (
+                db.query(
+                    models.GeneratedSchedule.professor_id_snapshot,
+                    models.GeneratedSchedule.offering_id,
+                    func.coalesce(models.Course.pay_units, models.Course.units).label("teaching_units"),
+                )
+                .join(models.CourseOffering, models.CourseOffering.offering_id == models.GeneratedSchedule.offering_id)
+                .join(models.Course, models.Course.course_id == models.CourseOffering.course_id)
+                .filter(
+                    models.CourseOffering.academic_year == academic_year,
+                    models.CourseOffering.semester == semester,
+                    models.CourseOffering.professor_id.is_(None),
+                    models.GeneratedSchedule.professor_id_snapshot.is_not(None),
+                )
+                .group_by(
+                    models.GeneratedSchedule.professor_id_snapshot,
+                    models.GeneratedSchedule.offering_id,
+                    models.Course.pay_units,
+                    models.Course.units,
+                )
+                .all()
+            )
+            for professor_id_snapshot, _offering_id, teaching_units in historical_rows:
+                if professor_id_snapshot is None:
+                    continue
+                prof_key = int(professor_id_snapshot)
+                historical_fallback_load_by_professor[prof_key] = historical_fallback_load_by_professor.get(prof_key, 0.0) + float(teaching_units or 1.0)
+
+            historical_pair_rows = (
+                db.query(
+                    models.GeneratedSchedule.offering_id,
+                    models.GeneratedSchedule.professor_id_snapshot,
+                    func.count().label("pair_count"),
+                )
+                .join(models.CourseOffering, models.CourseOffering.offering_id == models.GeneratedSchedule.offering_id)
+                .filter(
+                    models.CourseOffering.academic_year == academic_year,
+                    models.CourseOffering.semester == semester,
+                    models.CourseOffering.professor_id.is_(None),
+                    models.GeneratedSchedule.professor_id_snapshot.is_not(None),
+                )
+                .group_by(models.GeneratedSchedule.offering_id, models.GeneratedSchedule.professor_id_snapshot)
+                .all()
+            )
+            for offering_id, professor_id_snapshot, pair_count in historical_pair_rows:
+                if offering_id is None or professor_id_snapshot is None:
+                    continue
+                historical_pair_count_by_offering_professor[(int(offering_id), int(professor_id_snapshot))] = int(pair_count or 0)
+        except Exception:
+            historical_fallback_load_by_professor = {int(p.professor_id): 0.0 for p in professor_rows}
+            historical_pair_count_by_offering_professor = {}
 
     overrides: dict[int, int] = {}
     for offering in offering_rows:
@@ -122,6 +182,9 @@ def build_professor_override_map(
 
         candidates.sort(
             key=lambda professor: (
+                int(historical_pair_count_by_offering_professor.get((int(offering.offering_id), int(professor.professor_id)), 0)),
+                float(historical_fallback_load_by_professor.get(int(professor.professor_id), 0.0))
+                + float(load_by_professor.get(int(professor.professor_id), 0.0)),
                 float(load_by_professor.get(int(professor.professor_id), 0.0)),
                 int(fallback_count_by_professor.get(int(professor.professor_id), 0)),
                 int(professor.professor_id),

@@ -970,7 +970,7 @@ def run_asp_solver_from_db(
     _unassigned_offerings = [o for o in offerings if o.professor_id is None and not bool(getattr(o, "is_professor_locked", True))]
     if _unassigned_offerings:
         _all_profs_for_assign = db.query(models.Professor).all()
-        _prof_overrides, _prof_names = build_professor_override_map(offerings, _all_profs_for_assign)
+        _prof_overrides, _prof_names = build_professor_override_map(offerings, _all_profs_for_assign, db)
         for prof_id in _prof_overrides.values():
             professor_ids.add(int(prof_id))
 
