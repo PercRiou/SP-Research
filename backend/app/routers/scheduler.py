@@ -270,70 +270,6 @@ def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
     )
 
 
-def _recompute_run_totals_by_rules(db: Session, run_ids: list[int]) -> dict[int, tuple[int, int]]:
-    """Recompute totals per run using current enabled HC/SC ViolationRule penalties.
-
-    Returns: {solver_run_id: (total_violations, total_penalty_points)}
-    """
-    normalized_ids = sorted({int(rid) for rid in (run_ids or []) if int(rid) > 0})
-    if not normalized_ids:
-        return {}
-
-    agg_rows = (
-        db.query(
-            models.GeneratedSchedule.solver_run_id.label("run_id"),
-            models.ViolationRule.rule_code.label("rule_code"),
-            models.ViolationRule.enabled.label("enabled"),
-            models.ViolationRule.penalty_points.label("penalty_points"),
-            func.count(models.ScheduleViolation.violation_id).label("cnt"),
-        )
-        .join(models.ScheduleViolation, models.ScheduleViolation.schedule_id == models.GeneratedSchedule.schedule_id)
-        .join(models.ViolationRule, models.ViolationRule.rule_id == models.ScheduleViolation.rule_id)
-        .filter(models.GeneratedSchedule.solver_run_id.in_(normalized_ids))
-        .group_by(
-            models.GeneratedSchedule.solver_run_id,
-            models.ViolationRule.rule_code,
-            models.ViolationRule.enabled,
-            models.ViolationRule.penalty_points,
-        )
-        .all()
-    )
-
-    totals: dict[int, tuple[int, int]] = {rid: (0, 0) for rid in normalized_ids}
-    for row in agg_rows:
-        try:
-            rid = int(getattr(row, "run_id", 0) or 0)
-        except Exception:
-            continue
-        if rid <= 0:
-            continue
-
-        code = str(getattr(row, "rule_code", "") or "").strip().upper()
-        if not (code.startswith("HC") or code.startswith("SC")):
-            continue
-
-        try:
-            enabled = bool(getattr(row, "enabled", True))
-        except Exception:
-            enabled = True
-        if not enabled:
-            continue
-
-        try:
-            cnt = int(getattr(row, "cnt", 0) or 0)
-        except Exception:
-            cnt = 0
-        try:
-            penalty = int(getattr(row, "penalty_points", 0) or 0)
-        except Exception:
-            penalty = 0
-
-        prev_cnt, prev_pts = totals.get(rid, (0, 0))
-        totals[rid] = (int(prev_cnt) + int(cnt), int(prev_pts) + (int(cnt) * int(penalty)))
-
-    return totals
-
-
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
     """Validate HC10 mastery for offerings.
 
@@ -1560,20 +1496,7 @@ def list_solver_runs(
         query = query.filter(models.SolverRun.status == status)
     
     runs = query.order_by(models.SolverRun.run_timestamp.desc()).offset(skip).limit(limit).all()
-    totals_map = _recompute_run_totals_by_rules(db, [int(r.solver_run_id) for r in runs if getattr(r, "solver_run_id", None) is not None])
-
-    payload: list[schemas.SolverRunResponse] = []
-    for run in runs:
-        item = _serialize_solver_run(run)
-        if str(getattr(run, "status", "") or "").strip().lower() == "completed":
-            rid = int(getattr(run, "solver_run_id", 0) or 0)
-            if rid in totals_map:
-                cnt, pts = totals_map[rid]
-                item.total_violations = int(cnt)
-                item.total_penalty_points = int(pts)
-        payload.append(item)
-
-    return payload
+    return [_serialize_solver_run(run) for run in runs]
 
 @router.get("/runs/{solver_run_id}", response_model=schemas.SolverRunResponse)
 def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
@@ -1588,14 +1511,7 @@ def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
             detail=f"Solver run with id {solver_run_id} not found"
         )
     
-    item = _serialize_solver_run(run)
-    if str(getattr(run, "status", "") or "").strip().lower() == "completed":
-        totals_map = _recompute_run_totals_by_rules(db, [int(solver_run_id)])
-        if int(solver_run_id) in totals_map:
-            cnt, pts = totals_map[int(solver_run_id)]
-            item.total_violations = int(cnt)
-            item.total_penalty_points = int(pts)
-    return item
+    return _serialize_solver_run(run)
 
 @router.get("/runs/{solver_run_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
 def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):
@@ -1825,11 +1741,6 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             sc2_prof_overflow_counts[int(prof_id)] = int(overflow)
 
     for v, rule, schedule in violations:
-        try:
-            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
-                continue
-        except Exception:
-            pass
         offering = schedule.offering
         course_code = offering.course.course_code if offering and offering.course else "Unknown"
 
@@ -1932,21 +1843,14 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             cutoff = dt_time(18, 0)
 
         # Prefer using the configured ViolationRule for display (SC4), falling back to env defaults (LP).
+        # Historical run views should not change when the rule is toggled later.
         sc4_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
-        sc4_disabled = False
-
-        try:
-            if sc4_rule is not None and hasattr(sc4_rule, "enabled") and bool(getattr(sc4_rule, "enabled")) is False:
-                sc4_disabled = True
-                sc4_rule = None
-        except Exception:
-            pass
 
         try:
             penalty_points = int(getattr(sc4_rule, "penalty_points", None) or 0)
         except Exception:
             penalty_points = 0
-        if penalty_points <= 0 and solver_type == "lp" and not sc4_disabled:
+        if penalty_points <= 0 and solver_type == "lp":
             try:
                 penalty_points = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
             except Exception:
@@ -1962,8 +1866,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             penalty_points = 50
 
         if (
-            (not sc4_disabled)
-            and ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0))
+            ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0))
             and ("SC4" not in existing_rule_codes)
         ):
             sc4_active = True
@@ -2032,12 +1935,6 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             .order_by(models.ViolationRule.rule_code.desc())
             .first()
         )
-
-        try:
-            if sc7_rule is not None and hasattr(sc7_rule, "enabled") and bool(getattr(sc7_rule, "enabled")) is False:
-                sc7_rule = None
-        except Exception:
-            pass
 
         try:
             sc7_penalty_points = int(getattr(sc7_rule, "penalty_points", None) or 0)
@@ -2113,8 +2010,8 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
 
     # ------------------------------------------------------------------
     # Respected constraints (HC/SC)
-    # "Respected" here means: enabled HC*/SC* rule with zero detected
-    # violations in the entire solver run.
+    # "Respected" here means: HC*/SC* rule with zero detected violations in the
+    # stored solver run history. Read-time rule toggles must not change old runs.
     # ------------------------------------------------------------------
 
     def _rule_sort_key(code: str) -> tuple[int, int, str]:
@@ -2137,15 +2034,10 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         if code:
             violated_codes.add(code)
 
-    enabled_thesis_rules: list = []
+    thesis_rules_for_history: list = []
     try:
         all_rules = db.query(models.ViolationRule).all()
         for r in all_rules:
-            try:
-                if hasattr(r, "enabled") and bool(getattr(r, "enabled")) is False:
-                    continue
-            except Exception:
-                pass
             try:
                 rc = str(getattr(r, "rule_code", "") or "").strip().upper()
             except Exception:
@@ -2154,12 +2046,12 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 continue
             if not (rc.startswith("HC") or rc.startswith("SC")):
                 continue
-            enabled_thesis_rules.append(r)
+            thesis_rules_for_history.append(r)
     except Exception:
-        enabled_thesis_rules = []
+        thesis_rules_for_history = []
 
-    # Include synthetic SC4 in the rule universe when active (even if respected).
-    if sc4_active and "SC4" not in {str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules}:
+    # Include synthetic SC4 in the historical rule universe when present for this run.
+    if sc4_active and "SC4" not in {str(getattr(r, "rule_code", "") or "").strip().upper() for r in thesis_rules_for_history}:
         class _Synthetic:
             rule_code = "SC4"
             rule_name = sc4_display_name or "SC4"
@@ -2167,13 +2059,13 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             penalty_points = int(sc4_display_penalty or 0)
             enabled = True
 
-        enabled_thesis_rules.append(_Synthetic())
+        thesis_rules_for_history.append(_Synthetic())
 
     respected_hc: list[dict] = []
     respected_sc: list[dict] = []
     seen_codes: set[str] = set()
 
-    for r in enabled_thesis_rules:
+    for r in thesis_rules_for_history:
         try:
             rc = str(getattr(r, "rule_code", "") or "").strip().upper()
         except Exception:
@@ -2201,13 +2093,13 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     # ------------------------------------------------------------------
     # Per-course/per-schedule report (similar to violations view)
     # ------------------------------------------------------------------
-    enabled_codes_hc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("HC")]
-    enabled_codes_sc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("SC")]
+    enabled_codes_hc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in thesis_rules_for_history if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("HC")]
+    enabled_codes_sc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in thesis_rules_for_history if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("SC")]
     enabled_codes_hc = sorted({c for c in enabled_codes_hc if c}, key=_rule_sort_key)
     enabled_codes_sc = sorted({c for c in enabled_codes_sc if c}, key=_rule_sort_key)
 
     rule_meta: dict[str, dict] = {}
-    for r in enabled_thesis_rules:
+    for r in thesis_rules_for_history:
         try:
             rc = str(getattr(r, "rule_code", "") or "").strip().upper()
         except Exception:

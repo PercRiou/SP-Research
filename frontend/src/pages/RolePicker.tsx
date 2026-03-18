@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { departmentGroupAPI } from '../api/endpoints'
 import { DepartmentGroup } from '../api/types'
 import { useUIStore } from '../store'
-import { ChairMode, CHAIR_MODE_LABELS } from '../utils/chairMode'
+import { ChairMode } from '../utils/chairMode'
 import { User2, Cpu, PencilRuler, Microscope, Calculator, ChevronRight } from 'lucide-react'
+
+type ChairRoleMode = Exclude<ChairMode, 'all'>
 
 type RoleCardConfig = {
   mode: ChairMode
@@ -13,6 +15,10 @@ type RoleCardConfig = {
   accent: string
   iconBg: string
   description: string
+}
+
+type ChairRoleCardConfig = Omit<RoleCardConfig, 'mode'> & {
+  mode: ChairRoleMode
 }
 
 const ADMIN_ROLE: RoleCardConfig = {
@@ -24,26 +30,30 @@ const ADMIN_ROLE: RoleCardConfig = {
   description: 'Full access to all departments and settings',
 }
 
-const CHAIR_ROLE_CONFIG: Record<Exclude<ChairMode, 'all'>, Omit<RoleCardConfig, 'mode'>> = {
+const CHAIR_ROLE_CONFIG: Record<ChairRoleMode, Omit<RoleCardConfig, 'mode'>> = {
   'ece-cpe': {
+    title: 'ECE/CPE Department',
     icon: Cpu,
     accent: 'text-white',
     iconBg: 'bg-emerald-600',
     description: 'Electronics & Computer Engineering programs',
   },
   'ce-arch': {
+    title: 'Civil/Architecture Department',
     icon: PencilRuler,
     accent: 'text-white',
     iconBg: 'bg-orange-600',
     description: 'Civil Engineering & Architecture programs',
   },
   bio: {
+    title: 'Natural Sciences Department',
     icon: Microscope,
     accent: 'text-white',
     iconBg: 'bg-teal-600',
     description: 'Natural Sciences program',
   },
   math: {
+    title: 'Mathematics Department',
     icon: Calculator,
     accent: 'text-white',
     iconBg: 'bg-blue-600',
@@ -51,7 +61,7 @@ const CHAIR_ROLE_CONFIG: Record<Exclude<ChairMode, 'all'>, Omit<RoleCardConfig, 
   },
 }
 
-function mapDepartmentGroupToChairMode(group: DepartmentGroup): Exclude<ChairMode, 'all'> | null {
+function mapDepartmentGroupToChairMode(group: DepartmentGroup): ChairRoleMode | null {
   const code = String(group.group_code || group.id || '').trim().toUpperCase()
   if (code === 'ECE_CPE') return 'ece-cpe'
   if (code === 'CIVIL_ARCH' || code === 'CE_ARCH') return 'ce-arch'
@@ -64,15 +74,6 @@ export default function RolePicker() {
   const navigate = useNavigate()
   const setChairMode = useUIStore((s) => s.setChairMode)
   const [groups, setGroups] = useState<DepartmentGroup[]>([])
-
-  const roleTitle = (mode: ChairMode): string => {
-    if (mode === 'all') return 'Administrator'
-    if (mode === 'ece-cpe') return 'ECE/CPE Department'
-    if (mode === 'ce-arch') return 'Civil/Architecture Department'
-    if (mode === 'bio') return 'Natural Sciences Department'
-    if (mode === 'math') return 'Mathematics Department'
-    return `${CHAIR_MODE_LABELS[mode]} Department`
-  }
 
   useEffect(() => {
     const loadGroups = async () => {
@@ -88,29 +89,27 @@ export default function RolePicker() {
   }, [])
 
   const roles = useMemo(() => {
-    const mapped = groups
-      .map((group) => {
+    const mapped: ChairRoleCardConfig[] = groups.flatMap((group) => {
         const mode = mapDepartmentGroupToChairMode(group)
-        if (!mode) return null
+        if (!mode) return []
 
         const config = CHAIR_ROLE_CONFIG[mode]
-        return {
+        return [{
           mode,
-          title: group.group_name || roleTitle(mode),
+          title: group.group_name || config.title,
           icon: config.icon,
           accent: config.accent,
           iconBg: config.iconBg,
           description: group.description || config.description,
-        } satisfies RoleCardConfig
+        }]
       })
-      .filter((role): role is RoleCardConfig => Boolean(role))
 
     if (mapped.length === 0) {
       return [
         ADMIN_ROLE,
         ...Object.entries(CHAIR_ROLE_CONFIG).map(([mode, config]) => ({
-          mode: mode as Exclude<ChairMode, 'all'>,
-          title: roleTitle(mode as Exclude<ChairMode, 'all'>),
+          mode: mode as ChairRoleMode,
+          title: config.title,
           icon: config.icon,
           accent: config.accent,
           iconBg: config.iconBg,
