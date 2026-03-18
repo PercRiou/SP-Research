@@ -132,18 +132,21 @@ def export_schedules_excel(
     ws.title = "Schedules"
 
     headers = [
-        "Schedule ID",
-        "Solver Run ID",
-        "Source",
-        "Course Code",
-        "Course Name",
-        "Section",
-        "Professor",
-        "Room",
-        "Day",
-        "Start",
-        "End",
-        "Type",
+        "PROGRAM",
+        "YEAR_LEVEL",
+        "SUBJ_CODE",
+        "SECTION",
+        "SUBJECT_TITLE",
+        "UNIT",
+        "PAY_UNIT",
+        "LEC",
+        "LAB",
+        "DAY",
+        "TIMEFROM",
+        "TIMETO",
+        "ROOM",
+        "TEACHER",
+        "NO_OF_ENLISTED",
     ]
     ws.append(headers)
 
@@ -203,20 +206,49 @@ def export_schedules_excel(
         if not professor_name and off is not None:
             professor_name = _fmt_professor(off)
 
+        if off is not None:
+            dept = getattr(off, "department", None)
+            program = (
+                (getattr(dept, "department_name", None) if dept is not None else None)
+                or (getattr(dept, "department_code", None) if dept is not None else None)
+                or (getattr(off, "department_id", "") or "")
+            )
+        else:
+            program = ""
+        year_level = int(getattr(course, "year_level", 0) or 0) if course else ""
+        unit = int(getattr(course, "units", 0) or 0) if course else ""
+        lec = int(getattr(course, "lecture_hours", 0) or 0) if course else ""
+        lab = int(getattr(course, "lab_hours", 0) or 0) if course else ""
+
+        if course:
+            pay_unit_raw = getattr(course, "pay_units", None)
+            if pay_unit_raw is None:
+                pay_unit_raw = (int(getattr(course, "lecture_hours", 0) or 0) + int(getattr(course, "lab_hours", 0) or 0))
+                if not pay_unit_raw:
+                    pay_unit_raw = int(getattr(course, "units", 0) or 0)
+            pay_unit = int(pay_unit_raw or 0)
+        else:
+            pay_unit = ""
+
+        no_of_enlisted = int(getattr(off, "expected_student_count", 0) or 0) if off else ""
+
         ws.append(
             [
-                int(s.schedule_id),
-                int(s.solver_run_id) if s.solver_run_id is not None else "",
-                str(s.schedule_source),
+                program,
+                year_level,
                 course_code,
-                course_name,
                 section_id,
-                professor_name,
-                (getattr(room, "room_code", "") or "") if room else "",
+                course_name,
+                unit,
+                pay_unit,
+                lec,
+                lab,
                 str(s.day_of_week),
                 _fmt_time(s.start_time),
                 _fmt_time(s.end_time),
-                str(s.meeting_type),
+                (getattr(room, "room_code", "") or "") if room else "",
+                professor_name,
+                no_of_enlisted,
             ]
         )
 

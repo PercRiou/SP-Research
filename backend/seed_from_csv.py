@@ -385,7 +385,7 @@ def ensure_departments(db: Session) -> None:
         {
             "department_id": "ECE",
             "department_code": "ECE",
-            "department_name": "Electrical and Electronics Engineering",
+            "department_name": "Electronics Engineering",
             "description": "Seeded from CSV",
         },
     ]:

@@ -112,7 +112,7 @@ _DEPT_SPECS: dict[str, DepartmentSpec] = {
     "ECE": DepartmentSpec(
         department_id="ECE",
         department_code="ECE",
-        department_name="Electrical and Electronics Engineering",
+        department_name="Electronics Engineering",
         description="ECE sample department (seeded)",
     ),
     "MATH": DepartmentSpec(

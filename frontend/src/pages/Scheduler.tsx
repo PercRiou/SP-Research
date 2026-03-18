@@ -106,6 +106,7 @@ export default function Scheduler() {
     setIsLoading,
     setError,
     addRun,
+    updateRun,
     removeRun,
   } = useSchedulerStore()
 
@@ -295,7 +296,7 @@ export default function Scheduler() {
 
   // Poll for updates
   useEffect(() => {
-    if (currentRun?.status === 'running') {
+    if (currentRun?.status === 'running' || currentRun?.status === 'pending') {
       const interval = setInterval(() => {
         loadRunDetails(currentRun.id)
       }, 2000) // Poll every 2 seconds
@@ -314,6 +315,21 @@ export default function Scheduler() {
     loadRunSchedules(selectedRun)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRun])
+
+  const selectedRunStatus = useMemo(() => {
+    if (!selectedRun) return null
+    const selected = runs.find((r) => r.id === selectedRun)
+    return selected?.status ?? (currentRun?.id === selectedRun ? currentRun.status : null)
+  }, [currentRun, runs, selectedRun])
+
+  useEffect(() => {
+    // If preview was loaded while the run was still pending/running,
+    // fetch again once it completes so generated schedules appear automatically.
+    if (!selectedRun) return
+    if (selectedRunStatus !== 'completed') return
+    loadRunSchedules(selectedRun)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRun, selectedRunStatus])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -441,8 +457,8 @@ export default function Scheduler() {
     try {
       const run = await schedulerAPI.getRun(runId)
       setCurrentRun(run)
-      // Update in list
-      setRuns(runs.map((r) => (r.id === runId ? run : r)))
+      // Keep run history in sync while polling.
+      updateRun(run)
     } catch (err: any) {
       console.error('Failed to load run details:', err)
     }

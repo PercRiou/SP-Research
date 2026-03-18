@@ -1006,6 +1006,21 @@ export default function Schedules() {
 				return /[\n",]/.test(escaped) ? `"${escaped}"` : escaped
 			}
 
+			const resolveProgramName = (row: ScheduleRow) => {
+				const dep = row.department_id ? departmentsById[String(row.department_id)] : null
+				const explicitName = String((dep as any)?.department_name || '').trim()
+				if (explicitName) return explicitName
+
+				const label = String(row.department || '').trim()
+				if (!label) return ''
+
+				// Fallback for labels like "CPE - Computer Engineering".
+				const splitLabel = label.match(/^[A-Z0-9_\-/&().]+\s*-\s*(.+)$/)
+				if (splitLabel?.[1]) return splitLabel[1].trim()
+
+				return label
+			}
+
 			const header = [
 				'Program',
 				'Year Level',
@@ -1025,9 +1040,10 @@ export default function Schedules() {
 
 			const lines = [header.map(escapeCsv).join(',')]
 			for (const r of rows) {
+				const programName = resolveProgramName(r)
 				lines.push(
 					[
-						r.department,
+						programName,
 						r.year_level ?? '',
 						r.academic_year_pair,
 						r.semester ?? '',
@@ -1055,7 +1071,8 @@ export default function Schedules() {
 					.slice(0, 48)
 					|| 'program'
 
-			const programLabel = availablePrograms.find((p) => p.id === selectedProgramId)?.label
+			const programLabel = resolveProgramName(rows[0])
+				|| availablePrograms.find((p) => p.id === selectedProgramId)?.label
 				|| rows[0]?.department
 				|| 'program'
 
