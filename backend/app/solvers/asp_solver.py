@@ -959,6 +959,39 @@ def run_asp_solver_from_db(
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None}
 
+    # In-memory professor overrides — maps offering_id -> professor_id.
+    # For offerings with professor_id=NULL, pick an eligible professor without
+    # modifying the database so that the ASP model can apply realistic professor
+    # constraints (forbidden / preferred / fixed timeslots).
+    _prof_overrides: dict[int, int] = {}
+    _prof_names: dict[int, str] = {}  # professor_id -> display name
+
+    _unassigned_offerings = [o for o in offerings if o.professor_id is None and not bool(getattr(o, "is_professor_locked", True))]
+    if _unassigned_offerings:
+        _all_profs_for_assign = db.query(models.Professor).all()
+        for p in _all_profs_for_assign:
+            first = (p.first_name or "").strip()
+            last = (p.last_name or "").strip()
+            _prof_names[int(p.professor_id)] = f"{last}, {first}".strip(", ") if (first or last) else f"professor_id={int(p.professor_id)}"
+        for off in _unassigned_offerings:
+            eligible_ids = list(getattr(off, "eligible_professor_ids", []) or [])
+            if eligible_ids:
+                eligible_set = set(int(x) for x in eligible_ids)
+                candidates = [p for p in _all_profs_for_assign if int(p.professor_id) in eligible_set]
+            else:
+                # No mastery list — prefer professors from the same department as the offering.
+                _off_dept = str(off.department_id) if off.department_id else None
+                if _off_dept:
+                    candidates = [p for p in _all_profs_for_assign if _off_dept in (p.department_ids or [])]
+                else:
+                    candidates = []
+                if not candidates:
+                    candidates = list(_all_profs_for_assign)
+            if candidates:
+                candidates.sort(key=lambda p: p.professor_id)
+                _prof_overrides[int(off.offering_id)] = int(candidates[0].professor_id)
+                professor_ids.add(int(candidates[0].professor_id))
+
     professors_by_id: dict[int, models.Professor] = {}
     if apply_sc2 and professor_ids:
         try:
@@ -1233,9 +1266,10 @@ def run_asp_solver_from_db(
 
         # SC2 (Teaching load cap): provide per-offering units and per-professor caps.
         # This lets clingo avoid overloads where possible.
-        if apply_sc2 and off.professor_id is not None:
+        _eff_prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
+        if apply_sc2 and _eff_prof_id is not None:
             try:
-                pid = int(off.professor_id)
+                pid = int(_eff_prof_id)
             except Exception:
                 pid = None
 
@@ -1257,7 +1291,7 @@ def run_asp_solver_from_db(
                     facts.append(f"prof_cap({int(pid)},{int(sc2_cap_units)}).")
                     emitted_sc2_prof_caps.add(int(pid))
 
-        prof_key = int(off.professor_id) if off.professor_id is not None else (1_000_000 + int(off.offering_id))
+        prof_key = int(_eff_prof_id) if _eff_prof_id is not None else (1_000_000 + int(off.offering_id))
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
         # Align with LP solver behavior: if section_id is missing/blank, do NOT
@@ -3880,7 +3914,12 @@ def run_asp_solver_from_db(
             pattern = pair_pattern_by_days.get(frozenset(days))
 
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
 
         for idx, (ts_id, ts) in enumerate(entries_sorted, start=1):
             sched = models.GeneratedSchedule(
@@ -3903,7 +3942,12 @@ def run_asp_solver_from_db(
     for (off_id, mtype, room_id, day), entries in grouped_lab2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
         lab_inst = _meeting_instance(str(mtype))
         
         if len(entries_sorted) < 2:
@@ -3965,7 +4009,12 @@ def run_asp_solver_from_db(
     for (off_id, mtype, room_id, day), entries in grouped_lect2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
 
         if len(entries_sorted) < 2:
             # Should not happen for a real double-slot lecture, but keep a safe fallback.

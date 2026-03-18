@@ -47,6 +47,44 @@ def run_lp_solver_from_db(
     enforce_lab_pair_by_count: bool | None = None,
     _attempt_history: list[str] | None = None,
 ) -> models.SolverRun:
+    """Public entry-point for the LP solver.
+
+    For unlocked offerings with professor_id=NULL the core solver picks an
+    eligible professor *in memory only* — no database rows are mutated.
+    """
+    return _run_lp_solver_core(
+        db,
+        academic_year=academic_year,
+        semester=semester,
+        solver_run=solver_run,
+        time_limit_seconds=time_limit_seconds,
+        relax_hard_constraints=relax_hard_constraints,
+        lp_random_seed=lp_random_seed,
+        lp_tiebreak_eps=lp_tiebreak_eps,
+        enforce_lecture_pair_same_room_time=enforce_lecture_pair_same_room_time,
+        enforce_lecture_day_patterns=enforce_lecture_day_patterns,
+        enforce_6unit_lect_lab_pairing=enforce_6unit_lect_lab_pairing,
+        enforce_lab_pair_by_count=enforce_lab_pair_by_count,
+        _attempt_history=_attempt_history,
+    )
+
+
+def _run_lp_solver_core(
+    db: Session,
+    *,
+    academic_year: int,
+    semester: int,
+    solver_run: models.SolverRun,
+    time_limit_seconds: int = 1200,
+    relax_hard_constraints: bool = False,
+    lp_random_seed: int | None = None,
+    lp_tiebreak_eps: float | None = None,
+    enforce_lecture_pair_same_room_time: bool | None = None,
+    enforce_lecture_day_patterns: bool | None = None,
+    enforce_6unit_lect_lab_pairing: bool | None = None,
+    enforce_lab_pair_by_count: bool | None = None,
+    _attempt_history: list[str] | None = None,
+) -> models.SolverRun:
     import sys
     import time as _time
     import os
@@ -359,6 +397,11 @@ def run_lp_solver_from_db(
     # The current LP model assumes professor is fixed per offering, so we do a minimal
     # deterministic assignment for unlocked offerings with professor_id=NULL.
     any_missing_professor = any(o.professor_id is None for o in offerings)
+    # In-memory professor overrides — maps offering_id -> (professor_id, professor_name).
+    # These are used for offerings with professor_id=NULL; the DB is NEVER mutated.
+    _prof_overrides: dict[int, int] = {}
+    _prof_names: dict[int, str] = {}  # professor_id -> display name
+
     if any_missing_professor:
         all_professors = db.query(models.Professor).all()
         if not all_professors:
@@ -367,6 +410,13 @@ def run_lp_solver_from_db(
             db.commit()
             db.refresh(solver_run)
             return solver_run
+
+        # Build professor name lookup once
+        _all_prof_by_id: dict[int, models.Professor] = {int(p.professor_id): p for p in all_professors}
+        for p in all_professors:
+            first = (p.first_name or "").strip()
+            last = (p.last_name or "").strip()
+            _prof_names[int(p.professor_id)] = f"{last}, {first}".strip(", ") if (first or last) else f"professor_id={int(p.professor_id)}"
 
         for off in offerings:
             if off.professor_id is not None:
@@ -385,8 +435,15 @@ def run_lp_solver_from_db(
                 eligible_set = set(int(x) for x in eligible_ids)
                 candidates = [p for p in all_professors if int(p.professor_id) in eligible_set]
             else:
-                # If no mastery list is configured, fall back to allowing any professor.
-                candidates = list(all_professors)
+                # No mastery list — prefer professors from the same department as the offering.
+                _off_dept = str(off.department_id) if off.department_id else None
+                if _off_dept:
+                    candidates = [p for p in all_professors if _off_dept in (p.department_ids or [])]
+                else:
+                    candidates = []
+                if not candidates:
+                    # Fall back to all professors if no same-department match.
+                    candidates = list(all_professors)
 
             if not candidates:
                 solver_run.status = "failed"
@@ -398,10 +455,7 @@ def run_lp_solver_from_db(
                 return solver_run
 
             candidates.sort(key=lambda p: p.professor_id)
-            off.professor_id = candidates[0].professor_id
-            db.add(off)
-
-        db.commit()
+            _prof_overrides[int(off.offering_id)] = int(candidates[0].professor_id)
 
     if _tick("assigned_missing_professors"):
         return solver_run
@@ -442,7 +496,7 @@ def run_lp_solver_from_db(
 
     # Preload restrictions/preferences
     course_ids = {o.course_id for o in offerings}
-    professor_ids = {o.professor_id for o in offerings if o.professor_id is not None}
+    professor_ids = {o.professor_id for o in offerings if o.professor_id is not None} | set(_prof_overrides.values())
 
     course_timeslots = db.query(models.CourseTimeslot).filter(models.CourseTimeslot.course_id.in_(course_ids)).all()
     course_ts_map: dict[tuple[int, str], list[models.CourseTimeslot]] = {}
@@ -466,7 +520,7 @@ def run_lp_solver_from_db(
 
     # Exception list: allow selected lab courses to use non-lab rooms for lab
     # and linked lecture meetings when lab-only room filtering is too strict.
-    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040") or "").strip()
+    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040,CENG324") or "").strip()
     allow_nonlab_course_codes: set[str] = set()
     for token in raw_nonlab_courses.split(","):
         code = str(token or "").strip().upper()
@@ -1127,7 +1181,7 @@ def run_lp_solver_from_db(
         if not course:
             continue
 
-        prof_id = off.professor_id
+        prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
         section_id = str(getattr(off, "section_id", "") or "").strip().upper()
 
         # Lecture meeting decomposition (duration-aware).
@@ -1755,6 +1809,29 @@ def run_lp_solver_from_db(
                     continue
             room_candidates.append(room)
 
+        # ── Fallback: if no lab rooms found but course has assigned non-lab rooms ──
+        # Priority: (1) try any lab room first (HC5 compliance), (2) fall back to
+        # the assigned non-lab rooms only if no lab rooms work.
+        _used_nonlab_fallback = False
+        if not room_candidates and course_allowed_rooms is not None and not allow_nonlab_for_off:
+            is_lab_meeting = _base_mtype(meeting_type) in ("lab",) or (_base_mtype(meeting_type) == "lecture" and has_lab_component)
+            # (1) Any lab room with sufficient capacity (best-effort HC5 compliance)
+            if is_lab_meeting:
+                room_candidates = [
+                    r for r in rooms
+                    if bool(r.is_lab)
+                    and (not expected_students or r.capacity >= expected_students)
+                ]
+            # (2) If still nothing, use the assigned non-lab rooms as last resort
+            if not room_candidates:
+                room_candidates = [
+                    r for r in rooms
+                    if r.room_id in course_allowed_rooms and not bool(r.is_lab)
+                    and (not expected_students or r.capacity >= expected_students)
+                ]
+            if room_candidates:
+                _used_nonlab_fallback = True
+
         # Soft preference: if the course has preferred rooms, penalize assigning other rooms.
         if course_preferred_rooms:
             for room in room_candidates:
@@ -1790,10 +1867,23 @@ def run_lp_solver_from_db(
             max_lab_cap = max((int(r.capacity or 0) for r in rooms if bool(r.is_lab)), default=0)
             requires_lab_room = bool((meeting_type == "lab" or (meeting_type == "lecture" and has_lab_component)) and not allow_nonlab_for_off)
             max_cap = max_lab_cap if requires_lab_room else max_lecture_cap
+            # Build helpful detail about assigned non-lab rooms
+            _assigned_nonlab_detail = ""
+            if course_allowed_rooms is not None and requires_lab_room:
+                _nonlab_names = [
+                    f"{getattr(r, 'room_name', None) or f'room_id={r.room_id}'} (is_lab=False, cap={r.capacity})"
+                    for r in rooms if r.room_id in course_allowed_rooms and not bool(r.is_lab)
+                ]
+                if _nonlab_names:
+                    _assigned_nonlab_detail = (
+                        f"\nNote: course has assigned rooms that are lecture rooms (not labs): {', '.join(_nonlab_names)}."
+                        f"\nConsider adding the course to ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES or marking the rooms as is_lab=True."
+                    )
             solver_run.status = "failed"
             solver_run.error_message = (
                 f"No compatible rooms for {_fmt_meeting_name(off, meeting_type)}.\n"
                 f"Details: expected_students={expected_students}, requires_lab_room={requires_lab_room}, max_compatible_room_capacity={max_cap}."
+                f"{_assigned_nonlab_detail}"
             )
             db.commit()
             db.refresh(solver_run)
@@ -4573,7 +4663,12 @@ def run_lp_solver_from_db(
         # First retry: keep the organizational rules intact and switch to slack-based
         # relaxation instead of silently dropping pairing policies.
         if (not relax_hard_constraints) and auto_relax_on_infeasible:
-            remaining2 = max(1, int(deadline_solve - _time.time()))
+            # Give the relaxation retry a meaningful budget: at least half the
+            # original time limit so it can rebuild the (larger) model and solve.
+            remaining2 = max(
+                max(1, int(deadline_solve - _time.time())),
+                min(int(time_limit_seconds * 0.5), 300),
+            )
             print(
                 f"[LP solver] Strict model infeasible (status={status_name}); retrying with relaxation while preserving lecture pairing/day-pattern rules (timeLimit={remaining2}s).",
                 file=sys.stderr,
@@ -4851,7 +4946,12 @@ def run_lp_solver_from_db(
                 if not ts:
                     continue
                 off_obj = offering_by_id.get(int(off_id))
-                snapshot = get_offering_snapshot(off_obj)
+                _ov_pid = _prof_overrides.get(int(off_id))
+                snapshot = get_offering_snapshot(
+                    off_obj,
+                    professor_id_override=_ov_pid,
+                    professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+                )
                 base_type = _base_mtype(str(mtype))
                 inst = _meeting_instance(str(mtype))
                 schedule = models.GeneratedSchedule(
@@ -4884,7 +4984,12 @@ def run_lp_solver_from_db(
                     continue
                 pattern = y_pattern.get((off_id, mtype, room_id, ts1_id, ts2_id))
                 off_obj = offering_by_id.get(int(off_id))
-                snapshot = get_offering_snapshot(off_obj)
+                _ov_pid = _prof_overrides.get(int(off_id))
+                snapshot = get_offering_snapshot(
+                    off_obj,
+                    professor_id_override=_ov_pid,
+                    professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+                )
                 base_type = _base_mtype(str(mtype))
                 schedule1 = models.GeneratedSchedule(
                     offering_id=int(off_id),
@@ -4925,7 +5030,12 @@ def run_lp_solver_from_db(
                 if not ts1 or not ts2:
                     continue
                 off_obj = offering_by_id.get(int(off_id))
-                snapshot = get_offering_snapshot(off_obj)
+                _ov_pid = _prof_overrides.get(int(off_id))
+                snapshot = get_offering_snapshot(
+                    off_obj,
+                    professor_id_override=_ov_pid,
+                    professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+                )
                 base_type = _base_mtype(str(mtype))
                 inst = _meeting_instance(str(mtype))
                 schedule = models.GeneratedSchedule(

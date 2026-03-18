@@ -5,8 +5,6 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-scheduling_system}
-    ports:
-      - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -76,8 +74,7 @@ services:
       # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
       LP_FIRST_YEAR_LATE_HARD: "1"
       LP_FIRST_YEAR_LATE_CUTOFF: "18:00"
-    ports:
-      - "8000:8000"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
     volumes:
       - backend_uploads:/data/uploads
     restart: unless-stopped
@@ -89,13 +86,22 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
     container_name: sp-research-frontend
     environment:
-      # This value is embedded into the JS served to your browser.
-      # Default to the host-mapped backend URL for local Docker Desktop usage.
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api}
+      BASIC_AUTH_ENABLED: ${BASIC_AUTH_ENABLED:-0}
+      BASIC_AUTH_USERNAME: ${BASIC_AUTH_USERNAME:-}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-50m}
+      API_WRITE_RATE: ${API_WRITE_RATE:-30r/m}
+      API_WRITE_BURST: ${API_WRITE_BURST:-10}
+      SCHEDULER_RUNS_RATE: ${SCHEDULER_RUNS_RATE:-2r/m}
+      SCHEDULER_RUNS_BURST: ${SCHEDULER_RUNS_BURST:-0}
+      MANUAL_UPLOAD_RATE: ${MANUAL_UPLOAD_RATE:-5r/m}
+      MANUAL_UPLOAD_BURST: ${MANUAL_UPLOAD_BURST:-1}
     ports:
-      - "5173:5173"
+      - "${FRONTEND_PORT:-8080}:80"
     depends_on:
       - backend
 

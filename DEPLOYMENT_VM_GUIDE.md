@@ -20,14 +20,15 @@ This is the best fit for the current codebase because the backend runs long solv
 - Easier to debug than splitting frontend, backend, and DB across managed services
 - Better fit for ASP and LP solver workloads that can run for minutes and use subprocesses
 
-## Current Blockers Before Deployment
+## Repo Status
 
-The frontend is not production-ready yet. These items should be fixed before deploying:
+The repository now includes the production deployment changes needed for the short VM rollout:
 
-1. `frontend/Dockerfile` currently runs the Vite dev server instead of building and serving production assets.
-2. `frontend/src/api/client.ts` contains a fallback that forces API calls to port `8000`, which will break when the app is served behind one reverse proxy on ports `80` or `443`.
-3. `frontend/src/api/client.ts` assumes token auth and redirects `401` responses to `/login`, but the app does not expose a matching login route and the backend does not appear to enforce auth consistently.
-4. Production should use same-origin `/api` routing instead of the dev proxy behavior in `frontend/vite.config.ts`.
+1. `frontend/Dockerfile` builds the app and serves it with Nginx.
+2. `frontend/src/api/client.ts` now defaults to same-origin `/api` without forcing port `8000`.
+3. The broken frontend-only `/login` redirect was removed.
+4. `docker-compose.yml` no longer publishes MySQL or backend ports publicly.
+5. The frontend Nginx layer can now enforce optional basic auth and rate limits at the edge.
 
 ## Target Production Topology
 
@@ -71,17 +72,21 @@ Set production values for at least:
 - `MYSQL_DATABASE`
 - `CORS_ORIGINS`
 - `VITE_API_BASE_URL`
+- `BASIC_AUTH_ENABLED`
+- `BASIC_AUTH_USERNAME`
+- `BASIC_AUTH_PASSWORD`
 - any solver tuning variables you want to keep from local Docker
 
 For same-host deployment behind a reverse proxy, the frontend should prefer `/api` instead of a hardcoded host and port.
 
-### 5. Fix frontend production serving
+### 5. Reverse-proxy configuration already included
 
-Before deployment, update the frontend so it can be built and served in production:
+The repo now ships with an Nginx-based frontend container that:
 
-- replace dev-server container behavior in `frontend/Dockerfile`
-- remove or neutralize the `:8000` fallback in `frontend/src/api/client.ts`
-- remove or neutralize the broken `/login` redirect behavior in `frontend/src/api/client.ts`
+- serves the built React app
+- forwards `/api/*` to the backend over the internal Docker network
+- supports optional basic auth using `BASIC_AUTH_*` variables
+- applies light rate limits to expensive write endpoints
 
 ### 6. Build and run the stack
 
@@ -106,18 +111,20 @@ This avoids CORS and host/port mismatch issues and is the correct production sha
 Because full app auth is deferred for this short rollout, add protection at the edge:
 
 - restrict firewall ingress where possible
-- optionally add basic auth at the reverse proxy
+- enable basic auth at the reverse proxy
 - do not expose MySQL publicly
+- do not expose backend ports publicly
 - only expose web ports needed by users
+- restrict SSH in Google Cloud firewall rules to your operator IPs
 
 ### 9. Apply light API controls
 
-Target the expensive endpoints rather than limiting everything heavily:
+The included Nginx layer now targets the expensive endpoints rather than limiting everything heavily:
 
 - strict limit on `POST /api/scheduler/runs`
-- strict limit on `POST /api/manual-upload/upload`
-- moderate limit on write-heavy CRUD endpoints
-- loose or no limit on read-heavy endpoints for this small user group
+- stricter limit on `POST /api/manual-upload/*`
+- moderate limit on write-heavy API requests in general
+- loose access for read-heavy endpoints for this small user group
 
 ### 10. Verify end-to-end behavior
 
@@ -148,11 +155,11 @@ If real authentication is required later, it should be added in the backend and 
 
 ## Minimum Fixes Required Before Launch
 
-1. Make the frontend production-buildable and serve static assets.
-2. Fix API base URL handling for same-host deployment.
-3. Remove broken frontend-only auth redirects.
-4. Set production CORS correctly.
-5. Put the app behind a reverse proxy.
+1. Set a strong `MYSQL_ROOT_PASSWORD`.
+2. Set `BASIC_AUTH_ENABLED=1` and provide a shared username/password.
+3. Restrict VM firewall rules so only `80/443` are public.
+4. Restrict SSH ingress to operator IPs only.
+5. Verify the site over the public frontend port before sharing it.
 
 ## Suggested Verification Checklist
 
