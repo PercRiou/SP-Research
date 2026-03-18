@@ -24,6 +24,7 @@ server {
     listen 80;
     server_name _;
     client_max_body_size ${CLIENT_MAX_BODY_SIZE};
+    server_tokens off;
 
     root /usr/share/nginx/html;
     index index.html;

@@ -530,7 +530,7 @@ def _run_lp_solver_core(
 
     # Exception list: allow selected lab courses to use non-lab rooms for lab
     # and linked lecture meetings when lab-only room filtering is too strict.
-    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040") or "").strip()
+    raw_nonlab_courses = (os.getenv("ASP_ALLOW_LAB_IN_LECTURE_ROOM_COURSES", "QCPP620,QECC040,CENG324") or "").strip()
     allow_nonlab_course_codes: set[str] = set()
     for token in raw_nonlab_courses.split(","):
         code = str(token or "").strip().upper()
@@ -4637,7 +4637,12 @@ def _run_lp_solver_core(
         # First retry: keep the organizational rules intact and switch to slack-based
         # relaxation instead of silently dropping pairing policies.
         if (not relax_hard_constraints) and auto_relax_on_infeasible:
-            remaining2 = max(1, int(deadline_solve - _time.time()))
+            # Give the relaxation retry a meaningful budget: at least half the
+            # original time limit so it can rebuild the (larger) model and solve.
+            remaining2 = max(
+                max(1, int(deadline_solve - _time.time())),
+                min(int(time_limit_seconds * 0.5), 300),
+            )
             print(
                 f"[LP solver] Strict model infeasible (status={status_name}); retrying with relaxation while preserving lecture pairing/day-pattern rules (timeLimit={remaining2}s).",
                 file=sys.stderr,

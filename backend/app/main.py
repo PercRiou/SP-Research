@@ -34,10 +34,15 @@ except Exception:
     load_dotenv()
 
 # Initialize FastAPI app
+api_docs_enabled = os.getenv("API_DOCS_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+
 app = FastAPI(
     title=os.getenv("API_TITLE", "Scheduling System API"),
     version=os.getenv("API_VERSION", "0.1.0"),
-    description="Academic Scheduling System with Automatic Solver"
+    description="Academic Scheduling System with Automatic Solver",
+    docs_url="/docs" if api_docs_enabled else None,
+    redoc_url="/redoc" if api_docs_enabled else None,
+    openapi_url="/openapi.json" if api_docs_enabled else None,
 )
 
 # Add CORS middleware
@@ -87,11 +92,13 @@ def health_check():
 @app.get("/")
 def root():
     """API root endpoint"""
-    return {
+    payload = {
         "message": "Scheduling System API",
         "version": os.getenv("API_VERSION", "0.1.0"),
-        "docs": "/docs"
     }
+    if api_docs_enabled:
+        payload["docs"] = "/docs"
+    return payload
 
 # ============================================================================
 # ROUTE IMPORTS
