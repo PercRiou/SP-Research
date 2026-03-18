@@ -1,11 +1,18 @@
 from fastapi import BackgroundTasks
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from datetime import time
 
 from app import models
 from app.database import Base
 from app.routers.offerings import list_course_offerings
-from app.routers.scheduler import _query_offerings_for_term, _serialize_solver_run, list_solver_runs, trigger_solver_run
+from app.routers.scheduler import (
+    _query_offerings_for_term,
+    _serialize_solver_run,
+    get_solver_run_violations,
+    list_solver_runs,
+    trigger_solver_run,
+)
 
 
 def _build_session():
@@ -269,5 +276,191 @@ def test_serialize_solver_run_includes_single_department_scope():
 
         assert serialized.department_id == "CPE"
         assert serialized.department_ids == ["CPE"]
+    finally:
+        session.close()
+
+
+def test_list_solver_runs_keeps_stored_totals_after_rule_is_disabled():
+    session = _build_session()
+    try:
+        department = models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering")
+        course = models.Course(
+            course_code="CPE101",
+            course_name="Intro to CPE",
+            year_level=1,
+            is_lab=False,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
+            lab_hours=0,
+        )
+        room = models.Room(room_code="R101", room_name="Room 101", capacity=40, is_lab=False)
+        timeslot = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(8, 0),
+            end_time=time(9, 30),
+            duration_hours=1.5,
+        )
+        session.add_all([department, course, room, timeslot])
+        session.flush()
+
+        offering = models.CourseOffering(
+            course_id=course.course_id,
+            professor_id=None,
+            is_professor_locked=False,
+            department_id=department.department_id,
+            academic_year=2025,
+            semester=1,
+            section_id="A",
+        )
+        session.add(offering)
+        session.flush()
+
+        rule = models.ViolationRule(
+            rule_code="SC1",
+            rule_name="Test Soft Constraint",
+            constraint_type="soft",
+            enabled=True,
+            penalty_points=25,
+        )
+        run = models.SolverRun(
+            academic_year=2025,
+            semester=1,
+            department_id=department.department_id,
+            solver_type="lp",
+            status="completed",
+            total_violations=1,
+            total_penalty_points=25,
+        )
+        session.add_all([rule, run])
+        session.flush()
+
+        schedule = models.GeneratedSchedule(
+            offering_id=offering.offering_id,
+            room_id=room.room_id,
+            day_of_week="Monday",
+            start_time=time(8, 0),
+            end_time=time(9, 30),
+            timeslot_id=timeslot.timeslot_id,
+            meeting_type="lecture",
+            meeting_pattern="single",
+            meeting_instance=1,
+            schedule_source="automated",
+            solver_run_id=run.solver_run_id,
+        )
+        session.add(schedule)
+        session.flush()
+
+        session.add(
+            models.ScheduleViolation(
+                schedule_id=schedule.schedule_id,
+                rule_id=rule.rule_id,
+                violation_details="Recorded while rule was active",
+            )
+        )
+        session.commit()
+
+        rule.enabled = False
+        session.commit()
+
+        runs = list_solver_runs(db=session)
+
+        assert len(runs) == 1
+        assert runs[0].total_violations == 1
+        assert runs[0].total_penalty_points == 25
+    finally:
+        session.close()
+
+
+def test_run_violations_view_keeps_historical_entries_after_rule_is_disabled():
+    session = _build_session()
+    try:
+        department = models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering")
+        course = models.Course(
+            course_code="CPE101",
+            course_name="Intro to CPE",
+            year_level=1,
+            is_lab=False,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
+            lab_hours=0,
+        )
+        room = models.Room(room_code="R101", room_name="Room 101", capacity=40, is_lab=False)
+        timeslot = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(8, 0),
+            end_time=time(9, 30),
+            duration_hours=1.5,
+        )
+        session.add_all([department, course, room, timeslot])
+        session.flush()
+
+        offering = models.CourseOffering(
+            course_id=course.course_id,
+            professor_id=None,
+            is_professor_locked=False,
+            department_id=department.department_id,
+            academic_year=2025,
+            semester=1,
+            section_id="A",
+        )
+        session.add(offering)
+        session.flush()
+
+        rule = models.ViolationRule(
+            rule_code="SC1",
+            rule_name="Test Soft Constraint",
+            constraint_type="soft",
+            enabled=True,
+            penalty_points=25,
+        )
+        run = models.SolverRun(
+            academic_year=2025,
+            semester=1,
+            department_id=department.department_id,
+            solver_type="lp",
+            status="completed",
+            total_violations=1,
+            total_penalty_points=25,
+        )
+        session.add_all([rule, run])
+        session.flush()
+
+        schedule = models.GeneratedSchedule(
+            offering_id=offering.offering_id,
+            room_id=room.room_id,
+            day_of_week="Monday",
+            start_time=time(8, 0),
+            end_time=time(9, 30),
+            timeslot_id=timeslot.timeslot_id,
+            meeting_type="lecture",
+            meeting_pattern="single",
+            meeting_instance=1,
+            schedule_source="automated",
+            solver_run_id=run.solver_run_id,
+        )
+        session.add(schedule)
+        session.flush()
+
+        session.add(
+            models.ScheduleViolation(
+                schedule_id=schedule.schedule_id,
+                rule_id=rule.rule_id,
+                violation_details="Recorded while rule was active",
+            )
+        )
+        session.commit()
+
+        rule.enabled = False
+        session.commit()
+
+        response = get_solver_run_violations(run.solver_run_id, db=session)
+
+        assert response["total_violations"] == 1
+        assert response["overall_total_penalty_points"] == 25
+        assert len(response["violations"]) == 1
+        assert response["violations"][0]["rule_code"] == "SC1"
+        assert response["summary"][0]["count"] == 1
     finally:
         session.close()

@@ -102,15 +102,15 @@ export default function SolverProgress({ run }: Props) {
 
       {/* Results */}
       {isCompleted && (
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-          <div className="bg-white rounded-lg p-4 border border-gray-200">
+        <div className="grid grid-cols-1 items-start md:grid-cols-5 gap-4">
+          <div className="bg-white rounded-lg p-4 border border-gray-200 flex flex-col">
             <p className="text-gray-600 text-sm font-medium mb-2">Total Time</p>
             <p className="text-2xl font-bold text-blue-600">
               {stats?.solver_time_seconds?.toFixed(2) ?? run.solver_time_seconds?.toFixed(2)}s
             </p>
           </div>
 
-          <div className="bg-white rounded-lg p-4 border border-gray-200">
+          <div className="bg-white rounded-lg p-4 border border-gray-200 flex flex-col">
             <p className="text-gray-600 text-sm font-medium mb-2">Total Violations</p>
             <p className={`text-2xl font-bold ${
               (stats?.total_violations || run.total_violations || 0) === 0 ? 'text-green-600' : 'text-yellow-600'
@@ -118,15 +118,17 @@ export default function SolverProgress({ run }: Props) {
               {formatNumber(stats?.total_violations ?? run.total_violations ?? 0)}
             </p>
 
-            {stats ? (
-              <>
-                <p className="text-red-600 text-sm mt-1">Hard: {formatNumber(stats.hard_violations)}</p>
-                <p className="text-yellow-700 text-sm">Soft: {formatNumber(stats.soft_violations)}</p>
-              </>
-            ) : null}
+            <div className="mt-1 min-h-[2.75rem] text-sm">
+              {stats ? (
+                <>
+                  <p className="text-red-600">Hard: {formatNumber(stats.hard_violations)}</p>
+                  <p className="text-yellow-700">Soft: {formatNumber(stats.soft_violations)}</p>
+                </>
+              ) : null}
+            </div>
           </div>
 
-          <div className="bg-white rounded-lg p-4 border border-gray-200">
+          <div className="bg-white rounded-lg p-4 border border-gray-200 flex flex-col">
             <p className="text-gray-600 text-sm font-medium mb-2">Penalty Points</p>
             <p className={`text-2xl font-bold ${
               (stats?.total_penalty_points || run.total_penalty_points || 0) === 0 ? 'text-green-600' : 'text-red-600'
@@ -134,19 +136,21 @@ export default function SolverProgress({ run }: Props) {
               {formatNumber(stats?.total_penalty_points ?? run.total_penalty_points ?? 0)}
             </p>
 
-            {(stats?.max_penalty_points ?? 0) > 0 ? (
-              <p className="text-gray-600 text-sm mt-1">of {formatNumber(stats?.max_penalty_points)} max points</p>
-            ) : null}
+            <div className="mt-1 min-h-[2.75rem] text-sm text-gray-600">
+              {(stats?.max_penalty_points ?? 0) > 0 ? (
+                <p>of {formatNumber(stats?.max_penalty_points)} max points</p>
+              ) : null}
+            </div>
           </div>
 
-          <div className="bg-white rounded-lg p-4 border border-gray-200">
+          <div className="bg-white rounded-lg p-4 border border-gray-200 flex flex-col">
             <p className="text-gray-600 text-sm font-medium mb-2">Maximum Points</p>
             <p className="text-2xl font-bold text-gray-800">
               {formatNumber(stats?.max_penalty_points ?? 0)}
             </p>
           </div>
 
-          <div className="bg-white rounded-lg p-4 border border-gray-200">
+          <div className="bg-white rounded-lg p-4 border border-gray-200 flex flex-col">
             <p className="text-gray-600 text-sm font-medium mb-2">Constraint Satisfaction</p>
             <p className={`text-2xl font-bold ${
               (stats?.compliance_percentage ?? 0) >= 95 ? 'text-green-600' : 'text-yellow-600'
