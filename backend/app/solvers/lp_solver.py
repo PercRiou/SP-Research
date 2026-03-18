@@ -435,8 +435,15 @@ def _run_lp_solver_core(
                 eligible_set = set(int(x) for x in eligible_ids)
                 candidates = [p for p in all_professors if int(p.professor_id) in eligible_set]
             else:
-                # If no mastery list is configured, fall back to allowing any professor.
-                candidates = list(all_professors)
+                # No mastery list — prefer professors from the same department as the offering.
+                _off_dept = str(off.department_id) if off.department_id else None
+                if _off_dept:
+                    candidates = [p for p in all_professors if _off_dept in (p.department_ids or [])]
+                else:
+                    candidates = []
+                if not candidates:
+                    # Fall back to all professors if no same-department match.
+                    candidates = list(all_professors)
 
             if not candidates:
                 solver_run.status = "failed"
@@ -1802,17 +1809,27 @@ def _run_lp_solver_core(
                     continue
             room_candidates.append(room)
 
-        # ── Fallback: if no lab rooms found but course has assigned non-lab rooms, use them ──
+        # ── Fallback: if no lab rooms found but course has assigned non-lab rooms ──
+        # Priority: (1) try any lab room first (HC5 compliance), (2) fall back to
+        # the assigned non-lab rooms only if no lab rooms work.
         _used_nonlab_fallback = False
         if not room_candidates and course_allowed_rooms is not None and not allow_nonlab_for_off:
-            # Check whether the assigned rooms are all non-lab
-            assigned_nonlab_rooms = [
-                r for r in rooms
-                if r.room_id in course_allowed_rooms and not bool(r.is_lab)
-                and (not expected_students or r.capacity >= expected_students)
-            ]
-            if assigned_nonlab_rooms:
-                room_candidates = assigned_nonlab_rooms
+            is_lab_meeting = _base_mtype(meeting_type) in ("lab",) or (_base_mtype(meeting_type) == "lecture" and has_lab_component)
+            # (1) Any lab room with sufficient capacity (best-effort HC5 compliance)
+            if is_lab_meeting:
+                room_candidates = [
+                    r for r in rooms
+                    if bool(r.is_lab)
+                    and (not expected_students or r.capacity >= expected_students)
+                ]
+            # (2) If still nothing, use the assigned non-lab rooms as last resort
+            if not room_candidates:
+                room_candidates = [
+                    r for r in rooms
+                    if r.room_id in course_allowed_rooms and not bool(r.is_lab)
+                    and (not expected_students or r.capacity >= expected_students)
+                ]
+            if room_candidates:
                 _used_nonlab_fallback = True
 
         # Soft preference: if the course has preferred rooms, penalize assigning other rooms.

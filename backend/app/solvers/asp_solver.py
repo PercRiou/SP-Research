@@ -979,7 +979,14 @@ def run_asp_solver_from_db(
                 eligible_set = set(int(x) for x in eligible_ids)
                 candidates = [p for p in _all_profs_for_assign if int(p.professor_id) in eligible_set]
             else:
-                candidates = list(_all_profs_for_assign)
+                # No mastery list — prefer professors from the same department as the offering.
+                _off_dept = str(off.department_id) if off.department_id else None
+                if _off_dept:
+                    candidates = [p for p in _all_profs_for_assign if _off_dept in (p.department_ids or [])]
+                else:
+                    candidates = []
+                if not candidates:
+                    candidates = list(_all_profs_for_assign)
             if candidates:
                 candidates.sort(key=lambda p: p.professor_id)
                 _prof_overrides[int(off.offering_id)] = int(candidates[0].professor_id)
