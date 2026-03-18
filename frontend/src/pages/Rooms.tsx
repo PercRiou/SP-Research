@@ -324,6 +324,16 @@ export default function Rooms() {
           ? (Array.isArray(values.department_ids) ? (values.department_ids as any[]).map(String).filter(Boolean) : [])
           : (values.department_id ? [String(values.department_id)] : [])
 
+      if (sharingMode === 'shared' && desiredDeptIds.length === 0) {
+        setFormError('Select at least one program.')
+        return
+      }
+
+      if (sharingMode !== 'shared' && desiredDeptIds.length !== 1) {
+        setFormError('Select a program.')
+        return
+      }
+
       const payload = {
         ...values,
         capacity: parseInt(values.capacity),
@@ -604,7 +614,7 @@ export default function Rooms() {
     },
     {
       name: 'department_ids',
-      label: hasCpeEce ? 'Shared With (Programs) (tip: select CPE + ECE)' : 'Shared With (Programs)',
+      label: 'Shared With (Programs)',
       type: 'multiselect' as const,
       options: departmentOptions,
       defaultValue: [],
@@ -615,6 +625,7 @@ export default function Rooms() {
       type: 'select' as const,
       options: departmentOptions,
       defaultValue: '',
+      required: true,
     },
     {
       name: 'capacity',
