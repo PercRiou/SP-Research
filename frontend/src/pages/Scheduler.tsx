@@ -22,7 +22,11 @@ import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+} from '../utils/chairMode'
 
 const CHAIR_SCOPE_VALUE = '__chair_scope__'
 const DEFAULT_ACADEMIC_YEAR = 2025
@@ -93,7 +97,10 @@ export default function Scheduler() {
   const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 
   const [expandedPreviewGroups, setExpandedPreviewGroups] = useState<Record<string, boolean>>({})
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, availableDepartments),
+    [chairMode, availableDepartments]
+  )
   const canGenerateChairScope = chairMode !== 'all' && allowedDepartmentIds.length > 1
 
   const {
@@ -122,14 +129,14 @@ export default function Scheduler() {
       if (chairMode === 'all') return previous === CHAIR_SCOPE_VALUE ? 'all' : previous
       if (previous === 'all') {
         if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
-        return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+        return getDefaultDepartmentIdForChairMode(chairMode, availableDepartments) ?? allowedDepartmentIds[0] ?? 'all'
       }
       if (previous === CHAIR_SCOPE_VALUE && canGenerateChairScope) return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
       if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
-      return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+      return getDefaultDepartmentIdForChairMode(chairMode, availableDepartments) ?? allowedDepartmentIds[0] ?? 'all'
     })
-  }, [allowedDepartmentIds, canGenerateChairScope, chairMode])
+  }, [allowedDepartmentIds, availableDepartments, canGenerateChairScope, chairMode])
 
   useEffect(() => {
     setTimeLimitInput(String(timeLimitSeconds))

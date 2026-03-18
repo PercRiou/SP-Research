@@ -106,7 +106,7 @@ export default function Layout() {
 
         <div className="px-4 py-4 border-b border-gray-800 flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Chairperson View</p>
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">View</p>
             <p className="text-sm text-white font-medium mt-1">{CHAIR_MODE_LABELS[chairMode]}</p>
           </div>
           <Link

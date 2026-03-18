@@ -6,7 +6,11 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+} from '../utils/chairMode'
 
 type CourseRow = Course & {
   department_id?: string
@@ -71,12 +75,16 @@ export default function Courses() {
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkDeptId, setBulkDeptId] = useState<string>('')
+  const [bulkSemester, setBulkSemester] = useState<1 | 2 | null>(null)
   const [bulkError, setBulkError] = useState('')
 
   // Collapsible state
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -89,10 +97,10 @@ export default function Courses() {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? 'all'
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -403,11 +411,18 @@ export default function Courses() {
 
   const handleAdd = () => {
     setEditingId(null)
-    setEditingDeptId(selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''))
+    setEditingDeptId(
+      selectedDepartmentId !== 'all'
+        ? selectedDepartmentId
+        : (getDefaultDepartmentIdForChairMode(chairMode, departments) ?? '')
+    )
     setFormValues({
       course_code: '',
       course_name: '',
-      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''),
+      department_id:
+        selectedDepartmentId !== 'all'
+          ? selectedDepartmentId
+          : (getDefaultDepartmentIdForChairMode(chairMode, departments) ?? ''),
       semester: 1,
       year_level: 1,
       is_lab: false,
@@ -530,9 +545,10 @@ export default function Courses() {
     await performCascadeDelete(id, [])
   }
 
-  const openBulkEdit = async (ids: Array<number | string>, deptId?: string | null) => {
+  const openBulkEdit = async (ids: Array<number | string>, deptId?: string | null, semester?: 1 | 2) => {
     setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
     setBulkDeptId(String(deptId || ''))
+    setBulkSemester(semester ?? null)
     setBulkError('')
     setBulkShowModal(true)
   }
@@ -738,8 +754,15 @@ export default function Courses() {
     return selected.map((c) => ({
       ...c,
       department_id: bulkDeptId || ((courseDeptMap[c.id] ?? [])[0] ?? ''),
+      semester: (() => {
+        const entry = courseSemestersById.get(Number(c.id))
+        if (!entry) return bulkSemester ?? 1
+        if (entry.sem1 && !entry.sem2) return 1
+        if (entry.sem2 && !entry.sem1) return 2
+        return entry.preferred ?? (bulkSemester ?? 1)
+      })(),
     }))
-  }, [bulkIds, courses, courseDeptMap, bulkDeptId])
+  }, [bulkDeptId, bulkIds, bulkSemester, courseDeptMap, courseSemestersById, courses])
 
   return (
     <div className="space-y-6">
@@ -893,7 +916,7 @@ export default function Courses() {
                                         onDelete={(id) => handleDelete(Number(id))}
                                         confirmDelete={false}
                                         rowActionsIconOnly
-                                        onBulkEdit={(ids) => openBulkEdit(ids, deptGroup.department?.id ?? null)}
+                                        onBulkEdit={(ids) => openBulkEdit(ids, deptGroup.department?.id ?? null, sem)}
                                         onBulkDelete={handleBulkDelete}
                                         confirmBulkDelete={false}
                                         selectionResetKey={bulkSelectionResetKey}

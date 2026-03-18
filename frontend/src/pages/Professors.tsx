@@ -6,7 +6,12 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode, type ChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+  type ChairMode,
+} from '../utils/chairMode'
 
 function normalizeDepartmentId(id: unknown): string {
   return String(id ?? '').trim().toUpperCase()
@@ -55,7 +60,10 @@ export default function Professors() {
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
   const isChair = chairMode !== 'all'
 
   useEffect(() => {
@@ -64,16 +72,16 @@ export default function Professors() {
 
   useEffect(() => {
     void loadProfessors(programFilter, chairMode)
-  }, [programFilter, chairMode])
+  }, [programFilter, chairMode, departments])
 
   useEffect(() => {
     setProgramFilter((previous) => {
       if (chairMode === 'all') return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? 'all'
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const loadDepartments = async () => {
     try {
@@ -104,7 +112,7 @@ export default function Professors() {
           })
         : items
 
-      const scopedDepartmentIds = getChairModeDepartmentIds(activeChairMode).map((x) => normalizeDepartmentId(x))
+      const scopedDepartmentIds = getChairModeDepartmentIdsFromDepartments(activeChairMode, departments).map((x) => normalizeDepartmentId(x))
       const chairScoped = scopedDepartmentIds.length === 0
         ? programFiltered
         : programFiltered.filter((professor: Professor) => {
@@ -197,7 +205,7 @@ export default function Professors() {
   }
 
   const handleAdd = () => {
-    const allowed = getChairModeDepartmentIds(chairMode)
+    const allowed = getChairModeDepartmentIdsFromDepartments(chairMode, departments)
     const departmentFromFilter = programFilter !== 'all' ? programFilter : ''
     const initialDepartmentId = isChair
       ? (allowed.includes(normalizeDepartmentId(departmentFromFilter))

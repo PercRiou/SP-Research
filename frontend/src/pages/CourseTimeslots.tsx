@@ -6,7 +6,7 @@ import { courseAPI, departmentAPI, offeringAPI, professorAPI, timeslotAPI } from
 import { Course, Department, Professor, Timeslot } from '../api/types'
 import { BookOpen, Clock } from 'lucide-react'
 import { useUIStore } from '../store'
-import { getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments, getDefaultDepartmentIdForChairMode } from '../utils/chairMode'
 import { formatTimeRange12 } from '../utils/timeFormat'
 
 type CourseTimeslotRow = {
@@ -40,12 +40,15 @@ const pairingCodeFromDayFilter = (filter: DayFilter): 'ALL' | 'MW' | 'TTH' | 'FS
 
 export default function CourseTimeslots() {
   const chairMode = useUIStore((s) => s.chairMode)
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
-
   const [courses, setCourses] = useState<Course[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
+
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
   const [selectedCourseId, setSelectedCourseId] = useState<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
   const [selectedYearLevel, setSelectedYearLevel] = useState<number | ''>('')
@@ -88,14 +91,14 @@ export default function CourseTimeslots() {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous
       if (previous && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       // Use "All Programs" (scoped) when role covers multiple departments.
       return defaultDepartmentId ?? ''
     })
     // If a previous course selection is now out-of-scope, clear it.
     setSelectedCourseId('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const durationSortKey = (hours: number | null | undefined): number => {
     if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000

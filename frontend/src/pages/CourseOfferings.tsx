@@ -6,7 +6,12 @@ import BulkEditModal from '../components/BulkEditModal'
 import { offeringAPI } from '../api/endpoints'
 import { useCourseOfferingsCatalog, type OfferingRow } from '../hooks/useCourseOfferingsCatalog'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairGroupLabelForDepartmentId, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairGroupLabelForDepartmentId,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+} from '../utils/chairMode'
 import { formatTimeRange12 } from '../utils/timeFormat'
 
 export default function CourseOfferings() {
@@ -42,7 +47,10 @@ export default function CourseOfferings() {
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -56,10 +64,10 @@ export default function CourseOfferings() {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? 'all'
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const visibleDepartments = useMemo(() => {
     if (chairMode === 'all') return departments
@@ -151,7 +159,7 @@ export default function CourseOfferings() {
     const list = [...visibleDepartments]
     list.sort((a: any, b: any) => String(a.department_code || '').localeCompare(String(b.department_code || '')))
     return list.map((d: any) => {
-      const group = getChairGroupLabelForDepartmentId(String(d.id)) || 'Other'
+      const group = getChairGroupLabelForDepartmentId(String(d.department_group_id || '')) || 'Other'
       return { value: d.id, label: `${d.department_code} - ${d.department_name}`, group }
     })
   }, [visibleDepartments])
@@ -344,7 +352,10 @@ export default function CourseOfferings() {
     setEditingId(null)
     setFormValues({
       course_id: '',
-      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''),
+      department_id:
+        selectedDepartmentId !== 'all'
+          ? selectedDepartmentId
+          : (getDefaultDepartmentIdForChairMode(chairMode, departments) ?? ''),
       academic_year: new Date().getFullYear(),
       semester: 1,
       section_id: 'A',
