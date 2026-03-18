@@ -9,15 +9,30 @@ SET NAMES utf8mb4;
 SET CHARACTER SET utf8mb4;
 
 -- ============================================================================
--- 1. DEPARTMENTS
+-- 0. DEPARTMENT GROUPS (real academic departments / colleges)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS department_groups (
+  group_id VARCHAR(20) PRIMARY KEY,
+  group_code VARCHAR(20) NOT NULL UNIQUE,
+  group_name VARCHAR(150) NOT NULL,
+  description TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
+-- 1. DEPARTMENTS (a.k.a. "Programs" in the UI)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS departments (
   department_id VARCHAR(10) PRIMARY KEY,
   department_code VARCHAR(10) NOT NULL UNIQUE,
   department_name VARCHAR(100) NOT NULL,
+  department_group_id VARCHAR(20),
   description TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (department_group_id) REFERENCES department_groups(group_id) ON DELETE SET NULL,
+  INDEX idx_department_group (department_group_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

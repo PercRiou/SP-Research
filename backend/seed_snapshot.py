@@ -92,6 +92,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                 },
             },
             "departments": [],
+            "department_groups": [],
             "timeslots": [],
             "custodians": [],
             "rooms": [],
@@ -109,6 +110,16 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
         }
 
         # Master tables
+        for dg in db.query(models.DepartmentGroup).order_by(models.DepartmentGroup.group_id.asc()).all():
+            payload["department_groups"].append(
+                {
+                    "group_id": dg.group_id,
+                    "group_code": dg.group_code,
+                    "group_name": dg.group_name,
+                    "description": dg.description,
+                }
+            )
+
         for d in db.query(models.Department).order_by(models.Department.department_id.asc()).all():
             payload["departments"].append(
                 {
@@ -116,6 +127,7 @@ def export_seed_snapshot(*, out_path: Path, include_solver_outputs: bool = False
                     "department_code": d.department_code,
                     "department_name": d.department_name,
                     "description": d.description,
+                    "department_group_id": d.department_group_id,
                 }
             )
 
@@ -544,6 +556,8 @@ def _purge_seeded_tables(db) -> None:
     db.query(models.Custodian).delete(synchronize_session=False)
     db.query(models.Timeslot).delete(synchronize_session=False)
     db.query(models.Department).delete(synchronize_session=False)
+    if hasattr(models, 'DepartmentGroup'):
+        db.query(models.DepartmentGroup).delete(synchronize_session=False)
 
     db.query(models.ViolationRule).delete(synchronize_session=False)
 
@@ -626,16 +640,29 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
             _purge_seeded_tables(db)
             db.commit()
 
+        # 0) Department Groups (before departments, since departments reference them)
+        for dg in snapshot.get("department_groups", []):
+            existing = db.query(models.DepartmentGroup).filter_by(group_id=dg["group_id"]).one_or_none()
+            if existing is None:
+                existing = models.DepartmentGroup(**{k: dg.get(k) for k in ["group_id", "group_code", "group_name", "description"]})
+                db.add(existing)
+            else:
+                existing.group_code = dg.get("group_code")
+                existing.group_name = dg.get("group_name")
+                existing.description = dg.get("description")
+        db.flush()
+
         # 1) Departments
         for d in snapshot.get("departments", []):
             existing = db.query(models.Department).filter_by(department_id=d["department_id"]).one_or_none()
             if existing is None:
-                existing = models.Department(**{k: d.get(k) for k in ["department_id", "department_code", "department_name", "description"]})
+                existing = models.Department(**{k: d.get(k) for k in ["department_id", "department_code", "department_name", "description", "department_group_id"]})
                 db.add(existing)
             else:
                 existing.department_code = d.get("department_code")
                 existing.department_name = d.get("department_name")
                 existing.description = d.get("description")
+                existing.department_group_id = d.get("department_group_id")
         db.flush()
 
         # 2) Timeslots
@@ -810,6 +837,15 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
         # Clear & re-add for deterministic idempotence.
         db.query(models.ProfessorTimeslot).delete(synchronize_session=False)
         db.flush()
+        # Guard against duplicate (professor_id, timeslot_id) rows in snapshots.
+        # The DB unique key ignores constraint_type, so we collapse conflicts here.
+        constraint_priority = {
+            "forbidden": 3,
+            "fixed": 2,
+            "preferred": 1,
+        }
+        best_prof_timeslot: dict[tuple[int, int], tuple[str, str | None]] = {}
+
         for pt in snapshot.get("professor_timeslots", []):
             prof_emp = pt.get("professor_employee_id")
             ts = pt.get("timeslot")
@@ -821,12 +857,27 @@ def apply_seed_snapshot(*, in_path: Path, purge: bool) -> None:
             ts_obj = timeslot_by_key.get((ts.get("day_of_week"), ts.get("start_time"), ts.get("end_time")))
             if ts_obj is None:
                 continue
+
+            key = (int(prof.professor_id), int(ts_obj.timeslot_id))
+            constraint_type = (pt.get("constraint_type") or "preferred").strip().lower()
+            notes = pt.get("notes")
+
+            existing = best_prof_timeslot.get(key)
+            if existing is None:
+                best_prof_timeslot[key] = (constraint_type, notes)
+                continue
+
+            existing_type, _ = existing
+            if constraint_priority.get(constraint_type, 0) > constraint_priority.get(existing_type, 0):
+                best_prof_timeslot[key] = (constraint_type, notes)
+
+        for (professor_id, timeslot_id), (constraint_type, notes) in best_prof_timeslot.items():
             db.add(
                 models.ProfessorTimeslot(
-                    professor_id=prof.professor_id,
-                    timeslot_id=ts_obj.timeslot_id,
-                    constraint_type=pt.get("constraint_type") or "preferred",
-                    notes=pt.get("notes"),
+                    professor_id=professor_id,
+                    timeslot_id=timeslot_id,
+                    constraint_type=constraint_type or "preferred",
+                    notes=notes,
                 )
             )
         db.flush()

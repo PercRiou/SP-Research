@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
 	RefreshCw,
@@ -10,13 +10,15 @@ import {
 	Eye,
 	Maximize2,
 	Minimize2,
+	Search,
 	X,
 } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import { useUIStore } from '../store'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
-import { getChairModeDepartmentIds } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
+import { formatMinutes12, formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import {
 	courseAPI,
 	custodianAPI,
@@ -110,9 +112,14 @@ export default function Schedules() {
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
+	const [exportProfessorQuery, setExportProfessorQuery] = useState<string>('')
+	const [exportProfessorOpen, setExportProfessorOpen] = useState(false)
 	const [yearSectionFilters, setYearSectionFilters] = useState<Record<string, string>>({})
 	const [expandedSchedule, setExpandedSchedule] = useState<ScheduleRow | null>(null)
-
+	const [calendarRefreshKey, setCalendarRefreshKey] = useState(0)
+	const exportProfessorRef = useRef<HTMLDivElement | null>(null)
+	const exportProfessorInputRef = useRef<HTMLInputElement | null>(null)
+	
 	const handleRunChange = (nextRunId: string) => {
 		setSelectedRunId(nextRunId)
 		setSelectedProgramId('')
@@ -231,6 +238,13 @@ export default function Schedules() {
 		return (runOptions || [])[0] || null
 	}, [runOptions])
 
+	const chairMode = useUIStore((s) => s.chairMode)
+	const allowedDepartmentIds = useMemo(() => {
+		const deptList = Object.values(departmentsById || {}) as any[]
+		const ids = getChairModeDepartmentIdsFromDepartments(chairMode, deptList)
+		return ids.length > 0 ? new Set(ids.map((id) => String(id).toUpperCase())) : null
+	}, [chairMode, departmentsById])
+
 	const runIdFromUrl = useMemo(() => {
 		const raw = searchParams.get('runId')
 		if (!raw) return null
@@ -253,9 +267,6 @@ export default function Schedules() {
 
 	const exportFilteredRawSchedules = useMemo(() => {
 		if (exportScope === 'all') return rawSchedules
-		if (exportScope === 'manual') {
-			return (rawSchedules || []).filter((s) => s.schedule_source === 'manual' || !s.solver_run_id)
-		}
 		if (exportScope === 'generated') {
 			return (rawSchedules || []).filter((s) => s.schedule_source === 'automated' || !!s.solver_run_id)
 		}
@@ -279,9 +290,19 @@ export default function Schedules() {
 	const exportableProfessors = useMemo(() => {
 		// Show all instructors (not just those present in the current schedule scope).
 		// Dedupe by employee_id (same instructor can exist as multiple Professor rows across departments).
+		const inChairScope = (pAny: any) => {
+			if (!allowedDepartmentIds) return true
+			const deptIds = Array.isArray(pAny?.department_ids) && pAny.department_ids.length > 0
+				? pAny.department_ids
+				: (pAny?.department_id ? [pAny.department_id] : [])
+			if (!deptIds || deptIds.length === 0) return false
+			return deptIds.some((id: any) => allowedDepartmentIds.has(String(id).toUpperCase()))
+		}
+
 		const byKey = new Map<string, { id: number; label: string }>()
 		for (const pAny of Object.values(professorsById || {}) as any[]) {
 			if (!pAny) continue
+			if (!inChairScope(pAny)) continue
 			// professorAPI maps backend professor_id -> id
 			const id = Number(pAny.id)
 			if (!Number.isFinite(id)) continue
@@ -296,7 +317,46 @@ export default function Schedules() {
 		}
 
 		return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label))
-	}, [professorsById])
+	}, [allowedDepartmentIds, professorsById])
+
+	const filteredExportableProfessors = useMemo(() => {
+		const q = exportProfessorQuery.trim().toLowerCase()
+		if (!q) return exportableProfessors
+		return exportableProfessors.filter((p) => String(p.label || '').toLowerCase().includes(q))
+	}, [exportProfessorQuery, exportableProfessors])
+
+	const exportProfessorSelectedLabel = useMemo(() => {
+		if (!exportProfessorId) return ''
+		return exportableProfessors.find((p) => String(p.id) === String(exportProfessorId))?.label || ''
+	}, [exportProfessorId, exportableProfessors])
+
+	useEffect(() => {
+		if (!exportProfessorOpen) return
+		const onMouseDown = (e: MouseEvent) => {
+			const target = e.target as Node | null
+			if (!target) return
+			if (exportProfessorRef.current && exportProfessorRef.current.contains(target)) return
+			setExportProfessorOpen(false)
+			setExportProfessorQuery('')
+		}
+		document.addEventListener('mousedown', onMouseDown)
+		return () => document.removeEventListener('mousedown', onMouseDown)
+	}, [exportProfessorOpen])
+
+	useEffect(() => {
+		if (!exportProfessorOpen) return
+		// Focus search when opened.
+		setTimeout(() => exportProfessorInputRef.current?.focus(), 0)
+	}, [exportProfessorOpen])
+
+	useEffect(() => {
+		// If chair-mode filters change (or lookups refresh), ensure the selected instructor is still selectable.
+		if (!exportProfessorId) return
+		const exists = exportableProfessors.some((p) => String(p.id) === String(exportProfessorId))
+		if (!exists) {
+			setExportProfessorId('')
+		}
+	}, [exportProfessorId, exportableProfessors])
 
 	useEffect(() => {
 		// Default to the latest run that is viewable in this page.
@@ -404,12 +464,6 @@ export default function Schedules() {
 		})).sort(compareScheduleRows)
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
 
-	const chairMode = useUIStore((s) => s.chairMode)
-	const allowedDepartmentIds = useMemo(() => {
-		const ids = getChairModeDepartmentIds(chairMode)
-		return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
-	}, [chairMode])
-
 	const availablePrograms = useMemo(() => {
 		const byId = new Map<string, string>()
 		for (const row of schedules || []) {
@@ -443,8 +497,15 @@ export default function Schedules() {
 		)
 	}, [availablePrograms, selectedProgramId, visibleSchedules])
 
-	const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
-		const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+	// const CalendarView = ({ items }: { items: ScheduleRow[] }) => {
+	const CalendarView = ({
+		items,
+		isLoading,
+	}: {
+		items: ScheduleRow[]
+		isLoading: boolean
+	}) => {
+	const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 		// 30-minute calendar grid with overlap rendering.
 		const GRID_MINUTES = 30
@@ -486,15 +547,6 @@ export default function Schedules() {
 			const h = Math.floor(Math.max(0, mins) / 60)
 			const m = Math.floor(Math.max(0, mins) % 60)
 			return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-		}
-
-		const normalizeTime = (value: unknown) => {
-			const mins = parseTimeToMinutes(value)
-			if (mins == null) {
-				const s = String(value ?? '')
-				return s.length >= 5 ? s.slice(0, 5) : s
-			}
-			return formatHHMM(mins)
 		}
 
 		const floorToGrid = (mins: number) => Math.floor(mins / GRID_MINUTES) * GRID_MINUTES
@@ -644,7 +696,16 @@ export default function Schedules() {
 		const totalHeight = Math.max(0, timeSlots.length * ROW_HEIGHT_PX)
 
 		return (
-			<div className="p-3">
+			<div className="p-3 relative">
+					{isLoading && (
+						<div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 backdrop-blur-sm rounded-lg">
+							<div className="flex flex-col items-center gap-2 text-gray-600">
+								<RefreshCw size={28} className="animate-spin text-gray-500" />
+								<span className="text-sm font-medium">Refreshing schedules...</span>
+							</div>
+						</div>
+					)}
+
 				<div className="overflow-auto max-h-[70vh]">
 					<div className="min-w-[980px] border border-gray-200 rounded-lg bg-white">
 						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
@@ -667,7 +728,7 @@ export default function Schedules() {
 											className={`px-2 text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
 											style={{ height: ROW_HEIGHT_PX }}
 										>
-											{formatHHMM(t)}
+											{formatMinutes12(t)}
 										</div>
 									)
 								})}
@@ -713,7 +774,7 @@ export default function Schedules() {
 												const showProfessorOwnLine = !compactMode && height >= 78
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
 												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
-												const timeLabel = `${normalizeTime(ev.item.start_time)}-${normalizeTime(ev.item.end_time)}`
+													const timeLabel = formatTimeRange12(ev.item.start_time, ev.item.end_time, '-')
 												const roomAndType = `${ev.item.room} • ${compactMeetingType(ev.item.meeting_type)}`
 												const compactLine = ev.item.professor ? `${roomAndType} • ${ev.item.professor}` : roomAndType
 												const cardTitle = [
@@ -799,7 +860,7 @@ export default function Schedules() {
 		{ header: 'Room', key: 'room', width: '80px' },
 		{ header: 'Custodian', key: 'custodian', width: '160px' },
 		{ header: 'Day(s)', key: 'day_of_week', width: '100px' },
-		{ header: 'Time', key: 'start_time', width: '140px', render: (_, row) => `${row.start_time} - ${row.end_time}` },
+		{ header: 'Time', key: 'start_time', width: '160px', render: (_, row) => formatTimeRange12(row.start_time, row.end_time) },
 		{ header: 'Type', key: 'meeting_type', width: '90px', render: (v) => v === 'lecture' ? 'Lec' : v === 'lab' ? 'Lab' : String(v) },
 	]
 
@@ -946,6 +1007,21 @@ export default function Schedules() {
 				return /[\n",]/.test(escaped) ? `"${escaped}"` : escaped
 			}
 
+			const resolveProgramName = (row: ScheduleRow) => {
+				const dep = row.department_id ? departmentsById[String(row.department_id)] : null
+				const explicitName = String((dep as any)?.department_name || '').trim()
+				if (explicitName) return explicitName
+
+				const label = String(row.department || '').trim()
+				if (!label) return ''
+
+				// Fallback for labels like "CPE - Computer Engineering".
+				const splitLabel = label.match(/^[A-Z0-9_\-/&().]+\s*-\s*(.+)$/)
+				if (splitLabel?.[1]) return splitLabel[1].trim()
+
+				return label
+			}
+
 			const header = [
 				'Program',
 				'Year Level',
@@ -965,9 +1041,10 @@ export default function Schedules() {
 
 			const lines = [header.map(escapeCsv).join(',')]
 			for (const r of rows) {
+				const programName = resolveProgramName(r)
 				lines.push(
 					[
-						r.department,
+						programName,
 						r.year_level ?? '',
 						r.academic_year_pair,
 						r.semester ?? '',
@@ -978,8 +1055,8 @@ export default function Schedules() {
 						r.room,
 						r.custodian,
 						r.day_of_week,
-						r.start_time,
-						r.end_time,
+						formatTime12(r.start_time),
+						formatTime12(r.end_time),
 						r.meeting_type,
 					]
 						.map(escapeCsv)
@@ -995,7 +1072,8 @@ export default function Schedules() {
 					.slice(0, 48)
 					|| 'program'
 
-			const programLabel = availablePrograms.find((p) => p.id === selectedProgramId)?.label
+			const programLabel = resolveProgramName(rows[0])
+				|| availablePrograms.find((p) => p.id === selectedProgramId)?.label
 				|| rows[0]?.department
 				|| 'program'
 
@@ -1021,6 +1099,7 @@ export default function Schedules() {
 	const downloadExcel = async () => {
 		try {
 			setError('')
+			addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
 			if (selectedProgramId) {
 				addNotification(
 					'info',
@@ -1033,9 +1112,6 @@ export default function Schedules() {
 
 			if (exportScope === 'all') {
 				// no filters – export everything
-			} else if (exportScope === 'manual') {
-				params.schedule_source = 'manual'
-				label = 'manual'
 			} else if (exportScope === 'generated') {
 				params.schedule_source = 'automated'
 				label = 'generated'
@@ -1080,6 +1156,7 @@ export default function Schedules() {
 	const downloadInstructorExcel = async () => {
 		try {
 			setError('')
+			addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
 			const profIdNum = Number(exportProfessorId)
 			if (!Number.isFinite(profIdNum) || profIdNum <= 0) {
 				setError('Select an instructor to export.')
@@ -1091,9 +1168,6 @@ export default function Schedules() {
 
 			if (exportScope === 'all') {
 				// no filters
-			} else if (exportScope === 'manual') {
-				params.schedule_source = 'manual'
-				label = 'manual'
 			} else if (exportScope === 'generated') {
 				params.schedule_source = 'automated'
 				label = 'generated'
@@ -1206,7 +1280,10 @@ export default function Schedules() {
 						{/* Refresh button */}
 						<button
 							type="button"
-							onClick={() => void loadAll()}
+							// onClick={() => void loadAll()}
+							onClick={() => {
+								setCalendarRefreshKey(prev => prev + 1) // 🔧 ADDED
+								void loadAll()}}
 							disabled={isLoading}
 							className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-[color:var(--color-refresh)] transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
 							aria-label="Refresh"
@@ -1268,7 +1345,6 @@ export default function Schedules() {
 									</option>
 								))}
 								<option value="generated">Generated (All)</option>
-								<option value="manual">Manual (All)</option>
 								<option value="all">All Schedules</option>
 							</select>
 							<button
@@ -1286,18 +1362,80 @@ export default function Schedules() {
 						{/* Instructor export */}
 						<div className="flex items-center gap-2">
 							<label className="text-sm text-gray-700 whitespace-nowrap">Instructor:</label>
-							<select
-								value={exportProfessorId}
-								onChange={(e) => setExportProfessorId(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[220px]"
-							>
-								<option value="">Select instructor…</option>
-								{exportableProfessors.map((p) => (
-									<option key={`prof-exp-${p.id}`} value={String(p.id)}>
-										{p.label}
-									</option>
-								))}
-							</select>
+							<div ref={exportProfessorRef} className="relative">
+								<button
+									type="button"
+									onClick={() => setExportProfessorOpen((v) => !v)}
+									onKeyDown={(e) => {
+										if (e.key === 'Escape') {
+											setExportProfessorOpen(false)
+											setExportProfessorQuery('')
+										}
+								}}
+									className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[280px] flex items-center justify-between gap-2 bg-white"
+									aria-haspopup="listbox"
+									aria-expanded={exportProfessorOpen}
+									role="combobox"
+									aria-label="Select instructor"
+									title={exportProfessorSelectedLabel || 'Select instructor…'}
+								>
+									<span className={`truncate ${exportProfessorSelectedLabel ? 'text-gray-900' : 'text-gray-500'}`}>
+										{exportProfessorSelectedLabel || 'Select instructor…'}
+									</span>
+									<ChevronDown size={16} className="text-gray-400" aria-hidden="true" />
+								</button>
+
+								{exportProfessorOpen && (
+									<div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden">
+										<div className="p-2 border-b border-gray-100 bg-gray-50">
+											<div className="relative">
+												<Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+												<input
+													ref={exportProfessorInputRef}
+													type="text"
+													value={exportProfessorQuery}
+													onChange={(e) => setExportProfessorQuery(e.target.value)}
+													placeholder="Search instructors..."
+													className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+													onKeyDown={(e) => {
+														if (e.key === 'Escape') {
+															setExportProfessorOpen(false)
+															setExportProfessorQuery('')
+														}
+													}}
+												/>
+											</div>
+										</div>
+
+										<div className="max-h-64 overflow-y-auto">
+											{filteredExportableProfessors.length === 0 ? (
+												<div className="px-3 py-3 text-sm text-gray-500">No instructors found.</div>
+											) : (
+												filteredExportableProfessors.map((p) => {
+													const selected = String(p.id) === String(exportProfessorId)
+													return (
+														<button
+															type="button"
+															key={`prof-exp-${p.id}`}
+															onClick={() => {
+																setExportProfessorId(String(p.id))
+																setExportProfessorOpen(false)
+																setExportProfessorQuery('')
+															}}
+															className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50 ${selected ? 'bg-blue-50 text-blue-700' : 'text-gray-800'}`}
+															role="option"
+															aria-selected={selected}
+															title={p.label}
+														>
+															<span className="block truncate">{p.label}</span>
+														</button>
+													)
+												})
+											)}
+										</div>
+									</div>
+								)}
+							</div>
 							<button
 								type="button"
 								onClick={() => void downloadInstructorExcel()}
@@ -1440,7 +1578,11 @@ export default function Schedules() {
 																	isLoading={isLoading || !lookupsLoaded}
 																/>
 															) : (
-																<CalendarView items={yearVisibleItems} />
+																<CalendarView
+																	key={`calendar-${calendarRefreshKey}`}
+																	items={yearVisibleItems}
+																	isLoading={isLoading || !lookupsLoaded}
+																/>
 															)}
 														</div>
 													</div>
@@ -1475,7 +1617,7 @@ export default function Schedules() {
 						<div className="grid grid-cols-1 gap-3 px-5 py-4 text-sm text-gray-700 sm:grid-cols-2">
 							<div><span className="font-semibold text-gray-900">Section:</span> {expandedSchedule.section || '-'}</div>
 							<div><span className="font-semibold text-gray-900">Day(s):</span> {expandedSchedule.day_of_week || '-'}</div>
-							<div><span className="font-semibold text-gray-900">Time:</span> {expandedSchedule.start_time} - {expandedSchedule.end_time}</div>
+							<div><span className="font-semibold text-gray-900">Time:</span> {formatTimeRange12(expandedSchedule.start_time, expandedSchedule.end_time)}</div>
 							<div><span className="font-semibold text-gray-900">Type:</span> {expandedSchedule.meeting_type}</div>
 							<div><span className="font-semibold text-gray-900">Room:</span> {expandedSchedule.room}</div>
 							<div><span className="font-semibold text-gray-900">Professor:</span> {expandedSchedule.professor}</div>

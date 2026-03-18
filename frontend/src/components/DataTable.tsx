@@ -14,8 +14,22 @@ interface DataTableProps<T extends { id: string | number }> {
   onAdd?: () => void
   onEdit?: (row: T) => void
   onDelete?: (id: T['id']) => void
+  /** If false, DataTable will call onDelete directly (parent handles confirmation). */
+  confirmDelete?: boolean
+  /** Optional row-level permission checks for rendering actions. */
+  canEditRow?: (row: T) => boolean
+  /** Optional tooltip/message when edit is disabled for a row. */
+  getEditDisabledReason?: (row: T) => string | null | undefined
+  /** Optional row-level permission checks for rendering actions. */
+  canDeleteRow?: (row: T) => boolean
+  /** Optional tooltip/message when delete is disabled for a row. */
+  getDeleteDisabledReason?: (row: T) => string | null | undefined
   onBulkEdit?: (ids: Array<T['id']>) => void | Promise<void>
-  onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void>
+  onBulkDelete?: (ids: Array<T['id']>) => void | Promise<void | boolean>
+  /** If false, skips the built-in bulk delete confirmation (parent handles confirmation). */
+  confirmBulkDelete?: boolean
+  /** When this key changes, any current row selections are cleared. */
+  selectionResetKey?: string | number
   isLoading?: boolean
   title?: React.ReactNode
   headerExtra?: React.ReactNode
@@ -68,8 +82,15 @@ export default function DataTable<T extends { id: string | number }>({
   onAdd,
   onEdit,
   onDelete,
+  confirmDelete = true,
+  canEditRow,
+  getEditDisabledReason,
+  canDeleteRow,
+  getDeleteDisabledReason,
   onBulkEdit,
   onBulkDelete,
+  confirmBulkDelete = true,
+  selectionResetKey,
   isLoading = false,
   title,
   headerExtra,
@@ -133,6 +154,12 @@ export default function DataTable<T extends { id: string | number }>({
 
   useEffect(() => {
     if (!selectionEnabled) return
+    setSelectedIds(new Set())
+    setCurrentPage(1)
+  }, [selectionEnabled, selectionResetKey])
+
+  useEffect(() => {
+    if (!selectionEnabled) return
     if (!selectAllRef.current) return
     selectAllRef.current.indeterminate = someSelected && !allSelected
   }, [selectionEnabled, someSelected, allSelected])
@@ -161,11 +188,16 @@ export default function DataTable<T extends { id: string | number }>({
   const handleBulkDelete = async () => {
     if (!onBulkDelete) return
     if (selectedCount === 0) return
-    const ok = window.confirm(`Delete ${selectedCount} selected item(s)?`)
-    if (!ok) return
+
+    if (confirmBulkDelete) {
+      const ok = window.confirm(`Delete ${selectedCount} selected item(s)?`)
+      if (!ok) return
+    }
+
     const ids = Array.from(selectedIds)
-    await onBulkDelete(ids)
-    setSelectedIds(new Set())
+    const res = await onBulkDelete(ids)
+    // Parent can return false to keep selections (e.g., while a custom modal is open).
+    if (res !== false) setSelectedIds(new Set())
   }
 
   const handleBulkEdit = async () => {
@@ -392,44 +424,91 @@ export default function DataTable<T extends { id: string | number }>({
                             : 'flex gap-2'
                         })()}
                       >
-                        {onEdit && (
-                          <button
-                            onClick={() => onEdit(row)}
-                            className={
-                              rowActionsIconOnly
-                                ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-edit)] focus-visible:ring-offset-2'
-                                : 'btn btn-sm btn-edit flex items-center gap-1'
-                            }
-                            title="Edit"
-                            aria-label="Edit"
-                          >
-                            <Edit2 size={16} />
-                            {!rowActionsIconOnly && 'Edit'}
-                          </button>
-                        )}
-                        {onDelete && (
-                          <button
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  'Are you sure you want to delete this item?'
-                                )
-                              ) {
-                                onDelete(row.id)
-                              }
-                            }}
-                            className={
-                              rowActionsIconOnly
-                                ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error)] focus-visible:ring-offset-2'
-                                : 'btn btn-sm btn-danger flex items-center gap-1'
-                            }
-                            title="Delete"
-                            aria-label="Delete"
-                          >
-                            <Trash2 size={16} />
-                            {!rowActionsIconOnly && 'Delete'}
-                          </button>
-                        )}
+                        {(() => {
+                          if (!onEdit) return null
+                          const allowed = canEditRow ? Boolean(canEditRow(row)) : true
+                          if (allowed) {
+                            return (
+                              <button
+                                onClick={() => onEdit(row)}
+                                className={
+                                  rowActionsIconOnly
+                                    ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-edit)] focus-visible:ring-offset-2'
+                                    : 'btn btn-sm btn-edit flex items-center gap-1'
+                                }
+                                title="Edit"
+                                aria-label="Edit"
+                              >
+                                <Edit2 size={16} />
+                                {!rowActionsIconOnly && 'Edit'}
+                              </button>
+                            )
+                          }
+
+                          const reason = getEditDisabledReason ? getEditDisabledReason(row) : ''
+                          const disabledClasses = rowActionsIconOnly
+                            ? 'btn btn-sm bg-transparent text-[var(--color-edit)] inline-flex items-center justify-center opacity-50 cursor-not-allowed'
+                            : 'btn btn-sm btn-edit flex items-center gap-1 opacity-50 cursor-not-allowed'
+
+                          return (
+                            <button
+                              type="button"
+                              disabled
+                              className={disabledClasses}
+                              title={reason || 'Edit is not available for this row'}
+                              aria-label="Edit (disabled)"
+                            >
+                              <Edit2 size={16} />
+                              {!rowActionsIconOnly && 'Edit'}
+                            </button>
+                          )
+                        })()}
+                        {(() => {
+                          if (!onDelete) return null
+                          const allowed = canDeleteRow ? Boolean(canDeleteRow(row)) : true
+                          if (allowed) {
+                            return (
+                              <button
+                                onClick={() => {
+                                  if (!confirmDelete) {
+                                    onDelete(row.id)
+                                    return
+                                  }
+
+                                  if (window.confirm('Are you sure you want to delete this item?')) onDelete(row.id)
+                                }}
+                                className={
+                                  rowActionsIconOnly
+                                    ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-error)] focus-visible:ring-offset-2'
+                                    : 'btn btn-sm btn-danger flex items-center gap-1'
+                                }
+                                title="Delete"
+                                aria-label="Delete"
+                              >
+                                <Trash2 size={16} />
+                                {!rowActionsIconOnly && 'Delete'}
+                              </button>
+                            )
+                          }
+
+                          const reason = getDeleteDisabledReason ? getDeleteDisabledReason(row) : ''
+                          const disabledClasses = rowActionsIconOnly
+                            ? 'btn btn-sm bg-transparent text-[var(--color-error)] inline-flex items-center justify-center opacity-50 cursor-not-allowed'
+                            : 'btn btn-sm btn-danger flex items-center gap-1 opacity-50 cursor-not-allowed'
+
+                          return (
+                            <button
+                              type="button"
+                              disabled
+                              className={disabledClasses}
+                              title={reason || 'Delete is not available for this row'}
+                              aria-label="Delete (disabled)"
+                            >
+                              <Trash2 size={16} />
+                              {!rowActionsIconOnly && 'Delete'}
+                            </button>
+                          )
+                        })()}
                       </div>
                     </td>
                   )}

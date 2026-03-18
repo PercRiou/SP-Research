@@ -40,17 +40,184 @@ class SnapshotData(TypedDict):
     section_id_snapshot: str | None
 
 
-def get_offering_snapshot(offering: models.CourseOffering | None) -> SnapshotData:
+def _offering_teaching_load(offering: models.CourseOffering | None) -> float:
+    if offering is None:
+        return 1.0
+
+    course = getattr(offering, "course", None)
+    if course is None:
+        return 1.0
+
+    for attr in ("pay_units", "units"):
+        try:
+            value = float(getattr(course, attr, 0) or 0)
+        except Exception:
+            value = 0.0
+        if value > 0:
+            return value
+
+    return 1.0
+
+
+def build_professor_override_map(
+    offerings: Iterable[models.CourseOffering],
+    all_professors: Iterable[models.Professor],
+    db: Session | None = None,
+) -> tuple[dict[int, int], dict[int, str]]:
+    """Choose in-memory fallback professors for unlocked offerings.
+
+    Strategy:
+    - Respect explicit eligible-professor lists when present.
+    - Otherwise prefer professors in the same department as the offering.
+    - Balance assignments by current teaching load in the term, then by how many
+      fallback assignments have already been given in this pass.
+    - Use professor_id as the final tie-breaker for determinism.
+    """
+
+    offering_rows = list(offerings)
+    professor_rows = list(all_professors)
+
+    prof_names: dict[int, str] = {}
+    for professor in professor_rows:
+        first = (professor.first_name or "").strip()
+        last = (professor.last_name or "").strip()
+        prof_names[int(professor.professor_id)] = (
+            f"{last}, {first}".strip(", ") if (first or last) else f"professor_id={int(professor.professor_id)}"
+        )
+
+    if not professor_rows:
+        return {}, prof_names
+
+    load_by_professor: dict[int, float] = {int(p.professor_id): 0.0 for p in professor_rows}
+    historical_fallback_load_by_professor: dict[int, float] = {int(p.professor_id): 0.0 for p in professor_rows}
+    fallback_count_by_professor: dict[int, int] = {int(p.professor_id): 0 for p in professor_rows}
+    historical_pair_count_by_offering_professor: dict[tuple[int, int], int] = {}
+
+    for offering in offering_rows:
+        prof_id = getattr(offering, "professor_id", None)
+        if prof_id is None:
+            continue
+        prof_key = int(prof_id)
+        load_by_professor[prof_key] = load_by_professor.get(prof_key, 0.0) + _offering_teaching_load(offering)
+
+    if db is not None and offering_rows:
+        first_offering = offering_rows[0]
+        academic_year = int(getattr(first_offering, "academic_year", 0) or 0)
+        semester = int(getattr(first_offering, "semester", 0) or 0)
+        try:
+            historical_rows = (
+                db.query(
+                    models.GeneratedSchedule.professor_id_snapshot,
+                    models.GeneratedSchedule.offering_id,
+                    func.coalesce(models.Course.pay_units, models.Course.units).label("teaching_units"),
+                )
+                .join(models.CourseOffering, models.CourseOffering.offering_id == models.GeneratedSchedule.offering_id)
+                .join(models.Course, models.Course.course_id == models.CourseOffering.course_id)
+                .filter(
+                    models.CourseOffering.academic_year == academic_year,
+                    models.CourseOffering.semester == semester,
+                    models.CourseOffering.professor_id.is_(None),
+                    models.GeneratedSchedule.professor_id_snapshot.is_not(None),
+                )
+                .group_by(
+                    models.GeneratedSchedule.professor_id_snapshot,
+                    models.GeneratedSchedule.offering_id,
+                    models.Course.pay_units,
+                    models.Course.units,
+                )
+                .all()
+            )
+            for professor_id_snapshot, _offering_id, teaching_units in historical_rows:
+                if professor_id_snapshot is None:
+                    continue
+                prof_key = int(professor_id_snapshot)
+                historical_fallback_load_by_professor[prof_key] = historical_fallback_load_by_professor.get(prof_key, 0.0) + float(teaching_units or 1.0)
+
+            historical_pair_rows = (
+                db.query(
+                    models.GeneratedSchedule.offering_id,
+                    models.GeneratedSchedule.professor_id_snapshot,
+                    func.count().label("pair_count"),
+                )
+                .join(models.CourseOffering, models.CourseOffering.offering_id == models.GeneratedSchedule.offering_id)
+                .filter(
+                    models.CourseOffering.academic_year == academic_year,
+                    models.CourseOffering.semester == semester,
+                    models.CourseOffering.professor_id.is_(None),
+                    models.GeneratedSchedule.professor_id_snapshot.is_not(None),
+                )
+                .group_by(models.GeneratedSchedule.offering_id, models.GeneratedSchedule.professor_id_snapshot)
+                .all()
+            )
+            for offering_id, professor_id_snapshot, pair_count in historical_pair_rows:
+                if offering_id is None or professor_id_snapshot is None:
+                    continue
+                historical_pair_count_by_offering_professor[(int(offering_id), int(professor_id_snapshot))] = int(pair_count or 0)
+        except Exception:
+            historical_fallback_load_by_professor = {int(p.professor_id): 0.0 for p in professor_rows}
+            historical_pair_count_by_offering_professor = {}
+
+    overrides: dict[int, int] = {}
+    for offering in offering_rows:
+        if getattr(offering, "professor_id", None) is not None:
+            continue
+        if bool(getattr(offering, "is_professor_locked", True)):
+            continue
+
+        eligible_ids = list(getattr(offering, "eligible_professor_ids", []) or [])
+        if eligible_ids:
+            eligible_set = {int(x) for x in eligible_ids}
+            candidates = [p for p in professor_rows if int(p.professor_id) in eligible_set]
+        else:
+            offering_department_id = str(offering.department_id) if getattr(offering, "department_id", None) else None
+            if offering_department_id:
+                candidates = [p for p in professor_rows if offering_department_id in (p.department_ids or [])]
+            else:
+                candidates = []
+            if not candidates:
+                candidates = list(professor_rows)
+
+        if not candidates:
+            continue
+
+        candidates.sort(
+            key=lambda professor: (
+                int(historical_pair_count_by_offering_professor.get((int(offering.offering_id), int(professor.professor_id)), 0)),
+                float(historical_fallback_load_by_professor.get(int(professor.professor_id), 0.0))
+                + float(load_by_professor.get(int(professor.professor_id), 0.0)),
+                float(load_by_professor.get(int(professor.professor_id), 0.0)),
+                int(fallback_count_by_professor.get(int(professor.professor_id), 0)),
+                int(professor.professor_id),
+            )
+        )
+        chosen_professor_id = int(candidates[0].professor_id)
+        overrides[int(offering.offering_id)] = chosen_professor_id
+        load_by_professor[chosen_professor_id] = load_by_professor.get(chosen_professor_id, 0.0) + _offering_teaching_load(offering)
+        fallback_count_by_professor[chosen_professor_id] = fallback_count_by_professor.get(chosen_professor_id, 0) + 1
+
+    return overrides, prof_names
+
+
+def get_offering_snapshot(
+    offering: models.CourseOffering | None,
+    *,
+    professor_id_override: int | None = None,
+    professor_name_override: str | None = None,
+) -> SnapshotData:
     """
     Extract snapshot data from an offering for storing in GeneratedSchedule.
     
     This ensures historical schedules preserve the professor/course data
     as it was at generation time, even if the offering is later edited.
+
+    When *professor_id_override* / *professor_name_override* are supplied they
+    take precedence over the offering's own professor data.  This is used by the
+    solvers for in-memory professor auto-assignment (no DB mutation).
     """
     if offering is None:
         return SnapshotData(
-            professor_id_snapshot=None,
-            professor_name_snapshot=None,
+            professor_id_snapshot=professor_id_override,
+            professor_name_snapshot=professor_name_override,
             course_code_snapshot=None,
             course_name_snapshot=None,
             section_id_snapshot=None,
@@ -58,8 +225,10 @@ def get_offering_snapshot(offering: models.CourseOffering | None) -> SnapshotDat
     
     # Get professor name
     prof_name = None
-    prof_id = offering.professor_id
-    if offering.professor:
+    prof_id = professor_id_override if professor_id_override is not None else offering.professor_id
+    if professor_name_override is not None:
+        prof_name = professor_name_override
+    elif offering.professor:
         prof = offering.professor
         first = (prof.first_name or "").strip()
         last = (prof.last_name or "").strip()

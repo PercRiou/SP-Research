@@ -1,8 +1,72 @@
 import axiosInstance from './client'
-import { Department, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian } from './types'
+import { Department, DepartmentGroup, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian } from './types'
 
 // ============================================================================
-// Departments
+// Department Groups (real academic departments)
+// ============================================================================
+export const departmentGroupAPI = {
+  list: async (skip = 0, limit = 100) => {
+    const { data } = await axiosInstance.get('/department-groups', { params: { skip, limit } })
+    return (data || []).map((d: any) => ({
+      id: d.group_id,
+      group_code: d.group_code,
+      group_name: d.group_name,
+      description: d.description,
+      created_at: d.created_at,
+      updated_at: d.updated_at,
+    }))
+  },
+  get: async (id: string) => {
+    const { data } = await axiosInstance.get(`/department-groups/${id}`)
+    return {
+      id: data.group_id,
+      group_code: data.group_code,
+      group_name: data.group_name,
+      description: data.description,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  create: async (payload: Partial<DepartmentGroup>) => {
+    const { data } = await axiosInstance.post('/department-groups', {
+      group_code: payload.group_code,
+      group_name: payload.group_name,
+      description: (payload as any).description,
+    })
+    return {
+      id: data.group_id,
+      group_code: data.group_code,
+      group_name: data.group_name,
+      description: data.description,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  update: async (id: string, payload: Partial<DepartmentGroup>) => {
+    const { data } = await axiosInstance.put(`/department-groups/${id}`, {
+      group_name: payload.group_name,
+      description: (payload as any).description,
+    })
+    return {
+      id: data.group_id,
+      group_code: data.group_code,
+      group_name: data.group_name,
+      description: data.description,
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    }
+  },
+  delete: async (id: string) => {
+    await axiosInstance.delete(`/department-groups/${id}`)
+  },
+  getPrograms: async (id: string) => {
+    const { data } = await axiosInstance.get(`/department-groups/${id}/programs`)
+    return data
+  },
+}
+
+// ============================================================================
+// Departments (Programs)
 // ============================================================================
 export const departmentAPI = {
   list: async (skip = 0, limit = 100) => {
@@ -11,6 +75,7 @@ export const departmentAPI = {
       id: d.department_id,
       department_code: d.department_code,
       department_name: d.department_name,
+      department_group_id: d.department_group_id ?? null,
       head_professor_id: undefined,
       created_at: d.created_at,
       updated_at: d.updated_at,
@@ -23,6 +88,7 @@ export const departmentAPI = {
       id: data.department_id,
       department_code: data.department_code,
       department_name: data.department_name,
+      department_group_id: data.department_group_id ?? null,
       head_professor_id: undefined,
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -32,6 +98,7 @@ export const departmentAPI = {
     const backendPayload: any = {
       department_code: payload.department_code,
       department_name: payload.department_name,
+      department_group_id: payload.department_group_id || null,
       description: (payload as any).description,
     }
     const { data } = await axiosInstance.post('/departments', backendPayload)
@@ -39,6 +106,7 @@ export const departmentAPI = {
       id: data.department_id,
       department_code: data.department_code,
       department_name: data.department_name,
+      department_group_id: data.department_group_id ?? null,
       head_professor_id: undefined,
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -48,6 +116,7 @@ export const departmentAPI = {
     // Backend update schema may not allow changing department_code; send only supported fields.
     const backendPayload: any = {
       department_name: payload.department_name,
+      department_group_id: payload.department_group_id ?? null,
       description: (payload as any).description,
     }
     const { data } = await axiosInstance.put(`/departments/${id}`, backendPayload)
@@ -55,6 +124,7 @@ export const departmentAPI = {
       id: data.department_id,
       department_code: data.department_code,
       department_name: data.department_name,
+      department_group_id: data.department_group_id ?? null,
       head_professor_id: undefined,
       created_at: data.created_at,
       updated_at: data.updated_at,
@@ -846,6 +916,9 @@ export const schedulerAPI = {
           }
           : {}),
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
+        // Always force-start: auto-cancel any overlapping active run so the user
+        // does not have to manually cancel before re-running the same scope.
+        force: true,
       },
     })
     return normalizeSolverRun(data)

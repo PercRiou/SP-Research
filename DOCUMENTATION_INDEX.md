@@ -38,3 +38,11 @@
 
 11. backend/README.md
    - Backend API reference and seeding notes
+
+## Feature Guides
+
+12. MANUAL_UPLOAD_GUIDE.md
+   - Manual Checker features, rule coverage, skipped constraints, metrics, and recent changes
+
+13. DEPLOYMENT_VM_GUIDE.md
+   - Recommended Google Cloud VM deployment shape, rollout steps, blockers, and launch checklist for the short internal deployment

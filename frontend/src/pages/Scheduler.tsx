@@ -20,8 +20,13 @@ import {
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
+import { formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+} from '../utils/chairMode'
 
 const CHAIR_SCOPE_VALUE = '__chair_scope__'
 const DEFAULT_ACADEMIC_YEAR = 2025
@@ -67,6 +72,7 @@ export default function Scheduler() {
   const [timeLimitSeconds, setTimeLimitSeconds] = useState(DEFAULT_TIME_LIMIT_SECONDS)
   const [timeLimitInput, setTimeLimitInput] = useState(String(DEFAULT_TIME_LIMIT_SECONDS))
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
+  const [didAutoSelectRun, setDidAutoSelectRun] = useState(false)
   const [selectedRunIds, setSelectedRunIds] = useState<Set<number>>(new Set())
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
@@ -91,7 +97,10 @@ export default function Scheduler() {
   const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 
   const [expandedPreviewGroups, setExpandedPreviewGroups] = useState<Record<string, boolean>>({})
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, availableDepartments),
+    [chairMode, availableDepartments]
+  )
   const canGenerateChairScope = chairMode !== 'all' && allowedDepartmentIds.length > 1
 
   const {
@@ -104,6 +113,7 @@ export default function Scheduler() {
     setIsLoading,
     setError,
     addRun,
+    updateRun,
     removeRun,
   } = useSchedulerStore()
 
@@ -119,14 +129,14 @@ export default function Scheduler() {
       if (chairMode === 'all') return previous === CHAIR_SCOPE_VALUE ? 'all' : previous
       if (previous === 'all') {
         if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
-        return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+        return getDefaultDepartmentIdForChairMode(chairMode, availableDepartments) ?? allowedDepartmentIds[0] ?? 'all'
       }
       if (previous === CHAIR_SCOPE_VALUE && canGenerateChairScope) return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
       if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
-      return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
+      return getDefaultDepartmentIdForChairMode(chairMode, availableDepartments) ?? allowedDepartmentIds[0] ?? 'all'
     })
-  }, [allowedDepartmentIds, canGenerateChairScope, chairMode])
+  }, [allowedDepartmentIds, availableDepartments, canGenerateChairScope, chairMode])
 
   useEffect(() => {
     setTimeLimitInput(String(timeLimitSeconds))
@@ -170,6 +180,34 @@ export default function Scheduler() {
       return !run.department_id || allowedDepartmentIds.includes(String(run.department_id))
     })
   }, [allowedDepartmentIds, runs])
+
+  useEffect(() => {
+    // Auto-open preview by selecting the latest visible run.
+    // This prevents the page from looking "blank" even when schedules already exist.
+    if (selectedRun != null) return
+    if (didAutoSelectRun) return
+    if (isLoading) return
+    if (!visibleRuns || visibleRuns.length === 0) return
+
+    const visibleById = new Map<number, any>(visibleRuns.map((r: any) => [Number(r.id), r]))
+    const currentId = Number((currentRun as any)?.id)
+    const preferred = Number.isFinite(currentId) && visibleById.has(currentId) ? currentId : null
+
+    const sorted = (visibleRuns as any[])
+      .slice()
+      .sort((a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0))
+
+    const latestCompleted = sorted.find((r) => String(r?.status) === 'completed')
+    const latest = sorted[0]
+
+    const chosenId = preferred ?? Number(latestCompleted?.id ?? latest?.id)
+    if (!Number.isFinite(chosenId) || chosenId <= 0) return
+
+    setSelectedRun(chosenId)
+    const chosenRun = visibleById.get(chosenId)
+    if (chosenRun) setCurrentRun(chosenRun)
+    setDidAutoSelectRun(true)
+  }, [currentRun, didAutoSelectRun, isLoading, selectedRun, setCurrentRun, visibleRuns])
 
   const visibleSelectedRunCount = useMemo(
     () => visibleRuns.filter((run) => selectedRunIds.has(run.id)).length,
@@ -265,7 +303,7 @@ export default function Scheduler() {
 
   // Poll for updates
   useEffect(() => {
-    if (currentRun?.status === 'running') {
+    if (currentRun?.status === 'running' || currentRun?.status === 'pending') {
       const interval = setInterval(() => {
         loadRunDetails(currentRun.id)
       }, 2000) // Poll every 2 seconds
@@ -284,6 +322,21 @@ export default function Scheduler() {
     loadRunSchedules(selectedRun)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRun])
+
+  const selectedRunStatus = useMemo(() => {
+    if (!selectedRun) return null
+    const selected = runs.find((r) => r.id === selectedRun)
+    return selected?.status ?? (currentRun?.id === selectedRun ? currentRun.status : null)
+  }, [currentRun, runs, selectedRun])
+
+  useEffect(() => {
+    // If preview was loaded while the run was still pending/running,
+    // fetch again once it completes so generated schedules appear automatically.
+    if (!selectedRun) return
+    if (selectedRunStatus !== 'completed') return
+    loadRunSchedules(selectedRun)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRun, selectedRunStatus])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -411,8 +464,8 @@ export default function Scheduler() {
     try {
       const run = await schedulerAPI.getRun(runId)
       setCurrentRun(run)
-      // Update in list
-      setRuns(runs.map((r) => (r.id === runId ? run : r)))
+      // Keep run history in sync while polling.
+      updateRun(run)
     } catch (err: any) {
       console.error('Failed to load run details:', err)
     }
@@ -463,11 +516,20 @@ export default function Scheduler() {
       setError(null)
       const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
       if (safeTimeLimitSeconds !== timeLimitSeconds) setTimeLimitSeconds(safeTimeLimitSeconds)
-      const scope = selectedDepartmentId === CHAIR_SCOPE_VALUE
+      const effectiveSelectedDepartmentId = chairMode !== 'all' && selectedDepartmentId === 'all'
+        ? (canGenerateChairScope ? CHAIR_SCOPE_VALUE : (allowedDepartmentIds[0] ?? 'all'))
+        : selectedDepartmentId
+      const scope = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
         ? { department_ids: allowedDepartmentIds }
-        : selectedDepartmentId !== 'all'
-        ? { department_id: selectedDepartmentId }
+        : effectiveSelectedDepartmentId !== 'all'
+        ? { department_id: effectiveSelectedDepartmentId }
         : undefined
+      const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      const scopeLabel = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
+        ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
+        : scope?.department_id && selectedDepartment?.department_code
+        ? `${selectedDepartment.department_code} draft`
+        : 'all departments'
       const newRun = await schedulerAPI.triggerRun(
         academicYear,
         semester,
@@ -475,15 +537,14 @@ export default function Scheduler() {
         safeTimeLimitSeconds,
         scope,
       )
-      addRun(newRun)
-      setCurrentRun(newRun)
-      setSelectedRun(newRun.id)
-      const solverName = solverType === 'asp' ? 'ASP' : 'LP'
-      const scopeLabel = selectedDepartmentId === CHAIR_SCOPE_VALUE
-        ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
-        : scope?.department_id && selectedDepartment
-        ? `${selectedDepartment.department_code} draft`
-        : 'all departments'
+      const normalizedRunId = Number((newRun as any)?.id)
+      if (newRun) {
+        addRun(newRun)
+        setCurrentRun(newRun)
+      }
+      if (Number.isFinite(normalizedRunId) && normalizedRunId > 0) {
+        setSelectedRun(normalizedRunId)
+      }
       if ((newRun as any)?.status === 'failed') {
         const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
         addNotification('error', msg)
@@ -494,7 +555,7 @@ export default function Scheduler() {
       }
     } catch (err: any) {
       const message =
-        err.response?.data?.detail || 'Failed to generate schedule'
+        err?.response?.data?.detail || err?.message || 'Failed to generate schedule'
       setError(message)
       addNotification('error', message)
     } finally {
@@ -565,6 +626,8 @@ export default function Scheduler() {
         types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
       })
       if (!target) return
+
+      addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
 
       params.solver_run_id = selectedRun
 
@@ -776,9 +839,6 @@ export default function Scheduler() {
               <h3 className="text-lg font-semibold text-gray-900">Generate New Schedule</h3>
               <p className="text-sm text-gray-600">Choose the term, scope, and solver configuration before launching a run.</p>
             </div>
-            <div className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-medium text-blue-700">
-              Active chair view: {CHAIR_MODE_LABELS[chairMode]}
-            </div>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)]">
@@ -827,7 +887,7 @@ export default function Scheduler() {
                     onChange={(e) => setSelectedDepartmentId(e.target.value)}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="all">All Departments</option>
+                    {chairMode === 'all' && <option value="all">All Departments</option>}
                     {canGenerateChairScope && <option value={CHAIR_SCOPE_VALUE}>Whole {CHAIR_MODE_LABELS[chairMode]} Department</option>}
                     {visibleDepartments.map((department: any) => (
                       <option key={department.id} value={department.id}>
@@ -895,7 +955,7 @@ export default function Scheduler() {
 
                 <button
                   onClick={handleTriggerSolver}
-                  disabled={isLoading || currentRun?.status === 'running'}
+                  disabled={isLoading}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
                 >
                   <Play size={18} />
@@ -907,20 +967,20 @@ export default function Scheduler() {
 
           <div className="mt-4 space-y-3">
             {selectedDepartmentId === CHAIR_SCOPE_VALUE && canGenerateChairScope && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                This run will solve the whole {selectedChairDepartmentLabel} grouping while the current all-departments scheduler remains unchanged.
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                This run will solve the whole {selectedChairDepartmentLabel} department while keeping the current all-departments schedule unchanged.
               </div>
             )}
 
             {selectedDepartmentId !== 'all' && selectedDepartment && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                This run will solve only {selectedDepartment.department_code} while the current all-departments scheduler remains unchanged.
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                This run will create a schedule for the {selectedDepartment.department_code} program while keeping the current all-departments schedule unchanged.
               </div>
             )}
 
             {selectedDepartmentId === 'all' && chairMode !== 'all' && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                Chair view is set to {CHAIR_MODE_LABELS[chairMode]}. Selecting All Departments will still run the full-school scheduler; the chair view only changes defaults and filtered page views.
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                The system is currently in {CHAIR_MODE_LABELS[chairMode]} view. Running All DEPARTMENTS will still generate the complete CSEA DEPARTMENTS schedule. This view only affects default selections and page filtering.
               </div>
             )}
           </div>
@@ -1037,7 +1097,7 @@ export default function Scheduler() {
                         <StatusBadge status={run.status} />
                       </td>
                       <td className="px-4 py-2">
-                        {run.total_violations ? (
+                        {run.status === 'completed' && run.total_violations ? (
                           <button
                             onClick={(e) => handleShowViolations(run.id, e, 'violations')}
                             className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
@@ -1052,6 +1112,7 @@ export default function Scheduler() {
                       <td className="px-4 py-2">
                         {(() => {
                           const points = Number((run as any)?.total_penalty_points)
+                          if (run.status !== 'completed') return '-'
                           if (!Number.isFinite(points) || points <= 0) return '-'
                           return (
                             <button
@@ -1222,8 +1283,8 @@ export default function Scheduler() {
                                             <td className="px-3 py-2">{r.room}</td>
                                             <td className="px-3 py-2">{r.semester ?? '-'}</td>
                                             <td className="px-3 py-2">{r.day_of_week}</td>
-                                            <td className="px-3 py-2 font-mono text-xs">{r.start_time}</td>
-                                            <td className="px-3 py-2 font-mono text-xs">{r.end_time}</td>
+                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{formatTime12(r.start_time)}</td>
+                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{formatTime12(r.end_time)}</td>
                                             <td className="px-3 py-2">{r.meeting_type || '-'}</td>
                                             <td className="px-3 py-2">{r.schedule_source || '-'}</td>
                                           </tr>
@@ -1384,7 +1445,7 @@ export default function Scheduler() {
                                         const hasViolations = (vHC.length + vSC.length) > 0 || (Number.isFinite(points) && points > 0)
 
                                         const dayText = String(r?.day_of_week || '')
-                                        const timeText = `${String(r?.start_time || '').slice(0, 5)} - ${String(r?.end_time || '').slice(0, 5)}`
+                                        const timeText = formatTimeRange12(r?.start_time, r?.end_time)
                                         const typeText = String(r?.meeting_type || '-')
 
                                         return (
@@ -1435,12 +1496,18 @@ export default function Scheduler() {
                       return <div className="text-center py-4 text-gray-500">No violations found.</div>
                     }
                     const allSummary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
-                    const isHard = (value: any) => String(value || '').toLowerCase() === 'hard'
+                    const isHard = (constraintType: any, ruleCode?: any) => {
+                      const ct = String(constraintType || '').trim().toLowerCase()
+                      if (ct === 'hard') return true
+                      if (ct === 'soft') return false
+                      // Fallback for legacy/missing constraint_type payloads.
+                      return /^hc\d+$/i.test(String(ruleCode || '').trim())
+                    }
 
-                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type))
-                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type))
-                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type))
-                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type))
+                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type, s.rule_code))
+                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type, s.rule_code))
+                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
+                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
 
                     return (
                       <>
@@ -1477,6 +1544,7 @@ export default function Scheduler() {
                                     <th className="px-3 py-2 text-left">Course</th>
                                     <th className="px-3 py-2 text-left">Day</th>
                                     <th className="px-3 py-2 text-left">Time</th>
+                                    <th className="px-3 py-2 text-left">Points</th>
                                     <th className="px-3 py-2 text-left">Details</th>
                                   </tr>
                                 </thead>
@@ -1487,8 +1555,9 @@ export default function Scheduler() {
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
+                                        {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
                                       </td>
+                                      <td className="px-3 py-2 font-mono text-xs">{Number(v.penalty_points ?? 0) || 0}</td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}
                                       </td>
@@ -1535,6 +1604,7 @@ export default function Scheduler() {
                                     <th className="px-3 py-2 text-left">Course</th>
                                     <th className="px-3 py-2 text-left">Day</th>
                                     <th className="px-3 py-2 text-left">Time</th>
+                                    <th className="px-3 py-2 text-left">Points</th>
                                     <th className="px-3 py-2 text-left">Details</th>
                                   </tr>
                                 </thead>
@@ -1545,8 +1615,9 @@ export default function Scheduler() {
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
+                                        {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
                                       </td>
+                                      <td className="px-3 py-2 font-mono text-xs">{Number(v.penalty_points ?? 0) || 0}</td>
                                       <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
                                         {v.violation_details}
                                       </td>

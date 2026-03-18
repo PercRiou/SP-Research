@@ -2,10 +2,20 @@
 // Entity Types
 // ============================================================================
 
+export interface DepartmentGroup {
+  id: string
+  group_code: string
+  group_name: string
+  description?: string
+  created_at: string
+  updated_at: string
+}
+
 export interface Department {
   id: string
   department_code: string
   department_name: string
+  department_group_id?: string | null
   head_professor_id?: number
   created_at: string
   updated_at: string

@@ -5,6 +5,9 @@ import BulkEditModal from '../components/BulkEditModal'
 import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
 import { AlertCircle, Check, Clock, Grid3X3, Undo2, Users, X } from 'lucide-react'
+import { useUIStore } from '../store'
+import { getChairModeDepartmentIdsFromDepartments, getDefaultDepartmentIdForChairMode } from '../utils/chairMode'
+import { formatMinutes12, formatTimeRange12 } from '../utils/timeFormat'
 
 type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
 type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
@@ -45,9 +48,16 @@ const pairingGroupLabel = (daysKey: string): string => {
 }
 
 export default function ProfessorTimeslots() {
+  const chairMode = useUIStore((s) => s.chairMode)
+
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
+
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
   const [selectedProfessorId, setSelectedProfessorId] = useState<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
 
@@ -95,6 +105,30 @@ export default function ProfessorTimeslots() {
   useEffect(() => {
     void loadLookups()
   }, [])
+
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
+      return defaultDepartmentId ?? ''
+    })
+  }, [allowedDepartmentIds, chairMode, departments])
+
+  useEffect(() => {
+    if (chairMode === 'all') return
+    if (!selectedProfessorId) return
+    const prof = (professors || []).find((p) => p.id === Number(selectedProfessorId))
+    if (!prof) {
+      setSelectedProfessorId('')
+      return
+    }
+    if (allowedDepartmentIds.length === 0) return
+    const ids = Array.isArray((prof as any).department_ids) && (prof as any).department_ids.length > 0
+      ? (prof as any).department_ids.map((id: any) => String(id))
+      : (prof.department_id ? [String(prof.department_id)] : [])
+    if (!ids.some((id: string) => allowedDepartmentIds.includes(id))) setSelectedProfessorId('')
+  }, [allowedDepartmentIds, chairMode, professors, selectedProfessorId])
 
   useEffect(() => {
     if (!selectedProfessorId) {
@@ -186,12 +220,6 @@ export default function ProfessorTimeslots() {
     return hh * 60 + mm
   }
 
-  const formatMinutesHHMM = (minutes: number): string => {
-    const hh = Math.floor(minutes / 60)
-    const mm = minutes % 60
-    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
-  }
-
   const alwaysBlockedWindowsByDay = useMemo(() => {
     // All ranges are [start, end) in minutes.
     return {
@@ -208,9 +236,7 @@ export default function ProfessorTimeslots() {
   const calendarTimeRows = useMemo(() => {
     const rows: Array<{ startMin: number; label: string }> = []
     for (let m = CALENDAR_START_MIN; m < CALENDAR_END_MIN; m += CALENDAR_STEP_MIN) {
-      const hh = Math.floor(m / 60)
-      const mm = m % 60
-      rows.push({ startMin: m, label: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}` })
+      rows.push({ startMin: m, label: formatMinutes12(m) })
     }
     return rows
   }, [CALENDAR_START_MIN, CALENDAR_END_MIN, CALENDAR_STEP_MIN])
@@ -373,21 +399,37 @@ export default function ProfessorTimeslots() {
     if (!selectedProfessorId) return
     const desired = nextTypeFromBrush(brush)
 
-    // Synchronize across duration views: apply the same edit to all non-blocked
-    // timeslots that share the same day + start time.
     const desiredByTimeslotId: Record<number, ConstraintType | null> = {}
-    for (const ts of timeslots || []) {
-      if (ts.day_of_week !== day) continue
-      if (ts.is_blocked) continue
+
+    if (selectedDurationMin === 0) {
+      // “All” is the master synchronized view: apply to all non-blocked
+      // timeslots that share the same day + start time (across all durations).
+      for (const ts of timeslots || []) {
+        if (ts.day_of_week !== day) continue
+        if (ts.is_blocked) continue
+
+        const tsStart = parseStartMinutes(ts.start_time)
+        if (tsStart !== startMin) continue
+
+        const tsEnd = parseStartMinutes(ts.end_time)
+        if (tsStart < CALENDAR_START_MIN) continue
+        if (tsEnd > CALENDAR_END_MIN) continue
+
+        if (overlapsBlockedWindow(day, tsStart, tsEnd)) continue
+        desiredByTimeslotId[Number(ts.id)] = desired
+      }
+    } else {
+      // Duration-specific views are independent: only update the selected duration.
+      const key = `${day}__${startMin}`
+      const ts = startTimeslotByDayStart.get(key)
+      if (!ts) return
 
       const tsStart = parseStartMinutes(ts.start_time)
-      if (tsStart !== startMin) continue
-
       const tsEnd = parseStartMinutes(ts.end_time)
-      if (tsStart < CALENDAR_START_MIN) continue
-      if (tsEnd > CALENDAR_END_MIN) continue
+      if (tsStart < CALENDAR_START_MIN) return
+      if (tsEnd > CALENDAR_END_MIN) return
+      if (overlapsBlockedWindow(day, tsStart, tsEnd)) return
 
-      if (overlapsBlockedWindow(day, tsStart, tsEnd)) continue
       desiredByTimeslotId[Number(ts.id)] = desired
     }
 
@@ -614,9 +656,10 @@ export default function ProfessorTimeslots() {
         const value = `${spec.a}__${spec.b}__${timeKey}`
         const daysKey = `${spec.a}__${spec.b}`
         const group = pairingGroupLabel(daysKey)
+        const timeLabel = formatTimeRange12(a.start_time, a.end_time, '-')
         options.push({
           value,
-          label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
+          label: `${spec.a}/${spec.b} ${timeLabel}`,
           timeslotIds: [a.id, b.id],
           durationHours: Number.isFinite(durA) ? durA : null,
           daysKey,
@@ -671,7 +714,14 @@ export default function ProfessorTimeslots() {
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
     const list = [...(professors || [])]
-      .filter((p) => (selectedDepartmentId ? p.department_id === selectedDepartmentId : true))
+      .filter((p) => {
+        if (selectedDepartmentId) return p.department_id === selectedDepartmentId
+        if (allowedDepartmentIds.length === 0) return true
+        const ids = Array.isArray((p as any).department_ids) && (p as any).department_ids.length > 0
+          ? (p as any).department_ids.map((id: any) => String(id))
+          : (p.department_id ? [String(p.department_id)] : [])
+        return ids.some((id: string) => allowedDepartmentIds.includes(id))
+      })
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
@@ -682,13 +732,14 @@ export default function ProfessorTimeslots() {
       })
     list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
     return list
-  }, [professors, selectedDepartmentId])
+  }, [allowedDepartmentIds, professors, selectedDepartmentId])
 
   const departmentsSorted = useMemo(() => {
     const list = [...(departments || [])]
+      .filter((d) => allowedDepartmentIds.length === 0 || allowedDepartmentIds.includes(String(d.id)))
     list.sort((a, b) => a.department_code.localeCompare(b.department_code))
     return list
-  }, [departments])
+  }, [allowedDepartmentIds, departments])
 
   const timeslotOptions = useMemo(() => {
     const list = [...(timeslots || [])]
@@ -708,7 +759,7 @@ export default function ProfessorTimeslots() {
       const durLabel = Number.isFinite(dur) ? `${dur}h ` : ''
       return {
         value: t.id,
-        label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+        label: `${durLabel}${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
         group: String(t.day_of_week || '').trim() || 'Other',
       }
     })
@@ -745,8 +796,19 @@ export default function ProfessorTimeslots() {
     try {
       setIsLoading(true)
       setError('')
-      const data = await professorAPI.listTimeslotConstraints(departmentId)
-      setRows(normalizeList(data) as ProfessorTimeslotRow[])
+      const scopedIds = allowedDepartmentIds
+      const idsToFetch = departmentId
+        ? [departmentId]
+        : (scopedIds.length > 0 ? scopedIds : [undefined])
+
+      const results = await Promise.all(idsToFetch.map((id) => professorAPI.listTimeslotConstraints(id)))
+      const merged = results.flatMap((res) => normalizeList(res) as ProfessorTimeslotRow[])
+      const byId = new Map<number, ProfessorTimeslotRow>()
+      for (const r of merged) {
+        if (!r || !Number.isFinite(Number(r.id))) continue
+        byId.set(Number(r.id), r)
+      }
+      setRows(Array.from(byId.values()))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load professor timeslot constraints'
       setError(message)
@@ -1000,7 +1062,7 @@ export default function ProfessorTimeslots() {
       key: 'timeslot_id',
       render: (v) => {
         const ts = timeslotsById[Number(v)]
-        return ts ? `${ts.day_of_week} ${ts.start_time}-${ts.end_time}` : `#${String(v)}`
+        return ts ? `${ts.day_of_week} ${formatTimeRange12(ts.start_time, ts.end_time, '-')}` : `#${String(v)}`
       },
     },
     {
@@ -1159,7 +1221,7 @@ export default function ProfessorTimeslots() {
               <Grid3X3 size={18} className="text-blue-700" />
               <span>Time Preferences</span>
             </h3>
-            <div className="mt-1 text-sm text-gray-600">Choose a professor to set their schedule preferences.</div>
+            <div className="mt-1 text-sm text-gray-600">Choose a professor to set their schedule preferences. "All" duration applies to all time durations.</div>
           </div>
 
           <div className="space-y-3">
@@ -1334,7 +1396,7 @@ export default function ProfessorTimeslots() {
                           ) : null
 
                         const titleParts: string[] = []
-                        titleParts.push(formatMinutesHHMM(startMin))
+                        titleParts.push(formatMinutes12(startMin))
                         titleParts.push(merged.isMixed ? 'Mixed across durations' : 'All durations')
                         if (merged.isMixed && merged.present.length > 0) {
                           titleParts.push(`Present: ${merged.present.join(', ')}`)
@@ -1353,7 +1415,7 @@ export default function ProfessorTimeslots() {
                                   cls +
                                   (effective ? ' hover:brightness-95' : ' hover:bg-gray-50 hover:border-gray-400')
                                 }
-                                aria-label={`${d} ${formatMinutesHHMM(startMin)} all durations ${effective ?? (merged.present.length > 0 ? merged.present.join(' + ') : merged.isMixed ? 'mixed' : 'unset')}`}
+                                aria-label={`${d} ${formatMinutes12(startMin)} all durations ${effective ?? (merged.present.length > 0 ? merged.present.join(' + ') : merged.isMixed ? 'mixed' : 'unset')}`}
                                 title={title}
                               >
                                 {icon}
@@ -1404,8 +1466,8 @@ export default function ProfessorTimeslots() {
                                 cls +
                                 (current ? ' hover:brightness-95' : ' hover:bg-gray-50 hover:border-gray-400')
                               }
-                              aria-label={`${d} ${formatMinutesHHMM(startMin)}-${formatMinutesHHMM(endMin)} ${current ?? 'unset'}`}
-                              title={`${formatMinutesHHMM(startMin)}-${formatMinutesHHMM(endMin)}`}
+                              aria-label={`${d} ${formatMinutes12(startMin)}-${formatMinutes12(endMin)} ${current ?? 'unset'}`}
+                              title={`${formatMinutes12(startMin)}-${formatMinutes12(endMin)}`}
                             >
                               {icon}
                             </button>

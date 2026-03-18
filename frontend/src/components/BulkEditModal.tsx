@@ -19,6 +19,12 @@ interface BulkEditModalProps {
   error?: string
   rowLabel?: (row: BulkEditRow) => string
 
+  /**
+   * Optional hook to dynamically adjust a field (typically its options) based on
+   * the current values.
+   */
+  resolveField?: (field: FormField, ctx: { mode: 'bulk' | 'row'; values: Record<string, any>; row?: BulkEditRow }) => FormField
+
   /** Tailwind max-width class for the modal content. Defaults to 'max-w-3xl'. */
   maxWidthClassName?: string
 }
@@ -34,8 +40,21 @@ export default function BulkEditModal({
   error,
   rowLabel,
   maxWidthClassName,
+  resolveField,
 }: BulkEditModalProps) {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+  
+  const [showApplyToast, setShowApplyToast] = useState(false)
+
+  const rowsKey = useMemo(() => {
+    // Stable key based on ids only; avoids re-initializing form state when the
+    // parent recreates the rows array on each render.
+    return rows
+      .map((r) => String(r.id))
+      .sort()
+      .join('|')
+  }, [rows])
+
   const initialValuesById = useMemo(() => {
     const init: Record<string | number, Record<string, any>> = {}
     for (const r of rows) {
@@ -50,7 +69,7 @@ export default function BulkEditModal({
       init[r.id] = base
     }
     return init
-  }, [rows, fields])
+  }, [rowsKey, fields])
 
   const [valuesById, setValuesById] = useState<Record<string | number, Record<string, any>>>(initialValuesById)
 
@@ -66,8 +85,9 @@ export default function BulkEditModal({
     })
 
   useEffect(() => {
+    if (!isOpen) return
     setValuesById(initialValuesById)
-  }, [initialValuesById])
+  }, [initialValuesById, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -80,6 +100,53 @@ export default function BulkEditModal({
     setBulkEnabled(enabledInit)
     setBulkValues(valuesInit)
   }, [isOpen, fields])
+
+  useEffect(() => {
+    if (!isOpen) return
+    if (!resolveField) return
+    if (rows.length === 0 || fields.length === 0) return
+
+    // Keep select values valid when dynamic option sets change.
+    // Also auto-select when only one option is available.
+    setValuesById((prev) => {
+      let changed = false
+      const next: Record<string | number, Record<string, any>> = { ...prev }
+
+      for (const r of rows) {
+        const currentRow = next[r.id] || {}
+        let updatedRow: Record<string, any> | null = null
+
+        for (const f of fieldsForMode(normalizeSharingMode(currentRow?.sharing_mode ?? (r as any)?.sharing_mode))) {
+          if (f.type !== 'select') continue
+
+          const resolved = resolveField(f, { mode: 'row', values: currentRow, row: r })
+          const opts = resolved.options || []
+          const allowed = new Set(opts.map((o: any) => String(o.value)))
+          const v = currentRow[f.name]
+          const vStr = v === '' || v == null ? '' : String(v)
+
+          if (vStr && !allowed.has(vStr)) {
+            if (!updatedRow) updatedRow = { ...currentRow }
+            updatedRow[f.name] = ''
+            changed = true
+          }
+
+          if ((!vStr || !allowed.has(vStr)) && opts.length === 1) {
+            const only = String(opts[0].value)
+            if (only) {
+              if (!updatedRow) updatedRow = { ...currentRow }
+              updatedRow[f.name] = only
+              changed = true
+            }
+          }
+        }
+
+        if (updatedRow) next[r.id] = updatedRow
+      }
+
+      return changed ? next : prev
+    })
+  }, [fields, isOpen, resolveField, rows])
 
   if (!isOpen) return null
 
@@ -102,19 +169,28 @@ export default function BulkEditModal({
 
   const applyBulkToAll = () => {
     if (rows.length === 0) return
+
     const overrides: Record<string, any> = {}
+
     for (const f of fieldsForMode(normalizeSharingMode(bulkValues.sharing_mode))) {
       if (f.disabled) continue
       if (!bulkEnabled[f.name]) continue
       overrides[f.name] = bulkValues[f.name]
     }
+
     setValuesById((prev) => {
       const next: Record<string | number, Record<string, any>> = { ...prev }
+
       for (const r of rows) {
         next[r.id] = { ...(next[r.id] || {}), ...overrides }
       }
+
       return next
     })
+
+    // Show success toast
+    setShowApplyToast(true)
+    setTimeout(() => setShowApplyToast(false), 2500)
   }
 
   const bulkMode = normalizeSharingMode(bulkValues.sharing_mode)
@@ -125,7 +201,13 @@ export default function BulkEditModal({
       {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
       <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
         <div className={`bg-white rounded-lg shadow-lg w-full ${resolvedMaxWidthClassName} max-h-[90vh] overflow-y-auto`}>
-        {/* Header */}
+        {/* Header */}        
+        {showApplyToast && (
+            <div className="absolute top-6 right-6 bg-green-600 text-white text-sm px-4 py-2 rounded-lg shadow-lg">
+              Applied to all sections!
+            </div>
+          )}
+        
         <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
         </div>
@@ -141,7 +223,8 @@ export default function BulkEditModal({
                 <div className="text-sm font-semibold text-gray-700">Apply same values to all selected</div>
                 <button
                   type="button"
-                  className="btn btn-sm btn-apply-to-all"
+                  // className="btn btn-sm btn-apply-to-all"
+                  className="btn btn-sm btn-apply-to-all active:scale-95 transition-transform"
                   disabled={isLoading || !anyBulkEnabled}
                   onClick={applyBulkToAll}
                   title="Apply enabled fields to all selected rows"
@@ -154,6 +237,9 @@ export default function BulkEditModal({
                 {fieldsForMode(bulkMode).map((field) => {
                   const enabled = Boolean(bulkEnabled[field.name])
                   const fieldDisabled = Boolean(field.disabled)
+                  const resolvedField = resolveField
+                    ? resolveField(field, { mode: 'bulk', values: bulkValues })
+                    : field
                   return (
                     <div
                       key={field.name}
@@ -181,7 +267,7 @@ export default function BulkEditModal({
 
                       <div className={enabled ? 'flex-1' : 'flex-1 opacity-60'}>
                         <FieldControl
-                          field={field}
+                          field={resolvedField}
                           value={bulkValues[field.name]}
                           onChange={(v) => setBulkValues((prev) => ({ ...prev, [field.name]: v }))}
                           disabled={fieldDisabled || !enabled || isLoading}
@@ -218,7 +304,7 @@ export default function BulkEditModal({
                         }
                       >
                         <FieldControl
-                          field={field}
+                          field={resolveField ? resolveField(field, { mode: 'row', values: (valuesById[row.id] ?? {}), row }) : field}
                           value={(valuesById[row.id] ?? {})[field.name]}
                           onChange={(v) => setValue(row.id, field.name, v)}
                           disabled={Boolean(field.disabled) || isLoading}
@@ -263,16 +349,42 @@ function FieldControl({
   const baseClasses =
     'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
+  const [multiSearch, setMultiSearch] = useState('')
+
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
     if (v == null || v === '') return []
     return [String(v)]
   }
 
+  const allMultiOptions = field.options || []
+  const selectedMulti = new Set(normalizedMultiValue(value))
+  const filteredMultiOptions = useMemo(() => {
+    const query = String(multiSearch || '').trim().toLowerCase()
+    if (!query) return allMultiOptions
+
+    const byQuery = allMultiOptions.filter((o: any) => {
+      const label = String(o?.label || '').toLowerCase()
+      const group = String(o?.group || '').toLowerCase()
+      return label.includes(query) || group.includes(query)
+    })
+
+    const selectedOpts = allMultiOptions.filter((o: any) => selectedMulti.has(String(o.value)))
+    const merged: any[] = []
+    const seen = new Set<string>()
+    for (const o of selectedOpts.concat(byQuery)) {
+      const k = String(o.value)
+      if (seen.has(k)) continue
+      seen.add(k)
+      merged.push(o)
+    }
+    return merged
+  }, [allMultiOptions, multiSearch, value])
+
   const renderMultiSelectOptions = () => {
-    const opts = field.options || []
+    const opts = filteredMultiOptions
     const hasGroups = opts.some((o: any) => Boolean(o?.group && String(o.group).trim()))
-    const selected = new Set(normalizedMultiValue(value))
+    const selected = selectedMulti
 
     const toggle = (v: string) => {
       const next = new Set(normalizedMultiValue(value))
@@ -324,7 +436,16 @@ function FieldControl({
       if (!groups.has(g)) groups.set(g, [])
       groups.get(g)!.push(opt)
     }
-    const groupLabels = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))
+
+    const preferred = String((field as any).preferredGroup || '').trim()
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+      if (preferred) {
+        const ap = a === preferred
+        const bp = b === preferred
+        if (ap !== bp) return ap ? -1 : 1
+      }
+      return a.localeCompare(b)
+    })
 
     return (
       <div className="max-h-48 overflow-y-auto p-2 space-y-2">
@@ -373,15 +494,18 @@ function FieldControl({
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
         </label>
-        <textarea
-          name={field.name}
-          value={value ?? ''}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder}
-          required={field.required}
-          disabled={disabled}
-          className={`${baseClasses} min-h-24 resize-none`}
-        />
+        <div title={field.title}>
+          <textarea
+            name={field.name}
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={field.placeholder}
+            title={field.title}
+            required={field.required}
+            disabled={disabled}
+            className={`${baseClasses} min-h-24 resize-none`}
+          />
+        </div>
       </div>
     )
   }
@@ -393,38 +517,14 @@ function FieldControl({
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
         </label>
-        <TimeSuggestionInput
-          value={String(value ?? '')}
-          onChange={onChange}
-          placeholder={field.placeholder}
-          disabled={disabled}
-        />
-      </div>
-    )
-  }
-
-  if (field.type === 'select') {
-    return (
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          {field.label}
-          {field.required && <span className="text-red-500">*</span>}
-        </label>
-        <select
-          name={field.name}
-          value={value ?? ''}
-          onChange={(e) => onChange(e.target.value)}
-          required={field.required}
-          disabled={disabled}
-          className={baseClasses}
-        >
-          <option value="">Select {field.label}</option>
-          {field.options?.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+        <div title={field.title}>
+          <TimeSuggestionInput
+            value={String(value ?? '')}
+            onChange={onChange}
+            placeholder={field.placeholder}
+            disabled={disabled}
+          />
+        </div>
       </div>
     )
   }
@@ -436,8 +536,131 @@ function FieldControl({
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
         </label>
-        <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+
+        <div title={field.title} className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+          {(field as any).searchable ? (
+            <div className="p-2 border-b border-gray-200 bg-white">
+              <input
+                type="text"
+                value={multiSearch}
+                onChange={(e) => setMultiSearch(e.target.value)}
+                placeholder={(field as any).searchPlaceholder || 'Search...'}
+                disabled={disabled}
+                className="w-full px-2.5 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          ) : null}
           {renderMultiSelectOptions()}
+        </div>
+      </div>
+    )
+  }
+
+  if (field.type === 'select') {
+    const opts = field.options || []
+    const hasGroups = opts.some((o: any) => Boolean(o?.group && String(o.group).trim()))
+
+    if (!hasGroups) {
+      return (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            {field.label}
+            {field.required && <span className="text-red-500">*</span>}
+          </label>
+          <div title={field.title}>
+            <select
+              name={field.name}
+              value={value ?? ''}
+              onChange={(e) => onChange(e.target.value)}
+              title={field.title}
+              required={field.required}
+              disabled={disabled}
+              className={baseClasses}
+            >
+              <option value="">Select {field.label}</option>
+              {opts.map((opt: any) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )
+    }
+
+    const groups = new Map<string, typeof opts>()
+    for (const opt of opts as any[]) {
+      const g = String((opt as any).group || 'Other').trim() || 'Other'
+      if (!groups.has(g)) groups.set(g, [])
+      groups.get(g)!.push(opt)
+    }
+
+    const groupOrderKey = (g: string): number => {
+      const gg = String(g || '').trim()
+
+      // Desired paired-day ordering (MW, TTh, FSa).
+      const pairOrder: Record<string, number> = {
+        'Mon/Wed': 0,
+        'Tue/Thu': 1,
+        'Fri/Sat': 2,
+      }
+      if (gg in pairOrder) return 10 + pairOrder[gg]
+
+      // Desired weekday ordering (Mon..Sat).
+      const dayOrder: Record<string, number> = {
+        Monday: 0,
+        Tuesday: 1,
+        Wednesday: 2,
+        Thursday: 3,
+        Friday: 4,
+        Saturday: 5,
+        Sunday: 6,
+      }
+      if (gg in dayOrder) return 100 + dayOrder[gg]
+
+      // Duration groups like "1.5h each".
+      const m = gg.match(/^\s*(\d+(?:\.\d+)?)h\s+each\s*$/i)
+      if (m) return 200 + Math.round(Number(m[1]) * 10)
+
+      if (gg.toLowerCase() === 'other') return 10_000
+      return 1000
+    }
+
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+      const ka = groupOrderKey(a)
+      const kb = groupOrderKey(b)
+      if (ka !== kb) return ka - kb
+      return a.localeCompare(b)
+    })
+
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          {field.label}
+          {field.required && <span className="text-red-500">*</span>}
+        </label>
+        <div title={field.title}>
+          <select
+            name={field.name}
+            value={value ?? ''}
+            onChange={(e) => onChange(e.target.value)}
+            title={field.title}
+            required={field.required}
+            disabled={disabled}
+            className={baseClasses}
+          >
+            <option value="">Select {field.label}</option>
+            {groupLabels.map((g) => (
+              <optgroup key={g} label={g}>
+                {(groups.get(g) || []).map((opt: any) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
         </div>
       </div>
     )
@@ -447,7 +670,7 @@ function FieldControl({
     const inputId = `${idPrefix || 'chk'}-${field.name}`
     const inline = Boolean(field.inlineLabel)
     return (
-      <div>
+      <div title={field.title}>
         {inline ? (
           <label
             htmlFor={inputId}
@@ -464,6 +687,7 @@ function FieldControl({
               onChange={(e) => onChange(e.target.checked)}
               disabled={disabled}
               className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              title={field.title}
             />
             <span className="text-sm font-medium text-gray-700">{field.label}</span>
             {field.required && <span className="text-red-500">*</span>}
@@ -481,6 +705,7 @@ function FieldControl({
               onChange={(e) => onChange(e.target.checked)}
               disabled={disabled}
               className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              title={field.title}
             />
           </>
         )}
@@ -494,19 +719,22 @@ function FieldControl({
         {field.label}
         {field.required && <span className="text-red-500">*</span>}
       </label>
-      <input
-        type={field.type}
-        name={field.name}
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={field.placeholder}
-        required={field.required}
-        disabled={disabled}
-        min={field.type === 'number' ? field.min : undefined}
-        max={field.type === 'number' ? field.max : undefined}
-        step={field.type === 'number' ? field.step : undefined}
-        className={baseClasses}
-      />
+      <div title={field.title}>
+        <input
+          type={field.type}
+          name={field.name}
+          value={value ?? ''}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={field.placeholder}
+          title={field.title}
+          required={field.required}
+          disabled={disabled}
+          min={field.type === 'number' ? field.min : undefined}
+          max={field.type === 'number' ? field.max : undefined}
+          step={field.type === 'number' ? field.step : undefined}
+          className={baseClasses}
+        />
+      </div>
     </div>
   )
 }

@@ -5,6 +5,9 @@ import BulkEditModal from '../components/BulkEditModal'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Course, Department, Professor, Timeslot } from '../api/types'
 import { BookOpen, Clock } from 'lucide-react'
+import { useUIStore } from '../store'
+import { getChairModeDepartmentIdsFromDepartments, getDefaultDepartmentIdForChairMode } from '../utils/chairMode'
+import { formatTimeRange12 } from '../utils/timeFormat'
 
 type CourseTimeslotRow = {
   id: number
@@ -36,16 +39,24 @@ const pairingCodeFromDayFilter = (filter: DayFilter): 'ALL' | 'MW' | 'TTH' | 'FS
 }
 
 export default function CourseTimeslots() {
+  const chairMode = useUIStore((s) => s.chairMode)
   const [courses, setCourses] = useState<Course[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
+
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
   const [selectedCourseId, setSelectedCourseId] = useState<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
   const [selectedYearLevel, setSelectedYearLevel] = useState<number | ''>('')
 
-  const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
-  const [semester, setSemester] = useState(1)
+  const [academicYear, setAcademicYear] = useState<number>(new Date().getFullYear())
+  const [semester, setSemester] = useState<'all' | 1 | 2>('all')
+  const [academicYearDetected, setAcademicYearDetected] = useState<number | null>(null)
+  const [isDetectingAcademicYear, setIsDetectingAcademicYear] = useState(false)
   const [teachingProfessorNames, setTeachingProfessorNames] = useState<string[]>([])
   const [departmentCourseIds, setDepartmentCourseIds] = useState<Set<number> | null>(null)
 
@@ -76,6 +87,19 @@ export default function CourseTimeslots() {
     void loadLookups()
   }, [])
 
+  useEffect(() => {
+    setSelectedDepartmentId((previous) => {
+      if (chairMode === 'all') return previous
+      if (previous && allowedDepartmentIds.includes(previous)) return previous
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
+      // Use "All Programs" (scoped) when role covers multiple departments.
+      return defaultDepartmentId ?? ''
+    })
+    // If a previous course selection is now out-of-scope, clear it.
+    setSelectedCourseId('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowedDepartmentIds, chairMode, departments])
+
   const durationSortKey = (hours: number | null | undefined): number => {
     if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
     // Prefer common buckets first (matches how users think about meeting blocks).
@@ -104,7 +128,12 @@ export default function CourseTimeslots() {
   useEffect(() => {
     void loadTermOfferings(academicYear, semester)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [academicYear, semester])
+  }, [academicYear, semester, selectedDepartmentId, allowedDepartmentIds])
+
+  useEffect(() => {
+    void detectAcademicYearFromOfferings()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDepartmentId, allowedDepartmentIds])
 
   useEffect(() => {
     void loadDepartmentCourseIds(selectedDepartmentId)
@@ -129,6 +158,11 @@ export default function CourseTimeslots() {
     void loadTeachingProfessors(Number(selectedCourseId), academicYear, semester)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCourseId, academicYear, semester, professors])
+
+  const semesterLabel = (sem: 'all' | 1 | 2): string => {
+    if (sem === 'all') return 'All Semesters'
+    return sem === 1 ? 'First Semester' : 'Second Semester'
+  }
 
   const loadLookups = async () => {
     try {
@@ -156,11 +190,60 @@ export default function CourseTimeslots() {
     }
   }
 
-  const loadTermOfferings = async (ay: number, sem: number) => {
+  const detectAcademicYearFromOfferings = async () => {
+    try {
+      setIsDetectingAcademicYear(true)
+      // No server-side ordering; pull a bounded set and pick max academic_year.
+      const filters: any = {}
+      if (selectedDepartmentId) {
+        filters.department_id = selectedDepartmentId
+      } else if (allowedDepartmentIds.length > 0) {
+        filters.department_ids = allowedDepartmentIds
+      }
+      const data = await offeringAPI.list(0, 20000, filters)
+      const items = normalizeList(data)
+      const years = items
+        .map((o: any) => Number(o?.academic_year))
+        .filter((x: any) => Number.isFinite(x) && x > 0) as number[]
+      if (years.length === 0) {
+        setAcademicYearDetected(null)
+        return
+      }
+
+      // Prefer the most recent AY found in-scope.
+      const maxAy = Math.max(...years)
+      setAcademicYearDetected(maxAy)
+      setAcademicYear((prev) => {
+        if (prev === maxAy) return prev
+
+        // If the selected course no longer matches the detected term scope, clear it.
+        setSelectedCourseId('')
+        setTeachingProfessorNames([])
+        setRows([])
+        return maxAy
+      })
+    } catch {
+      // Fall back to local year; keep UI functional.
+      setAcademicYearDetected(null)
+    } finally {
+      setIsDetectingAcademicYear(false)
+    }
+  }
+
+  const loadTermOfferings = async (ay: number, sem: 'all' | 1 | 2) => {
     try {
       // Offerings are the "basis" for scheduling; course-timeslot restrictions only
       // matter when the course is actually offered in the selected term.
-      const data = await offeringAPI.list(0, 20000, { academic_year: ay, semester: sem })
+      const filters: any = { academic_year: ay }
+      if (sem !== 'all') filters.semester = sem
+
+      if (selectedDepartmentId) {
+        filters.department_id = selectedDepartmentId
+      } else if (allowedDepartmentIds.length > 0) {
+        filters.department_ids = allowedDepartmentIds
+      }
+
+      const data = await offeringAPI.list(0, 20000, filters)
       const items = normalizeList(data)
 
       // If there are no offerings for the selected term, don't hide all courses.
@@ -183,20 +266,29 @@ export default function CourseTimeslots() {
   }
 
   const loadDepartmentCourseIds = async (departmentId: string | '') => {
-    if (!departmentId) {
+    const effectiveDepartmentIds = departmentId
+      ? [departmentId]
+      : (allowedDepartmentIds.length > 0 ? allowedDepartmentIds : [])
+
+    if (effectiveDepartmentIds.length === 0) {
       setDepartmentCourseIds(null)
       return
     }
+
     try {
       setIsLoading(true)
       setError('')
-      const data = await departmentAPI.getCourses(departmentId)
-      const items = normalizeList(data)
+
+      const results = await Promise.all(effectiveDepartmentIds.map((id) => departmentAPI.getCourses(id)))
       const ids = new Set<number>()
-      for (const c of items) {
-        const id = Number((c as any).course_id ?? (c as any).id)
-        if (Number.isFinite(id)) ids.add(id)
+      for (const res of results) {
+        const items = normalizeList(res)
+        for (const c of items) {
+          const courseId = Number((c as any).course_id ?? (c as any).id)
+          if (Number.isFinite(courseId)) ids.add(courseId)
+        }
       }
+
       setDepartmentCourseIds(ids)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load program courses'
@@ -207,9 +299,16 @@ export default function CourseTimeslots() {
     }
   }
 
-  const loadTeachingProfessors = async (courseId: number, ay: number, sem: number) => {
+  const loadTeachingProfessors = async (courseId: number, ay: number, sem: 'all' | 1 | 2) => {
     try {
-      const data = await offeringAPI.list(0, 10000, { academic_year: ay, semester: sem, course_id: courseId })
+      const filters: any = { academic_year: ay, course_id: courseId }
+      if (sem !== 'all') filters.semester = sem
+      if (selectedDepartmentId) {
+        filters.department_id = selectedDepartmentId
+      } else if (allowedDepartmentIds.length > 0) {
+        filters.department_ids = allowedDepartmentIds
+      }
+      const data = await offeringAPI.list(0, 10000, filters)
       const offerings = normalizeList(data)
       const ids = Array.from(
         new Set(
@@ -234,9 +333,10 @@ export default function CourseTimeslots() {
 
   const departmentsSorted = useMemo(() => {
     const list = [...(departments || [])]
+      .filter((d) => allowedDepartmentIds.length === 0 || allowedDepartmentIds.includes(String(d.id)))
     list.sort((a, b) => a.department_code.localeCompare(b.department_code))
     return list
-  }, [departments])
+  }, [allowedDepartmentIds, departments])
 
   const filteredCourses = useMemo(() => {
     const list = [...(courses || [])]
@@ -275,17 +375,21 @@ export default function CourseTimeslots() {
     const c = selectedCourse
     if (!c) return 0
     const units = Number((c as any).units ?? 0) || 0
+    const payUnits = Number((c as any).pay_units ?? 0) || 0
+    const basisUnits = payUnits > 0 ? payUnits : units
     const lectureHours = Number(c.lecture_hours ?? 0) || 0
     const labHours = Number(c.lab_hours ?? 0) || 0
 
     // Mirror backend logic (lp_solver._effective_lecture_hours):
     // - If no lecture hours, don't invent lecture for lab-only courses.
-    // - Otherwise, lecture defaults to max(lecture_hours, units) in some datasets.
+    // - Lecture-only: use pay_units (or units fallback) as basis.
+    // - With labs: use seeded lecture_hours.
     if (lectureHours <= 0) {
       if (labHours > 0) return 0
-      return units
+      return basisUnits
     }
-    if (labHours <= 0 && units && units > lectureHours) return units
+
+    if (labHours <= 0) return basisUnits
     return lectureHours
   }, [selectedCourse])
 
@@ -364,7 +468,7 @@ export default function CourseTimeslots() {
         const daysKey = `${spec.a}__${spec.b}`
         options.push({
           value,
-          label: `${spec.a}/${spec.b} ${a.start_time}-${a.end_time}`,
+          label: `${spec.a}/${spec.b} ${formatTimeRange12(a.start_time, a.end_time, '-')}`,
           timeslotIds: [a.id, b.id],
           durationHours: Number.isFinite(durA) ? durA : null,
           daysKey,
@@ -413,7 +517,7 @@ export default function CourseTimeslots() {
       const value = `MWF__${timeKey}`
       options.push({
         value,
-        label: `Mon/Wed/Fri ${a.start_time}-${a.end_time}`,
+        label: `Mon/Wed/Fri ${formatTimeRange12(a.start_time, a.end_time, '-')}`,
         timeslotIds: [a.id, b.id, c.id],
         durationHours: durHours,
       })
@@ -452,14 +556,43 @@ export default function CourseTimeslots() {
 
     return list.map((t) => ({
       value: t.id,
-      label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+      label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
     }))
   }, [timeslots])
 
+  const normalizedRequiredHoursForModal = useMemo(() => {
+    // Used to drive pattern messaging/availability inside the modal.
+    const mt = String(formValues.meeting_type || 'lecture')
+    if (!selectedCourse) return 0
+    if (mt === 'lab') return Number(selectedCourse.lab_hours || 0) || 0
+    return Number(effectiveLectureHours) || 0
+  }, [formValues.meeting_type, selectedCourse, effectiveLectureHours])
+
+  const pairedOptionsForModal = useMemo(() => {
+    const req = Number(normalizedRequiredHoursForModal) || 0
+    if (req <= 0) return []
+    const half = req / 2
+    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(Number(o.durationHours) - half) <= 0.01)
+  }, [pairedTimeslotOptions, normalizedRequiredHoursForModal])
+
   const paired15hOptions = useMemo(() => {
-    // Any paired days that are 1.5h (e.g., Tue/Thu, Mon/Wed, Fri/Sat depending on configured timeslots).
-    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(o.durationHours - 1.5) <= 0.01)
+    // Used by the 5h lecture split (1.5 + 1.5 + 2.0).
+    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(Number(o.durationHours) - 1.5) <= 0.01)
   }, [pairedTimeslotOptions])
+
+  const filteredPairedOptionsForModal = useMemo(() => {
+    const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
+    const pairingFilter = pairingCodeFromDayFilter(filter)
+    if (pairingFilter === 'ALL') return pairedOptionsForModal
+
+    return pairedOptionsForModal.filter((o) => {
+      const daysKey = String((o as any).daysKey || '')
+      if (pairingFilter === 'MW') return daysKey === 'Monday__Wednesday'
+      if (pairingFilter === 'TTH') return daysKey === 'Tuesday__Thursday'
+      if (pairingFilter === 'FSA') return daysKey === 'Friday__Saturday'
+      return true
+    })
+  }, [pairedOptionsForModal, formValues.day_filter])
 
   const filteredPaired15hOptions = useMemo(() => {
     const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
@@ -493,38 +626,33 @@ export default function CourseTimeslots() {
     return d || 'Other'
   }
 
+  const pairedTimeslotIdsByKey = useMemo(() => {
+    return new Map(pairedOptionsForModal.map((o) => [o.value, o.timeslotIds] as const))
+  }, [pairedOptionsForModal])
+
   const paired15hTimeslotIdsByKey = useMemo(() => {
     return new Map(paired15hOptions.map((o) => [o.value, o.timeslotIds] as const))
   }, [paired15hOptions])
 
-  const blockTimeslotOptions = useMemo(() => {
-    // 3-hour blocks.
-    const list = (timeslots || [])
-      .filter((t) => {
-        const dur = Number((t as any).duration_hours)
-        return Number.isFinite(dur) && Math.abs(dur - 3) <= 0.01
+  const timeslotOptionsForDuration = useMemo(() => {
+    // Build a quick index by duration_hours (rounded to 2 decimals).
+    const byDur = new Map<string, Array<{ value: number; label: string; group: string }>>()
+    for (const t of timeslots || []) {
+      const dur = Number((t as any).duration_hours)
+      if (!Number.isFinite(dur) || dur <= 0) continue
+      const key = dur.toFixed(2)
+      if (!byDur.has(key)) byDur.set(key, [])
+      byDur.get(key)!.push({
+        value: t.id,
+        label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
+        group: dayGroupLabel(t.day_of_week),
       })
-      .slice()
-
-    list.sort((a, b) => {
-      const la = `${a.day_of_week} ${a.start_time}-${a.end_time}`
-      const lb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
-      return la.localeCompare(lb)
-    })
-
-    return list.map((t) => ({
-      value: t.id,
-      label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
-    }))
+    }
+    for (const list of byDur.values()) {
+      list.sort((a, b) => a.label.localeCompare(b.label))
+    }
+    return byDur
   }, [timeslots])
-
-  const normalizedRequiredHoursForModal = useMemo(() => {
-    // Used to drive pattern messaging/availability inside the modal.
-    const mt = String(formValues.meeting_type || 'lecture')
-    if (!selectedCourse) return 0
-    if (mt === 'lab') return Number(selectedCourse.lab_hours || 0) || 0
-    return Number(effectiveLectureHours) || 0
-  }, [formValues.meeting_type, selectedCourse, effectiveLectureHours])
 
   const isApprox = (a: number, b: number) => Math.abs(Number(a) - Number(b)) <= 0.01
 
@@ -533,35 +661,37 @@ export default function CourseTimeslots() {
     const set = new Set<PatternKey>()
     set.add('standard')
 
-    // Only offer explicit patterns when they match the course hours.
-    const has15Paired = paired15hOptions.length > 0
-    const has3Block = blockTimeslotOptions.length > 0
+    if (req <= 0) return set
+
+    const isLabMeeting = String(formValues.meeting_type || 'lecture') === 'lab'
+
+    // Only offer explicit patterns when they match the course hours and the
+    // configured timeslots can support them.
+    const hasPairedHalf = pairedOptionsForModal.length > 0
+    const hasSingleBlock = (timeslotOptionsForDuration.get(req.toFixed(2)) || []).length > 0
     const has2Single = single2hTimeslotOptions.length > 0
 
-    // 3.0h lecture is commonly either 1.5+1.5 (paired) or 1+1+1 (three meetings).
-    if (isApprox(req, 3)) {
-      if (has15Paired) set.add('paired')
+    // Paired Days: 2 equal meetings (req/2 each).
+    if (hasPairedHalf) set.add('paired')
 
-      const target = req / 3
-      const hasThree = mwfTimeslotOptions.some((o) => o.durationHours !== null && isApprox(o.durationHours, target))
-      if (hasThree) set.add('three')
+    // Once a Week: one meeting of duration=req.
+    if (hasSingleBlock) set.add('block')
 
-      // Some datasets also encode a 3h single block.
-      if (has3Block) set.add('block')
-    }
+    // For labs: keep UI focused on the two common patterns.
+    if (isLabMeeting) return set
+
+    // Three Meetings / Week: 3 equal meetings (req/3 each).
+    const target = req / 3
+    const hasThree = mwfTimeslotOptions.some((o) => o.durationHours !== null && isApprox(o.durationHours, target))
+    if (hasThree) set.add('three')
 
     // 5.0h lecture split: 1.5 + 1.5 + 2.0 (three meetings mixed).
     if (isApprox(req, 5)) {
-      if (has15Paired && has2Single) set.add('three')
-    }
-
-    // Labs are typically single-block based.
-    if (String(formValues.meeting_type || 'lecture') === 'lab') {
-      if (has3Block) set.add('block')
+      if (paired15hOptions.length > 0 && has2Single) set.add('three')
     }
 
     return set
-  }, [normalizedRequiredHoursForModal, paired15hOptions.length, blockTimeslotOptions.length, single2hTimeslotOptions.length, mwfTimeslotOptions, formValues.meeting_type])
+  }, [normalizedRequiredHoursForModal, pairedOptionsForModal.length, timeslotOptionsForDuration, single2hTimeslotOptions.length, mwfTimeslotOptions, formValues.meeting_type])
 
   const patternTileOptions = useMemo(() => {
     const req = Number(normalizedRequiredHoursForModal) || 0
@@ -572,8 +702,8 @@ export default function CourseTimeslots() {
         ? 'e.g., 1h + 1h + 1h'
         : 'based on this course'
 
-    const pairedExample = isApprox(req, 3) ? 'e.g., 1.5h + 1.5h' : 'based on this course'
-    const blockExample = isApprox(req, 3) ? 'e.g., 3h block' : 'based on this course'
+    const pairedExample = req > 0 ? `e.g., ${(req / 2).toFixed(1).replace(/\.0$/, '')}h + ${(req / 2).toFixed(1).replace(/\.0$/, '')}h` : 'based on this course'
+    const blockExample = req > 0 ? `e.g., ${req.toFixed(1).replace(/\.0$/, '')}h block` : 'based on this course'
 
     return [
       {
@@ -621,7 +751,7 @@ export default function CourseTimeslots() {
       const durLabel = Number.isFinite(dur) ? `${dur}h ` : ''
       return {
         value: t.id,
-        label: `${durLabel}${t.day_of_week} ${t.start_time}-${t.end_time}`,
+        label: `${durLabel}${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
         group: String(t.day_of_week || '').trim() || 'Other',
       }
     })
@@ -659,7 +789,7 @@ export default function CourseTimeslots() {
     }
 
     if (termOfferingsForSelectedCourse.length === 0) {
-      setError(`No offerings found for AY ${academicYear}-${academicYear + 1} / Sem ${semester}. Create an offering first.`)
+      setError(`No offerings found for AY ${academicYear}-${academicYear + 1} / ${semesterLabel(semester)}. Create an offering first.`)
       return
     }
 
@@ -818,7 +948,7 @@ export default function CourseTimeslots() {
         }
       } else {
         if (termOfferingsForSelectedCourse.length === 0) {
-          throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / Sem ${semester}. Create an offering first.`)
+          throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / ${semesterLabel(semester)}. Create an offering first.`)
         }
 
         const pattern = String(values.pattern || 'standard') as PatternKey
@@ -862,8 +992,29 @@ export default function CourseTimeslots() {
         }
 
         if (meetingType === 'lab') {
-          // Labs are single-block based.
-          if (pattern !== 'block') throw new Error('Lab timeslots must use a single block pattern.')
+          if (pattern === 'paired') {
+            const key = String(values.pattern_timeslot_key || '')
+            const pair = pairedTimeslotIdsByKey.get(key)
+            if (!pair) throw new Error('Select a paired-days timeslot')
+            if (labReq > 0) {
+              assertDuration(pair[0], labReq / 2, 'Lab session')
+              assertDuration(pair[1], labReq / 2, 'Lab session')
+            }
+
+            const created = await Promise.all(
+              pair.map((timeslotId: number) =>
+                courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+                  timeslot_id: timeslotId,
+                  ...basePayload,
+                })
+              )
+            )
+            setRows([...rows, ...(created as any[])])
+            setShowModal(false)
+            return
+          }
+
+          if (pattern !== 'block') throw new Error('Lab timeslots must use Paired Days or Once a Week.')
           const payload = {
             timeslot_id: Number(values.timeslot_id),
             ...basePayload,
@@ -879,7 +1030,7 @@ export default function CourseTimeslots() {
         // Lecture patterns
         if (pattern === 'paired') {
           const key = String(values.pattern_timeslot_key || '')
-          const pair = paired15hTimeslotIdsByKey.get(key)
+          const pair = pairedTimeslotIdsByKey.get(key)
           if (!pair) throw new Error('Select a paired-days timeslot')
 
           if (lectureReq > 0) {
@@ -949,7 +1100,7 @@ export default function CourseTimeslots() {
             timeslot_id: Number(values.timeslot_id),
             ...basePayload,
           }
-          if (!Number.isFinite(payload.timeslot_id) || payload.timeslot_id <= 0) throw new Error('Select a 3-hour block timeslot')
+          if (!Number.isFinite(payload.timeslot_id) || payload.timeslot_id <= 0) throw new Error('Select a block timeslot')
           if (lectureReq > 0) assertDuration(payload.timeslot_id, lectureReq, 'Lecture')
           const created = await courseAPI.addTimeslotRequirement(Number(selectedCourseId), payload)
           setRows([...rows, created as any])
@@ -971,7 +1122,7 @@ export default function CourseTimeslots() {
       key: 'timeslot_id',
       render: (v) => {
         const ts = timeslotsById[Number(v)]
-        return ts ? `${ts.day_of_week} ${ts.start_time}-${ts.end_time}` : `#${String(v)}`
+        return ts ? `${ts.day_of_week} ${formatTimeRange12(ts.start_time, ts.end_time, '-')}` : `#${String(v)}`
       },
     },
     {
@@ -1045,7 +1196,7 @@ export default function CourseTimeslots() {
                   })
                   .map((t) => ({
                     value: t.id,
-                    label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
+                    label: `${t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`,
                     group: dayGroupLabel(t.day_of_week),
                   })),
               } as FormField,
@@ -1078,7 +1229,7 @@ export default function CourseTimeslots() {
                     label: 'Timeslot (Paired Days)',
                     type: 'select',
                     required: true,
-                    options: filteredPaired15hOptions.map((o) => ({
+                    options: filteredPairedOptionsForModal.map((o) => ({
                       value: o.value,
                       label: o.label,
                       group: pairingGroupLabel((o as any).daysKey),
@@ -1092,23 +1243,13 @@ export default function CourseTimeslots() {
                       label: 'Timeslot (block)',
                       type: 'select',
                       required: true,
-                      options: (timeslots || [])
-                        .filter((t) => {
-                          if (allowedDaysForModal && !allowedDaysForModal.includes(t.day_of_week)) return false
-                          const dur = Number((t as any).duration_hours)
-                          return Number.isFinite(dur) && Math.abs(dur - 3) <= 0.01
-                        })
-                        .slice()
-                        .sort((a, b) => {
-                          const la = `${a.day_of_week} ${a.start_time}-${a.end_time}`
-                          const lb = `${b.day_of_week} ${b.start_time}-${b.end_time}`
-                          return la.localeCompare(lb)
-                        })
-                        .map((t) => ({
-                          value: t.id,
-                          label: `${t.day_of_week} ${t.start_time}-${t.end_time}`,
-                          group: dayGroupLabel(t.day_of_week),
-                        })),
+                      options: (timeslotOptionsForDuration.get((Number(normalizedRequiredHoursForModal) || 0).toFixed(2)) || [])
+                        .filter((o) => {
+                          if (!allowedDaysForModal) return true
+                          const ts = timeslotsById[Number(o.value)]
+                          if (!ts) return false
+                          return allowedDaysForModal.includes(ts.day_of_week)
+                        }),
                     } as FormField,
                   ] as FormField[])
                 : ([] as FormField[])),
@@ -1151,85 +1292,79 @@ export default function CourseTimeslots() {
           </span>
           <span>Course Timeslot Requirements</span>
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Program + Year Level + School Year + Semester */}
-          <div className="md:col-span-2 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Program</label>
-                <select
-                  value={selectedDepartmentId}
-                  onChange={(e) => {
-                    setSelectedDepartmentId(e.target.value || '')
-                    // Clear course selection if it no longer matches the filter.
-                    setSelectedCourseId('')
-                  }}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                >
-                  <option value="">All Programs</option>
-                  {departmentsSorted.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.department_code} - {d.department_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Year Level</label>
-                <select
-                  value={selectedYearLevel}
-                  onChange={(e) => {
-                    setSelectedYearLevel(e.target.value ? Number(e.target.value) : '')
-                    setSelectedCourseId('')
-                  }}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                >
-                  <option value="">All Year Levels</option>
-                  {[1, 2, 3, 4, 5].map((y) => (
-                    <option key={y} value={y}>
-                      Year {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        <div className="space-y-3">
+          {/* Primary filters: Program / Year Level / Semester */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-700">Program</label>
+              <select
+                value={selectedDepartmentId}
+                onChange={(e) => {
+                  setSelectedDepartmentId(e.target.value || '')
+                  setSelectedCourseId('')
+                }}
+                className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
+              >
+                <option value="">All Programs</option>
+                {departmentsSorted.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.department_code} - {d.department_name}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">School Year (Start Year)</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    value={academicYear}
-                    onChange={(e) => setAcademicYear(parseInt(e.target.value))}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                  />
-                  <span className="text-gray-500 whitespace-nowrap">to {academicYear + 1}</span>
-                </div>
-              </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-700">Year Level</label>
+              <select
+                value={selectedYearLevel}
+                onChange={(e) => {
+                  setSelectedYearLevel(e.target.value ? Number(e.target.value) : '')
+                  setSelectedCourseId('')
+                }}
+                className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
+              >
+                <option value="">All Year Levels</option>
+                {[1, 2, 3, 4, 5].map((y) => (
+                  <option key={y} value={y}>
+                    Year {y}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div className="grid grid-cols-[auto,1fr] items-center gap-3">
-                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Semester</label>
-                <select
-                  value={semester}
-                  onChange={(e) => setSemester(parseInt(e.target.value))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                >
+            <div className="space-y-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <label className="text-xs font-semibold text-gray-700">Semester</label>
+                <span className="text-[11px] text-gray-500 whitespace-nowrap">
+                  AY {academicYear}-{academicYear + 1}
+                  {academicYearDetected !== null ? '' : ''}
+                  {isDetectingAcademicYear ? ' (detecting...)' : ''}
+                </span>
+              </div>
+              <select
+                value={semester}
+                onChange={(e) => {
+                  const v = String(e.target.value)
+                  setSemester(v === 'all' ? 'all' : (Number(v) === 2 ? 2 : 1))
+                  setSelectedCourseId('')
+                }}
+                className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
+              >
+                <option value="all">All Semesters</option>
                   <option value={1}>First Semester</option>
                   <option value={2}>Second Semester</option>
-                </select>
-              </div>
+              </select>
             </div>
           </div>
 
-          {/* Course */}
-          <div className="md:col-span-2 grid grid-cols-[auto,1fr] items-center gap-3">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Course</label>
+          {/* Secondary filter: Course */}
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-gray-700">Course</label>
             <select
               value={selectedCourseId}
               onChange={(e) => setSelectedCourseId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+              className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
             >
               <option value="">Select Course</option>
               {selectedYearLevel
@@ -1259,7 +1394,7 @@ export default function CourseTimeslots() {
               {Number(selectedCourse.lab_hours || 0) || 0}
             </div>
             <div>
-              Offerings this term (AY {academicYear}-{academicYear + 1} / Sem {semester}): {termOfferingsForSelectedCourse.length}{' '}
+              Offerings this term (AY {academicYear}-{academicYear + 1} / {semesterLabel(semester)}): {termOfferingsForSelectedCourse.length}{' '}
               {termOfferingsForSelectedCourse.length > 0
                 ? `(${termOfferingsForSelectedCourse
                     .map((o: any) => String(o?.section_id || '').trim())
@@ -1278,7 +1413,7 @@ export default function CourseTimeslots() {
         {selectedCourseId && (
           <div className="mt-4 text-sm text-gray-700">
             <div className="font-medium mb-1">
-              Teaching Professors (AY {academicYear}-{academicYear + 1} / Sem {semester})
+              Teaching Professors (AY {academicYear}-{academicYear + 1} / {semesterLabel(semester)})
             </div>
             <div>
               {teachingProfessorNames.length > 0

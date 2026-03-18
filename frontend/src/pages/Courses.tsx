@@ -6,7 +6,11 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+} from '../utils/chairMode'
 
 type CourseRow = Course & {
   department_id?: string
@@ -40,6 +44,8 @@ function departmentOrderIndex(deptCode: string): number {
 
 export default function Courses() {
   const chairMode = useUIStore((state) => state.chairMode)
+  const sidebarOpen = useUIStore((state) => state.sidebarOpen)
+  const addNotification = useUIStore((state) => state.addNotification)
   const [courses, setCourses] = useState<CourseRow[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [courseDeptMap, setCourseDeptMap] = useState<Record<number, string[]>>({})
@@ -53,15 +59,32 @@ export default function Courses() {
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
 
+  const [pendingCourseDelete, setPendingCourseDelete] = useState<null | {
+    courseId: number
+    courseLabel: string
+    offeringIds: number[]
+  }>(null)
+
+  const [pendingBulkCourseDelete, setPendingBulkCourseDelete] = useState<null | {
+    courseIds: number[]
+    offeringIds: number[]
+  }>(null)
+
+  const [bulkSelectionResetKey, setBulkSelectionResetKey] = useState(0)
+
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkDeptId, setBulkDeptId] = useState<string>('')
+  const [bulkSemester, setBulkSemester] = useState<1 | 2 | null>(null)
   const [bulkError, setBulkError] = useState('')
 
   // Collapsible state
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -74,16 +97,87 @@ export default function Courses() {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? 'all'
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
     if (Array.isArray(data)) return data
     if (Array.isArray(data.items)) return data.items
     return []
+  }
+
+  const getOfferingIdsForCourse = (courseId: number): number[] => {
+    const list = normalizeList(rawOfferings)
+    const ids: number[] = []
+
+    for (const o of list) {
+      if (Number(o?.course_id) !== Number(courseId)) continue
+      const oid = Number(o?.id ?? o?.offering_id)
+      if (!Number.isFinite(oid)) continue
+      ids.push(oid)
+    }
+
+    // De-dupe for safety.
+    return Array.from(new Set(ids))
+  }
+
+  const performCascadeDelete = async (courseId: number, offeringIds: number[]) => {
+    try {
+      setIsLoading(true)
+      setError('')
+
+      if (offeringIds.length > 0) {
+        const results = await Promise.allSettled(
+          offeringIds.map((id) => offeringAPI.delete(id, { force: true } as any))
+        )
+
+        const firstFailure = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+        if (firstFailure) throw (firstFailure.reason || new Error('Failed to delete offering(s)'))
+      }
+
+      await courseAPI.delete(courseId)
+
+      addNotification?.('success', 'Course and its offering(s) have been successfully deleted.')
+      setPendingCourseDelete(null)
+      await loadAll()
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || err?.message || 'Failed to delete course'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const performCascadeDeleteMany = async (courseIds: number[], offeringIds: number[]) => {
+    try {
+      setIsLoading(true)
+      setError('')
+
+      if (offeringIds.length > 0) {
+        const results = await Promise.allSettled(
+          Array.from(new Set(offeringIds)).map((id) => offeringAPI.delete(id, { force: true } as any))
+        )
+        const firstFailure = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+        if (firstFailure) throw (firstFailure.reason || new Error('Failed to delete offering(s)'))
+      }
+
+      const courseResults = await Promise.allSettled(courseIds.map((id) => courseAPI.delete(id)))
+      const firstCourseFailure = courseResults.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
+      if (firstCourseFailure) throw (firstCourseFailure.reason || new Error('Failed to delete course(s)'))
+
+      addNotification?.('success', 'Course and its offering(s) have been successfully deleted.')
+      setPendingBulkCourseDelete(null)
+      setBulkSelectionResetKey((k) => k + 1)
+      await loadAll()
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || err?.message || 'Failed to delete course(s)'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const loadAll = async () => {
@@ -317,11 +411,18 @@ export default function Courses() {
 
   const handleAdd = () => {
     setEditingId(null)
-    setEditingDeptId(selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''))
+    setEditingDeptId(
+      selectedDepartmentId !== 'all'
+        ? selectedDepartmentId
+        : (getDefaultDepartmentIdForChairMode(chairMode, departments) ?? '')
+    )
     setFormValues({
       course_code: '',
       course_name: '',
-      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''),
+      department_id:
+        selectedDepartmentId !== 'all'
+          ? selectedDepartmentId
+          : (getDefaultDepartmentIdForChairMode(chairMode, departments) ?? ''),
       semester: 1,
       year_level: 1,
       is_lab: false,
@@ -429,39 +530,43 @@ export default function Courses() {
   }
 
   const handleDelete = async (id: number) => {
-    try {
-      setIsLoading(true)
-      await courseAPI.delete(id)
-      await loadAll()
-    } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to delete course'
-      setError(message)
-    } finally {
-      setIsLoading(false)
+    const course = courses.find((c) => Number(c.id) === Number(id))
+    const courseLabel = course ? `${course.course_code} - ${course.course_name}` : `Course #${id}`
+
+    const offeringIds = getOfferingIdsForCourse(id)
+    if (offeringIds.length > 0) {
+      setPendingCourseDelete({ courseId: id, courseLabel, offeringIds })
+      return
     }
+
+    const ok = window.confirm('Are you sure you want to delete this course?')
+    if (!ok) return
+
+    await performCascadeDelete(id, [])
   }
 
-  const openBulkEdit = async (ids: Array<number | string>, deptId?: string | null) => {
+  const openBulkEdit = async (ids: Array<number | string>, deptId?: string | null, semester?: 1 | 2) => {
     setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
     setBulkDeptId(String(deptId || ''))
+    setBulkSemester(semester ?? null)
     setBulkError('')
     setBulkShowModal(true)
   }
 
   const handleBulkDelete = async (ids: Array<number | string>) => {
-    try {
-      setIsLoading(true)
-      setError('')
-      const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
-      await Promise.all(normalized.map((id) => courseAPI.delete(id)))
-      setCourses((prev) => prev.filter((c) => !normalized.includes(c.id)))
-      void loadAll()
-    } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to delete all courses'
-      setError(message)
-    } finally {
-      setIsLoading(false)
+    const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+    const offeringIds = normalized.flatMap((courseId) => getOfferingIdsForCourse(courseId))
+
+    if (offeringIds.length > 0) {
+      setPendingBulkCourseDelete({ courseIds: normalized, offeringIds })
+      return false
     }
+
+    const ok = window.confirm(`Delete ${normalized.length} selected course(s)?`)
+    if (!ok) return false
+
+    await performCascadeDeleteMany(normalized, [])
+    return true
   }
 
   const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
@@ -649,8 +754,15 @@ export default function Courses() {
     return selected.map((c) => ({
       ...c,
       department_id: bulkDeptId || ((courseDeptMap[c.id] ?? [])[0] ?? ''),
+      semester: (() => {
+        const entry = courseSemestersById.get(Number(c.id))
+        if (!entry) return bulkSemester ?? 1
+        if (entry.sem1 && !entry.sem2) return 1
+        if (entry.sem2 && !entry.sem1) return 2
+        return entry.preferred ?? (bulkSemester ?? 1)
+      })(),
     }))
-  }, [bulkIds, courses, courseDeptMap, bulkDeptId])
+  }, [bulkDeptId, bulkIds, bulkSemester, courseDeptMap, courseSemestersById, courses])
 
   return (
     <div className="space-y-6">
@@ -704,7 +816,7 @@ export default function Courses() {
             Showing courses for {selectedDepartment.department_code} - {selectedDepartment.department_name}
           </div>
         ) : chairMode !== 'all' ? (
-          <div className="text-sm text-gray-600">Showing courses for the {CHAIR_MODE_LABELS[chairMode]} chair view</div>
+          <div className="text-sm text-gray-600">Showing courses for{CHAIR_MODE_LABELS[chairMode]}</div>
         ) : (
           <div className="text-sm text-gray-600">Showing courses across all programs</div>
         )}
@@ -718,7 +830,7 @@ export default function Courses() {
 
       {!selectedDepartment && chairMode !== 'all' && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-          Showing grouped courses for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+          Showing grouped courses for {CHAIR_MODE_LABELS[chairMode]}.
         </div>
       )}
 
@@ -802,9 +914,12 @@ export default function Courses() {
                                         columns={columns}
                                         onEdit={handleEdit}
                                         onDelete={(id) => handleDelete(Number(id))}
+                                        confirmDelete={false}
                                         rowActionsIconOnly
-                                        onBulkEdit={(ids) => openBulkEdit(ids, deptGroup.department?.id ?? null)}
+                                        onBulkEdit={(ids) => openBulkEdit(ids, deptGroup.department?.id ?? null, sem)}
                                         onBulkDelete={handleBulkDelete}
+                                        confirmBulkDelete={false}
+                                        selectionResetKey={bulkSelectionResetKey}
                                         isLoading={isLoading}
                                       />
                                     </div>
@@ -850,6 +965,101 @@ export default function Courses() {
         error={bulkError}
         rowLabel={(r: any) => r.course_code || `#${r.id}`}
       />
+
+      {pendingCourseDelete && (
+        <div className="fixed inset-0 z-50 flex">
+          {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+          <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
+                <h2 className="text-xl font-bold text-gray-900">Confirm Deletion</h2>
+              </div>
+
+              <div className="p-6 space-y-3">
+                <div className="text-sm text-gray-800">
+                  <div className="font-semibold">{pendingCourseDelete.courseLabel}</div>
+                  <div className="mt-2">
+                    {(() => {
+                      const count = pendingCourseDelete.offeringIds.length
+                      const plural = count === 1 ? '' : 's'
+                      return (
+                        <>This course has {count} active offering{plural}. Deleting the course will also permanently delete all associated course offering{plural}. Are you sure you want to proceed?</>
+                      )
+                    })()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 px-6 pb-6 pt-4 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => setPendingCourseDelete(null)}
+                  className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={isLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => performCascadeDelete(pendingCourseDelete.courseId, pendingCourseDelete.offeringIds)}
+                  className="px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-error)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
+                  disabled={isLoading}
+                >
+                  {isLoading ? 'Deleting...' : 'Delete Anyway'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingBulkCourseDelete && (
+        <div className="fixed inset-0 z-50 flex">
+          {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
+          <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
+                <h2 className="text-xl font-bold text-gray-900">Confirm Deletion</h2>
+              </div>
+
+              <div className="p-6 space-y-3">
+                <div className="text-sm text-gray-800">
+                  <div className="font-semibold">Delete {pendingBulkCourseDelete.courseIds.length} course(s)</div>
+                  <div className="mt-2">
+                    {(() => {
+                      const count = Array.from(new Set(pendingBulkCourseDelete.offeringIds)).length
+                      const plural = count === 1 ? '' : 's'
+                      const coursePlural = pendingBulkCourseDelete.courseIds.length === 1 ? '' : 's'
+                      return (
+                        <>These course{coursePlural} have {count} active offering{plural}. Deleting the course{coursePlural} will also permanently delete all associated course offering{plural}. Are you sure you want to proceed?</>
+                      )
+                    })()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 px-6 pb-6 pt-4 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => setPendingBulkCourseDelete(null)}
+                  className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={isLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => performCascadeDeleteMany(pendingBulkCourseDelete.courseIds, pendingBulkCourseDelete.offeringIds)}
+                  className="px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-error)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
+                  disabled={isLoading}
+                >
+                  {isLoading ? 'Deleting...' : 'Delete Anyway'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

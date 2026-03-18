@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { formatTime12, parseTimeTo24HHMM } from '../utils/timeFormat'
 
 const buildTimeSuggestions = () => {
-  // 07:00 to 21:00 inclusive, every 30 minutes
+  // Canonical values remain 24-hour HH:MM.
   const start = 7 * 60
   const end = 21 * 60
   const out: string[] = []
@@ -29,13 +30,24 @@ export default function TimeSuggestionInput({
   disabled?: boolean
   suggestions?: string[]
 }) {
+  const canonical = String(value || '').trim()
+  const canonicalDisplay = canonical ? formatTime12(canonical) : ''
+
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const dropdownRef = useRef<HTMLDivElement | null>(null)
   const pointerDownInside = useRef(false)
 
+  const [draft, setDraft] = useState<string>(canonicalDisplay)
+  const [dirty, setDirty] = useState(false)
+
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties | null>(null)
+
+  useEffect(() => {
+    if (dirty) return
+    setDraft(canonicalDisplay)
+  }, [canonicalDisplay, dirty])
 
   const updateDropdownPosition = () => {
     const input = inputRef.current
@@ -124,29 +136,33 @@ export default function TimeSuggestionInput({
   }, [open])
 
   const orderedSuggestions = useMemo(() => {
-    const q = String(value || '').trim().replace(/\s+/g, '')
-    if (!q) return suggestions
+    const q = String(draft || '').trim()
+    const qCanonical = parseTimeTo24HHMM(q)
+    if (!q && !qCanonical) return suggestions
 
-    const matches = suggestions.filter((t) => t.startsWith(q))
+    const query = qCanonical || q.replace(/\s+/g, '')
+    const matches = suggestions.filter((t) => t.startsWith(query))
     if (matches.length === 0) return suggestions
 
     const matchSet = new Set(matches)
     const rest = suggestions.filter((t) => !matchSet.has(t))
     return matches.concat(rest)
-  }, [value, suggestions])
+  }, [draft, suggestions])
 
-  const normalizedValue = String(value || '').trim().replace(/\s+/g, '')
+  const normalizedValue = String(draft || '').trim()
+  const normalizedValueCanonical = parseTimeTo24HHMM(normalizedValue)
 
   const select = (v: string) => {
     onChange(v)
     setOpen(false)
+    setDirty(false)
   }
 
   useEffect(() => {
     if (!open) return
     updateDropdownPosition()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, value])
+  }, [open, draft])
 
   return (
     <div
@@ -162,23 +178,37 @@ export default function TimeSuggestionInput({
       <input
         ref={inputRef}
         type="text"
-        value={value}
+        value={dirty ? draft : canonicalDisplay}
         disabled={disabled}
         onChange={(e) => {
-          onChange(e.target.value)
+          const nextDraft = e.target.value
+          setDraft(nextDraft)
+          setDirty(true)
+          const nextCanonical = parseTimeTo24HHMM(nextDraft)
+          if (nextCanonical) onChange(nextCanonical)
           setOpen(true)
         }}
         onFocus={() => {
-          if (!disabled) setOpen(true)
+          if (disabled) return
+          setDraft(dirty ? draft : canonicalDisplay)
+          setOpen(true)
         }}
         onBlur={(e) => {
-          // Don't close when interacting with the dropdown itself (e.g., dragging its scrollbar).
-          // Close when focus moves somewhere else via keyboard/tab.
           const next = e.relatedTarget as Node | null
           if (next && (rootRef.current?.contains(next) || dropdownRef.current?.contains(next))) return
           window.setTimeout(() => {
             if (pointerDownInside.current) return
             setOpen(false)
+
+            if (!dirty) return
+            const nextCanonical = parseTimeTo24HHMM(draft)
+            if (nextCanonical) {
+              onChange(nextCanonical)
+              setDirty(false)
+              return
+            }
+            setDraft(canonicalDisplay)
+            setDirty(false)
           }, 0)
         }}
         placeholder={placeholder}
@@ -207,7 +237,8 @@ export default function TimeSuggestionInput({
                 <div className="px-3 py-2 text-sm text-gray-500">No suggestions</div>
               ) : (
                 orderedSuggestions.map((t) => {
-                  const isMatch = normalizedValue ? t.startsWith(normalizedValue) : false
+                  const query = normalizedValueCanonical || normalizedValue.replace(/\s+/g, '')
+                  const isMatch = query ? t.startsWith(query) : false
                   return (
                     <button
                       key={t}
@@ -222,7 +253,7 @@ export default function TimeSuggestionInput({
                           : 'w-full text-left px-3 py-2 text-sm text-gray-800 hover:bg-gray-50'
                       }
                     >
-                      {t}
+                      {formatTime12(t)}
                     </button>
                   )
                 })

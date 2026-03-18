@@ -270,6 +270,36 @@ def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
     )
 
 
+def _get_scope_department_ids(
+    *,
+    department_id: str | None = None,
+    department_ids: list[str] | None = None,
+    run: models.SolverRun | None = None,
+) -> set[str] | None:
+    if run is not None:
+        if run.department_ids:
+            return set(run.department_ids)
+        return None
+
+    if department_id is not None:
+        return {department_id}
+    if department_ids:
+        return set(department_ids)
+    return None
+
+
+def _scopes_overlap(left_scope: set[str] | None, right_scope: set[str] | None) -> bool:
+    if left_scope is None or right_scope is None:
+        return True
+    return bool(left_scope.intersection(right_scope))
+
+
+def _format_scope_label(scope_department_ids: set[str] | None) -> str:
+    if scope_department_ids is None:
+        return "all departments"
+    return ", ".join(sorted(scope_department_ids))
+
+
 def _validate_offerings_mastery(db: Session, offerings: list[models.CourseOffering]) -> list[str]:
     """Validate HC10 mastery for offerings.
 
@@ -573,6 +603,8 @@ def trigger_solver_run(
     # LP-only: force relaxation mode (useful for diagnostics / "always produce something").
     # Default False to keep strict behavior.
     relax_hard_constraints: bool = Query(False),
+    # Force-start: auto-cancel any overlapping active runs instead of returning 409.
+    force: bool = Query(False),
     background_tasks: BackgroundTasks = None,
     db: Session = Depends(get_db)
 ):
@@ -637,18 +669,52 @@ def trigger_solver_run(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Department with id {department_id_to_validate} not found"
             )
+
+    requested_scope_department_ids = _get_scope_department_ids(
+        department_id=department_id,
+        department_ids=normalized_department_ids,
+    )
     
-    # Check if already running
-    existing_run = db.query(models.SolverRun).filter(
+    # Auto-fail stale runs that have been stuck in running/pending for too long.
+    _STALE_RUN_THRESHOLD_SECONDS = 1800  # 30 minutes
+    stale_runs = db.query(models.SolverRun).filter(
         models.SolverRun.academic_year == academic_year,
         models.SolverRun.semester == semester,
-        models.SolverRun.status == 'running'
-    ).first()
-    
-    if existing_run:
+        models.SolverRun.status.in_(['pending', 'running']),
+    ).all()
+    now = datetime.utcnow()
+    for sr in stale_runs:
+        started = sr.run_timestamp or sr.created_at
+        if started and (now - started).total_seconds() > _STALE_RUN_THRESHOLD_SECONDS:
+            sr.status = "failed"
+            sr.error_message = "Auto-failed: run exceeded stale threshold (30 min)."
+            db.commit()
+
+    # Only overlapping scopes should block each other. Global runs still block everything.
+    active_runs = db.query(models.SolverRun).filter(
+        models.SolverRun.academic_year == academic_year,
+        models.SolverRun.semester == semester,
+        models.SolverRun.status.in_(['pending', 'running'])
+    ).all()
+
+    for active_run in active_runs:
+        active_scope_department_ids = _get_scope_department_ids(run=active_run)
+        if not _scopes_overlap(active_scope_department_ids, requested_scope_department_ids):
+            continue
+        if force:
+            # Auto-cancel the overlapping run so the new one can proceed.
+            active_run.status = "failed"
+            active_run.error_message = (
+                f"Auto-cancelled: superseded by new run (force=true)."
+            )
+            db.commit()
+            continue
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Solver already running for {academic_year}-{semester}"
+            detail=(
+                f"Solver already running for {academic_year}-{semester} "
+                f"with overlapping scope: {_format_scope_label(active_scope_department_ids)}"
+            ),
         )
     
     # Create solver run record
@@ -1740,14 +1806,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 overflow = 1
             sc2_prof_overflow_counts[int(prof_id)] = int(overflow)
 
-    sc2_penalty_applied: set[int] = set()
-
     for v, rule, schedule in violations:
-        try:
-            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
-                continue
-        except Exception:
-            pass
         offering = schedule.offering
         course_code = offering.course.course_code if offering and offering.course else "Unknown"
 
@@ -1773,22 +1832,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 if total_units is not None:
                     violation_details = f"{name} total teaching pay units {int(total_units)} exceeds {int(cap)}"
 
-        # Effective penalty for SC2 should reflect overflow offerings beyond cap,
-        # even though we only display one SC2 row per professor.
         effective_penalty_points = int(getattr(rule, "penalty_points", 0) or 0)
-        if str(getattr(rule, "rule_code", "")) == "SC2" and professor_id is not None:
-            try:
-                mult = int(sc2_prof_overflow_counts.get(int(professor_id), 1) or 1)
-            except Exception:
-                mult = 1
-            if mult <= 0:
-                mult = 1
-            # Guard against unexpected duplicates: only count SC2 penalty once per professor.
-            if int(professor_id) in sc2_penalty_applied:
-                effective_penalty_points = 0
-            else:
-                effective_penalty_points = int(getattr(rule, "penalty_points", 0) or 0) * int(mult)
-                sc2_penalty_applied.add(int(professor_id))
 
         # SC5 (Professor long idle gap): show the IDLE slot time (not the occupied class time).
         # The validator formats SC5 details with an "idle HH:MM-HH:MM" segment.
@@ -1831,6 +1875,14 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             }
         summary[key]["count"] += 1
 
+    # If SC4/SC7 are already persisted as ScheduleViolation rows for this run,
+    # do not add synthetic copies below. This keeps history totals and modal totals consistent.
+    existing_rule_codes = {
+        str(k or "").strip().upper()
+        for k in summary.keys()
+        if str(k or "").strip()
+    }
+
     # ------------------------------------------------------------------
     # Synthetic SC4: discourage/forbid first-year late classes
     # This preference/constraint may be implemented inside the solver objective
@@ -1857,13 +1909,8 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             cutoff = dt_time(18, 0)
 
         # Prefer using the configured ViolationRule for display (SC4), falling back to env defaults (LP).
+        # Historical run views should not change when the rule is toggled later.
         sc4_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
-
-        try:
-            if sc4_rule is not None and hasattr(sc4_rule, "enabled") and bool(getattr(sc4_rule, "enabled")) is False:
-                sc4_rule = None
-        except Exception:
-            pass
 
         try:
             penalty_points = int(getattr(sc4_rule, "penalty_points", None) or 0)
@@ -1881,10 +1928,13 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             sc4_type_for_gate = str(getattr(sc4_rule, "constraint_type", "soft") or "soft").strip().lower() if sc4_rule is not None else "soft"
         except Exception:
             sc4_type_for_gate = "soft"
-        if solver_type == "asp" and sc4_type_for_gate == "soft" and int(penalty_points) <= 0:
+        if solver_type == "asp" and sc4_rule is not None and sc4_type_for_gate == "soft" and int(penalty_points) <= 0:
             penalty_points = 50
 
-        if (sc4_type_for_gate == "hard") or (int(penalty_points) > 0):
+        if (
+            ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0))
+            and ("SC4" not in existing_rule_codes)
+        ):
             sc4_active = True
             synthetic_code = "SC4"
             try:
@@ -1911,7 +1961,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     yl = 0
 
                 st = getattr(s, "start_time", None)
-                if yl != 1 or st is None:
+                if yl not in (1, 2) or st is None:
                     continue
                 try:
                     if st < cutoff:
@@ -1928,7 +1978,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     "rule_name": synthetic_name,
                     "constraint_type": synthetic_type,
                     "penalty_points": int(penalty_points),
-                    "violation_details": f"First-year scheduled at/after {cutoff.strftime('%H:%M')}.",
+                    "violation_details": f"1st/2nd-year scheduled at/after {cutoff.strftime('%H:%M')}.",
                     "course_code": course_code,
                     "day_of_week": s.day_of_week,
                     "start_time": str(s.start_time) if s.start_time else None,
@@ -1944,10 +1994,90 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                     "count": int(fy_late_count),
                 }
 
+        # Synthetic SC7: discourage Saturday classes for all year levels.
+        sc7_rule = (
+            db.query(models.ViolationRule)
+            .filter(models.ViolationRule.rule_code.in_(["SC7", "S7"]))
+            .order_by(models.ViolationRule.rule_code.desc())
+            .first()
+        )
+
+        try:
+            sc7_penalty_points = int(getattr(sc7_rule, "penalty_points", None) or 0)
+        except Exception:
+            sc7_penalty_points = 0
+        if sc7_penalty_points <= 0 and solver_type == "lp":
+            try:
+                sc7_penalty_points = int(os.getenv("LP_SATURDAY_CLASS_PENALTY", "3") or 3)
+            except Exception:
+                sc7_penalty_points = 3
+
+        if int(sc7_penalty_points) > 0 and ("SC7" not in existing_rule_codes) and ("S7" not in existing_rule_codes):
+            synthetic_code = "SC7"
+            try:
+                synthetic_name = str(getattr(sc7_rule, "rule_name", "") or "").strip() or "Avoid Saturday classes"
+            except Exception:
+                synthetic_name = "Avoid Saturday classes"
+            synthetic_type = "soft"
+
+            sc7_sat_pref_professor_ids: set[int] = set()
+            try:
+                sat_pref_rows = (
+                    db.query(models.ProfessorTimeslot.professor_id)
+                    .join(models.Timeslot, models.Timeslot.timeslot_id == models.ProfessorTimeslot.timeslot_id)
+                    .filter(
+                        models.ProfessorTimeslot.constraint_type == "preferred",
+                        models.Timeslot.day_of_week == "Saturday",
+                    )
+                    .all()
+                )
+                sc7_sat_pref_professor_ids = {int(r[0]) for r in sat_pref_rows if r and r[0] is not None}
+            except Exception:
+                sc7_sat_pref_professor_ids = set()
+
+            sc7_count = 0
+            for s in schedules:
+                if str(getattr(s, "day_of_week", "") or "") != "Saturday":
+                    continue
+
+                off = getattr(s, "offering", None)
+                course = getattr(off, "course", None) if off is not None else None
+                try:
+                    prof_id = int(getattr(off, "professor_id", 0) or 0) if off is not None else 0
+                except Exception:
+                    prof_id = 0
+                if prof_id and int(prof_id) in sc7_sat_pref_professor_ids:
+                    continue
+
+                sc7_count += 1
+                course_code = getattr(course, "course_code", None) or "Unknown"
+                violation_list.append({
+                    "violation_id": None,
+                    "schedule_id": s.schedule_id,
+                    "rule_code": synthetic_code,
+                    "rule_name": synthetic_name,
+                    "constraint_type": synthetic_type,
+                    "penalty_points": int(sc7_penalty_points),
+                    "violation_details": "Scheduled on Saturday.",
+                    "course_code": course_code,
+                    "day_of_week": s.day_of_week,
+                    "start_time": str(s.start_time) if s.start_time else None,
+                    "end_time": str(s.end_time) if s.end_time else None,
+                })
+
+            if sc7_count > 0:
+                summary[synthetic_code] = {
+                    "rule_code": synthetic_code,
+                    "rule_name": synthetic_name,
+                    "constraint_type": synthetic_type,
+                    "penalty_points": int(sc7_penalty_points),
+                    "count": int(sc7_count),
+                }
+
     # ------------------------------------------------------------------
     # Respected constraints (HC/SC)
-    # "Respected" here means: enabled HC*/SC* rule with zero detected
-    # violations in the entire solver run.
+    # "Respected" here means: HC*/SC* rule with zero detected violations in the
+    # stored solver run history. Read-time rule toggles must not change old runs.
     # ------------------------------------------------------------------
 
     def _rule_sort_key(code: str) -> tuple[int, int, str]:
@@ -1970,15 +2100,10 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         if code:
             violated_codes.add(code)
 
-    enabled_thesis_rules: list = []
+    thesis_rules_for_history: list = []
     try:
         all_rules = db.query(models.ViolationRule).all()
         for r in all_rules:
-            try:
-                if hasattr(r, "enabled") and bool(getattr(r, "enabled")) is False:
-                    continue
-            except Exception:
-                pass
             try:
                 rc = str(getattr(r, "rule_code", "") or "").strip().upper()
             except Exception:
@@ -1987,12 +2112,12 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
                 continue
             if not (rc.startswith("HC") or rc.startswith("SC")):
                 continue
-            enabled_thesis_rules.append(r)
+            thesis_rules_for_history.append(r)
     except Exception:
-        enabled_thesis_rules = []
+        thesis_rules_for_history = []
 
-    # Include synthetic SC4 in the rule universe when active (even if respected).
-    if sc4_active and "SC4" not in {str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules}:
+    # Include synthetic SC4 in the historical rule universe when present for this run.
+    if sc4_active and "SC4" not in {str(getattr(r, "rule_code", "") or "").strip().upper() for r in thesis_rules_for_history}:
         class _Synthetic:
             rule_code = "SC4"
             rule_name = sc4_display_name or "SC4"
@@ -2000,13 +2125,13 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             penalty_points = int(sc4_display_penalty or 0)
             enabled = True
 
-        enabled_thesis_rules.append(_Synthetic())
+        thesis_rules_for_history.append(_Synthetic())
 
     respected_hc: list[dict] = []
     respected_sc: list[dict] = []
     seen_codes: set[str] = set()
 
-    for r in enabled_thesis_rules:
+    for r in thesis_rules_for_history:
         try:
             rc = str(getattr(r, "rule_code", "") or "").strip().upper()
         except Exception:
@@ -2034,13 +2159,13 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     # ------------------------------------------------------------------
     # Per-course/per-schedule report (similar to violations view)
     # ------------------------------------------------------------------
-    enabled_codes_hc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("HC")]
-    enabled_codes_sc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in enabled_thesis_rules if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("SC")]
+    enabled_codes_hc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in thesis_rules_for_history if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("HC")]
+    enabled_codes_sc = [str(getattr(r, "rule_code", "") or "").strip().upper() for r in thesis_rules_for_history if str(getattr(r, "rule_code", "") or "").strip().upper().startswith("SC")]
     enabled_codes_hc = sorted({c for c in enabled_codes_hc if c}, key=_rule_sort_key)
     enabled_codes_sc = sorted({c for c in enabled_codes_sc if c}, key=_rule_sort_key)
 
     rule_meta: dict[str, dict] = {}
-    for r in enabled_thesis_rules:
+    for r in thesis_rules_for_history:
         try:
             rc = str(getattr(r, "rule_code", "") or "").strip().upper()
         except Exception:

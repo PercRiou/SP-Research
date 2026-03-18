@@ -34,10 +34,15 @@ except Exception:
     load_dotenv()
 
 # Initialize FastAPI app
+api_docs_enabled = os.getenv("API_DOCS_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+
 app = FastAPI(
     title=os.getenv("API_TITLE", "Scheduling System API"),
     version=os.getenv("API_VERSION", "0.1.0"),
-    description="Academic Scheduling System with Automatic Solver"
+    description="Academic Scheduling System with Automatic Solver",
+    docs_url="/docs" if api_docs_enabled else None,
+    redoc_url="/redoc" if api_docs_enabled else None,
+    openapi_url="/openapi.json" if api_docs_enabled else None,
 )
 
 # Add CORS middleware
@@ -52,11 +57,17 @@ if cors_origins_str:
     cors_origin_regex: str | None = None
     cors_allow_credentials = True
 else:
-    # Dev default: allow any origin, but disable credentials so browsers accept '*'.
-    # This avoids CORS preflight failures showing up as generic "Cannot reach API" errors.
-    cors_origins = ["*"]
+    # Safe local defaults for direct browser access during development.
+    cors_origins = [
+        "http://localhost",
+        "http://127.0.0.1",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ]
     cors_origin_regex = None
-    cors_allow_credentials = False
+    cors_allow_credentials = True
 
 app.add_middleware(
     CORSMiddleware,
@@ -81,11 +92,13 @@ def health_check():
 @app.get("/")
 def root():
     """API root endpoint"""
-    return {
+    payload = {
         "message": "Scheduling System API",
         "version": os.getenv("API_VERSION", "0.1.0"),
-        "docs": "/docs"
     }
+    if api_docs_enabled:
+        payload["docs"] = "/docs"
+    return payload
 
 # ============================================================================
 # ROUTE IMPORTS
@@ -93,12 +106,13 @@ def root():
 from app.routers import (
     departments, professors, rooms, timeslots, courses,
     offerings, violations, scheduler, manual_upload, schedules, custodians,
-    course_rooms
+    course_rooms, department_groups
 )
 
 # ============================================================================
 # INCLUDE ROUTERS
 # ============================================================================
+app.include_router(department_groups.router, prefix="/api/department-groups", tags=["department_groups"])
 app.include_router(departments.router, prefix="/api/departments", tags=["departments"])
 app.include_router(professors.router, prefix="/api/professors", tags=["professors"])
 app.include_router(custodians.router, prefix="/api/custodians", tags=["custodians"])
@@ -554,6 +568,56 @@ def _ensure_schema_on_startup() -> None:
             db.commit()
             logger.info("Applied schema patch: created course_rooms table")
 
+        # Create department_groups table if missing (introduced 2026-03 updates).
+        dept_groups_exists = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.TABLES
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'department_groups'
+                """
+            )
+        ).scalar_one()
+
+        if int(dept_groups_exists or 0) == 0:
+            db.execute(text("""
+                CREATE TABLE department_groups (
+                    group_id VARCHAR(20) PRIMARY KEY,
+                    group_code VARCHAR(20) NOT NULL UNIQUE,
+                    group_name VARCHAR(150) NOT NULL,
+                    description TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """))
+            db.commit()
+            logger.info("Applied schema patch: created department_groups table")
+
+        # Add departments.department_group_id FK if missing.
+        dept_group_fk_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'departments'
+                  AND COLUMN_NAME = 'department_group_id'
+                """
+            )
+        ).scalar_one()
+
+        if int(dept_group_fk_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE departments ADD COLUMN department_group_id VARCHAR(20) NULL"))
+            db.execute(text("ALTER TABLE departments ADD INDEX idx_department_group (department_group_id)"))
+            db.execute(text("""
+                ALTER TABLE departments
+                ADD CONSTRAINT fk_dept_group
+                FOREIGN KEY (department_group_id) REFERENCES department_groups(group_id) ON DELETE SET NULL
+            """))
+            db.commit()
+            logger.info("Applied schema patch: added departments.department_group_id")
+
         # Create course_offering_professors table if missing (introduced 2026-01 updates).
         # Provides explicit eligible-professor lists per offering (used by HC10).
         offering_profs_exists = db.execute(
@@ -784,6 +848,9 @@ def _ensure_violation_rules_on_startup() -> None:
 
     db = SessionLocal()
     try:
+        # Remove deprecated HC19 so it no longer appears in Violation Rules.
+        db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC19").delete(synchronize_session=False)
+
         for rule_data in REQUIRED_RULES:
             existing = (
                 db.query(models.ViolationRule)
@@ -793,20 +860,18 @@ def _ensure_violation_rules_on_startup() -> None:
             if existing:
                 # Allow specific policy text changes to take effect on startup.
                 # (Used for rules whose wording is maintained in code.)
-                if existing.rule_code in ("HC10", "HC19", "SC5", "SC6"):
+                if existing.rule_code in ("HC10", "SC5", "SC6", "SC7"):
                     existing.rule_name = rule_data.get("rule_name") or existing.rule_name
                     existing.constraint_type = rule_data.get("constraint_type") or existing.constraint_type
                     existing.description = rule_data.get("description") or existing.description
-                    try:
-                        if existing.rule_code == "HC10" and existing.penalty_points is not None and int(existing.penalty_points) == 30:
-                            existing.penalty_points = rule_data.get("penalty_points")
-                    except Exception:
-                        pass
-                    if existing.rule_code == "SC6":
-                        # Keep SC6 penalty aligned with the canonical (spec-defined) value.
+                    if existing.rule_code in ("HC10", "SC6", "SC7"):
+                        # Keep HC10/SC6/SC7 penalties aligned with canonical rule definitions.
                         existing.penalty_points = rule_data.get("penalty_points")
                 elif existing.rule_code == "SC4":
-                    # Keep SC4 penalty in sync with the canonical rule definition.
+                    # Keep SC4 canonical fields in sync with the canonical rule definition.
+                    existing.rule_name = rule_data.get("rule_name") or existing.rule_name
+                    existing.constraint_type = rule_data.get("constraint_type") or existing.constraint_type
+                    existing.description = rule_data.get("description") or existing.description
                     existing.penalty_points = rule_data.get("penalty_points")
                 else:
                     existing.rule_name = existing.rule_name or rule_data.get("rule_name")

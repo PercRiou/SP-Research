@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import TimeSuggestionInput from './TimeSuggestionInput'
 import { useUIStore } from '../store'
 
@@ -7,9 +7,20 @@ export interface FormField {
   label: string
   type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles' | 'time'
   placeholder?: string
+  /** Optional browser tooltip shown on hover. */
+  title?: string
   required?: boolean
   disabled?: boolean
+  /** If true, the field renders without its own label (useful for grouped inputs). */
+  hideLabel?: boolean
   options?: { value: string | number; label: string; group?: string; subtext?: string; icon?: string }[]
+
+  /** Optional: show a small search box for multiselect fields. */
+  searchable?: boolean
+  /** Optional placeholder for multiselect search box. */
+  searchPlaceholder?: string
+  /** Optional: when options are grouped, show this group first. */
+  preferredGroup?: string
   defaultValue?: any
   min?: number
   max?: number
@@ -167,16 +178,43 @@ function FormField({ field, value, onChange }: FormFieldProps) {
   const baseClasses =
     'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
+  const [multiSearch, setMultiSearch] = useState('')
+
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
     if (v == null || v === '') return []
     return [String(v)]
   }
 
+  const allMultiOptions = field.options || []
+  const selectedMulti = new Set(normalizedMultiValue(value))
+  const filteredMultiOptions = useMemo(() => {
+    const query = String(multiSearch || '').trim().toLowerCase()
+    if (!query) return allMultiOptions
+
+    const byQuery = allMultiOptions.filter((o) => {
+      const label = String(o.label || '').toLowerCase()
+      const group = String(o.group || '').toLowerCase()
+      return label.includes(query) || group.includes(query)
+    })
+
+    // Keep selected items visible even when filtered out.
+    const selectedOpts = allMultiOptions.filter((o) => selectedMulti.has(String(o.value)))
+    const merged: typeof allMultiOptions = []
+    const seen = new Set<string>()
+    for (const o of selectedOpts.concat(byQuery)) {
+      const k = String(o.value)
+      if (seen.has(k)) continue
+      seen.add(k)
+      merged.push(o)
+    }
+    return merged
+  }, [allMultiOptions, multiSearch, value])
+
   const renderMultiSelectOptions = () => {
-    const opts = field.options || []
+    const opts = filteredMultiOptions
     const hasGroups = opts.some((o) => Boolean(o.group && String(o.group).trim()))
-    const selected = new Set(normalizedMultiValue(value))
+    const selected = selectedMulti
 
     const toggle = (v: string) => {
       const next = new Set(normalizedMultiValue(value))
@@ -229,7 +267,15 @@ function FormField({ field, value, onChange }: FormFieldProps) {
       groups.get(g)!.push(opt)
     }
 
-    const groupLabels = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b))
+    const preferred = String(field.preferredGroup || '').trim()
+    const groupLabels = Array.from(groups.keys()).sort((a, b) => {
+      if (preferred) {
+        const ap = a === preferred
+        const bp = b === preferred
+        if (ap !== bp) return ap ? -1 : 1
+      }
+      return a.localeCompare(b)
+    })
 
     return (
       <div className="max-h-48 overflow-y-auto p-2 space-y-2">
@@ -275,7 +321,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
 
   return (
     <div>
-      {!checkboxInline && (
+      {!checkboxInline && !field.hideLabel && (
         <label className="block text-sm font-medium text-gray-700 mb-1">
           {field.label}
           {field.required && <span className="text-red-500">*</span>}
@@ -283,14 +329,19 @@ function FormField({ field, value, onChange }: FormFieldProps) {
       )}
 
       {field.type === 'time' ? (
-        <TimeSuggestionInput
-          value={String(value ?? '')}
-          onChange={onChange}
-          placeholder={field.placeholder}
-          disabled={field.disabled}
-        />
+        <div title={field.title}>
+          <TimeSuggestionInput
+            value={String(value ?? '')}
+            onChange={onChange}
+            placeholder={field.placeholder}
+            disabled={field.disabled}
+          />
+        </div>
       ) : field.type === 'tiles' ? (
-        <div className={field.disabled ? 'grid grid-cols-1 sm:grid-cols-2 gap-4 opacity-60' : 'grid grid-cols-1 sm:grid-cols-2 gap-4'}>
+        <div
+          title={field.title}
+          className={field.disabled ? 'grid grid-cols-1 sm:grid-cols-2 gap-4 opacity-60' : 'grid grid-cols-1 sm:grid-cols-2 gap-4'}
+        >
           {(field.options || []).map((opt) => {
             const selected = String(value) === String(opt.value)
             return (
@@ -317,15 +368,18 @@ function FormField({ field, value, onChange }: FormFieldProps) {
           })}
         </div>
       ) : field.type === 'textarea' ? (
-        <textarea
-          name={field.name}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder}
-          required={field.required}
-          disabled={field.disabled}
-          className={`${baseClasses} min-h-24 resize-none`}
-        />
+        <div title={field.title}>
+          <textarea
+            name={field.name}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={field.placeholder}
+            required={field.required}
+            disabled={field.disabled}
+            className={`${baseClasses} min-h-24 resize-none`}
+            title={field.title}
+          />
+        </div>
       ) : field.type === 'select' ? (
         (() => {
           const opts = field.options || []
@@ -333,21 +387,24 @@ function FormField({ field, value, onChange }: FormFieldProps) {
 
           if (!hasGroups) {
             return (
-              <select
-                name={field.name}
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                required={field.required}
-                disabled={field.disabled}
-                className={baseClasses}
-              >
-                <option value="">Select {field.label}</option>
-                {opts.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <div title={field.title}>
+                <select
+                  name={field.name}
+                  value={value}
+                  onChange={(e) => onChange(e.target.value)}
+                  required={field.required}
+                  disabled={field.disabled}
+                  className={baseClasses}
+                  title={field.title}
+                >
+                  <option value="" disabled={field.required} hidden={field.required}>Select {field.label}</option>
+                  {opts.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )
           }
 
@@ -396,34 +453,62 @@ function FormField({ field, value, onChange }: FormFieldProps) {
             return a.localeCompare(b)
           })
           return (
-            <select
-              name={field.name}
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              required={field.required}
-              disabled={field.disabled}
-              className={baseClasses}
-            >
-              <option value="">Select {field.label}</option>
-              {groupLabels.map((g) => (
-                <optgroup key={g} label={g}>
-                  {(groups.get(g) || []).map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+            <div title={field.title}>
+              <select
+                name={field.name}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                required={field.required}
+                disabled={field.disabled}
+                className={baseClasses}
+                title={field.title}
+              >
+                <option value="" disabled={field.required} hidden={field.required}>Select {field.label}</option>
+                {groupLabels.map((g) => (
+                  <optgroup key={g} label={g}>
+                    {(groups.get(g) || []).map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
           )
         })()
       ) : field.type === 'multiselect' ? (
-        <div className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+        <div title={field.title} className="w-full border border-gray-300 rounded-lg focus-within:ring-2 focus-within:ring-blue-500">
+          {field.searchable ? (
+            <div className="p-2 border-b border-gray-200 bg-white">
+              <input
+                type="text"
+                value={multiSearch}
+                onChange={(e) => setMultiSearch(e.target.value)}
+                placeholder={field.searchPlaceholder || 'Search...'}
+                disabled={field.disabled}
+                className="w-full px-2.5 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          ) : null}
           {renderMultiSelectOptions()}
         </div>
       ) : field.type === 'checkbox' ? (
-        checkboxInline ? (
-          <label className={field.disabled ? 'flex items-center gap-2 opacity-60 cursor-not-allowed' : 'flex items-center gap-2 cursor-pointer'}>
+        <div title={field.title}>
+          {checkboxInline ? (
+            <label className={field.disabled ? 'flex items-center gap-2 opacity-60 cursor-not-allowed' : 'flex items-center gap-2 cursor-pointer'}>
+              <input
+                type="checkbox"
+                name={field.name}
+                checked={value}
+                onChange={(e) => onChange(e.target.checked)}
+                disabled={field.disabled}
+                className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              />
+              <span className="text-sm font-medium text-gray-700">{field.label}</span>
+              {field.required && <span className="text-red-500">*</span>}
+            </label>
+          ) : (
             <input
               type="checkbox"
               name={field.name}
@@ -431,53 +516,46 @@ function FormField({ field, value, onChange }: FormFieldProps) {
               onChange={(e) => onChange(e.target.checked)}
               disabled={field.disabled}
               className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
+              title={field.title}
             />
-            <span className="text-sm font-medium text-gray-700">{field.label}</span>
-            {field.required && <span className="text-red-500">*</span>}
-          </label>
-        ) : (
-          <input
-            type="checkbox"
-            name={field.name}
-            checked={value}
-            onChange={(e) => onChange(e.target.checked)}
-            disabled={field.disabled}
-            className="w-4 h-4 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500"
-          />
-        )
+          )}
+        </div>
       ) : (
-        <input
-          type={field.type}
-          name={field.name}
-          value={value}
-          onChange={(e) => {
-            if (field.type !== 'number') {
-              onChange(e.target.value)
-              return
-            }
+        <div title={field.title}>
+          <input
+            type={field.type}
+            name={field.name}
+            value={value}
+            onChange={(e) => {
+              if (field.type !== 'number') {
+                onChange(e.target.value)
+                return
+              }
 
-            if (e.target.value === '') {
-              onChange('')
-              return
-            }
+              if (e.target.value === '') {
+                onChange('')
+                return
+              }
 
-            const parsed = Number(e.target.value)
-            if (!Number.isFinite(parsed)) {
-              onChange(e.target.value)
-              return
-            }
+              const parsed = Number(e.target.value)
+              if (!Number.isFinite(parsed)) {
+                onChange(e.target.value)
+                return
+              }
 
-            const min = typeof field.min === 'number' ? field.min : undefined
-            onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
-          }}
-          placeholder={field.placeholder}
-          required={field.required}
-          disabled={field.disabled}
-          min={field.type === 'number' ? field.min : undefined}
-          max={field.type === 'number' ? field.max : undefined}
-          step={field.type === 'number' ? field.step : undefined}
-          className={baseClasses}
-        />
+              const min = typeof field.min === 'number' ? field.min : undefined
+              onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
+            }}
+            placeholder={field.placeholder}
+            required={field.required}
+            disabled={field.disabled}
+            min={field.type === 'number' ? field.min : undefined}
+            max={field.type === 'number' ? field.max : undefined}
+            step={field.type === 'number' ? field.step : undefined}
+            className={baseClasses}
+            title={field.title}
+          />
+        </div>
       )}
     </div>
   )

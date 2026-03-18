@@ -19,6 +19,7 @@ from .shared import (
     _build_adjacent_timeslot_pairs,
     _build_consecutive_triplets,
     _build_overlapping_timeslot_pairs,
+    build_professor_override_map,
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
@@ -240,6 +241,9 @@ def run_asp_solver_from_db(
     # those days to be consecutive (clustered into a continuous block).
     # Policy: treat as a SOFT constraint in ASP to avoid infeasibility.
     sc6_enabled, sc6_is_hard, sc6_penalty = _rule_cfg("SC6", default_enabled=True, default_penalty=10)
+    # SC7: avoid Saturday classes for all year levels.
+    # Keep this as SOFT by policy.
+    sc7_enabled, sc7_is_hard, sc7_penalty = _rule_cfg("SC7", default_enabled=True, default_penalty=10)
 
     # Keep in sync with LP/validator semantics: preferred max distinct teaching days.
     try:
@@ -271,12 +275,42 @@ def run_asp_solver_from_db(
 
     # SC6 is also treated as always-soft in ASP (even if configured as hard in DB).
     sc6_is_hard = False
+    # SC7 is modeled as a soft preference.
+    sc7_is_hard = False
 
     apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
     apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
     apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
     apply_sc6 = bool(sc6_enabled and int(sc6_penalty) > 0)
+    apply_sc7 = bool(sc7_enabled and int(sc7_penalty) > 0)
+
+    # SC7 strengthening knobs (ASP only):
+    # - use a slightly higher optimization priority than SC1-SC6 by default
+    # - increase per-assignment penalty weight
+    # - add a count-bias penalty for each meeting that uses Saturday at all
+    try:
+        _default_sc7_priority = int(sc_primary_priority) + 1
+    except Exception:
+        _default_sc7_priority = 51
+    try:
+        sc7_priority = int((os.getenv("ASP_SC7_PRIORITY", str(_default_sc7_priority)) or str(_default_sc7_priority)).strip())
+    except Exception:
+        sc7_priority = int(_default_sc7_priority)
+    sc7_priority = max(int(sc_primary_priority), int(sc7_priority))
+
+    try:
+        sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        sc7_weight_multiplier = 3
+    sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
+    sc7_effective_penalty = int(sc7_penalty) * int(sc7_weight_multiplier)
+
+    try:
+        sc7_count_bias = int((os.getenv("ASP_SC7_COUNT_BIAS", "1") or "1").strip())
+    except Exception:
+        sc7_count_bias = 1
+    sc7_count_bias = max(0, int(sc7_count_bias))
 
     # Optional objective shaping for SC3/SC5 and schedule aesthetics.
     # Keep these lower than SC primary priority so SC1-SC6 stay dominant.
@@ -926,6 +960,20 @@ def run_asp_solver_from_db(
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None}
 
+    # In-memory professor overrides — maps offering_id -> professor_id.
+    # For offerings with professor_id=NULL, pick an eligible professor without
+    # modifying the database so that the ASP model can apply realistic professor
+    # constraints (forbidden / preferred / fixed timeslots).
+    _prof_overrides: dict[int, int] = {}
+    _prof_names: dict[int, str] = {}  # professor_id -> display name
+
+    _unassigned_offerings = [o for o in offerings if o.professor_id is None and not bool(getattr(o, "is_professor_locked", True))]
+    if _unassigned_offerings:
+        _all_profs_for_assign = db.query(models.Professor).all()
+        _prof_overrides, _prof_names = build_professor_override_map(offerings, _all_profs_for_assign, db)
+        for prof_id in _prof_overrides.values():
+            professor_ids.add(int(prof_id))
+
     professors_by_id: dict[int, models.Professor] = {}
     if apply_sc2 and professor_ids:
         try:
@@ -1200,9 +1248,10 @@ def run_asp_solver_from_db(
 
         # SC2 (Teaching load cap): provide per-offering units and per-professor caps.
         # This lets clingo avoid overloads where possible.
-        if apply_sc2 and off.professor_id is not None:
+        _eff_prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
+        if apply_sc2 and _eff_prof_id is not None:
             try:
-                pid = int(off.professor_id)
+                pid = int(_eff_prof_id)
             except Exception:
                 pid = None
 
@@ -1224,7 +1273,7 @@ def run_asp_solver_from_db(
                     facts.append(f"prof_cap({int(pid)},{int(sc2_cap_units)}).")
                     emitted_sc2_prof_caps.add(int(pid))
 
-        prof_key = int(off.professor_id) if off.professor_id is not None else (1_000_000 + int(off.offering_id))
+        prof_key = int(_eff_prof_id) if _eff_prof_id is not None else (1_000_000 + int(off.offering_id))
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
         # Align with LP solver behavior: if section_id is missing/blank, do NOT
@@ -1253,7 +1302,7 @@ def run_asp_solver_from_db(
 
         if apply_sc4:
             yl = int(course_year_level)
-            if yl == 1:
+            if yl in (1, 2):
                 facts.append(f"first_year({int(off.offering_id)}).")
 
         # Mark 5-unit offerings (lecture-only) so we can enforce the requested
@@ -1511,7 +1560,7 @@ def run_asp_solver_from_db(
         is_first_year = False
         if apply_sc4:
             try:
-                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
                 is_first_year = False
 
@@ -1721,7 +1770,7 @@ def run_asp_solver_from_db(
         is_first_year = False
         if apply_sc4:
             try:
-                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
                 is_first_year = False
 
@@ -2597,6 +2646,20 @@ def run_asp_solver_from_db(
                       else [])
             ),
 
+            # SC7: discourage Saturday classes for all year levels.
+            "sat_pref(P) :- pref(P,T), saturday_ts(T).",
+            "sc7_sat_used(O,M,P) :- meeting(O,M,P,_,_,_), assign(O,M,T,_), saturday_ts(T), not sat_pref(P).",
+            *(
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not sat_pref(P). [{int(sc7_effective_penalty)}@{int(sc7_priority)},O,M,T,P]"]
+                if apply_sc7 and int(sc7_effective_penalty) > 0
+                else []
+            ),
+            *(
+                [f":~ sc7_sat_used(O,M,P). [{int(sc7_count_bias) * int(sc7_effective_penalty)}@{int(sc7_priority)},O,M,P,count]"]
+                if apply_sc7 and int(sc7_effective_penalty) > 0 and int(sc7_count_bias) > 0
+                else []
+            ),
+
             # Optional hard mode (per-attempt): disallow Friday/Saturday assignments.
             *(
                 [
@@ -2640,7 +2703,7 @@ def run_asp_solver_from_db(
             ),
             *(
                 [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
-                if int(asp_saturday_class_penalty) > 0
+                if (int(asp_saturday_class_penalty) > 0) and (not apply_sc7)
                 else []
             ),
             *(
@@ -3759,6 +3822,8 @@ def run_asp_solver_from_db(
     validator = ScheduleValidator(db)
     total_violations = 0
     total_penalty = 0
+    soft_total_violations = 0
+    soft_total_penalty = 0
 
     timeslot_by_id = {ts.timeslot_id: ts for ts in timeslots}
     room_by_id = {r.room_id: r for r in rooms}
@@ -3831,7 +3896,12 @@ def run_asp_solver_from_db(
             pattern = pair_pattern_by_days.get(frozenset(days))
 
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
 
         for idx, (ts_id, ts) in enumerate(entries_sorted, start=1):
             sched = models.GeneratedSchedule(
@@ -3854,7 +3924,12 @@ def run_asp_solver_from_db(
     for (off_id, mtype, room_id, day), entries in grouped_lab2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
         lab_inst = _meeting_instance(str(mtype))
         
         if len(entries_sorted) < 2:
@@ -3916,7 +3991,12 @@ def run_asp_solver_from_db(
     for (off_id, mtype, room_id, day), entries in grouped_lect2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
 
         if len(entries_sorted) < 2:
             # Should not happen for a real double-slot lecture, but keep a safe fallback.
@@ -3998,9 +4078,18 @@ def run_asp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft":
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
         for w in val.get("warnings", []):
             rule_code = w.get("rule_code") if isinstance(w, dict) else None
@@ -4010,9 +4099,18 @@ def run_asp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft":
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
         db.commit()
 
@@ -4024,8 +4122,14 @@ def run_asp_solver_from_db(
         rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
         if not rule:
             continue
+        try:
+            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                continue
+        except Exception:
+            pass
         db.add(models.ScheduleViolation(schedule_id=schedule_id, rule_id=rule.rule_id, violation_details=message))
         total_violations += 1
+        is_soft = str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft"
         if str(rule_code).strip().upper() == "SC2":
             try:
                 mult = int(rec.get("sc2_overflow_count") or 1)
@@ -4033,9 +4137,17 @@ def run_asp_solver_from_db(
                 mult = 1
             if mult <= 0:
                 mult = 1
-            total_penalty += int(rule.penalty_points or 0) * int(mult)
+            penalty_points = int(rule.penalty_points or 0) * int(mult)
+            total_penalty += penalty_points
+            if is_soft:
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
         else:
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if is_soft:
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
     db.commit()
 
@@ -4052,8 +4164,10 @@ def run_asp_solver_from_db(
 
     duration = _time.time() - start
     solver_run.solver_time_seconds = round(duration, 2)
-    solver_run.total_violations = total_violations
-    solver_run.total_penalty_points = total_penalty
+    # Expose soft-only totals in run summaries. Hard violations are surfaced via
+    # run status/error and detailed violations endpoints.
+    solver_run.total_violations = soft_total_violations
+    solver_run.total_penalty_points = soft_total_penalty
 
     if hard_count > 0:
         hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)
@@ -4063,8 +4177,9 @@ def run_asp_solver_from_db(
             f"Invalid schedule: {hard_count} hard constraint violation(s) detected. Schedules were discarded."
             + ("\n" + hard_summary if hard_summary else "")
         )
-        solver_run.total_violations = total_violations
-        solver_run.total_penalty_points = total_penalty
+        # Failed runs should not display stale/partial soft totals on the list page.
+        solver_run.total_violations = 0
+        solver_run.total_penalty_points = 0
         db.commit()
         db.refresh(solver_run)
         return solver_run

@@ -89,7 +89,7 @@ except Exception as e:
     if [ "$should_seed" = "1" ]; then
         if [ "$AUTO_SEED_SOURCE" = "csv" ]; then
             echo "Auto-seeding database from CSV source..."
-            python seed.py csv --purge-all
+            python seed.py final --purge-all --academic-year "${AUTO_SEED_ACADEMIC_YEAR:-2025}" --section-id "${AUTO_SEED_SECTION_ID:-A}"
             echo "Seeding completed successfully (csv source)."
         else
             # Resolve the final snapshot path in this order:

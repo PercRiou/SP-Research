@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
+import { formatTime12 } from '../utils/timeFormat'
 import { custodianAPI, departmentAPI } from '../api/endpoints'
 import { Custodian, Department } from '../api/types'
 import { Shield } from 'lucide-react'
@@ -119,8 +120,14 @@ export default function Custodians() {
       }
 
       if (editingId) {
-        const updated = await custodianAPI.update(editingId, payload)
-        setCustodians(custodians.map((c) => (c.id === editingId ? updated : c)))
+        setCustodians((prev) =>
+          prev.map((c) =>
+            c.id === editingId
+              ? ({
+                  ...c,
+                  ...payload,
+                } as Custodian)
+              : c))
       } else {
         const created = await custodianAPI.create(payload)
         setCustodians([...custodians, created])
@@ -161,22 +168,29 @@ export default function Custodians() {
       setIsLoading(true)
       setBulkError('')
 
-      const updated = await Promise.all(
-        updatedRows.map((r) =>
-          custodianAPI.update(Number(r.id), {
-            employee_id: r.employee_id,
-            first_name: r.first_name,
-            last_name: r.last_name,
-            department_id: r.department_id || null,
-            work_start_time: r.work_start_time,
-            work_end_time: r.work_end_time,
-            max_daily_hours: Number(r.max_daily_hours),
-            notes: r.notes || undefined,
-          })
-        )
-      )
-      const updatedById = new Map(updated.map((u: any) => [u.id, u]))
-      setCustodians((prev) => prev.map((c) => updatedById.get(c.id) ?? c))
+    await Promise.all(
+      updatedRows.map((r) =>
+        custodianAPI.update(Number(r.id), {
+          employee_id: r.employee_id,
+          first_name: r.first_name,
+          last_name: r.last_name,
+          department_id: r.department_id || null,
+          work_start_time: r.work_start_time,
+          work_end_time: r.work_end_time,
+          max_daily_hours: Number(r.max_daily_hours),
+          notes: r.notes || undefined,})))
+
+    setCustodians((prev) =>
+            prev.map((c) => {
+              const edited = updatedRows.find((r) => Number(r.id) === c.id)
+              return edited
+                ? ({
+                    ...c,
+                    ...edited,
+                    max_daily_hours: Number(edited.max_daily_hours),
+                  } as Custodian)
+                : c})) 
+      
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to edit all custodians'
@@ -202,8 +216,8 @@ export default function Custodians() {
       },
       width: '140px',
     },
-    { header: 'Work Start', key: 'work_start_time', width: '120px' },
-    { header: 'Work End', key: 'work_end_time', width: '120px' },
+    { header: 'Work Start', key: 'work_start_time', width: '120px', render: (v) => formatTime12(v) },
+    { header: 'Work End', key: 'work_end_time', width: '120px', render: (v) => formatTime12(v) },
     { header: 'Max Daily Hours', key: 'max_daily_hours', width: '170px' },
   ]
 
@@ -224,8 +238,8 @@ export default function Custodians() {
     { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions, colSpan: 2 },
 
     // Work Start | Work End
-    { name: 'work_start_time', label: 'Work Start Time (HH:MM:SS)', type: 'text', required: true },
-    { name: 'work_end_time', label: 'Work End Time (HH:MM:SS)', type: 'text', required: true },
+    { name: 'work_start_time', label: 'Work Start Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
+    { name: 'work_end_time', label: 'Work End Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
 
     // Max Daily Hours
     { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true, colSpan: 2 },

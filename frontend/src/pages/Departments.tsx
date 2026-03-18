@@ -1,14 +1,19 @@
-import { useState, useEffect } from 'react'
-import { departmentAPI } from '../api/endpoints'
-import { Department } from '../api/types'
+import { useMemo, useState, useEffect } from 'react'
+import { departmentAPI, departmentGroupAPI } from '../api/endpoints'
+import { Department, DepartmentGroup } from '../api/types'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { Landmark } from 'lucide-react'
+import { useUIStore } from '../store'
+import { filterDepartmentsForChairMode } from '../utils/chairMode'
 
 export default function Departments() {
+  const chairMode = useUIStore((s) => s.chairMode)
+
   const [departments, setDepartments] = useState<Department[]>([])
+  const [groups, setGroups] = useState<DepartmentGroup[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -22,7 +27,17 @@ export default function Departments() {
 
   useEffect(() => {
     loadDepartments()
+    loadGroups()
   }, [])
+
+  const groupsById = useMemo(
+    () => Object.fromEntries(groups.map((g) => [g.id, g])),
+    [groups]
+  )
+
+  const visibleDepartments = useMemo(() => {
+    return filterDepartmentsForChairMode(departments || [], chairMode)
+  }, [chairMode, departments])
 
   const loadDepartments = async () => {
     try {
@@ -38,11 +53,21 @@ export default function Departments() {
     }
   }
 
+  const loadGroups = async () => {
+    try {
+      const response = await departmentGroupAPI.list(0, 100)
+      setGroups(Array.isArray(response) ? response : response.items || [])
+    } catch {
+      // Non-critical; groups dropdown will be empty
+    }
+  }
+
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
       department_code: '',
       department_name: '',
+      department_group_id: '',
     })
     setFormError('')
     setShowModal(true)
@@ -53,6 +78,7 @@ export default function Departments() {
     setFormValues({
       department_code: dept.department_code,
       department_name: dept.department_name,
+      department_group_id: dept.department_group_id || '',
     })
     setFormError('')
     setShowModal(true)
@@ -75,11 +101,15 @@ export default function Departments() {
     try {
       setIsLoading(true)
       setFormError('')
+      const payload = {
+        ...values,
+        department_group_id: values.department_group_id || null,
+      }
       if (editingId) {
-        const updated = await departmentAPI.update(editingId, values)
+        const updated = await departmentAPI.update(editingId, payload)
         setDepartments(departments.map((d) => (d.id === editingId ? updated : d)))
       } else {
-        const created = await departmentAPI.create(values)
+        const created = await departmentAPI.create(payload)
         setDepartments([...departments, created])
       }
       setShowModal(false)
@@ -122,6 +152,7 @@ export default function Departments() {
           departmentAPI.update(String(r.id), {
             department_code: r.department_code,
             department_name: r.department_name,
+            department_group_id: r.department_group_id || null,
           })
         )
       )
@@ -146,11 +177,25 @@ export default function Departments() {
       key: 'department_name',
     },
     {
+      header: 'Department',
+      key: 'department_group_id',
+      render: (value) => {
+        if (!value) return '—'
+        const g = groupsById[value as string]
+        return g ? g.group_name : String(value)
+      },
+    },
+    {
       header: 'Created',
       key: 'created_at',
       render: (value) => formatPhilippineDate(value as string),
     },
   ]
+
+  const groupOptions = useMemo(
+    () => groups.map((g) => ({ value: g.id, label: g.group_name })),
+    [groups]
+  )
 
   const fields: FormField[] = [
     {
@@ -159,6 +204,7 @@ export default function Departments() {
       type: 'text',
       placeholder: 'e.g., CS',
       required: true,
+      disabled: !!editingId,
     },
     {
       name: 'department_name',
@@ -166,6 +212,12 @@ export default function Departments() {
       type: 'text',
       placeholder: 'e.g., Computer Science',
       required: true,
+    },
+    {
+      name: 'department_group_id',
+      label: 'Department',
+      type: 'select',
+      options: groupOptions,
     },
   ]
 
@@ -186,7 +238,7 @@ export default function Departments() {
             <span>Programs</span>
           </span>
         )}
-        data={departments}
+        data={visibleDepartments}
         columns={columns}
         onAdd={handleAdd}
         onEdit={handleEdit}
@@ -209,7 +261,7 @@ export default function Departments() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) =>
-          setFormValues({ ...formValues, [name]: value })
+          setFormValues((prev) => ({ ...prev, [name]: value }))
         }
       />
 
@@ -217,7 +269,7 @@ export default function Departments() {
         title={bulkIds.length > 0 ? `Edit All Programs (${bulkIds.length})` : 'Edit All Programs'}
         isOpen={bulkShowModal}
         fields={fields}
-        rows={departments.filter((d) => bulkIds.includes(String(d.id))) as any}
+        rows={visibleDepartments.filter((d) => bulkIds.includes(String(d.id))) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading}

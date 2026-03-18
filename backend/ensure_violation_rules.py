@@ -88,17 +88,30 @@ if not _base_rules:
         },
         {
             "rule_code": "SC4",
-            "rule_name": "First-year late cutoff",
+            "rule_name": "1st and 2nd Year Night Class Avoidance",
             "constraint_type": "soft",
             "enabled": True,
             "penalty_points": 10,
-            "description": "Discourage first-year classes starting at/after the late cutoff.",
+            "description": "First-year and Second-year classes may be avoided from being scheduled at or after 18:00 (6:00pm).",
         },
     ]
 
 
-# Normalize canonical rule points when loaded from snapshots.
-_update_rule_fields(_base_rules, "SC4", penalty_points=10)
+# HC19 is deprecated and should no longer be seeded or exposed in the UI.
+_base_rules = [
+    r for r in _base_rules if str(r.get("rule_code") or "").strip().upper() != "HC19"
+]
+
+
+# Normalize canonical SC4 fields when loaded from snapshots.
+_update_rule_fields(
+    _base_rules,
+    "SC4",
+    penalty_points=10,
+    rule_name="1st and 2nd Year Night Class Avoidance",
+    constraint_type="soft",
+    description="First-year and Second-year classes may be avoided from being scheduled at or after 18:00 (6:00pm).",
+)
 
 
 def _ensure_rule(rules: list[dict[str, object]], rule: dict[str, object]) -> None:
@@ -110,6 +123,30 @@ def _ensure_rule(rules: list[dict[str, object]], rule: dict[str, object]) -> Non
     rules.append(rule)
 
 
+# HC10: Professor Mastery should remain a hard, high-priority rule.
+_ensure_rule(
+    _base_rules,
+    {
+        "rule_code": "HC10",
+        "rule_name": "Professor Mastery",
+        "constraint_type": "hard",
+        "enabled": True,
+        "penalty_points": 30,
+        "description": "Professors must only teach courses included in their mastery. Cross-department teaching is allowed.",
+    },
+)
+
+# Keep HC10 semantics + penalty in sync even when loaded from older snapshots.
+_update_rule_fields(
+    _base_rules,
+    "HC10",
+    rule_name="Professor Mastery",
+    constraint_type="hard",
+    penalty_points=30,
+    description="Professors must only teach courses included in their mastery. Cross-department teaching is allowed.",
+)
+
+
 # SC5: Professor gap (triple-based, duration-aware)
 _ensure_rule(
     _base_rules,
@@ -119,7 +156,7 @@ _ensure_rule(
         "constraint_type": "soft",
         "enabled": True,
         "penalty_points": 10,
-        "description": "Prefer breaks (class–free–class) for the same professor on the same day, but penalize only when the middle (idle) slot duration exceeds 90 minutes (configurable via SC5_MAX_GAP_MINUTES).",
+        "description": "Prefer breaks (class–free–class) for the same professor on the same day, but penalize only when the middle (idle) slot duration exceeds 90 minutes.",
     },
 )
 
@@ -138,6 +175,20 @@ _ensure_rule(
 )
 
 
+# SC7: avoid Saturday classes for all year levels.
+_ensure_rule(
+    _base_rules,
+    {
+        "rule_code": "SC7",
+        "rule_name": "Saturday avoidance",
+        "constraint_type": "soft",
+        "enabled": True,
+        "penalty_points": 10,
+        "description": "Discourage classes scheduled on Saturday.",
+    },
+)
+
+
 # Keep SC6 semantics + penalty in sync even when loaded from older snapshots.
 _update_rule_fields(
     _base_rules,
@@ -146,6 +197,17 @@ _update_rule_fields(
     rule_name="Teaching days gap",
     constraint_type="soft",
     description="Prefer each professor to teach on no more than 4 days per week, and prefer those teaching days to be consecutive (clustered into a continuous block).",
+)
+
+
+# Keep SC7 semantics + penalty in sync even when loaded from older snapshots.
+_update_rule_fields(
+    _base_rules,
+    "SC7",
+    penalty_points=10,
+    rule_name="Saturday avoidance",
+    constraint_type="soft",
+    description="Discourage classes scheduled on Saturday.",
 )
 
 

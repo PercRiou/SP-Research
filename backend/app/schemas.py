@@ -71,11 +71,35 @@ class UnmatchedSolverEntryResponse(UnmatchedSolverEntryBase):
         from_attributes = True
 
 # ============================================================================
-# DEPARTMENTS
+# DEPARTMENT GROUPS
+# ============================================================================
+class DepartmentGroupBase(BaseModel):
+    group_code: str
+    group_name: str
+    description: Optional[str] = None
+
+class DepartmentGroupCreate(DepartmentGroupBase):
+    pass
+
+class DepartmentGroupUpdate(BaseModel):
+    group_name: Optional[str] = None
+    description: Optional[str] = None
+
+class DepartmentGroupResponse(DepartmentGroupBase):
+    group_id: str
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+# ============================================================================
+# DEPARTMENTS  (a.k.a. "Programs")
 # ============================================================================
 class DepartmentBase(BaseModel):
     department_code: str
     department_name: str
+    department_group_id: Optional[str] = None
     description: Optional[str] = None
 
 class DepartmentCreate(DepartmentBase):
@@ -83,6 +107,7 @@ class DepartmentCreate(DepartmentBase):
 
 class DepartmentUpdate(BaseModel):
     department_name: Optional[str] = None
+    department_group_id: Optional[str] = None
     description: Optional[str] = None
 
 class DepartmentResponse(DepartmentBase):
@@ -472,6 +497,13 @@ class SolverRunResponse(BaseModel):
 # ============================================================================
 # MANUAL_SCHEDULE_UPLOADS
 # ============================================================================
+class SkippedConstraintInfo(BaseModel):
+    rule_code: str
+    label: str
+    applies_when: str
+    reason: str
+
+
 class ManualUploadResponse(BaseModel):
     upload_id: int
     filename: str
@@ -481,6 +513,7 @@ class ManualUploadResponse(BaseModel):
     semester: int
     evaluation_mode: str = 'partial'
     completeness_score: float = 0.0
+    similarity_score: Optional[float] = None
     total_raw_rows: int = 0
     total_entries: int
     total_violations: int
@@ -489,6 +522,7 @@ class ManualUploadResponse(BaseModel):
     soft_violation_count: int = 0
     validation_status: ValidationStatus
     error_summary: Optional[str] = None
+    skipped_constraints: List[SkippedConstraintInfo] = []
     created_at: datetime
     
     class Config:
@@ -597,7 +631,7 @@ class CourseRoomWithDetails(CourseRoomResponse):
     room_capacity: Optional[int] = None
 
 class CourseRoomBulkAssign(BaseModel):
-    """Bulk assign multiple rooms to a course (replaces existing for that meeting_type)."""
+    """Bulk assign multiple rooms to a course (appends new rooms for that meeting_type)."""
     course_id: int
     meeting_type: MeetingTypeWithAny = MeetingTypeWithAny.ANY
     room_ids: List[int]

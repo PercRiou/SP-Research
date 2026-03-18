@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookCheck, CheckCircle, Download, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
+import { AlertTriangle, BookCheck, CheckCircle, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
-import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
+import { formatTimeRange12 } from '../utils/timeFormat'
 import { useUIStore } from '../store'
+
+const MANUAL_UPLOADS_CACHE_KEY = 'manual-checker-recent-uploads'
 
 type UploadRecord = {
 	upload_id: number
@@ -14,6 +16,7 @@ type UploadRecord = {
 	semester?: number | null
 	evaluation_mode?: 'partial' | 'full' | string
 	completeness_score?: number | null
+	similarity_score?: number | null
 	total_raw_rows?: number | null
 	total_entries?: number | null
 	total_violations?: number | null
@@ -22,6 +25,7 @@ type UploadRecord = {
 	soft_violation_count?: number | null
 	validation_status?: string | null
 	error_summary?: string | null
+	skipped_constraints?: SkippedConstraint[]
 }
 
 type RawRow = {
@@ -61,6 +65,7 @@ type ViolationMetricPayload = {
 	hard_violation_count: number
 	soft_violation_count: number
 	completeness_score: number
+	similarity_score?: number | null
 	has_hard_violations: boolean
 }
 
@@ -104,6 +109,7 @@ type ViolationsPayload = {
 	violations?: ViolationItem[]
 	hard_violation_count?: number
 	soft_violation_count?: number
+	skipped_constraints?: SkippedConstraint[]
 }
 
 type UploadGapSummary = {
@@ -118,9 +124,21 @@ type ViolationAccent = {
 	title: string
 }
 
-const normalizeText = (value?: string | null) => String(value || '').trim()
+type SkippedConstraint = {
+	rule_code: string
+	label: string
+	applies_when: string
+	reason: string
+}
 
 const formatGapField = (value: string) => value.replace(/_/g, ' ').trim()
+
+const parseSummaryCount = (text: string, label: string) => {
+	const match = text.match(new RegExp(`${label}:\\s*(\\d+)`, 'i'))
+	return match ? Number(match[1] || 0) : 0
+}
+
+const formatPercent = (value?: number | null) => (typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(2)}%` : '-')
 
 const isUploadComplete = (upload?: UploadRecord | null) => {
 	if (!upload) return false
@@ -128,13 +146,17 @@ const isUploadComplete = (upload?: UploadRecord | null) => {
 }
 
 const summarizeUploadGaps = (upload: UploadRecord): UploadGapSummary => {
-	const lines = String(upload.error_summary || '')
+	const summaryText = String(upload.error_summary || '')
+	const lines = summaryText
 		.split('\n')
 		.map((line) => line.trim())
 		.filter(Boolean)
 
 	const counts = new Map<string, number>()
 	const details: string[] = []
+	const missingDataRows = parseSummaryCount(summaryText, 'Missing data rows')
+	const dataDifferenceRows = parseSummaryCount(summaryText, 'Data difference rows')
+	const manualIntervalRows = parseSummaryCount(summaryText, 'Manual interval-check rows')
 
 	for (const line of lines) {
 		const marker = 'Missing fields:'
@@ -155,6 +177,24 @@ const summarizeUploadGaps = (upload: UploadRecord): UploadGapSummary => {
 		}
 	}
 
+	for (const line of lines) {
+		if (/no offering found|manual interval-based checker|timeslot not found/i.test(line)) {
+			details.push(line)
+		}
+	}
+
+	const summaryParts: string[] = []
+	if (missingDataRows > 0) summaryParts.push(`missing data in ${missingDataRows} row${missingDataRows === 1 ? '' : 's'}`)
+	if (dataDifferenceRows > 0) summaryParts.push(`data differences in ${dataDifferenceRows} row${dataDifferenceRows === 1 ? '' : 's'}`)
+	if (manualIntervalRows > 0) summaryParts.push(`manual interval checks in ${manualIntervalRows} row${manualIntervalRows === 1 ? '' : 's'}`)
+
+	if (summaryParts.length > 0) {
+		return {
+			summary: summaryParts.join(', '),
+			details: details.slice(0, 3),
+		}
+	}
+
 	if (counts.size > 0) {
 		const summary = Array.from(counts.entries())
 			.sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
@@ -168,9 +208,9 @@ const summarizeUploadGaps = (upload: UploadRecord): UploadGapSummary => {
 		}
 	}
 
-	const fallback = lines.find((line) => !line.startsWith('Uploaded ') && !line.startsWith('Completeness Score:') && line !== 'Partial Validation Details:')
+	const fallback = lines.find((line) => !line.startsWith('Data difference') && !line.startsWith('Acceptable threshold') && !line.startsWith('Threshold result') && line !== 'Details:')
 	return {
-		summary: fallback || 'Some required fields are still missing.',
+		summary: fallback || 'Some uploaded rows could not be matched or validated against the current system data.',
 		details: [],
 	}
 }
@@ -200,20 +240,51 @@ const roomLabel = (violation: ViolationItem) => {
 const detailsText = (violation: ViolationItem) => String(violation.violation_details_human || violation.violation_details || '').trim()
 
 const timeRangeLabel = (violation: ViolationItem) => {
-	const start = String(violation.violation_start_time ?? violation.start_time ?? '').slice(0, 5)
-	const end = String(violation.violation_end_time ?? violation.end_time ?? '').slice(0, 5)
-	if (start && end) return `${start} - ${end}`
-	return start || end || '-'
+	const label = formatTimeRange12(violation.violation_start_time ?? violation.start_time, violation.violation_end_time ?? violation.end_time)
+	return label || '-'
+}
+const skippedConstraintCodesLabel = (items?: SkippedConstraint[] | null) => {
+	const codes = (items || []).map((item) => String(item.rule_code || '').trim()).filter(Boolean)
+	return codes.length ? codes.join(', ') : 'None'
+}
+const renderSkippedConstraints = (items?: SkippedConstraint[] | null) => {
+	const skipped = (items || []).filter(Boolean)
+	if (!skipped.length) return null
+
+	return (
+		<div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+			<div className="text-sm font-semibold text-slate-900">Skipped constraints in manual checker</div>
+			<div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+				{skipped.map((item) => (
+					<div key={`${item.rule_code}-${item.applies_when}`} className="rounded-lg border border-slate-200 bg-white p-3">
+						<div className="flex items-center gap-2">
+							<div className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{item.rule_code}</div>
+							<div className="text-sm font-medium text-slate-900">{item.label}</div>
+						</div>
+						<p className="mt-2 text-xs font-medium uppercase tracking-[0.14em] text-slate-500">{item.applies_when}</p>
+						<p className="mt-2 text-sm leading-6 text-slate-600">{item.reason}</p>
+					</div>
+				))}
+			</div>
+		</div>
+	)
 }
 
 export default function ManualUpload() {
 	const [files, setFiles] = useState<File[]>([])
 	const [isDragOver, setIsDragOver] = useState(false)
-	const [academicYear, setAcademicYear] = useState(new Date().getFullYear())
-	const [semester, setSemester] = useState(1)
-	const [uploadedBy, setUploadedBy] = useState('')
 	const [isUploading, setIsUploading] = useState(false)
-	const [uploads, setUploads] = useState<UploadRecord[]>([])
+	const [uploadsLoading, setUploadsLoading] = useState(false)
+	const [uploads, setUploads] = useState<UploadRecord[]>(() => {
+		try {
+			const cached = window.sessionStorage.getItem(MANUAL_UPLOADS_CACHE_KEY)
+			if (!cached) return []
+			const parsed = JSON.parse(cached)
+			return Array.isArray(parsed) ? (parsed as UploadRecord[]) : []
+		} catch {
+			return []
+		}
+	})
 	const [selectedUploadIds, setSelectedUploadIds] = useState<number[]>([])
 	const [deletingUploadIds, setDeletingUploadIds] = useState<number[]>([])
 	const [isDeletingBatch, setIsDeletingBatch] = useState(false)
@@ -223,21 +294,61 @@ export default function ManualUpload() {
 	const [showViolationsModal, setShowViolationsModal] = useState(false)
 	const [violationsLoading, setViolationsLoading] = useState(false)
 	const [violationsData, setViolationsData] = useState<ViolationsPayload | null>(null)
-	const [downloadingUploadId, setDownloadingUploadId] = useState<number | null>(null)
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
 
 	const { addNotification, sidebarOpen } = useUIStore()
 
 	useEffect(() => {
-		void loadUploads()
+		void loadUploads({ showLoading: uploads.length === 0 })
 	}, [])
 
-	const loadUploads = async () => {
+	useEffect(() => {
+		try {
+			window.sessionStorage.setItem(MANUAL_UPLOADS_CACHE_KEY, JSON.stringify(uploads))
+		} catch {
+			// Ignore storage failures and keep the in-memory list.
+		}
+	}, [uploads])
+
+	useEffect(() => {
+		const refreshUploads = () => {
+			void loadUploads()
+		}
+
+		const handleVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				refreshUploads()
+			}
+		}
+
+		window.addEventListener('focus', refreshUploads)
+		document.addEventListener('visibilitychange', handleVisibilityChange)
+
+		return () => {
+			window.removeEventListener('focus', refreshUploads)
+			document.removeEventListener('visibilitychange', handleVisibilityChange)
+		}
+	}, [])
+
+	const loadUploads = async (options?: { showLoading?: boolean }) => {
+		if (options?.showLoading) {
+			setUploadsLoading(true)
+		}
 		try {
 			const response = await uploadAPI.listUploads(0, 50)
-			setUploads((response?.items || response || []) as UploadRecord[])
+			const nextUploads = (response?.items || response || []) as UploadRecord[]
+			if (Array.isArray(nextUploads)) {
+				setUploads(nextUploads)
+			}
 		} catch (err) {
 			console.error('Failed to load uploads', err)
+			if (options?.showLoading) {
+				addNotification?.('error', 'Failed to load recent uploads')
+			}
+		} finally {
+			if (options?.showLoading) {
+				setUploadsLoading(false)
+			}
 		}
 	}
 
@@ -292,11 +403,7 @@ export default function ManualUpload() {
 			let failed = 0
 			for (const file of files) {
 				try {
-					await uploadAPI.upload(file, {
-						academic_year: academicYear,
-						semester,
-						uploaded_by: uploadedBy,
-					})
+						await uploadAPI.upload(file)
 					success += 1
 				} catch {
 					failed += 1
@@ -305,7 +412,6 @@ export default function ManualUpload() {
 			if (success > 0) addNotification?.('success', `Uploaded ${success} file(s) successfully`)
 			if (failed > 0) addNotification?.('error', `Failed to upload ${failed} file(s)`)
 			setFiles([])
-			setUploadedBy('')
 			await loadUploads()
 		} catch (err: any) {
 			console.error('Upload failed', err)
@@ -322,7 +428,7 @@ export default function ManualUpload() {
 			setCompletenessData(data)
 			setShowCompletenessModal(true)
 		} catch (err: any) {
-			addNotification?.('error', err?.response?.data?.detail || 'Failed to load missing-data report')
+			addNotification?.('error', err?.response?.data?.detail || 'Failed to load validation report')
 		} finally {
 			setCompletenessLoading(false)
 		}
@@ -338,26 +444,6 @@ export default function ManualUpload() {
 			addNotification?.('error', err?.response?.data?.detail || 'Failed to load violations')
 		} finally {
 			setViolationsLoading(false)
-		}
-	}
-
-	const downloadUploadCsv = async (uploadId: number) => {
-		const target = await chooseSaveTarget({
-			suggestedName: `manual_upload_${uploadId}.csv`,
-			types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
-		})
-		if (!target) return
-
-		setDownloadingUploadId(uploadId)
-		try {
-			const { data } = await uploadAPI.downloadUploadCsv(uploadId)
-			const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
-			await saveBlobToTarget(blob, target)
-			addNotification?.('success', 'CSV downloaded')
-		} catch (err: any) {
-			addNotification?.('error', err?.response?.data?.detail || 'Failed to download checked upload')
-		} finally {
-			setDownloadingUploadId(null)
 		}
 	}
 
@@ -416,10 +502,16 @@ export default function ManualUpload() {
 	const completenessStats = useMemo(() => {
 		const rows = completenessData?.raw_rows || []
 		const totalRows = rows.length
-		const completeRows = rows.filter((row) => row.is_valid).length
-		const missingRooms = rows.filter((row) => !normalizeText(row.room)).length
-		const missingTeachers = rows.filter((row) => !normalizeText(row.teacher)).length
-		return { totalRows, completeRows, missingRooms, missingTeachers }
+		const processableRows = rows.filter((row) => row.validation_status === 'pass' || row.validation_status === 'reconstructed').length
+		const missingDataRows = rows.filter((row) => String(row.status_message || '').includes('Missing fields:')).length
+		const dataDifferenceRows = rows.filter((row) => !row.is_valid && !String(row.status_message || '').includes('Missing fields:')).length
+		const manualIntervalRows = rows.filter((row) => String(row.status_message || '').toLowerCase().includes('manual interval-based checker')).length
+		return { totalRows, processableRows, missingDataRows, dataDifferenceRows, manualIntervalRows }
+	}, [completenessData])
+
+	const completenessGapSummary = useMemo(() => {
+		if (!completenessData) return null
+		return summarizeUploadGaps(completenessData)
 	}, [completenessData])
 
 	const renderViolationSection = (
@@ -508,46 +600,14 @@ export default function ManualUpload() {
 					<span>Manual Checker</span>
 				</h2>
 				<p className="mt-2 w-full text-sm leading-6 text-slate-600">
-					Upload manually created schedules to evaluate them. The system will check the schedule and inspect any missing data or review violations and point metrics.
+					Upload manually created schedules to evaluate them. The system will validate each row against the current offerings, rooms, timeslots, and other system data, then report any violations and scoring metrics.
 				</p>
 			</div>
 
 			<div className="card space-y-5">
 				<div className="text-xl font-semibold text-gray-700 flex items-center gap-2">
 					<UploadCloud size={20} className="text-gray-700" aria-hidden="true" />
-					<span>Upload Info</span>
-				</div>
-				<div className="grid gap-4 md:grid-cols-3">
-					<div>
-						<label className="mb-2 block text-sm font-medium text-slate-700">School Year (Start Year)</label>
-						<input
-							type="number"
-							value={academicYear}
-							onChange={(e) => setAcademicYear(parseInt(e.target.value, 10))}
-							className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
-						/>
-					</div>
-					<div>
-						<label className="mb-2 block text-sm font-medium text-slate-700">Semester</label>
-						<select
-							value={semester}
-							onChange={(e) => setSemester(parseInt(e.target.value, 10))}
-							className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
-						>
-							<option value={1}>First Semester</option>
-							<option value={2}>Second Semester</option>
-						</select>
-					</div>
-					<div>
-						<label className="mb-2 block text-sm font-medium text-slate-700">Uploaded By</label>
-						<input
-							type="text"
-							value={uploadedBy}
-							onChange={(e) => setUploadedBy(e.target.value)}
-							placeholder="Your name or username"
-							className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-gray-900 outline-none transition focus:border-blue-400"
-						/>
-					</div>
+					<span>Upload Schedule</span>
 				</div>
 
 				<div>
@@ -635,7 +695,7 @@ export default function ManualUpload() {
 							<FileSpreadsheet size={20} className="text-gray-700" aria-hidden="true" />
 							<span>Recent uploads</span>
 						</span>
-						<p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Incomplete uploads expose the missing report. Complete uploads expose violation review and the point metrics.</p>
+						<p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">The validation report is always available. Violation review unlocks once the upload has no missing file data.</p>
 					</div>
 					<div className="flex flex-wrap items-center gap-4">
 						<label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -661,9 +721,15 @@ export default function ManualUpload() {
 				</div>
 
 				{recentUploads.length === 0 ? (
+					uploadsLoading ? (
+						<div className="mt-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center text-sm text-slate-500">
+							Loading recent uploads...
+						</div>
+					) : (
 					<div className="mt-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center text-sm text-slate-500">
 						No uploads yet. Upload a file to get started with the manual checker.
 					</div>
+					)
 				) : (
 					<div className="mt-6 space-y-3">
 						{recentUploads.map((upload) => {
@@ -696,24 +762,26 @@ export default function ManualUpload() {
 											</div>
 											<div>
 												<h3 className="truncate text-base font-semibold text-slate-900">{upload.filename}</h3>
-												<div className="mt-2 grid gap-2 text-sm text-slate-600 sm:grid-cols-2 xl:grid-cols-4">
+												<div className="mt-2 grid gap-2 text-sm text-slate-600 sm:grid-cols-2 xl:grid-cols-5">
 													<div>Mode: <span className="font-medium uppercase text-slate-900">{upload.evaluation_mode || 'partial'}</span></div>
 													<div>Completeness: <span className="font-medium text-slate-900">{Number(upload.completeness_score ?? 0).toFixed(2)}%</span></div>
+													<div>Similarity: <span className="font-medium text-slate-900">{formatPercent(upload.similarity_score)}</span></div>
 													<div>Status: <span className="font-medium text-slate-900">{upload.validation_status || '-'}</span></div>
 													<div>Uploaded: <span className="font-medium text-slate-900">{upload.upload_timestamp ? formatPhilippineDateTime(upload.upload_timestamp) : '-'}</span></div>
 												</div>
 											</div>
 
 											<div className={`rounded-lg border px-4 py-3 text-sm ${complete ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
-												<div className="text-xs font-semibold uppercase tracking-[0.16em]">{complete ? 'Checked result' : 'Missing-data summary'}</div>
-												<div className="mt-1 font-medium">{complete ? 'All required fields are present. Review the violations and metrics for this upload.' : gapSummary.summary}</div>
-												{!complete && gapSummary.details.length > 0 ? (
+												<div className="text-xs font-semibold uppercase tracking-[0.16em]">{complete ? 'Checked result' : 'Validation summary'}</div>
+												<div className="mt-1 font-medium">{complete ? (gapSummary.summary !== 'No data gaps recorded in the upload summary.' ? `Constraint checks completed with ${gapSummary.summary}.` : 'All required fields are present. Review violations and open the validation report for data-difference context.') : gapSummary.summary}</div>
+												{gapSummary.details.length > 0 ? (
 													<div className="mt-2 space-y-1 text-xs leading-5 text-amber-900/80">
 														{gapSummary.details.map((detail) => (
 															<div key={detail}>{detail}</div>
 														))}
 													</div>
 												) : null}
+												<div className="mt-2 text-xs leading-5 text-slate-700">Skipped constraints shown by the manual checker: <span className="font-semibold text-slate-900">{skippedConstraintCodesLabel(upload.skipped_constraints)}</span></div>
 											</div>
 
 											{complete ? (
@@ -738,29 +806,18 @@ export default function ManualUpload() {
 											) : null}
 
 										<div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3">
+											<button type="button" onClick={() => void openCompleteness(upload.upload_id)} className="btn btn-sm btn-warning flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
+												<AlertTriangle size={16} />
+												View validation report
+											</button>
 											{complete ? (
 												<>
 													<button type="button" onClick={() => void openViolations(upload.upload_id)} className="btn btn-sm btn-apply-to-all flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
 														<Eye size={16} />
 														View violations
 													</button>
-													<button
-														type="button"
-														onClick={() => void downloadUploadCsv(upload.upload_id)}
-														disabled={downloadingUploadId === upload.upload_id}
-														className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-														aria-label="Download CSV"
-														title={downloadingUploadId === upload.upload_id ? 'Downloading...' : 'Download CSV'}
-													>
-														<Download size={18} />
-													</button>
 												</>
-											) : (
-												<button type="button" onClick={() => void openCompleteness(upload.upload_id)} className="btn btn-sm btn-warning flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
-													<AlertTriangle size={16} />
-													View missing report
-												</button>
-											)}
+											) : null}
 											<button
 												type="button"
 												onClick={() => void deleteOneUpload(upload)}
@@ -789,18 +846,20 @@ export default function ManualUpload() {
 							<div className="flex max-h-[85vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
 							<div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
 							<div>
-									<h3 className="text-lg font-semibold text-slate-900">Missing Data Report for Upload #{completenessData?.upload_id}</h3>
+									<h3 className="text-lg font-semibold text-slate-900">Validation Report for Upload #{completenessData?.upload_id}</h3>
 								<p className="mt-1 text-sm text-slate-500">{completenessData?.filename}</p>
 							</div>
 						</div>
 
 						<div className="border-b border-slate-200 bg-slate-50 p-4">
-							<div className="grid gap-3 text-sm md:grid-cols-5">
+							<div className="grid gap-3 text-sm md:grid-cols-6">
 								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Mode</p><p className="text-xl font-bold text-blue-600 uppercase">{completenessData?.evaluation_mode || 'partial'}</p></div>
-								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Complete Rows</p><p className="text-xl font-bold text-amber-600">{completenessStats.completeRows} / {completenessStats.totalRows}</p></div>
-								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Missing Rooms</p><p className="text-xl font-bold text-red-600">{completenessStats.missingRooms}</p></div>
-								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Missing Teachers</p><p className="text-xl font-bold text-red-600">{completenessStats.missingTeachers}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Processable Rows</p><p className="text-xl font-bold text-amber-600">{completenessStats.processableRows} / {completenessStats.totalRows}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Missing Data Rows</p><p className="text-xl font-bold text-red-600">{completenessStats.missingDataRows}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Data Difference Rows</p><p className="text-xl font-bold text-orange-600">{completenessStats.dataDifferenceRows}</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Manual Interval Rows</p><p className="text-xl font-bold text-yellow-600">{completenessStats.manualIntervalRows}</p></div>
 								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Completeness</p><p className="text-xl font-bold text-green-600">{Number(completenessData?.completeness_score ?? 0).toFixed(2)}%</p></div>
+								<div className="bg-gray-100 rounded-lg p-4 border border-gray-200"><p className="text-gray-600 text-sm font-medium mb-2">Similarity</p><p className="text-xl font-bold text-cyan-700">{formatPercent(completenessData?.similarity_score)}</p></div>
 							</div>
 						</div>
 
@@ -808,9 +867,25 @@ export default function ManualUpload() {
 							{completenessLoading ? (
 								<div className="py-8 text-center text-gray-500">Loading report...</div>
 							) : !(completenessData?.raw_rows || []).length ? (
-								<div className="py-8 text-center text-gray-500">No raw rows found.</div>
+								<div className="space-y-3 py-8 text-center">
+									<div className="text-gray-500">No row-level validation records were found for this upload.</div>
+									{completenessGapSummary ? (
+										<div className="mx-auto max-w-3xl rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900">
+											<div className="font-medium">{completenessGapSummary.summary}</div>
+											{completenessGapSummary.details.length > 0 ? (
+												<div className="mt-2 space-y-1 text-xs text-amber-900/80">
+													{completenessGapSummary.details.map((detail) => (
+														<div key={detail}>{detail}</div>
+													))}
+												</div>
+											) : null}
+										</div>
+									) : null}
+								</div>
 							) : (
-								<div className="overflow-x-auto rounded-lg border border-slate-200">
+								<div className="space-y-4">
+									{renderSkippedConstraints(completenessData?.skipped_constraints)}
+									<div className="overflow-x-auto rounded-lg border border-slate-200">
 									<table className="w-full text-sm">
 										<thead className="bg-gray-100">
 											<tr>
@@ -827,7 +902,7 @@ export default function ManualUpload() {
 										</thead>
 										<tbody>
 											{(completenessData?.raw_rows || []).map((row) => (
-													<tr key={row.raw_row_id} className={`border-t ${row.is_valid ? 'bg-white' : 'bg-red-50'}`}>
+												<tr key={row.raw_row_id} className={`border-t ${row.validation_status === 'not_checkable' ? 'bg-red-50' : row.validation_status === 'reconstructed' ? 'bg-amber-50' : row.is_valid ? 'bg-white' : 'bg-red-50'}`}>
 													<td className="px-3 py-2">{row.row_index}</td>
 													<td className="px-3 py-2">{row.subject_code || '-'}</td>
 													<td className="px-3 py-2">{row.section || '-'}</td>
@@ -844,6 +919,7 @@ export default function ManualUpload() {
 											))}
 										</tbody>
 									</table>
+								</div>
 								</div>
 							)}
 						</div>
@@ -909,6 +985,7 @@ export default function ManualUpload() {
 												<p className="text-gray-600 text-sm font-medium mb-2">Remaining Points</p>
 												<p className="text-2xl font-bold text-gray-800">{Number(violationsData.metrics.points ?? 0).toLocaleString()}</p>
 												<p className="text-gray-600 text-sm mt-1">Completeness: {Number(violationsData.metrics.completeness_score ?? 0).toFixed(2)}%</p>
+												<p className="text-gray-600 text-sm">Similarity: {formatPercent(violationsData.metrics.similarity_score)}</p>
 											</div>
 											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
 												<p className="text-gray-600 text-sm font-medium mb-2">Constraint Satisfaction Rate</p>
@@ -916,6 +993,8 @@ export default function ManualUpload() {
 											</div>
 										</div>
 									) : null}
+
+									{renderSkippedConstraints(violationsData?.skipped_constraints)}
 
 									{(() => {
 										const allViolations = Array.isArray(violationsData?.violations) ? violationsData.violations : []

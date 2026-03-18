@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import Layout from './components/Layout'
 import Toast from './components/Toast'
 import Dashboard from './pages/Dashboard'
+import DepartmentGroups from './pages/DepartmentGroups'
 import Departments from './pages/Departments'
 import Professors from './pages/Professors'
 import Rooms from './pages/Rooms'
@@ -18,8 +19,11 @@ import CourseTimeslots from './pages/CourseTimeslots'
 import CourseRooms from './pages/CourseRooms'
 import RolePicker from './pages/RolePicker'
 import { hasChosenRole } from './utils/chairMode'
+import { useUIStore } from './store'
 
 function App() {
+  const chairMode = useUIStore((s) => s.chairMode)
+
   return (
     <Router>
       <Toast />
@@ -31,6 +35,7 @@ function App() {
           <Route index element={<Dashboard />} />
           
           {/* Master Data Routes */}
+          <Route path="department-groups" element={chairMode === 'all' ? <DepartmentGroups /> : <Navigate to="/dashboard" replace />} />
           <Route path="departments" element={<Departments />} />
           <Route path="professors" element={<Professors />} />
           <Route path="rooms" element={<Rooms />} />
@@ -41,9 +46,9 @@ function App() {
           {/* Scheduling Routes */}
           <Route path="scheduler" element={<Scheduler />} />
           <Route path="schedules" element={<Schedules />} />
-          <Route path="manual-checker" element={<ManualUpload />} />
-          <Route path="manual-reconstruct" element={<Navigate to="/dashboard/manual-checker" replace />} />
-          <Route path="manual-upload" element={<Navigate to="/dashboard/manual-checker" replace />} />
+          <Route path="manual-checker" element={chairMode === 'all' ? <ManualUpload /> : <Navigate to="/dashboard" replace />} />
+          <Route path="manual-reconstruct" element={<Navigate to={chairMode === 'all' ? "/dashboard/manual-checker" : "/dashboard"} replace />} />
+          <Route path="manual-upload" element={<Navigate to={chairMode === 'all' ? "/dashboard/manual-checker" : "/dashboard"} replace />} />
 
           {/* Constraints & Scoring */}
           <Route path="custodians" element={<Custodians />} />

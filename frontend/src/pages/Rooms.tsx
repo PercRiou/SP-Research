@@ -7,7 +7,7 @@ import BulkEditModal from '../components/BulkEditModal'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { Building2, FlaskConical, Plus, School, X } from 'lucide-react'
 import { useUIStore } from '../store'
-import { getChairModeDepartmentIds } from '../utils/chairMode'
+import { getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
 
 export default function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([])
@@ -30,10 +30,11 @@ export default function Rooms() {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
 
   const chairMode = useUIStore((s) => s.chairMode)
+  const addNotification = useUIStore((s) => s.addNotification)
   const allowedDepartmentIds = useMemo(() => {
-    const ids = getChairModeDepartmentIds(chairMode)
+    const ids = getChairModeDepartmentIdsFromDepartments(chairMode, departments)
     return ids.length > 0 ? new Set(ids.map((id) => id.toUpperCase())) : null
-  }, [chairMode])
+  }, [chairMode, departments])
 
   useEffect(() => {
     void loadAll()
@@ -100,7 +101,7 @@ export default function Rooms() {
     setEditingId(null)
     setFormValues({
       room_code: '',
-      capacity: 30,
+      capacity: 40,
       is_lab: false,
       custodian_id: '',
       sharing_mode: 'single',
@@ -114,6 +115,10 @@ export default function Rooms() {
   const handleEdit = (room: Room) => {
     setEditingId(room.id)
     const deptIds = roomDeptIdsMap[room.id] || []
+    // In chair mode, only allow editing department associations within the chair's scope.
+    const scopedDeptIds = allowedDepartmentIds
+      ? deptIds.filter((id) => allowedDepartmentIds.has(String(id).toUpperCase()))
+      : deptIds
     const isShared = deptIds.length > 1
     setFormValues({
       room_code: room.room_code,
@@ -121,8 +126,8 @@ export default function Rooms() {
       is_lab: room.is_lab,
       custodian_id: room.custodian_id ?? '',
       sharing_mode: isShared ? 'shared' : 'single',
-      department_id: !isShared && deptIds.length === 1 ? String(deptIds[0]) : '',
-      department_ids: deptIds,
+      department_id: !isShared && scopedDeptIds.length === 1 ? String(scopedDeptIds[0]) : '',
+      department_ids: scopedDeptIds,
     })
     setFormError('')
     setShowModal(true)
@@ -131,8 +136,46 @@ export default function Rooms() {
   const handleDelete = async (id: number) => {
     try {
       setIsLoading(true)
-      await roomAPI.delete(id)
-      setRooms(rooms.filter((r) => r.id !== id))
+
+      const isChairView = Boolean(allowedDepartmentIds)
+      if (!isChairView) {
+        await roomAPI.delete(id)
+        setRooms(rooms.filter((r) => r.id !== id))
+        setRoomDeptIdsMap((prev) => {
+          const next = { ...prev }
+          delete next[id]
+          return next
+        })
+        return
+      }
+
+      // Chairperson delete = remove this room only from the chair's department(s).
+      const currentDeptIds = (roomDeptIdsMap[id] || []).map(String)
+      const toRemove = currentDeptIds.filter((deptId) => allowedDepartmentIds?.has(String(deptId).toUpperCase()))
+
+      if (toRemove.length === 0) {
+        setError('Nothing to remove for your program(s).')
+        return
+      }
+
+      await Promise.all(toRemove.map((deptId) => roomAPI.unassignFromDepartment(id, deptId)))
+
+      const nextDeptIds = currentDeptIds.filter((deptId) => !toRemove.includes(deptId))
+      setRoomDeptIdsMap((prev) => ({
+        ...prev,
+        [id]: nextDeptIds,
+      }))
+
+      // If no departments remain, delete the room globally.
+      if (nextDeptIds.length === 0) {
+        await roomAPI.delete(id)
+        setRooms((prev) => prev.filter((r) => r.id !== id))
+        setRoomDeptIdsMap((prev) => {
+          const next = { ...prev }
+          delete next[id]
+          return next
+        })
+      }
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete room'
       setError(message)
@@ -152,8 +195,45 @@ export default function Rooms() {
       setIsLoading(true)
       setError('')
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
-      await Promise.all(normalized.map((id) => roomAPI.delete(id)))
-      setRooms((prev) => prev.filter((r) => !normalized.includes(r.id)))
+
+      const isChairView = Boolean(allowedDepartmentIds)
+      if (!isChairView) {
+        await Promise.all(normalized.map((id) => roomAPI.delete(id)))
+        setRooms((prev) => prev.filter((r) => !normalized.includes(r.id)))
+        setRoomDeptIdsMap((prev) => {
+          const next = { ...prev }
+          for (const id of normalized) delete next[id]
+          return next
+        })
+        return
+      }
+
+      // Chair bulk delete = unassign from chair scope; delete globally only if no depts remain.
+      await Promise.all(
+        normalized.map(async (roomId) => {
+          const currentDeptIds = (roomDeptIdsMap[roomId] || []).map(String)
+          const toRemove = currentDeptIds.filter((deptId) => allowedDepartmentIds?.has(String(deptId).toUpperCase()))
+          if (toRemove.length === 0) return
+
+          await Promise.all(toRemove.map((deptId) => roomAPI.unassignFromDepartment(roomId, deptId)))
+          const nextDeptIds = currentDeptIds.filter((deptId) => !toRemove.includes(deptId))
+
+          setRoomDeptIdsMap((prev) => ({
+            ...prev,
+            [roomId]: nextDeptIds,
+          }))
+
+          if (nextDeptIds.length === 0) {
+            await roomAPI.delete(roomId)
+            setRooms((prev) => prev.filter((r) => r.id !== roomId))
+            setRoomDeptIdsMap((prev) => {
+              const next = { ...prev }
+              delete next[roomId]
+              return next
+            })
+          }
+        })
+      )
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all rooms'
       setError(message)
@@ -168,16 +248,19 @@ export default function Rooms() {
       setBulkError('')
 
       const currentDeptMap = roomDeptIdsMap
+      const isChairView = Boolean(allowedDepartmentIds)
 
       const results = await Promise.all(
         updatedRows.map(async (r) => {
           const id = Number(r.id)
 
-          const updatedRoom = await roomAPI.update(id, {
-            capacity: Number(r.capacity),
-            is_lab: Boolean(r.is_lab),
-            custodian_id: r.custodian_id ? Number(r.custodian_id) : undefined,
-          })
+          const updatedRoom = isChairView
+            ? ((rooms.find((x) => x.id === id) as Room | undefined) ?? (await roomAPI.get(id)))
+            : await roomAPI.update(id, {
+                capacity: Number(r.capacity),
+                is_lab: Boolean(r.is_lab),
+                custodian_id: r.custodian_id ? Number(r.custodian_id) : undefined,
+              })
 
           const sharingMode = String(r.sharing_mode || 'single')
           const desiredDeptIds =
@@ -186,17 +269,26 @@ export default function Rooms() {
               : (r.department_id ? [String(r.department_id)] : [])
 
           const currentDeptIds = (currentDeptMap[id] || []).map(String)
+
           const toAdd = desiredDeptIds.filter((d) => !currentDeptIds.includes(d))
-          const toRemove = currentDeptIds.filter((d) => !desiredDeptIds.includes(d))
+          const toRemove = isChairView
+            ? currentDeptIds.filter(
+                (d) => allowedDepartmentIds?.has(String(d).toUpperCase()) && !desiredDeptIds.includes(d)
+              )
+            : currentDeptIds.filter((d) => !desiredDeptIds.includes(d))
 
           await Promise.all([
             ...toRemove.map((deptId) => roomAPI.unassignFromDepartment(id, deptId)),
             ...toAdd.map((deptId, idx) =>
-              roomAPI.assignToDepartment(id, deptId, desiredDeptIds.length === 1 || idx === 0)
+              roomAPI.assignToDepartment(id, deptId, isChairView ? false : desiredDeptIds.length === 1 || idx === 0)
             ),
           ])
 
-          return { id, updatedRoom, desiredDeptIds }
+          const nextDeptIds = isChairView
+            ? Array.from(new Set([...currentDeptIds.filter((d) => !toRemove.includes(d)), ...toAdd]))
+            : desiredDeptIds
+
+          return { id, updatedRoom, desiredDeptIds: nextDeptIds }
         })
       )
 
@@ -224,11 +316,23 @@ export default function Rooms() {
       setIsLoading(true)
       setFormError('')
 
+      const isChairView = Boolean(allowedDepartmentIds)
+
       const sharingMode = String(values.sharing_mode || 'single')
       const desiredDeptIds =
         sharingMode === 'shared'
           ? (Array.isArray(values.department_ids) ? (values.department_ids as any[]).map(String).filter(Boolean) : [])
           : (values.department_id ? [String(values.department_id)] : [])
+
+      if (sharingMode === 'shared' && desiredDeptIds.length === 0) {
+        setFormError('Select at least one program.')
+        return
+      }
+
+      if (sharingMode !== 'shared' && desiredDeptIds.length !== 1) {
+        setFormError('Select a program.')
+        return
+      }
 
       const payload = {
         ...values,
@@ -242,36 +346,117 @@ export default function Rooms() {
       delete (payload as any).sharing_mode
 
       if (editingId) {
-        const updated = await roomAPI.update(editingId, payload)
-        setRooms(rooms.map((r) => (r.id === editingId ? updated : r)))
+        // Chairperson edit should not modify global room properties.
+        const updated = isChairView
+          ? ((rooms.find((r) => r.id === editingId) as Room | undefined) ?? (await roomAPI.get(editingId)))
+          : await roomAPI.update(editingId, payload)
+        if (!isChairView) setRooms(rooms.map((r) => (r.id === editingId ? updated : r)))
 
         const currentDeptIds = (roomDeptIdsMap[editingId] || []).map(String)
         const toAdd = desiredDeptIds.filter((d) => !currentDeptIds.includes(d))
-        const toRemove = currentDeptIds.filter((d) => !desiredDeptIds.includes(d))
+        const toRemove = isChairView
+          ? currentDeptIds.filter((d) => allowedDepartmentIds?.has(String(d).toUpperCase()) && !desiredDeptIds.includes(d))
+          : currentDeptIds.filter((d) => !desiredDeptIds.includes(d))
 
         await Promise.all([
           ...toRemove.map((deptId) => roomAPI.unassignFromDepartment(editingId, deptId)),
-          ...toAdd.map((deptId, idx) => roomAPI.assignToDepartment(editingId, deptId, desiredDeptIds.length === 1 || idx === 0)),
+          ...toAdd.map((deptId, idx) =>
+            roomAPI.assignToDepartment(editingId, deptId, isChairView ? false : desiredDeptIds.length === 1 || idx === 0)
+          ),
         ])
+
+        const nextDeptIds = isChairView
+          ? Array.from(new Set([...currentDeptIds.filter((d) => !toRemove.includes(d)), ...toAdd]))
+          : desiredDeptIds
 
         setRoomDeptIdsMap((prev) => ({
           ...prev,
-          [editingId]: desiredDeptIds,
+          [editingId]: nextDeptIds,
         }))
       } else {
-        const created = await roomAPI.create(payload)
-        setRooms([...rooms, created])
+        try {
+          const created = await roomAPI.create(payload)
+          setRooms([...rooms, created])
 
-        if (desiredDeptIds.length > 0) {
-          await Promise.all(
-            desiredDeptIds.map((deptId, idx) =>
-              roomAPI.assignToDepartment(created.id, deptId, desiredDeptIds.length === 1 || idx === 0)
+          if (desiredDeptIds.length > 0) {
+            await Promise.all(
+              desiredDeptIds.map((deptId, idx) =>
+                roomAPI.assignToDepartment(created.id, deptId, desiredDeptIds.length === 1 || idx === 0)
+              )
             )
-          )
-          setRoomDeptIdsMap((prev) => ({
-            ...prev,
-            [created.id]: desiredDeptIds,
-          }))
+            setRoomDeptIdsMap((prev) => ({
+              ...prev,
+              [created.id]: desiredDeptIds,
+            }))
+          }
+        } catch (err: any) {
+          const detail = err?.response?.data?.detail
+          const message = detail || 'Failed to save room'
+
+          const isChairView = Boolean(allowedDepartmentIds)
+          const alreadyExists = typeof message === 'string' && message.toLowerCase().includes('already exists')
+
+          // Chairperson UX: if a room code exists in another program, treat "Add" as "share with my program".
+          if (isChairView && alreadyExists) {
+            const roomCode = String(values.room_code || '').trim()
+            if (!roomCode) {
+              setFormError(message)
+              return
+            }
+
+            // Prefer the in-memory list (admin fetch) but fall back to a fresh list if needed.
+            let existing = rooms.find((r) => String(r.room_code || '').trim().toUpperCase() === roomCode.toUpperCase())
+            if (!existing) {
+              try {
+                const all: Room[] = (await roomAPI.list(0, 5000)) as any
+                for (const candidate of all) {
+                  if (String(candidate.room_code || '').trim().toUpperCase() === roomCode.toUpperCase()) {
+                    existing = candidate
+                    break
+                  }
+                }
+                if (existing) setRooms((prev) => (prev.some((x) => x.id === existing!.id) ? prev : [...prev, existing!]))
+              } catch {
+                // ignore; we'll surface the original error below
+              }
+            }
+
+            if (!existing) {
+              setFormError(message)
+              return
+            }
+
+            const currentDeptIds = (roomDeptIdsMap[existing.id] || []).map(String)
+            const toAdd = desiredDeptIds.filter((d) => !currentDeptIds.includes(d))
+
+            if (toAdd.length === 0) {
+              setFormError('Room code already exists in your program')
+              return
+            }
+
+            // Avoid changing the current primary assignment for an existing room.
+            await Promise.all(toAdd.map((deptId) => roomAPI.assignToDepartment(existing!.id, deptId, false)))
+
+            const nextDeptIds = Array.from(new Set([...currentDeptIds, ...toAdd]))
+            setRoomDeptIdsMap((prev) => ({
+              ...prev,
+              [existing!.id]: nextDeptIds,
+            }))
+
+            const programLabels = toAdd
+              .map((id) => departments.find((d) => String(d.id) === String(id)))
+              .filter(Boolean)
+              .map((d) => (d ? (d.department_name || d.department_code || String(d.id)) : ''))
+              .filter(Boolean)
+
+            const label = programLabels.length > 0 ? programLabels.join(', ') : toAdd.join(', ')
+            addNotification?.('success', `This room already exists and is now shared with ${label}.`)
+
+            setShowModal(false)
+            return
+          }
+
+          throw err
         }
       }
       setShowModal(false)
@@ -419,17 +604,17 @@ export default function Rooms() {
     },
     {
       name: 'sharing_mode',
-      label: 'Usage',
+      label: 'Program Access',
       type: 'select',
       defaultValue: 'single',
       options: [
-        { value: 'single', label: 'Single program' },
-        { value: 'shared', label: 'Shared (multiple programs)' },
+        { value: 'single', label: 'Single Program' },
+        { value: 'shared', label: 'Shared Across Programs' },
       ],
     },
     {
       name: 'department_ids',
-      label: hasCpeEce ? 'Shared With (Programs) (tip: select CPE + ECE)' : 'Shared With (Programs)',
+      label: 'Shared With (Programs)',
       type: 'multiselect' as const,
       options: departmentOptions,
       defaultValue: [],
@@ -440,6 +625,7 @@ export default function Rooms() {
       type: 'select' as const,
       options: departmentOptions,
       defaultValue: '',
+      required: true,
     },
     {
       name: 'capacity',
@@ -462,8 +648,17 @@ export default function Rooms() {
   ]
 
   const formMode = String(formValues.sharing_mode || 'single')
+  const adminOnlyTitle = 'Only editable in the Admin view.'
   const formFields: FormField[] = baseFields
-    .map((f) => (f.name === 'room_code' ? { ...f, disabled: Boolean(editingId) } : f))
+    .map((f) => {
+      if (f.name === 'room_code') return { ...f, disabled: Boolean(editingId) }
+      // Chairperson edit should not change global room properties.
+      const isChairEdit = Boolean(allowedDepartmentIds) && Boolean(editingId)
+      if (isChairEdit && (f.name === 'capacity' || f.name === 'is_lab' || f.name === 'custodian_id')) {
+        return { ...f, disabled: true, title: adminOnlyTitle }
+      }
+      return f
+    })
     .filter((f) => {
       if (f.name === 'department_ids') return formMode === 'shared'
       if (f.name === 'department_id') return formMode !== 'shared'
@@ -473,7 +668,14 @@ export default function Rooms() {
   const bulkFieldsUnordered: FormField[] = baseFields
     // In bulk edit, allow changing fields like `is_lab` without forcing users
     // to fill required identifiers like room code.
-    .map((f) => (f.name === 'room_code' ? { ...f, required: false, disabled: false } : f))
+    .map((f) => {
+      if (f.name === 'room_code') return { ...f, required: false, disabled: false }
+      const isChairView = Boolean(allowedDepartmentIds)
+      if (isChairView && (f.name === 'capacity' || f.name === 'is_lab' || f.name === 'custodian_id')) {
+        return { ...f, disabled: true, title: adminOnlyTitle }
+      }
+      return f
+    })
 
   // Arrange fields so the 2-column BulkEditModal grid reads as clear pairs.
   // Row 1: Room Code | Capacity

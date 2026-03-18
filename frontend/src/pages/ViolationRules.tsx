@@ -10,6 +10,7 @@ export default function ViolationRules() {
   const [rules, setRules] = useState<ViolationRule[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
+  const [pendingToggleIds, setPendingToggleIds] = useState<Set<number>>(new Set())
 
   const [sc4Ensured, setSc4Ensured] = useState(false)
 
@@ -85,11 +86,11 @@ export default function ViolationRules() {
           try {
             const created = await violationAPI.create({
               rule_code: 'SC4',
-              rule_name: 'Avoid 1st-year classes at/after 18:00',
+              rule_name: '1st and 2nd Year Night Class Avoidance',
               constraint_type: 'soft',
               enabled: true,
-              penalty_points: 50,
-              description: 'LP preference: penalize first-year schedules starting at/after 18:00. Tune via LP_FIRST_YEAR_LATE_CUTOFF / LP_FIRST_YEAR_LATE_PENALTY.',
+              penalty_points: 10,
+              description: 'First-year and Second-year classes may be avoided from being scheduled at or after 6:00 PM.',
             } as any)
             allRules.push(created as any)
           } catch (e) {
@@ -100,7 +101,13 @@ export default function ViolationRules() {
       }
       // The backend seeds both thesis-aligned rules (HC*/SC*) and legacy rules (HR*/SR*).
       // To avoid showing near-duplicate definitions in the UI, only display HC/SC by default.
-      setRules(allRules.filter((r) => /^(HC|SC)\d+$/i.test(String(r.rule_code || '').trim())))
+      // HC19 is deprecated and should not appear in the Violation Rules page.
+      setRules(
+        allRules.filter((r) => {
+          const code = String(r.rule_code || '').trim().toUpperCase()
+          return /^(HC|SC)\d+$/.test(code) && code !== 'HC19'
+        })
+      )
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load violation rules'
       setError(message)
@@ -141,9 +148,13 @@ export default function ViolationRules() {
     const nextEnabled = !(r.enabled ?? true)
     // Optimistic UI update; revert on failure.
     setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, enabled: nextEnabled } : x)))
+    setPendingToggleIds((prev) => {
+      const next = new Set(prev)
+      next.add(r.id)
+      return next
+    })
 
     try {
-      setIsLoading(true)
       setError('')
       const updated = await violationAPI.update(r.id, { enabled: nextEnabled })
       setRules((prev) => prev.map((x) => (x.id === r.id ? updated : x)))
@@ -152,7 +163,11 @@ export default function ViolationRules() {
       const message = err.response?.data?.detail || 'Failed to update rule'
       setError(message)
     } finally {
-      setIsLoading(false)
+      setPendingToggleIds((prev) => {
+        const next = new Set(prev)
+        next.delete(r.id)
+        return next
+      })
     }
   }
 
@@ -265,11 +280,12 @@ export default function ViolationRules() {
       width: '96px',
       render: (_v, row) => {
         const enabled = Boolean(row.enabled)
+        const pending = pendingToggleIds.has(row.id)
         return (
           <button
             type="button"
             onClick={() => void handleToggleEnabled(row)}
-            disabled={isLoading}
+            disabled={isLoading || pending}
             className={
               'px-2 py-1 text-xs font-normal rounded border ' +
               (enabled
@@ -280,7 +296,7 @@ export default function ViolationRules() {
             aria-label={`${row.rule_code} is ${enabled ? 'Active' : 'Inactive'} (click to toggle)`}
             title={`Click to set ${enabled ? 'Inactive' : 'Active'}`}
           >
-            {enabled ? 'Active' : 'Inactive'}
+            {pending ? 'Saving...' : enabled ? 'Active' : 'Inactive'}
           </button>
         )
       },

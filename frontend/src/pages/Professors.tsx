@@ -6,7 +6,42 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode, type ChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+  type ChairMode,
+} from '../utils/chairMode'
+
+function normalizeDepartmentId(id: unknown): string {
+  return String(id ?? '').trim().toUpperCase()
+}
+
+function getProfessorCodePrefixForDepartment(departmentId: string): string {
+  const dep = normalizeDepartmentId(departmentId)
+  if (dep === 'ECE' || dep === 'CPE') return 'ECPEPRF'
+  if (dep === 'CE' || dep === 'ARCH') return 'CEAPRF'
+  if (dep === 'BIO') return 'EBPRF'
+  if (dep === 'MATH') return 'MPRF'
+  return ''
+}
+
+function normalizeProfessorCodeNumber(raw: unknown): { ok: boolean; value: string; error?: string } {
+  const s = String(raw ?? '').trim()
+  if (!s) return { ok: false, value: '', error: 'Please enter the numeric part of the Professor Code' }
+  if (!/^[0-9]+$/.test(s)) return { ok: false, value: '', error: 'Professor Code number must contain digits only' }
+  // Match the example formatting (01, 02, ...), without truncating longer codes.
+  const padded = s.length >= 2 ? s : s.padStart(2, '0')
+  return { ok: true, value: padded }
+}
+
+function buildProfessorCode(departmentId: string, codeNumber: unknown): { ok: boolean; value: string; error?: string } {
+  const prefix = getProfessorCodePrefixForDepartment(departmentId)
+  if (!prefix) return { ok: false, value: '', error: 'Unknown department prefix for Professor Code' }
+  const normalized = normalizeProfessorCodeNumber(codeNumber)
+  if (!normalized.ok) return { ok: false, value: '', error: normalized.error }
+  return { ok: true, value: `${prefix}${normalized.value}` }
+}
 
 export default function Professors() {
   const chairMode = useUIStore((state) => state.chairMode)
@@ -14,7 +49,7 @@ export default function Professors() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [programFilter, setProgramFilter] = useState('all')
-  const [sortOption, setSortOption] = useState('name_asc')
+  const [sortOption, setSortOption] = useState('employee_asc')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [showModal, setShowModal] = useState(false)
@@ -25,7 +60,11 @@ export default function Professors() {
   const [bulkShowModal, setBulkShowModal] = useState(false)
   const [bulkIds, setBulkIds] = useState<number[]>([])
   const [bulkError, setBulkError] = useState('')
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
+  const isChair = chairMode !== 'all'
 
   useEffect(() => {
     void loadDepartments()
@@ -33,16 +72,16 @@ export default function Professors() {
 
   useEffect(() => {
     void loadProfessors(programFilter, chairMode)
-  }, [programFilter, chairMode])
+  }, [programFilter, chairMode, departments])
 
   useEffect(() => {
     setProgramFilter((previous) => {
       if (chairMode === 'all') return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? 'all'
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const loadDepartments = async () => {
     try {
@@ -58,18 +97,32 @@ export default function Professors() {
     try {
       setIsLoading(true)
       setError('')
-      const profsRes = await professorAPI.list(0, 100, departmentId !== 'all' ? departmentId : undefined)
+      // Always fetch the full list so we can filter by `department_ids` client-side.
+      // This preserves cross-program visibility (e.g., professors from other departments
+      // who are assigned to teach within the chairperson's program).
+      const profsRes = await professorAPI.list(0, 5000)
       const items = profsRes.items || profsRes || []
-      const scopedDepartmentIds = getChairModeDepartmentIds(activeChairMode)
-      const scopedItems = scopedDepartmentIds.length === 0
-        ? items
-        : items.filter((professor: Professor) => {
-            const professorDepartmentIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
-              ? professor.department_ids.map((id) => String(id))
-              : (professor.department_id ? [String(professor.department_id)] : [])
-            return professorDepartmentIds.some((id) => scopedDepartmentIds.includes(id))
+      const normalizedProgramFilter = departmentId !== 'all' ? normalizeDepartmentId(departmentId) : null
+      const programFiltered = normalizedProgramFilter
+        ? items.filter((professor: Professor) => {
+            const ids = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+              ? professor.department_ids.map((id) => normalizeDepartmentId(id))
+              : [normalizeDepartmentId(professor.department_id)]
+            return ids.includes(normalizedProgramFilter)
           })
-      setProfessors(scopedItems)
+        : items
+
+      const scopedDepartmentIds = getChairModeDepartmentIdsFromDepartments(activeChairMode, departments).map((x) => normalizeDepartmentId(x))
+      const chairScoped = scopedDepartmentIds.length === 0
+        ? programFiltered
+        : programFiltered.filter((professor: Professor) => {
+            const ids = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+              ? professor.department_ids.map((id) => normalizeDepartmentId(id))
+              : [normalizeDepartmentId(professor.department_id)]
+            return ids.some((id) => scopedDepartmentIds.includes(id))
+          })
+
+      setProfessors(chairScoped)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load data'
       setError(message)
@@ -146,12 +199,28 @@ export default function Professors() {
       .join(', ')
   }
 
+  const canManageProfessor = (professor: Professor): boolean => {
+    if (!isChair) return true
+    return allowedDepartmentIds.includes(normalizeDepartmentId(professor.department_id))
+  }
+
   const handleAdd = () => {
+    const allowed = getChairModeDepartmentIdsFromDepartments(chairMode, departments)
+    const departmentFromFilter = programFilter !== 'all' ? programFilter : ''
+    const initialDepartmentId = isChair
+      ? (allowed.includes(normalizeDepartmentId(departmentFromFilter))
+          ? normalizeDepartmentId(departmentFromFilter)
+          : (allowed.length === 1 ? allowed[0] : (allowed[0] || '')))
+      : (departmentFromFilter ? normalizeDepartmentId(departmentFromFilter) : '')
+
     setEditingId(null)
     setFormValues({
-      employee_id: '',
+      department_id: initialDepartmentId,
+      professor_code_prefix: initialDepartmentId ? getProfessorCodePrefixForDepartment(initialDepartmentId) : '',
+      professor_code_number: '',
+      employee_id: initialDepartmentId ? getProfessorCodePrefixForDepartment(initialDepartmentId) : '',
       professor_name: '',
-      department_ids: programFilter !== 'all' ? [programFilter] : (getDefaultDepartmentForChairMode(chairMode) ? [getDefaultDepartmentForChairMode(chairMode)!] : []),
+      department_ids: initialDepartmentId ? [initialDepartmentId] : [],
       min_teaching_units: 1,
       max_teaching_units: 6,
     })
@@ -160,9 +229,16 @@ export default function Professors() {
   }
 
   const handleEdit = (prof: Professor) => {
+    if (!canManageProfessor(prof)) {
+      setError('Edit is only allowed for professors in your department.')
+      return
+    }
     setEditingId(prof.id)
     setFormValues({
+      department_id: prof.department_id || '',
       employee_id: prof.employee_id || '',
+      professor_code_prefix: '',
+      professor_code_number: '',
       professor_name: prof.professor_name,
       department_ids: (prof.department_ids && prof.department_ids.length > 0)
         ? prof.department_ids
@@ -176,6 +252,11 @@ export default function Professors() {
 
   const handleDelete = async (id: number) => {
     try {
+      const target = professors.find((p) => p.id === id)
+      if (target && !canManageProfessor(target)) {
+        setError('Only professors in your department can be deleted.')
+        return
+      }
       setIsLoading(true)
       await professorAPI.delete(id)
       await loadProfessors(programFilter, chairMode)
@@ -191,17 +272,50 @@ export default function Professors() {
     try {
       setIsLoading(true)
       setFormError('')
-      const selectedDepartmentIds = Array.isArray(values.department_ids)
+      const primaryDepartmentId = normalizeDepartmentId(values.department_id)
+      if (!primaryDepartmentId) {
+        setFormError('Please select a Department')
+        setIsLoading(false)
+        return
+      }
+
+      if (isChair && !allowedDepartmentIds.includes(primaryDepartmentId)) {
+        setFormError('Professors from other departments must be added by the respective department’s Chairperson.')
+        setIsLoading(false)
+        return
+      }
+
+      const selectedDepartmentIdsRaw = Array.isArray(values.department_ids)
         ? values.department_ids.map(String).filter((v: string) => v.length > 0)
         : []
-      if (selectedDepartmentIds.length === 0) {
+      if (selectedDepartmentIdsRaw.length === 0) {
         setFormError('Please select at least one Program')
         setIsLoading(false)
         return
       }
+
+      // Ensure primary department is included and is first.
+      const selectedDepartmentIds = [
+        primaryDepartmentId,
+        ...selectedDepartmentIdsRaw.filter((id: string) => normalizeDepartmentId(id) !== primaryDepartmentId),
+      ]
+
+      // Auto-generate Professor Code when creating.
+      let employeeId = String(values.employee_id || '').trim()
+      if (!editingId) {
+        const built = buildProfessorCode(primaryDepartmentId, values.professor_code_number)
+        if (!built.ok) {
+          setFormError(built.error || 'Invalid Professor Code')
+          setIsLoading(false)
+          return
+        }
+        employeeId = built.value
+      }
+
       const payload = {
         ...values,
-        department_id: selectedDepartmentIds[0],
+        employee_id: employeeId,
+        department_id: primaryDepartmentId,
         department_ids: selectedDepartmentIds,
         min_teaching_units: parseInt(values.min_teaching_units),
         max_teaching_units: parseInt(values.max_teaching_units),
@@ -223,7 +337,7 @@ export default function Professors() {
 
   const columns: Column<Professor>[] = [
     {
-      header: 'Employee ID',
+      header: 'Professor Code',
       key: 'employee_id',
       width: '140px',
       render: (v) => (v ? String(v) : '-'),
@@ -249,49 +363,157 @@ export default function Professors() {
     },
   ]
 
-  const fields: FormField[] = [
-    {
-      name: 'employee_id',
-      label: 'Employee ID',
-      type: 'text',
-      placeholder: 'e.g., 2025-000123',
-      required: true,
-      disabled: editingId != null,
-    },
-    {
-      name: 'professor_name',
-      label: 'Professor Name',
-      type: 'text',
-      placeholder: 'e.g., Dr. John Smith',
-      required: true,
-    },
-    {
-      name: 'department_ids',
-      label: 'Programs',
-      type: 'multiselect',
-      options: visibleDepartments.map((d) => ({
-        value: d.id,
-        label: d.department_name,
-      })),
-      required: true,
-    },
-    {
-      name: 'min_teaching_units',
-      label: 'Min Teaching Pay Units',
-      type: 'number',
-      required: true,
-    },
-    {
-      name: 'max_teaching_units',
-      label: 'Max Teaching Pay Units',
-      type: 'number',
-      required: true,
-    },
-  ]
+  const departmentOptionsForCreate = useMemo(() => {
+    const all = (departments || []).map((d) => ({
+      value: String(d.id),
+      label: `${d.department_code} - ${d.department_name}`,
+    }))
+
+    if (!isChair) return all
+
+    const allowed = new Set(allowedDepartmentIds.map((x) => normalizeDepartmentId(x)))
+    return all.filter((opt) => allowed.has(normalizeDepartmentId(opt.value)))
+  }, [allowedDepartmentIds, departments, isChair])
+
+  const programOptionsAllDepartments = useMemo(() => {
+    // Cross-program teaching assignment: allow selecting any program in CSEA.
+    return (departments || []).map((d) => ({
+      value: String(d.id),
+      label: `${d.department_code} - ${d.department_name}`,
+    }))
+  }, [departments])
+
+  const fields: FormField[] = useMemo(() => {
+    const base: FormField[] = [
+      {
+        name: 'department_id',
+        label: 'Department',
+        type: 'select',
+        options: departmentOptionsForCreate,
+        required: true,
+        disabled: editingId != null || (isChair && departmentOptionsForCreate.length <= 1),
+        colSpan: 3,
+      },
+    ]
+
+    if (!editingId) {
+      base.push(
+        {
+          name: 'professor_code_prefix',
+          label: 'Professor Code',
+          type: 'text',
+          placeholder: 'Auto-generated',
+          required: false,
+          disabled: true,
+          colSpan: 1,
+        },
+        {
+          name: 'professor_code_number',
+          // Blank label (keeps the input aligned with the prefix field label)
+          label: '⠀',
+          hideLabel: false,
+          type: 'text',
+          placeholder: 'e.g., 01',
+          // Validation is handled in handleSubmit via buildProfessorCode.
+          required: false,
+          colSpan: 2,
+        }
+      )
+    } else {
+      base.push({
+        name: 'employee_id',
+        label: 'Professor Code',
+        type: 'text',
+        placeholder: 'Auto-generated',
+        required: false,
+        disabled: true,
+        colSpan: 3,
+      })
+    }
+
+    base.push(
+      {
+        name: 'professor_name',
+        label: 'Professor Name',
+        type: 'text',
+        placeholder: 'e.g., Dr. John Smith',
+        required: true,
+        colSpan: 3,
+      },
+      {
+        name: 'department_ids',
+        label: 'Programs',
+        type: 'multiselect',
+        options: programOptionsAllDepartments,
+        required: true,
+        colSpan: 3,
+      },
+      {
+        name: 'min_teaching_units',
+        label: 'Min Teaching Pay Units',
+        type: 'number',
+        required: true,
+        colSpan: 1,
+      },
+      {
+        name: 'max_teaching_units',
+        label: 'Max Teaching Pay Units',
+        type: 'number',
+        required: true,
+        colSpan: 1,
+      }
+    )
+
+    return base
+  }, [departmentOptionsForCreate, editingId, isChair, programOptionsAllDepartments])
+
+  const bulkFields: FormField[] = useMemo(() => {
+    return [
+      {
+        name: 'professor_name',
+        label: 'Professor Name',
+        type: 'text',
+        required: true,
+      },
+      {
+        name: 'department_ids',
+        label: 'Programs',
+        type: 'multiselect',
+        options: programOptionsAllDepartments,
+        required: true,
+      },
+      {
+        name: 'min_teaching_units',
+        label: 'Min Teaching Pay Units',
+        type: 'number',
+        required: true,
+      },
+      {
+        name: 'max_teaching_units',
+        label: 'Max Teaching Pay Units',
+        type: 'number',
+        required: true,
+      },
+    ]
+  }, [programOptionsAllDepartments])
 
   const openBulkEdit = async (ids: Array<number | string>) => {
-    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
-    setBulkError('')
+    const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+    if (!isChair) {
+      setBulkIds(normalized)
+      setBulkError('')
+      setBulkShowModal(true)
+      return
+    }
+
+    const rowsById = new Map<number, Professor>((professors || []).map((p) => [p.id, p]))
+    const allowedIds = normalized.filter((id) => {
+      const p = rowsById.get(id)
+      return p ? canManageProfessor(p) : true
+    })
+    const skipped = normalized.length - allowedIds.length
+    setBulkIds(allowedIds)
+    setBulkError(skipped > 0 ? 'Some selected professors were skipped because they belong to other departments.' : '')
     setBulkShowModal(true)
   }
 
@@ -300,7 +522,18 @@ export default function Professors() {
       setIsLoading(true)
       setError('')
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
-      await Promise.all(normalized.map((id) => professorAPI.delete(id)))
+      const rowsById = new Map<number, Professor>((professors || []).map((p) => [p.id, p]))
+      const allowedIds = normalized.filter((id) => {
+        const p = rowsById.get(id)
+        return p ? canManageProfessor(p) : true
+      })
+
+      const skipped = normalized.length - allowedIds.length
+      if (skipped > 0) {
+        setError('Some selected professors were skipped because they belong to other departments.')
+      }
+
+      await Promise.all(allowedIds.map((id) => professorAPI.delete(id)))
       await loadProfessors(programFilter, chairMode)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all professors'
@@ -315,15 +548,29 @@ export default function Professors() {
       setIsLoading(true)
       setBulkError('')
 
+      const currentById = new Map<number, Professor>((professors || []).map((p) => [p.id, p]))
+
       const updated = await Promise.all(
         updatedRows.map((r) =>
-          professorAPI.update(Number(r.id), {
-            professor_name: r.professor_name,
-            department_id: Array.isArray(r.department_ids) && r.department_ids.length > 0 ? String(r.department_ids[0]) : undefined,
-            department_ids: Array.isArray(r.department_ids) ? r.department_ids.map(String) : undefined,
-            min_teaching_units: Number(r.min_teaching_units),
-            max_teaching_units: Number(r.max_teaching_units),
-          })
+          {
+            const id = Number(r.id)
+            const existing = currentById.get(id)
+            const home = normalizeDepartmentId(existing?.department_id)
+            const rawIds = Array.isArray(r.department_ids) ? r.department_ids.map(String).filter((x) => String(x).trim().length > 0) : []
+            const normalizedUnique = Array.from(new Set(rawIds.map((x) => normalizeDepartmentId(x)).filter(Boolean)))
+
+            const departmentIds = home
+              ? [home, ...normalizedUnique.filter((x) => x !== home)]
+              : (normalizedUnique.length > 0 ? normalizedUnique : undefined)
+
+            return professorAPI.update(id, {
+              professor_name: r.professor_name,
+              department_id: home || (departmentIds && departmentIds.length > 0 ? String(departmentIds[0]) : undefined),
+              department_ids: departmentIds,
+              min_teaching_units: Number(r.min_teaching_units),
+              max_teaching_units: Number(r.max_teaching_units),
+            })
+          }
         )
       )
 
@@ -427,7 +674,13 @@ export default function Professors() {
 
       {!selectedDepartment && chairMode !== 'all' && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-          Showing professors for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+          Showing professors for {CHAIR_MODE_LABELS[chairMode]}.
+        </div>
+      )}
+
+      {isChair && (
+        <div className="rounded border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm text-yellow-900">
+          Professors from other departments must be added by the respective department’s Chairperson.
         </div>
       )}
 
@@ -437,6 +690,10 @@ export default function Professors() {
         columns={columns}
         onEdit={handleEdit}
         onDelete={handleDelete}
+        canEditRow={(row) => canManageProfessor(row)}
+        getEditDisabledReason={() => 'Only professors in your department can be edited.'}
+        canDeleteRow={(row) => canManageProfessor(row)}
+        getDeleteDisabledReason={() => 'Only professors in your department can be deleted.'}
         rowActionsIconOnly
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
@@ -452,15 +709,41 @@ export default function Professors() {
         onSubmit={handleSubmit}
         isLoading={isLoading}
         error={formError}
-        onValueChange={(name, value) =>
-          setFormValues({ ...formValues, [name]: value })
-        }
+        fieldsLayout="grid"
+        gridColumns={3}
+        maxWidthClassName="max-w-xl"
+        onValueChange={(name, value) => {
+          // Keep derived Professor Code visible as the user selects a department
+          // and types the numeric part.
+          const next = { ...formValues, [name]: value }
+
+          if (name === 'department_id') {
+            const dept = normalizeDepartmentId(value)
+            next.department_id = dept
+
+            const currentIds = Array.isArray(next.department_ids) ? next.department_ids.map(String) : []
+            // Ensure primary department remains included in Programs.
+            if (dept && !currentIds.map(normalizeDepartmentId).includes(dept)) {
+              next.department_ids = [dept, ...currentIds]
+            }
+          }
+
+          if (!editingId && (name === 'department_id' || name === 'professor_code_number')) {
+            const dept = normalizeDepartmentId(next.department_id)
+            const built = dept ? buildProfessorCode(dept, next.professor_code_number) : { ok: false, value: '' }
+            const prefix = dept ? getProfessorCodePrefixForDepartment(dept) : ''
+            next.professor_code_prefix = prefix || ''
+            next.employee_id = built.ok ? built.value : (prefix || '')
+          }
+
+          setFormValues(next)
+        }}
       />
 
       <BulkEditModal
         title={bulkIds.length > 0 ? `Edit All Professors (${bulkIds.length})` : 'Edit All Professors'}
         isOpen={bulkShowModal}
-        fields={fields}
+        fields={bulkFields}
         rows={professors.filter((p) => bulkIds.includes(p.id)) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}

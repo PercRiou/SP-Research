@@ -15,7 +15,8 @@ import {
   BookOpen,
   Calendar,
   Play,
-  ArrowRight
+  ArrowRight,
+  History
 } from 'lucide-react'
 
 export default function Dashboard() {
@@ -107,6 +108,10 @@ export default function Dashboard() {
           </h1>
         </div>
         <div className="flex gap-3">
+          <Link to="/dashboard/scheduler" className="btn btn-secondary flex items-center gap-2">
+            <History size={18} />
+            View History
+          </Link>
           <Link to="/dashboard/scheduler" className="btn btn-primary flex items-center gap-2 shadow-lg shadow-blue-500/20">
             <Play size={18} />
             Generate Schedule
@@ -160,13 +165,13 @@ export default function Dashboard() {
                 {
                   step: 1,
                   title: 'Master Data Setup',
-                  desc: 'Define Programs, Professors, Rooms, and Courses.',
+                  desc: 'Review Programs, Professors, Rooms, and Courses.',
                   link: '/dashboard/departments',
                 },
                 {
                   step: 2,
                   title: 'Course Offerings',
-                  desc: 'Create course offerings per year level for the semester (optional curriculum note).',
+                  desc: 'Add course offerings per year level for the semester.',
                   link: '/dashboard/offerings',
                 },
                 {
@@ -178,13 +183,13 @@ export default function Dashboard() {
                 {
                   step: 4,
                   title: 'Generate Schedule',
-                  desc: 'Run the automated solver (LP or ASP) to generate timetables.',
+                  desc: 'Run the automated solver (LP or ASP) to generate schedules.',
                   link: '/dashboard/scheduler',
                 },
                 {
                   step: 5,
                   title: 'Review & Publish',
-                  desc: 'Analyze violations, make manual adjustments, and finalize.',
+                  desc: 'Preview and export the generated schedules.',
                   link: '/dashboard/schedules',
                 },
               ].map((item) => (

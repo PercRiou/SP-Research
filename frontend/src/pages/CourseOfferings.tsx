@@ -1,15 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark, Lock } from 'lucide-react'
+import { FileText, Plus, ChevronDown, ChevronRight, GraduationCap, Landmark } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { offeringAPI } from '../api/endpoints'
 import { useCourseOfferingsCatalog, type OfferingRow } from '../hooks/useCourseOfferingsCatalog'
 import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
+import {
+  CHAIR_MODE_LABELS,
+  getChairGroupLabelForDepartmentId,
+  getChairModeDepartmentIdsFromDepartments,
+  getDefaultDepartmentIdForChairMode,
+} from '../utils/chairMode'
+import { formatTimeRange12 } from '../utils/timeFormat'
 
 export default function CourseOfferings() {
   const chairMode = useUIStore((state) => state.chairMode)
+  const addNotification = useUIStore((s) => s.addNotification)
   const {
     isLoading,
     error,
@@ -19,7 +26,9 @@ export default function CourseOfferings() {
     departments,
     rooms,
     timeslots,
+    courseDeptMap,
     grouped,
+    upsertOffering,
   } = useCourseOfferingsCatalog()
 
   const [isMutating, setIsMutating] = useState(false)
@@ -38,7 +47,10 @@ export default function CourseOfferings() {
   const [expandedDepts, setExpandedDepts] = useState<Record<string, boolean>>({})
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({})
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
-  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
+  const allowedDepartmentIds = useMemo(
+    () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
+    [chairMode, departments]
+  )
 
   const toggleDept = (key: string) => setExpandedDepts((prev) => ({ ...prev, [key]: !prev[key] }))
   const toggleYear = (key: string) => setExpandedYears((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -52,10 +64,10 @@ export default function CourseOfferings() {
     setSelectedDepartmentId((previous) => {
       if (chairMode === 'all') return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
-      const defaultDepartmentId = getDefaultDepartmentForChairMode(chairMode)
+      const defaultDepartmentId = getDefaultDepartmentIdForChairMode(chairMode, departments)
       return defaultDepartmentId ?? 'all'
     })
-  }, [allowedDepartmentIds, chairMode])
+  }, [allowedDepartmentIds, chairMode, departments])
 
   const visibleDepartments = useMemo(() => {
     if (chairMode === 'all') return departments
@@ -67,15 +79,24 @@ export default function CourseOfferings() {
     [selectedDepartmentId, visibleDepartments]
   )
 
-  const visibleProfessors = useMemo(() => {
-    if (allowedDepartmentIds.length === 0) return professors
-    return (professors || []).filter((professor: any) => {
-      const ids = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
-        ? professor.department_ids.map((id: any) => String(id))
-        : (professor.department_id ? [String(professor.department_id)] : [])
-      return ids.some((id: string) => allowedDepartmentIds.includes(id))
-    })
-  }, [allowedDepartmentIds, professors])
+  const deptLabelById = useMemo(() => {
+    return Object.fromEntries(
+      (departments || []).map((d: any) => [String(d.id), `${d.department_code} - ${d.department_name}`])
+    ) as Record<string, string>
+  }, [departments])
+
+  const professorDepartmentIds = (p: any): string[] => {
+    const ids = Array.isArray(p?.department_ids) && p.department_ids.length > 0
+      ? p.department_ids
+      : (p?.department_id ? [p.department_id] : [])
+    return ids.map((x: any) => String(x))
+  }
+
+  const preferredEligibleGroup = useMemo(() => {
+    const deptId = formValues.department_id === '' || formValues.department_id == null ? '' : String(formValues.department_id)
+    if (!deptId) return ''
+    return deptLabelById[deptId] || ''
+  }, [deptLabelById, formValues.department_id])
 
   const visibleGrouped = useMemo(() => {
     return grouped.filter((deptGroup: any) => {
@@ -92,40 +113,150 @@ export default function CourseOfferings() {
 
   const courseOptions = useMemo(() => {
     const list = [...(courses || [])]
-    list.sort((a, b) => a.course_code.localeCompare(b.course_code))
-    return list.map((c) => ({ value: c.id, label: `${c.course_code} - ${c.course_name}` }))
+    list.sort((a, b) => {
+      const ya = Number(a.year_level ?? 999)
+      const yb = Number(b.year_level ?? 999)
+      if (ya !== yb) return ya - yb
+      return a.course_code.localeCompare(b.course_code)
+    })
+    return list.map((c) => ({
+      value: c.id,
+      label: `${c.course_code} - ${c.course_name}`,
+      group: c.year_level != null ? `Year ${c.year_level}` : 'Other',
+    }))
   }, [courses])
+
+  const filteredCourseOptions = useMemo(() => {
+    const hasMap = courseDeptMap && Object.keys(courseDeptMap).length > 0
+    if (!hasMap) return courseOptions
+
+    const formDeptRaw = formValues.department_id
+    const formDeptId = formDeptRaw === '' || formDeptRaw == null ? '' : String(formDeptRaw)
+
+    // Scope priority:
+    // 1) If a Program is selected in the form, show only that program's curriculum courses.
+    // 2) Else if the page is filtered to a Program, use that.
+    // 3) Else if chair mode has a department scope, use that scope.
+    const scopeDeptIds: string[] = []
+    if (formDeptId) scopeDeptIds.push(formDeptId)
+    else if (selectedDepartmentId !== 'all') scopeDeptIds.push(selectedDepartmentId)
+    else if (allowedDepartmentIds.length > 0) scopeDeptIds.push(...allowedDepartmentIds)
+
+    if (scopeDeptIds.length === 0) return courseOptions
+
+    const allowed = new Set(scopeDeptIds.map((x) => String(x).trim().toUpperCase()).filter(Boolean))
+
+    return courseOptions.filter((opt: any) => {
+      const courseId = Number(opt.value)
+      if (!Number.isFinite(courseId)) return false
+      const depts = courseDeptMap?.[courseId] || []
+      if (!Array.isArray(depts) || depts.length === 0) return false
+      return depts.some((d: any) => allowed.has(String(d).trim().toUpperCase()))
+    })
+  }, [allowedDepartmentIds, courseDeptMap, courseOptions, formValues.department_id, selectedDepartmentId])
 
   const departmentOptions = useMemo(() => {
     const list = [...visibleDepartments]
     list.sort((a: any, b: any) => String(a.department_code || '').localeCompare(String(b.department_code || '')))
-    return list.map((d: any) => ({ value: d.id, label: `${d.department_code} - ${d.department_name}` }))
+    return list.map((d: any) => {
+      const group = getChairGroupLabelForDepartmentId(String(d.department_group_id || '')) || 'Other'
+      return { value: d.id, label: `${d.department_code} - ${d.department_name}`, group }
+    })
   }, [visibleDepartments])
 
-  const professorOptions = useMemo(() => {
-    const seen = new Set<string>()
-    const list = [...visibleProfessors]
-      .filter((p) => {
-        const name = (p.professor_name || '').trim()
-        if (!name) return false
-        const key = name.toLowerCase()
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-    list.sort((a, b) => a.professor_name.localeCompare(b.professor_name))
+  const filteredDepartmentOptions = useMemo(() => {
+    const courseIdRaw = formValues.course_id
+    const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+    if (courseId == null || !Number.isFinite(courseId)) return departmentOptions
+
+    const associated = courseDeptMap?.[courseId] || []
+    if (!Array.isArray(associated) || associated.length === 0) return departmentOptions
+
+    const allowed = new Set(associated.map((x: any) => String(x).trim().toUpperCase()).filter(Boolean))
+    return departmentOptions.filter((opt: any) => allowed.has(String(opt.value).trim().toUpperCase()))
+  }, [courseDeptMap, departmentOptions, formValues.course_id])
+
+  useEffect(() => {
+    if (!showModal) return
+
+    const courseIdRaw = formValues.course_id
+    const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+    if (courseId == null || !Number.isFinite(courseId)) return
+
+    const nextOptions = filteredCourseOptions
+    if (!Array.isArray(nextOptions) || nextOptions.length === 0) return
+
+    const allowedSet = new Set(nextOptions.map((o: any) => String(o.value)))
+    if (!allowedSet.has(String(courseId))) {
+      setFormValues((prev) => ({ ...prev, course_id: '' }))
+    }
+  }, [filteredCourseOptions, formValues.course_id, showModal])
+
+  useEffect(() => {
+    if (!showModal) return
+
+    const courseIdRaw = formValues.course_id
+    const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+    if (courseId == null || !Number.isFinite(courseId)) return
+
+    const nextOptions = filteredDepartmentOptions
+    if (!Array.isArray(nextOptions) || nextOptions.length === 0) return
+
+    setFormValues((prev) => {
+      const currentDeptId = prev.department_id === '' || prev.department_id == null ? '' : String(prev.department_id)
+      const allowedSet = new Set(nextOptions.map((o: any) => String(o.value)))
+
+      // If the current selection becomes invalid for the selected course, clear it.
+      if (currentDeptId && !allowedSet.has(currentDeptId)) {
+        return { ...prev, department_id: '' }
+      }
+
+      // If there's exactly one valid program, auto-select it.
+      if ((!currentDeptId || !allowedSet.has(currentDeptId)) && nextOptions.length === 1) {
+        const only = String(nextOptions[0].value)
+        if (only && currentDeptId !== only) return { ...prev, department_id: only }
+      }
+
+      return prev
+    })
+  }, [filteredDepartmentOptions, formValues.course_id, showModal])
+
+  const assignedProfessorOptions = useMemo(() => {
+    const eligibleRaw = formValues.eligible_professor_ids
+    const eligibleIds = Array.isArray(eligibleRaw)
+      ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+      : []
+
+    const deptId = formValues.department_id === '' || formValues.department_id == null ? '' : String(formValues.department_id)
+
+    const byId = new Map<number, any>()
+    for (const p of professors || []) {
+      const pid = Number((p as any)?.id)
+      if (!Number.isFinite(pid)) continue
+      byId.set(pid, p)
+    }
+
+    const list = eligibleIds
+      .map((id) => byId.get(Number(id)))
+      .filter(Boolean)
+      .filter((p: any) => String(p?.professor_name || '').trim())
+
+    list.sort((a: any, b: any) => {
+      const aDept = deptId ? professorDepartmentIds(a).includes(deptId) : false
+      const bDept = deptId ? professorDepartmentIds(b).includes(deptId) : false
+      if (aDept !== bDept) return aDept ? -1 : 1
+      return String(a.professor_name || '').localeCompare(String(b.professor_name || ''))
+    })
+
     return [{ value: '', label: 'Unassigned' } as any].concat(
-      list.map((p) => ({ value: p.id, label: p.professor_name }))
+      list.map((p: any) => ({ value: p.id, label: p.professor_name }))
     )
-  }, [departments, visibleProfessors])
+  }, [formValues.department_id, formValues.eligible_professor_ids, professors])
 
   const eligibleProfessorOptions = useMemo(() => {
-    const deptLabelById = Object.fromEntries(
-      (departments || []).map((d: any) => [String(d.id), `${d.department_code} - ${d.department_name}`])
-    ) as Record<string, string>
-
     const seen = new Set<string>()
-    const list = [...visibleProfessors]
+    // Chairperson view should still be able to select cross-department professors.
+    const list = [...(professors || [])]
       .filter((p) => {
         const name = (p.professor_name || '').trim()
         if (!name) return false
@@ -142,7 +273,24 @@ export default function CourseOfferings() {
       const group = deptLabelById[deptId] || (deptId ? deptId : 'Unknown Program')
       return { value: p.id, label: p.professor_name, group }
     })
-  }, [visibleProfessors])
+  }, [deptLabelById, professors])
+
+  useEffect(() => {
+    if (!showModal) return
+    // Ensure the assigned professor is always included in the eligible list
+    // so the Assigned Professor dropdown never gets stuck.
+    setFormValues((prev) => {
+      const profRaw = prev.professor_id
+      const professorId = profRaw === '' || profRaw == null ? null : Number(profRaw)
+      if (professorId == null || !Number.isFinite(professorId)) return prev
+      const eligibleRaw = prev.eligible_professor_ids
+      const eligibleIds = Array.isArray(eligibleRaw)
+        ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+        : []
+      if (eligibleIds.includes(professorId)) return prev
+      return { ...prev, eligible_professor_ids: eligibleIds.concat([professorId]) }
+    })
+  }, [showModal])
 
   const DAY_SHORT: Record<string, string> = { Monday: 'Mon', Tuesday: 'Tue', Wednesday: 'Wed', Thursday: 'Thu', Friday: 'Fri', Saturday: 'Sat', Sunday: 'Sun' }
   const DAY_ORDER: Record<string, number> = { Monday: 0, Tuesday: 1, Wednesday: 2, Thursday: 3, Friday: 4, Saturday: 5, Sunday: 6 }
@@ -157,7 +305,7 @@ export default function CourseOfferings() {
       { value: '', label: 'No Lock' },
       ...sorted.map((t: any) => ({
         value: t.id,
-        label: `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${(t.start_time || '').slice(0, 5)} - ${(t.end_time || '').slice(0, 5)} (${t.duration_hours}h)`,
+        label: `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time)} (${t.duration_hours}h)`,
         group: t.day_of_week,
       }))
     ]
@@ -178,7 +326,7 @@ export default function CourseOfferings() {
   const timeslotLabelById = useMemo(() => {
     const map: Record<number, string> = {}
     for (const t of (timeslots || []) as any[]) {
-      map[t.id] = `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${(t.start_time || '').slice(0, 5)}-${(t.end_time || '').slice(0, 5)}`
+      map[t.id] = `${DAY_SHORT[t.day_of_week] || t.day_of_week} ${formatTimeRange12(t.start_time, t.end_time, '-')}`
     }
     return map
   }, [timeslots])
@@ -195,11 +343,19 @@ export default function CourseOfferings() {
     return visibleGrouped.flatMap((deptGroup: any) => deptGroup.year_groups.flatMap((yearGroup: any) => yearGroup.offerings))
   }, [visibleGrouped])
 
+  const selectedBulkRows = useMemo(() => {
+    if (!bulkIds.length) return []
+    return allOfferings.filter((o: OfferingRow) => bulkIds.includes(o.id))
+  }, [allOfferings, bulkIds])
+
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
       course_id: '',
-      department_id: selectedDepartmentId !== 'all' ? selectedDepartmentId : (getDefaultDepartmentForChairMode(chairMode) ?? ''),
+      department_id:
+        selectedDepartmentId !== 'all'
+          ? selectedDepartmentId
+          : (getDefaultDepartmentIdForChairMode(chairMode, departments) ?? ''),
       academic_year: new Date().getFullYear(),
       semester: 1,
       section_id: 'A',
@@ -391,11 +547,23 @@ export default function CourseOfferings() {
       }
 
       if (succeeded.length > 0) {
+        for (const u of succeeded) upsertOffering(u)
         await reloadCatalog()
       }
+
       if (failed.length === 0) {
+        addNotification?.('success', `Saved ${succeeded.length} offering(s).`)
+        setBulkShowModal(false)
+        return
+      }
+
+      // Partial failure: close the modal (as requested) but surface the issue.
+      // Most common cause is a uniqueness conflict when changing AY/sem/section.
+      if (succeeded.length > 0) {
+        addNotification?.('warning', `Saved ${succeeded.length}. Failed ${failed.length}. First error: ${failed[0]}`)
         setBulkShowModal(false)
       } else {
+        // Nothing saved; keep modal open so the user can fix the rows.
         setBulkError(`Saved ${succeeded.length}. Failed ${failed.length}. First error: ${failed[0]}`)
       }
     } catch (err: any) {
@@ -463,15 +631,26 @@ export default function CourseOfferings() {
       }
 
       if (editingId != null) {
-        await offeringAPI.update(editingId, payload)
+        const intendedAy = Number(payload.academic_year)
+        const updated = await offeringAPI.update(editingId, payload)
+        if (Number.isFinite(intendedAy) && intendedAy > 0 && Number(updated?.academic_year) !== intendedAy) {
+          addNotification?.('warning', `Saved, but Academic Year is still ${String(updated?.academic_year ?? '?')}.`)
+        }
+        upsertOffering(updated)
       } else {
         const autoSplit = Boolean(values.auto_split)
-        await offeringAPI.create(payload, { auto_split: autoSplit })
+        const intendedAy = Number(payload.academic_year)
+        const created = await offeringAPI.create(payload, { auto_split: autoSplit })
+        if (Number.isFinite(intendedAy) && intendedAy > 0 && Number(created?.academic_year) !== intendedAy) {
+          addNotification?.('warning', `Saved, but Academic Year is still ${String(created?.academic_year ?? '?')}.`)
+        }
+        upsertOffering(created)
       }
 
       await reloadCatalog()
 
       setShowModal(false)
+      addNotification?.('success', 'Course offering saved.')
     } catch (err: any) {
       const message = err?.response?.data?.detail || err?.message || 'Failed to save offering'
       setFormError(message)
@@ -567,10 +746,10 @@ export default function CourseOfferings() {
 
   const fields: FormField[] = [
     // Program
-    { name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions, colSpan: 2 },
+    { name: 'department_id', label: 'Program', type: 'select', required: true, options: filteredDepartmentOptions, colSpan: 2 },
 
     // Course
-    { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions, colSpan: 2 },
+    { name: 'course_id', label: 'Course', type: 'select', required: true, options: filteredCourseOptions, colSpan: 2 },
 
     // Academic Year (Start) | Semester
     { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
@@ -580,8 +759,8 @@ export default function CourseOfferings() {
       type: 'select',
       required: true,
       options: [
-        { value: 1, label: '1' },
-        { value: 2, label: '2' },
+        { value: 1, label: '1st Semester' },
+        { value: 2, label: '2nd Semester' },
       ],
     },
 
@@ -590,7 +769,7 @@ export default function CourseOfferings() {
     { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
 
     // Assigned Professor
-    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions, colSpan: 2 },
+    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: assignedProfessorOptions, colSpan: 2 },
 
     // ☐ Professor Locked
     { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox', colSpan: 2, inlineLabel: true },
@@ -601,6 +780,9 @@ export default function CourseOfferings() {
       label: 'Eligible Professors',
       type: 'multiselect',
       options: eligibleProfessorOptions,
+      searchable: true,
+      searchPlaceholder: 'Search professors...',
+      preferredGroup: preferredEligibleGroup || undefined,
       colSpan: 2,
     },
 
@@ -637,19 +819,22 @@ export default function CourseOfferings() {
       type: 'select',
       required: true,
       options: [
-        { value: 1, label: '1' },
-        { value: 2, label: '2' },
+        { value: 1, label: '1st Semester' },
+        { value: 2, label: '2nd Semester' },
       ],
     },
     { name: 'section_id', label: 'Section', type: 'text', required: true },
     { name: 'expected_student_count', label: 'Expected Students', type: 'number' },
-    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: professorOptions, colSpan: 2 },
+    // Bulk: options are resolved per-row so Assigned Professor only shows the eligible list.
+    { name: 'professor_id', label: 'Assigned Professor', type: 'select', options: [{ value: '', label: 'Unassigned' } as any], colSpan: 2 },
     { name: 'is_professor_locked', label: 'Professor Locked', type: 'checkbox', colSpan: 2, inlineLabel: true },
     {
       name: 'eligible_professor_ids',
       label: 'Eligible Professors',
       type: 'multiselect',
       options: eligibleProfessorOptions,
+      searchable: true,
+      searchPlaceholder: 'Search professors...',
       colSpan: 2,
     },
     {
@@ -669,6 +854,100 @@ export default function CourseOfferings() {
     { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
   ]
 
+  const resolveBulkField = useMemo(() => {
+    const profById = new Map<number, any>()
+    for (const p of professors || []) {
+      const pid = Number((p as any)?.id)
+      if (!Number.isFinite(pid)) continue
+      profById.set(pid, p)
+    }
+
+    const deptIdsForProfessor = (p: any): string[] => {
+      const ids = Array.isArray(p?.department_ids) && p.department_ids.length > 0
+        ? p.department_ids
+        : (p?.department_id ? [p.department_id] : [])
+      return ids.map((x: any) => String(x))
+    }
+
+    const buildAssignedOptions = (eligibleRaw: any, deptRaw: any) => {
+      const deptId = deptRaw === '' || deptRaw == null ? '' : String(deptRaw)
+      const eligibleIds = Array.isArray(eligibleRaw)
+        ? eligibleRaw.map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x))
+        : []
+
+      const list = eligibleIds
+        .map((id) => profById.get(Number(id)))
+        .filter(Boolean)
+        .filter((p: any) => String(p?.professor_name || '').trim())
+
+      list.sort((a: any, b: any) => {
+        const aDept = deptId ? deptIdsForProfessor(a).includes(deptId) : false
+        const bDept = deptId ? deptIdsForProfessor(b).includes(deptId) : false
+        if (aDept !== bDept) return aDept ? -1 : 1
+        return String(a.professor_name || '').localeCompare(String(b.professor_name || ''))
+      })
+
+      return [{ value: '', label: 'Unassigned' } as any].concat(
+        list.map((p: any) => ({ value: p.id, label: p.professor_name }))
+      )
+    }
+
+    const filterDepartmentOptionsByCourse = (courseIdRaw: any) => {
+      const courseId = courseIdRaw === '' || courseIdRaw == null ? null : Number(courseIdRaw)
+      if (courseId == null || !Number.isFinite(courseId)) return departmentOptions
+
+      const associated = courseDeptMap?.[courseId] || []
+      if (!Array.isArray(associated) || associated.length === 0) return departmentOptions
+
+      const allowed = new Set(associated.map((x: any) => String(x).trim().toUpperCase()).filter(Boolean))
+      return departmentOptions.filter((opt: any) => allowed.has(String(opt.value).trim().toUpperCase()))
+    }
+
+    const filterCourseOptionsByDeptScope = (departmentIdRaw: any) => {
+      const hasMap = courseDeptMap && Object.keys(courseDeptMap).length > 0
+      if (!hasMap) return courseOptions
+
+      const deptId = departmentIdRaw === '' || departmentIdRaw == null ? '' : String(departmentIdRaw)
+      const scopeDeptIds: string[] = []
+      if (deptId) scopeDeptIds.push(deptId)
+      else if (selectedDepartmentId !== 'all') scopeDeptIds.push(selectedDepartmentId)
+      else if (allowedDepartmentIds.length > 0) scopeDeptIds.push(...allowedDepartmentIds)
+
+      if (scopeDeptIds.length === 0) return courseOptions
+
+      const allowed = new Set(scopeDeptIds.map((x) => String(x).trim().toUpperCase()).filter(Boolean))
+      return courseOptions.filter((opt: any) => {
+        const courseId = Number(opt.value)
+        if (!Number.isFinite(courseId)) return false
+        const depts = courseDeptMap?.[courseId] || []
+        if (!Array.isArray(depts) || depts.length === 0) return false
+        return depts.some((d: any) => allowed.has(String(d).trim().toUpperCase()))
+      })
+    }
+
+    return (field: FormField, ctx: { mode: 'bulk' | 'row'; values: Record<string, any> }) => {
+      if (field.name === 'department_id') {
+        const nextOptions = filterDepartmentOptionsByCourse(ctx.values.course_id)
+        return { ...field, options: nextOptions }
+      }
+      if (field.name === 'course_id') {
+        const nextOptions = filterCourseOptionsByDeptScope(ctx.values.department_id)
+        return { ...field, options: nextOptions }
+      }
+
+      if (field.name === 'professor_id') {
+        return { ...field, options: buildAssignedOptions(ctx.values.eligible_professor_ids, ctx.values.department_id) }
+      }
+
+      if (field.name === 'eligible_professor_ids') {
+        const deptId = ctx.values.department_id === '' || ctx.values.department_id == null ? '' : String(ctx.values.department_id)
+        const preferred = deptId ? (deptLabelById[deptId] || '') : ''
+        return { ...field, preferredGroup: preferred || undefined }
+      }
+      return field
+    }
+  }, [allowedDepartmentIds, courseDeptMap, courseOptions, departmentOptions, deptLabelById, professors, selectedDepartmentId])
+
   return (
     <div className="space-y-6">
       {(error || pageError) && (
@@ -684,38 +963,57 @@ export default function CourseOfferings() {
             <span>Course Offerings</span>
           </h2>
           <div className="flex items-center gap-2">
-            <select
-              value={selectedDepartmentId}
-              onChange={(e) => setSelectedDepartmentId(e.target.value)}
-              className="px-4 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              aria-label="Filter offerings by department"
-            >
-              <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
-              {departmentOptions.map((option) => (
-                <option key={String(option.value)} value={String(option.value)}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
             <button onClick={handleAdd} className="btn btn-primary flex items-center gap-2">
               <Plus size={20} />
               Add New
             </button>
           </div>
         </div>
+      </div>
 
-        {selectedDepartment && (
-          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            Showing offerings for {selectedDepartment.department_code}. New offerings will default to this program.
-          </div>
-        )}
+      <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <label htmlFor="offeringsDepartment" className="text-sm font-medium text-gray-700 whitespace-nowrap">
+            Program
+          </label>
+          <select
+            id="offeringsDepartment"
+            value={selectedDepartmentId}
+            onChange={(e) => setSelectedDepartmentId(e.target.value)}
+            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            aria-label="Filter offerings by department"
+          >
+            <option value="all">{chairMode === 'all' ? 'All Programs' : `All Programs in ${CHAIR_MODE_LABELS[chairMode]}`}</option>
+            {departmentOptions.map((option) => (
+              <option key={String(option.value)} value={String(option.value)}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        {!selectedDepartment && chairMode !== 'all' && (
-          <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            Showing offerings for the {CHAIR_MODE_LABELS[chairMode]} chair view.
+        {selectedDepartment ? (
+          <div className="text-sm text-gray-600">
+            Showing offerings for {selectedDepartment.department_code} - {selectedDepartment.department_name}
           </div>
+        ) : chairMode !== 'all' ? (
+          <div className="text-sm text-gray-600">Showing offerings for {CHAIR_MODE_LABELS[chairMode]}</div>
+        ) : (
+          <div className="text-sm text-gray-600">Showing offerings across all programs</div>
         )}
       </div>
+
+      {selectedDepartment && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          Showing offerings for {selectedDepartment.department_code} - {selectedDepartment.department_name}. New offerings will default to this program.
+        </div>
+      )}
+
+      {!selectedDepartment && chairMode !== 'all' && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          Showing grouped offerings for {CHAIR_MODE_LABELS[chairMode]}.
+        </div>
+      )}
 
       <div className="space-y-6">
         {visibleGrouped.length === 0 ? (
@@ -834,13 +1132,14 @@ export default function CourseOfferings() {
         title={bulkIds.length > 0 ? `Edit All Offerings (${bulkIds.length})` : 'Edit All Offerings'}
         isOpen={bulkShowModal}
         fields={bulkFields}
-        rows={allOfferings.filter((o: OfferingRow) => bulkIds.includes(o.id)) as any}
+        rows={selectedBulkRows as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}
         isLoading={isLoading || isMutating}
         error={bulkError}
         rowLabel={(r: any) => `${r.course} (${r.section_id})`}
         maxWidthClassName="max-w-4xl"
+        resolveField={resolveBulkField as any}
       />
     </div>
   )

@@ -127,7 +127,7 @@ export default function TimeslotBulkAddModal({
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i]
       if (!isValidHHMM(r.start_time) || !isValidHHMM(r.end_time)) {
-        return `Time range ${i + 1}: use HH:MM format.`
+        return `Time range ${i + 1}: use HH:MM AM/PM format.`
       }
       const start = toMinutes(r.start_time)
       const end = toMinutes(r.end_time)
