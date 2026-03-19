@@ -663,10 +663,24 @@ export default function Schedules() {
 		isLoading: boolean
 	}) => {
 	const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+		const [isMobileCalendar, setIsMobileCalendar] = useState<boolean>(() => {
+			if (typeof window === 'undefined') return false
+			return window.matchMedia('(max-width: 767px)').matches
+		})
+
+		useEffect(() => {
+			if (typeof window === 'undefined') return
+			const mediaQuery = window.matchMedia('(max-width: 767px)')
+			const update = () => setIsMobileCalendar(mediaQuery.matches)
+			update()
+			mediaQuery.addEventListener('change', update)
+			return () => mediaQuery.removeEventListener('change', update)
+		}, [])
 
 		// 30-minute calendar grid with overlap rendering.
 		const GRID_MINUTES = 30
-		const ROW_HEIGHT_PX = 28
+		const ROW_HEIGHT_PX = isMobileCalendar ? 40 : 28
+		const MIN_EVENT_HEIGHT_PX = isMobileCalendar ? 28 : 18
 		const PX_PER_MINUTE = ROW_HEIGHT_PX / GRID_MINUTES
 
 		const parseTimeToMinutes = (value: unknown): number | null => {
@@ -863,12 +877,12 @@ export default function Schedules() {
 						</div>
 					)}
 
-				<div className="overflow-auto max-h-[70vh]">
-					<div className="min-w-[980px] border border-gray-200 rounded-lg bg-white">
+				<div className="overflow-auto max-h-[78vh] md:max-h-[70vh]">
+					<div className="min-w-[1120px] md:min-w-[980px] border border-gray-200 rounded-lg bg-white">
 						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
-							<div className="p-2 text-sm font-semibold text-gray-800 sticky left-0 z-20 bg-gray-50 border-r border-gray-200">Time</div>
+							<div className="p-3 md:p-2 text-base md:text-sm font-semibold text-gray-800 sticky left-0 z-20 bg-gray-50 border-r border-gray-200">Time</div>
 							{days.map((d) => (
-								<div key={d} className="p-2 text-sm font-semibold text-gray-800 border-l border-gray-200">
+								<div key={d} className="p-3 md:p-2 text-base md:text-sm font-semibold text-gray-800 border-l border-gray-200">
 									{d}
 								</div>
 							))}
@@ -882,7 +896,7 @@ export default function Schedules() {
 									return (
 										<div
 											key={`t-${t}`}
-											className={`px-2 text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
+											className={`px-2 text-sm md:text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
 											style={{ height: ROW_HEIGHT_PX }}
 										>
 											{formatMinutes12(t)}
@@ -915,7 +929,7 @@ export default function Schedules() {
 										) : (
 											dayEvents.map((ev) => {
 												const top = (ev.startMin - timeBounds.startMin) * PX_PER_MINUTE
-												const height = Math.max(18, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
+												const height = Math.max(MIN_EVENT_HEIGHT_PX, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
 												const cols = Math.max(1, ev.cols || 1)
 												const col = Math.max(0, ev.col || 0)
 												const widthPct = 100 / cols
@@ -925,8 +939,8 @@ export default function Schedules() {
 												// columns outside the day boundary (which can hide/overpaint events).
 												const widthGapPx = (gapPx * (cols - 1)) / cols
 												const leftGapPx = (gapPx * col) / cols
-												const compactMode = height < 72 || widthPct < 55
-												const ultraCompactMode = height < 44 || widthPct < 34
+												const compactMode = height < (isMobileCalendar ? 86 : 72) || widthPct < (isMobileCalendar ? 62 : 55)
+												const ultraCompactMode = height < (isMobileCalendar ? 56 : 44) || widthPct < (isMobileCalendar ? 40 : 34)
 												const showRoomAndTypeLine = !ultraCompactMode
 												const showProfessorOwnLine = !compactMode && height >= 78
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
@@ -962,33 +976,33 @@ export default function Schedules() {
 															width: `calc(${widthPct}% - ${widthGapPx}px)`,
 													}}
 													>
-														<div className={`h-full ${compactMode ? 'px-1.5 py-1' : 'px-2 py-1'} flex flex-col justify-start`}>
-															<div className={`${ultraCompactMode ? 'text-[10px]' : 'text-xs'} font-semibold text-gray-800 whitespace-normal break-words leading-tight`} title={ev.item.course_code}>
+																<div className={`h-full ${compactMode ? 'px-2 py-1.5 md:px-1.5 md:py-1' : 'px-2.5 py-1.5 md:px-2 md:py-1'} flex flex-col justify-start`}>
+																	<div className={`${ultraCompactMode ? 'text-xs md:text-[10px]' : 'text-sm md:text-xs'} font-semibold text-gray-800 whitespace-normal break-words leading-tight`} title={ev.item.course_code}>
 																{ev.item.course_code}
 															</div>
 															{ev.item.section ? (
 																<div className="mt-0.5 min-w-0">
-																	<span className={`inline-flex max-w-full rounded bg-gray-100 px-1.5 py-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[10px]'} font-semibold uppercase tracking-wide text-gray-700`} title={`Section ${ev.item.section}`}>
+																			<span className={`inline-flex max-w-full rounded bg-gray-100 px-1.5 py-0.5 ${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[10px]'} font-semibold uppercase tracking-wide text-gray-700`} title={`Section ${ev.item.section}`}>
 																		<span className="whitespace-normal break-words">Section {ev.item.section}</span>
 																	</span>
 																</div>
 															) : null}
-															<div className={`mt-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-500 leading-tight whitespace-normal break-words`} title={timeLabel}>
+																	<div className={`mt-0.5 ${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[11px]'} text-gray-500 leading-tight whitespace-normal break-words`} title={timeLabel}>
 																{timeLabel}
 															</div>
 														{showRoomAndTypeLine ? (
-															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={roomAndType}>
+																	<div className={`${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={roomAndType}>
 																<span className="font-medium">{ev.item.room}</span>
 																<span className="text-gray-400"> • </span>
 																<span className="capitalize">{ev.item.meeting_type}</span>
 															</div>
 														) : (
-															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={compactLine}>
+																	<div className={`${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={compactLine}>
 																{compactLine}
 															</div>
 														)}
 														{showProfessorOwnLine ? (
-															<div className="text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={ev.item.professor}>
+																	<div className="text-xs md:text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={ev.item.professor}>
 																{ev.item.professor}
 															</div>
 														) : null}
