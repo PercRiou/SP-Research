@@ -1,11 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import TimeSuggestionInput from './TimeSuggestionInput'
 import { useUIStore } from '../store'
 
 export interface FormField {
   name: string
   label: string
-  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles' | 'time'
+  type: 'text' | 'email' | 'password' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles' | 'time'
   placeholder?: string
   /** Optional browser tooltip shown on hover. */
   title?: string
@@ -179,6 +180,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
     'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
   const [multiSearch, setMultiSearch] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
@@ -522,39 +524,65 @@ function FormField({ field, value, onChange }: FormFieldProps) {
         </div>
       ) : (
         <div title={field.title}>
-          <input
-            type={field.type}
-            name={field.name}
-            value={value}
-            onChange={(e) => {
-              if (field.type !== 'number') {
-                onChange(e.target.value)
-                return
-              }
+          {field.type === 'password' ? (
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                name={field.name}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder={field.placeholder}
+                required={field.required}
+                disabled={field.disabled}
+                className={`${baseClasses} pr-11`}
+                title={field.title}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={field.disabled}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 disabled:opacity-50"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          ) : (
+            <input
+              type={field.type}
+              name={field.name}
+              value={value}
+              onChange={(e) => {
+                if (field.type !== 'number') {
+                  onChange(e.target.value)
+                  return
+                }
 
-              if (e.target.value === '') {
-                onChange('')
-                return
-              }
+                if (e.target.value === '') {
+                  onChange('')
+                  return
+                }
 
-              const parsed = Number(e.target.value)
-              if (!Number.isFinite(parsed)) {
-                onChange(e.target.value)
-                return
-              }
+                const parsed = Number(e.target.value)
+                if (!Number.isFinite(parsed)) {
+                  onChange(e.target.value)
+                  return
+                }
 
-              const min = typeof field.min === 'number' ? field.min : undefined
-              onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
-            }}
-            placeholder={field.placeholder}
-            required={field.required}
-            disabled={field.disabled}
-            min={field.type === 'number' ? field.min : undefined}
-            max={field.type === 'number' ? field.max : undefined}
-            step={field.type === 'number' ? field.step : undefined}
-            className={baseClasses}
-            title={field.title}
-          />
+                const min = typeof field.min === 'number' ? field.min : undefined
+                onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
+              }}
+              placeholder={field.placeholder}
+              required={field.required}
+              disabled={field.disabled}
+              min={field.type === 'number' ? field.min : undefined}
+              max={field.type === 'number' ? field.max : undefined}
+              step={field.type === 'number' ? field.step : undefined}
+              className={baseClasses}
+              title={field.title}
+            />
+          )}
         </div>
       )}
     </div>

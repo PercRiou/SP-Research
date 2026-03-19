@@ -235,7 +235,7 @@ export default function UserAccounts() {
       {
         name: 'password',
         label: editingUser ? 'Reset Password' : 'Password',
-        type: 'text',
+        type: 'password',
         required: !editingUser,
         placeholder: editingUser ? 'Leave blank to keep current password' : 'Enter initial password',
       },
@@ -289,6 +289,10 @@ export default function UserAccounts() {
 
       <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
         Chair accounts must have a matching chair group so the login page role selection and backend access scope stay aligned.
+      </div>
+
+      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        Current passwords cannot be shown here. The system stores password hashes, not reversible plain-text passwords. You can only set a new password.
       </div>
 
       <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-4">
