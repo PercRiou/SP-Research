@@ -8,6 +8,7 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${MYSQL_ROOT_PASSWORD:-password}"]
       interval: 5s
@@ -103,6 +104,7 @@ services:
       MANUAL_UPLOAD_BURST: ${MANUAL_UPLOAD_BURST:-1}
     ports:
       - "${FRONTEND_PORT:-8080}:80"
+    restart: unless-stopped
     depends_on:
       - backend
 
