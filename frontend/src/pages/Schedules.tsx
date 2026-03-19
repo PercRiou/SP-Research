@@ -98,6 +98,10 @@ const ALL_SECTIONS_VALUE = '__all_sections__'
 const ALL_GENERATED_RUNS_VALUE = '__all_generated_runs__'
 const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
 const SCHEDULES_CACHE_TTL_MS = 60 * 1000
+const LOOKUP_PAGE_SIZE = 1000
+const RUNS_PAGE_SIZE = 500
+const SCHEDULES_PAGE_SIZE = 2000
+const MAX_PAGES = 50
 
 const getSchedulesCacheKey = (userId: number | null | undefined, role: string | null | undefined, departmentGroup: string | null | undefined) => {
 	const userPart = Number.isFinite(Number(userId)) ? String(userId) : 'anon'
@@ -251,18 +255,37 @@ export default function Schedules() {
 		return []
 	}
 
+	const fetchAllPages = async (
+		fetchPage: (skip: number, limit: number) => Promise<any>,
+		pageSize: number,
+	): Promise<any[]> => {
+		const items: any[] = []
+		let skip = 0
+
+		for (let page = 0; page < MAX_PAGES; page++) {
+			const resp = await fetchPage(skip, pageSize)
+			const batch = normalizeList(resp)
+			if (!batch.length) break
+			items.push(...batch)
+			if (batch.length < pageSize) break
+			skip += batch.length
+		}
+
+		return items
+	}
+
 	const loadLookups = async () => {
 		try {
 			setLookupsError('')
 			setLookupsLoaded(false)
 			const [deps, profs, rooms, custodians, courses, offs, runs] = await Promise.all([
 				departmentAPI.list(0, 500),
-				professorAPI.list(0, 5000),
-				roomAPI.list(0, 5000),
-				custodianAPI.list(0, 5000),
-				courseAPI.list(0, 5000),
-				offeringAPI.list(0, 10000),
-				schedulerAPI.listRuns(0, 500),
+				fetchAllPages((skip, limit) => professorAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => roomAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => custodianAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => courseAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => offeringAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => schedulerAPI.listRuns(skip, limit), RUNS_PAGE_SIZE),
 			])
 
 			const depList = normalizeList(deps)
@@ -307,7 +330,7 @@ export default function Schedules() {
 	const loadSchedules = async () => {
 		try {
 			setError('')
-			const raw: RawSchedule[] = await scheduleAPI.listAll(0, 5000)
+			const raw = await fetchAllPages((skip, limit) => scheduleAPI.listAll(skip, limit), SCHEDULES_PAGE_SIZE) as RawSchedule[]
 			setRawSchedules(raw || [])
 			const cached = readSchedulesCache(schedulesCacheKey)
 			writeSchedulesCache(schedulesCacheKey, {
