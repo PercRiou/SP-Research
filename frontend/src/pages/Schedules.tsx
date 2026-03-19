@@ -865,6 +865,10 @@ export default function Schedules() {
 		}, [allDayEvents, days])
 
 		const totalHeight = Math.max(0, timeSlots.length * ROW_HEIGHT_PX)
+		const timeColumnWidthPx = isMobileCalendar ? 64 : 84
+		const dayColumnMinWidthPx = isMobileCalendar ? 168 : 150
+		const calendarGridTemplateColumns = `${timeColumnWidthPx}px repeat(${days.length}, minmax(${dayColumnMinWidthPx}px, 1fr))`
+		const calendarMinWidthPx = timeColumnWidthPx + dayColumnMinWidthPx * days.length
 
 		return (
 			<div className="p-3 relative">
@@ -878,8 +882,8 @@ export default function Schedules() {
 					)}
 
 				<div className="overflow-auto max-h-[78vh] md:max-h-[70vh]">
-					<div className="min-w-[1120px] md:min-w-[980px] border border-gray-200 rounded-lg bg-white">
-						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
+					<div className="border border-gray-200 rounded-lg bg-white" style={{ minWidth: calendarMinWidthPx }}>
+						<div className="grid bg-gray-50 border-b border-gray-200 sticky top-0 z-10" style={{ gridTemplateColumns: calendarGridTemplateColumns }}>
 							<div className="p-3 md:p-2 text-base md:text-sm font-semibold text-gray-800 sticky left-0 z-20 bg-gray-50 border-r border-gray-200">Time</div>
 							{days.map((d) => (
 								<div key={d} className="p-3 md:p-2 text-base md:text-sm font-semibold text-gray-800 border-l border-gray-200">
@@ -888,7 +892,7 @@ export default function Schedules() {
 							))}
 						</div>
 
-						<div className="grid grid-cols-7">
+						<div className="grid" style={{ gridTemplateColumns: calendarGridTemplateColumns }}>
 							{/* Time column */}
 							<div className="bg-gray-50 sticky left-0 z-10 border-r border-gray-200">
 								{timeSlots.map((t, idx) => {
