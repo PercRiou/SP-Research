@@ -290,3 +290,21 @@ tr:hover {
 .animate-slide-in {
   animation: slide-in 0.3s ease-out;
 }
+
+@media (max-width: 767px) {
+  .card {
+    padding: 1rem;
+    border-radius: 0.75rem;
+  }
+
+  .btn {
+    min-height: 2.5rem;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-size: 16px;
+  }
+}
