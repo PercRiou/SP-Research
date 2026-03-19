@@ -14,8 +14,26 @@ import openpyxl
 from app.database import get_db
 from app import models, schemas
 from app.validators import ViolationScorer
+from app.auth import get_current_user, get_allowed_department_ids
 
 router = APIRouter()
+
+
+def _get_allowed_department_set(db: Session, current_user: models.User) -> set[str] | None:
+    allowed = get_allowed_department_ids(db, current_user)
+    if allowed is None:
+        return None
+    return {str(dep_id) for dep_id in allowed}
+
+
+def _ensure_schedule_access(db: Session, current_user: models.User, schedule: models.GeneratedSchedule) -> None:
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is None:
+        return
+    off = getattr(schedule, "offering", None)
+    dep_id = str(getattr(off, "department_id", "") or "") if off is not None else ""
+    if not dep_id or dep_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Schedule is outside your department access")
 
 # ============================================================================
 # GENERATED_SCHEDULES - READ/QUERY ONLY
@@ -28,7 +46,8 @@ def list_schedules(
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
     schedule_source: Optional[str] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get all generated schedules with optional filters"""
     query = db.query(models.GeneratedSchedule)
@@ -42,6 +61,11 @@ def list_schedules(
     
     if schedule_source:
         query = query.filter(models.GeneratedSchedule.schedule_source == schedule_source)
+
+    allowed = get_allowed_department_ids(db, current_user)
+    if allowed is not None:
+        query = query.join(models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id)
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
     
     schedules = query.offset(skip).limit(limit).all()
     return schedules
@@ -62,6 +86,7 @@ def bulk_delete_generated_schedules(
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Bulk delete generated (automated) schedules.
 
@@ -84,6 +109,11 @@ def bulk_delete_generated_schedules(
         if semester is not None:
             id_query = id_query.filter(models.CourseOffering.semester == semester)
 
+    allowed = get_allowed_department_ids(db, current_user)
+    if allowed is not None:
+        id_query = id_query.join(models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id)
+        id_query = id_query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
+
     schedule_ids = [row[0] for row in id_query.all()]
     if not schedule_ids:
         return {"deleted": 0}
@@ -104,6 +134,7 @@ def export_schedules_excel(
     semester: Optional[int] = Query(None),
     schedule_source: Optional[str] = Query(None, description="'automated' or 'manual'"),
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Export schedules to an Excel (.xlsx) file.
 
@@ -124,6 +155,11 @@ def export_schedules_excel(
             query = query.filter(models.CourseOffering.academic_year == academic_year)
         if semester is not None:
             query = query.filter(models.CourseOffering.semester == semester)
+
+    allowed = get_allowed_department_ids(db, current_user)
+    if allowed is not None:
+        query = query.join(models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id)
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
 
     schedules = query.all()
 
@@ -291,6 +327,7 @@ def export_instructor_schedule_excel(
     semester: Optional[int] = Query(None),
     schedule_source: Optional[str] = Query(None, description="'automated' or 'manual'"),
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Export one instructor's schedule to an Excel (.xlsx) file.
 
@@ -345,6 +382,10 @@ def export_instructor_schedule_excel(
             query = query.filter(models.CourseOffering.academic_year == academic_year)
         if semester is not None:
             query = query.filter(models.CourseOffering.semester == semester)
+
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is not None:
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
 
     schedules = query.all()
 
@@ -491,7 +532,11 @@ def export_instructor_schedule_excel(
     )
 
 @router.get("/{schedule_id}", response_model=schemas.GeneratedScheduleResponse)
-def get_schedule(schedule_id: int, db: Session = Depends(get_db)):
+def get_schedule(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get a specific schedule entry"""
     schedule = db.query(models.GeneratedSchedule).filter(
         models.GeneratedSchedule.schedule_id == schedule_id
@@ -502,11 +547,17 @@ def get_schedule(schedule_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Schedule with id {schedule_id} not found"
         )
+
+    _ensure_schedule_access(db, current_user, schedule)
     
     return schedule
 
 @router.get("/{schedule_id}/violations", response_model=List[schemas.ScheduleViolationResponse])
-def get_schedule_violations(schedule_id: int, db: Session = Depends(get_db)):
+def get_schedule_violations(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get all violations for a schedule entry"""
     schedule = db.query(models.GeneratedSchedule).filter(
         models.GeneratedSchedule.schedule_id == schedule_id
@@ -517,6 +568,8 @@ def get_schedule_violations(schedule_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Schedule with id {schedule_id} not found"
         )
+
+    _ensure_schedule_access(db, current_user, schedule)
     
     violations = db.query(models.ScheduleViolation).filter(
         models.ScheduleViolation.schedule_id == schedule_id
@@ -533,7 +586,8 @@ def get_professor_schedule(
     professor_id: int,
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get schedule for a professor"""
     # Snapshot-aware selection:
@@ -557,6 +611,10 @@ def get_professor_schedule(
     
     if semester is not None:
         query = query.filter(models.CourseOffering.semester == semester)
+
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is not None:
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
     
     schedules = query.all()
     
@@ -573,13 +631,14 @@ def get_room_schedule(
     room_id: int,
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get schedule for a room"""
-    query = db.query(models.GeneratedSchedule).filter(
-
-        models.GeneratedSchedule.room_id == room_id
-    )
+    query = db.query(models.GeneratedSchedule).join(
+        models.CourseOffering,
+        models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id,
+    ).filter(models.GeneratedSchedule.room_id == room_id)
     
     if academic_year is not None or semester is not None:
         query = query.join(models.CourseOffering)
@@ -587,6 +646,10 @@ def get_room_schedule(
             query = query.filter(models.CourseOffering.academic_year == academic_year)
         if semester is not None:
             query = query.filter(models.CourseOffering.semester == semester)
+
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is not None:
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
     
     schedules = query.all()
     
@@ -603,7 +666,8 @@ def get_course_schedule(
     course_id: int,
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get schedule for all offerings of a course"""
     query = db.query(models.GeneratedSchedule).join(
@@ -614,6 +678,10 @@ def get_course_schedule(
     
     if semester is not None:
         query = query.filter(models.CourseOffering.semester == semester)
+
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is not None:
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
     
     schedules = query.all()
     
@@ -626,8 +694,23 @@ def get_course_schedule(
     return schedules
 
 @router.get("/by-offering/{offering_id}", response_model=List[schemas.GeneratedScheduleResponse])
-def get_offering_schedule(offering_id: int, db: Session = Depends(get_db)):
+def get_offering_schedule(
+    offering_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get schedule for a specific course offering"""
+    offering = db.query(models.CourseOffering).filter(models.CourseOffering.offering_id == offering_id).first()
+    if not offering:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Offering with id {offering_id} not found"
+        )
+
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is not None and str(offering.department_id) not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Offering is outside your department access")
+
     schedules = db.query(models.GeneratedSchedule).filter(
         models.GeneratedSchedule.offering_id == offering_id
     ).all()
@@ -645,9 +728,14 @@ def get_department_schedule(
     department_id: str,
     academic_year: Optional[int] = Query(None),
     semester: Optional[int] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get schedule for all offerings in a department"""
+    allowed = _get_allowed_department_set(db, current_user)
+    if allowed is not None and str(department_id) not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Department is outside your access")
+
     query = db.query(models.GeneratedSchedule).join(
         models.CourseOffering, models.GeneratedSchedule.offering_id == models.CourseOffering.offering_id
     ).filter(models.CourseOffering.department_id == department_id)

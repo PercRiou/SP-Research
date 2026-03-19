@@ -79,9 +79,71 @@ type RawSchedule = {
 	created_at?: string
 }
 
+type SchedulesCachePayload = {
+	timestamp: number
+	lookups?: {
+		departmentsById: Record<string, any>
+		professorsById: Record<number, any>
+		roomsById: Record<number, any>
+		custodiansById: Record<number, any>
+		coursesById: Record<number, any>
+		offeringsById: Record<number, any>
+		solverRunsById: Record<number, any>
+	}
+	rawSchedules?: RawSchedule[]
+}
+
 const ALL_SECTIONS_VALUE = '__all_sections__'
+const SCHEDULES_CACHE_KEY = 'ui.schedules.cache.v1'
+const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
+const SCHEDULES_CACHE_TTL_MS = 60 * 1000
+
+const readSchedulesCache = (): SchedulesCachePayload | null => {
+	if (typeof window === 'undefined') return null
+	try {
+		const raw = window.localStorage.getItem(SCHEDULES_CACHE_KEY)
+		if (!raw) return null
+		const parsed = JSON.parse(raw) as SchedulesCachePayload
+		if (!parsed || typeof parsed.timestamp !== 'number') return null
+		return parsed
+	} catch {
+		return null
+	}
+}
+
+const writeSchedulesCache = (payload: SchedulesCachePayload) => {
+	if (typeof window === 'undefined') return
+	try {
+		window.localStorage.setItem(SCHEDULES_CACHE_KEY, JSON.stringify(payload))
+	} catch {
+	}
+}
 
 const normalizeSectionLabel = (value: unknown) => String(value || '').trim().toUpperCase()
+
+const inferYearLevel = (course: any, section: unknown, courseCode: unknown): number | null => {
+	const direct = Number(course?.year_level)
+	if (Number.isFinite(direct) && direct > 0) return direct
+
+	const sectionToken = String(section || '').trim().toUpperCase()
+	const sectionMatch = sectionToken.match(/^(\d)/)
+	if (sectionMatch) {
+		const parsed = Number(sectionMatch[1])
+		if (Number.isFinite(parsed) && parsed > 0) return parsed
+	}
+
+	const codeToken = String(courseCode || '').trim().toUpperCase()
+	const codeMatch = codeToken.match(/(\d{3,4})/)
+	if (codeMatch) {
+		const n = Number(codeMatch[1])
+		if (Number.isFinite(n) && n >= 100) {
+			const lvl = Math.floor(n / 100)
+			if (lvl >= 1 && lvl <= 5) return lvl
+		}
+	}
+
+	return null
+}
 
 const compareScheduleRows = (left: ScheduleRow, right: ScheduleRow) => {
 	const sectionCompare = normalizeSectionLabel(left.section).localeCompare(normalizeSectionLabel(right.section))
@@ -140,7 +202,24 @@ export default function Schedules() {
 	const [solverRunsById, setSolverRunsById] = useState<Record<number, any>>({})
 
 	useEffect(() => {
-		loadAll()
+		const cached = readSchedulesCache()
+		const now = Date.now()
+		if (cached?.lookups && now - cached.timestamp <= LOOKUPS_CACHE_TTL_MS) {
+			setDepartmentsById(cached.lookups.departmentsById || {})
+			setProfessorsById(cached.lookups.professorsById || {})
+			setRoomsById(cached.lookups.roomsById || {})
+			setCustodiansById(cached.lookups.custodiansById || {})
+			setCoursesById(cached.lookups.coursesById || {})
+			setOfferingsById(cached.lookups.offeringsById || {})
+			setSolverRunsById(cached.lookups.solverRunsById || {})
+			setLookupsLoaded(true)
+		}
+
+		if (cached?.rawSchedules && now - cached.timestamp <= SCHEDULES_CACHE_TTL_MS) {
+			setRawSchedules(cached.rawSchedules)
+		}
+
+		void loadAll()
 	}, [])
 
 	const normalizeList = (data: any): any[] => {
@@ -183,6 +262,20 @@ export default function Schedules() {
 			// Solver runs - map by id
 			setSolverRunsById(Object.fromEntries(runsList.map((r: any) => [r.id, r])))
 
+			writeSchedulesCache({
+				timestamp: Date.now(),
+				lookups: {
+					departmentsById: Object.fromEntries(depList.map((d: any) => [String(d.id), d])),
+					professorsById: Object.fromEntries(profList.map((p: any) => [p.id, p])),
+					roomsById: Object.fromEntries(roomList.map((r: any) => [r.id, r])),
+					custodiansById: Object.fromEntries(custodianList.map((c: any) => [c.id, c])),
+					coursesById: Object.fromEntries(courseList.map((c: any) => [c.id, c])),
+					offeringsById: Object.fromEntries(offList.map((o: any) => [o.offering_id ?? o.id, o])),
+					solverRunsById: Object.fromEntries(runsList.map((r: any) => [r.id, r])),
+				},
+				rawSchedules,
+			})
+
 			setLookupsLoaded(true)
 		} catch (e: any) {
 			setLookupsError(e?.response?.data?.detail || 'Failed to load schedule reference data')
@@ -195,6 +288,12 @@ export default function Schedules() {
 			setError('')
 			const raw: RawSchedule[] = await scheduleAPI.listAll(0, 5000)
 			setRawSchedules(raw || [])
+			const cached = readSchedulesCache()
+			writeSchedulesCache({
+				timestamp: Date.now(),
+				lookups: cached?.lookups,
+				rawSchedules: raw || [],
+			})
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to load schedules'
 			setError(message)
@@ -386,7 +485,7 @@ export default function Schedules() {
 				? `${department.department_code} - ${department.department_name}`
 				: 'Unknown Program'
 
-			const yearLevel = course?.year_level ?? null
+			const yearLevel = inferYearLevel(course, s.section_id_snapshot || offering?.section_id, s.course_code_snapshot || course?.course_code)
 			// Prefer snapshot fields so historical runs don't change when offerings/courses are edited.
 			const courseCode = s.course_code_snapshot || course?.course_code || `COURSE#${offering?.course_id ?? '?'}`
 			const courseName = s.course_name_snapshot || course?.course_name || ''

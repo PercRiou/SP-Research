@@ -3,6 +3,7 @@ Professors API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 
@@ -240,19 +241,27 @@ def update_professor(professor_id: int, professor: schemas.ProfessorUpdate,
             final_primary_department_id,
         )
     
-    # Validate teaching units if both are being updated
-    if "min_teaching_units" in update_data and "max_teaching_units" in update_data:
-        if update_data["min_teaching_units"] > update_data["max_teaching_units"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="min_teaching_units cannot exceed max_teaching_units"
-            )
+    # Validate teaching unit bounds after applying partial update semantics.
+    next_min = int(update_data.get("min_teaching_units", db_professor.min_teaching_units))
+    next_max = int(update_data.get("max_teaching_units", db_professor.max_teaching_units))
+    if next_min > next_max:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="min_teaching_units cannot exceed max_teaching_units"
+        )
     
     for field, value in update_data.items():
         setattr(db_professor, field, value)
     
     db.add(db_professor)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Professor update conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(db_professor)
     
     return db_professor

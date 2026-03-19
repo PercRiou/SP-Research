@@ -52,6 +52,55 @@ class ValidationStatus(str, Enum):
     INVALID = "invalid"
 
 
+class UserRole(str, Enum):
+    ADMIN = "admin"
+    CHAIR = "chair"
+
+
+class UserBase(BaseModel):
+    username: str
+    display_name: str
+    role: UserRole = UserRole.CHAIR
+    department_group: Optional[str] = None
+    is_active: bool = True
+
+
+class UserCreate(UserBase):
+    password: str
+
+
+class UserUpdate(BaseModel):
+    display_name: Optional[str] = None
+    role: Optional[UserRole] = None
+    department_group: Optional[str] = None
+    is_active: Optional[bool] = None
+    password: Optional[str] = None
+
+
+class UserResponse(UserBase):
+    user_id: int
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AuthLoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
 # ============================================================================
 # UNMATCHED SOLVER ENTRY
 # ============================================================================
@@ -488,6 +537,8 @@ class SolverRunResponse(BaseModel):
     total_penalty_points: int
     status: SolverStatus
     error_message: Optional[str] = None
+    triggered_by_user_id: Optional[int] = None
+    triggered_by_display_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     

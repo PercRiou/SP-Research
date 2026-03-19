@@ -3,11 +3,13 @@ Course Offerings API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 import math
 
 from app.database import get_db
 from app import models, schemas
+from app.auth import get_current_user, get_allowed_department_ids, ensure_department_access
 
 router = APIRouter()
 
@@ -251,7 +253,8 @@ def list_course_offerings(
     professor_id: Optional[int] = Query(None),
     department_id: Optional[str] = Query(None),
     department_ids_csv: Optional[str] = Query(None),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get all course offerings with optional filters"""
     query = db.query(models.CourseOffering)
@@ -274,12 +277,20 @@ def list_course_offerings(
         department_ids = [str(item).strip() for item in str(department_ids_csv).split(',') if str(item).strip()]
         if department_ids:
             query = query.filter(models.CourseOffering.department_id.in_(department_ids))
+
+    allowed = get_allowed_department_ids(db, current_user)
+    if allowed is not None:
+        query = query.filter(models.CourseOffering.department_id.in_(sorted(allowed)))
     
     offerings = query.offset(skip).limit(limit).all()
     return offerings
 
 @router.get("/{offering_id}", response_model=schemas.CourseOfferingResponse)
-def get_course_offering(offering_id: int, db: Session = Depends(get_db)):
+def get_course_offering(
+    offering_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get a specific course offering"""
     offering = db.query(models.CourseOffering).filter(
         models.CourseOffering.offering_id == offering_id
@@ -290,6 +301,8 @@ def get_course_offering(offering_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Course offering with id {offering_id} not found"
         )
+
+    ensure_department_access(db, current_user, offering.department_id)
     
     return offering
 
@@ -298,6 +311,7 @@ def create_course_offering(
     offering: schemas.CourseOfferingCreate,
     auto_split: bool = Query(False, description="If true, split oversized expected_student_count into multiple sections"),
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Create a new course offering"""
     # Verify all references exist
@@ -370,6 +384,8 @@ def create_course_offering(
             detail=f"Department with id {department_id} not found",
         )
 
+    ensure_department_access(db, current_user, str(department_id))
+
     # NOTE: HC10 (Professor Mastery) is now based on offering.eligible_professor_ids and does NOT
     # consider professor.department_id.
     
@@ -409,7 +425,14 @@ def create_course_offering(
     payload["section_id"] = normalized_section_id
     db_offering = models.CourseOffering(**payload)
     db.add(db_offering)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Offering creation conflicted with an existing or concurrent section. Please refresh and retry.",
+        )
     db.refresh(db_offering)
 
     _set_offering_eligible_professors(db, offering_id=int(db_offering.offering_id), professor_ids=eligible_ids)
@@ -424,7 +447,8 @@ def create_course_offering(
 
 @router.put("/{offering_id}", response_model=schemas.CourseOfferingResponse)
 def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpdate,
-                          db: Session = Depends(get_db)):
+                          db: Session = Depends(get_db),
+                          current_user: models.User = Depends(get_current_user)):
     """Update a course offering"""
     db_offering = db.query(models.CourseOffering).filter(
         models.CourseOffering.offering_id == offering_id
@@ -435,6 +459,8 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Course offering with id {offering_id} not found"
         )
+
+    ensure_department_access(db, current_user, db_offering.department_id)
     
     update_data = offering.dict(exclude_unset=True)
 
@@ -472,9 +498,11 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Department with id {update_data['department_id']} not found",
             )
+        ensure_department_access(db, current_user, str(update_data["department_id"]))
     elif "course_id" in update_data:
         # course_id changed, but department not specified
         update_data["department_id"] = _pick_default_department_id(db, course_id=int(next_course_id))
+        ensure_department_access(db, current_user, str(update_data["department_id"]))
 
     # Validate professor reference if being updated
     if "professor_id" in update_data and update_data["professor_id"] is not None:
@@ -572,7 +600,14 @@ def update_course_offering(offering_id: int, offering: schemas.CourseOfferingUpd
         setattr(db_offering, field, value)
     
     db.add(db_offering)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Offering update conflicted with another concurrent change. Please refresh and retry.",
+        )
     db.refresh(db_offering)
 
     if eligible_ids is not None:
@@ -587,6 +622,7 @@ def delete_course_offering(
     offering_id: int,
     force: bool = Query(False, description="If true, also delete generated schedules for this offering"),
     db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Delete a course offering.
 
@@ -602,6 +638,8 @@ def delete_course_offering(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Course offering with id {offering_id} not found"
         )
+
+    ensure_department_access(db, current_user, db_offering.department_id)
     
     # Check for references
     schedule_count = db.query(models.GeneratedSchedule).filter(
@@ -638,8 +676,21 @@ def delete_course_offering(
     return None
 
 @router.get("/{offering_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
-def get_offering_schedules(offering_id: int, db: Session = Depends(get_db)):
+def get_offering_schedules(
+    offering_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get all schedules for a course offering"""
+    offering = db.query(models.CourseOffering).filter(models.CourseOffering.offering_id == offering_id).first()
+    if not offering:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course offering with id {offering_id} not found"
+        )
+
+    ensure_department_access(db, current_user, offering.department_id)
+
     schedules = db.query(models.GeneratedSchedule).filter(
         models.GeneratedSchedule.offering_id == offering_id
     ).all()

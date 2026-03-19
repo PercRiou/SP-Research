@@ -2995,15 +2995,25 @@ def run_asp_solver_from_db(
     clingo_result: str = ""
     attempt_used: str = attempt_specs[0][0] if attempt_specs else "(unknown)"
     timeout_marker = "__ASP_RUNNER_TIMEOUT__"
-    asp_feasible_fallback_on_timeout = (os.getenv("ASP_FEASIBLE_FALLBACK_ON_TIMEOUT", "1") or "1").strip().lower() not in {
+    # VM-safe default: use the full requested time budget for optimization.
+    # Early feasible fallback is now explicit opt-in to avoid premature stops.
+    asp_allow_early_fallback = (os.getenv("ASP_ALLOW_EARLY_FEASIBLE_FALLBACK", "0") or "0").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    asp_feasible_fallback_requested = (os.getenv("ASP_FEASIBLE_FALLBACK_ON_TIMEOUT", "1") or "1").strip().lower() not in {
         "0",
         "false",
         "no",
     }
+    asp_feasible_fallback_on_timeout = bool(asp_allow_early_fallback and asp_feasible_fallback_requested)
     try:
         asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "45") or "45").strip())
     except Exception:
         asp_timeout_reserve_seconds = 45
+    if not asp_allow_early_fallback:
+        asp_timeout_reserve_seconds = 0
     asp_timeout_reserve_seconds = max(0, min(int(time_limit_seconds), int(asp_timeout_reserve_seconds)))
 
     class _AspUserCancelled(Exception):

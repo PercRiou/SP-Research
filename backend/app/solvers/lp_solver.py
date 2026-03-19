@@ -4421,10 +4421,19 @@ def _run_lp_solver_core(
                     threads = 1
             threads = max(1, int(threads))
 
-            # Gap: allow early stop once we have a good solution.
-            # Set to 0/empty to disable (run until optimal or time limit).
+            # Gap-based early stop is disabled by default to avoid unexpectedly short runs
+            # in environments where LP_HIGHS_GAP_REL is set globally (e.g., VM .env drift).
+            # Enable explicitly with LP_HIGHS_ALLOW_EARLY_GAP_STOP=1.
+            allow_early_gap = _env_bool("LP_HIGHS_ALLOW_EARLY_GAP_STOP", False)
             gap_rel = _env_float("LP_HIGHS_GAP_REL", None)
             if gap_rel is not None and float(gap_rel) <= 0:
+                gap_rel = None
+            if not allow_early_gap:
+                if gap_rel is not None:
+                    print(
+                        f"[LP solver] Ignoring LP_HIGHS_GAP_REL={gap_rel} because LP_HIGHS_ALLOW_EARLY_GAP_STOP is disabled.",
+                        file=sys.stderr,
+                    )
                 gap_rel = None
 
             highs_solver = lp.HiGHS(

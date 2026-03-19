@@ -1,5 +1,39 @@
 import axiosInstance from './client'
-import { Department, DepartmentGroup, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian } from './types'
+import { Department, DepartmentGroup, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian, AuthLoginResponse, AuthUser, ManagedUserCreate, ManagedUserUpdate } from './types'
+
+// ============================================================================
+// Auth
+// ============================================================================
+export const authAPI = {
+  login: async (username: string, password: string): Promise<AuthLoginResponse> => {
+    const { data } = await axiosInstance.post('/auth/login', { username, password })
+    return data
+  },
+  me: async (): Promise<AuthUser> => {
+    const { data } = await axiosInstance.get('/auth/me')
+    return data
+  },
+  changePassword: async (current_password: string, new_password: string) => {
+    const { data } = await axiosInstance.put('/auth/password', { current_password, new_password })
+    return data
+  },
+  listUsers: async (): Promise<AuthUser[]> => {
+    const { data } = await axiosInstance.get('/auth/users')
+    return data
+  },
+  createUser: async (payload: ManagedUserCreate): Promise<AuthUser> => {
+    const { data } = await axiosInstance.post('/auth/users', payload)
+    return data
+  },
+  updateUser: async (userId: number, payload: ManagedUserUpdate): Promise<AuthUser> => {
+    const { data } = await axiosInstance.put(`/auth/users/${userId}`, payload)
+    return data
+  },
+  deactivateUser: async (userId: number) => {
+    const { data } = await axiosInstance.delete(`/auth/users/${userId}`)
+    return data
+  },
+}
 
 // ============================================================================
 // Department Groups (real academic departments)
@@ -878,6 +912,8 @@ const normalizeSolverRun = (data: any) => ({
   total_violations: data.total_violations,
   total_penalty_points: data.total_penalty_points,
   error_message: data.error_message,
+  triggered_by_user_id: data.triggered_by_user_id ?? null,
+  triggered_by_display_name: data.triggered_by_display_name ?? null,
   created_at: data.created_at,
   updated_at: data.updated_at,
 })
@@ -889,6 +925,7 @@ export const schedulerAPI = {
     solver_type: 'asp' | 'lp' = 'lp',
     time_limit_seconds?: number,
     scope?: { department_id?: string; department_ids?: string[] },
+    options?: { force?: boolean },
   ) => {
     // Backend expects query params (not JSON body)
     const { data } = await axiosInstance.post('/scheduler/runs', null, {
@@ -916,9 +953,7 @@ export const schedulerAPI = {
           }
           : {}),
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
-        // Always force-start: auto-cancel any overlapping active run so the user
-        // does not have to manually cancel before re-running the same scope.
-        force: true,
+        ...(options?.force ? { force: true } : {}),
       },
     })
     return normalizeSolverRun(data)

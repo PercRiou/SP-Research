@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.database import SessionLocal
 from app import models, schemas
+from app.auth import get_current_user, get_allowed_department_ids, ensure_department_access
 from app.validators import ScheduleValidator
 
 # Solver implementations live in app.solvers.* (router keeps thin wrappers).
@@ -265,6 +266,8 @@ def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
         total_penalty_points=int(run.total_penalty_points or 0),
         status=run.status,
         error_message=run.error_message,
+        triggered_by_user_id=run.triggered_by_user_id,
+        triggered_by_display_name=(run.triggered_by_user.display_name if run.triggered_by_user else None),
         created_at=run.created_at,
         updated_at=run.updated_at,
     )
@@ -606,7 +609,8 @@ def trigger_solver_run(
     # Force-start: auto-cancel any overlapping active runs instead of returning 409.
     force: bool = Query(False),
     background_tasks: BackgroundTasks = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """
     Trigger automatic scheduling solver run for a given academic year/semester.
@@ -661,6 +665,17 @@ def trigger_solver_run(
         department_id = normalized_department_ids[0]
         normalized_department_ids = None
 
+    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    if allowed_department_ids is not None:
+        requested = set([department_id] if department_id else (normalized_department_ids or []))
+        if not requested:
+            normalized_department_ids = sorted(allowed_department_ids)
+            if len(normalized_department_ids) == 1:
+                department_id = normalized_department_ids[0]
+                normalized_department_ids = None
+        elif not requested.issubset(allowed_department_ids):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requested scope is outside your department access")
+
     department_ids_to_validate = [department_id] if department_id else (normalized_department_ids or [])
     for department_id_to_validate in department_ids_to_validate:
         department = db.query(models.Department).filter(models.Department.department_id == department_id_to_validate).first()
@@ -713,7 +728,9 @@ def trigger_solver_run(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Solver already running for {academic_year}-{semester} "
-                f"with overlapping scope: {_format_scope_label(active_scope_department_ids)}"
+                f"with overlapping scope: {_format_scope_label(active_scope_department_ids)}. "
+                f"Run #{active_run.solver_run_id} by "
+                f"{(active_run.triggered_by_user.display_name if active_run.triggered_by_user else 'unknown user')}."
             ),
         )
     
@@ -724,6 +741,7 @@ def trigger_solver_run(
         department_id=department_id,
         department_scope_json=json.dumps(normalized_department_ids) if normalized_department_ids else None,
         solver_type=solver_type,
+        triggered_by_user_id=current_user.user_id,
         status="pending"
     )
     db.add(solver_run)
@@ -1517,7 +1535,11 @@ def trigger_solver_run(
 
 
 @router.post("/runs/{solver_run_id}/cancel", response_model=schemas.SolverRunResponse)
-def cancel_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
+def cancel_solver_run(
+    solver_run_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Cancel a running solver run.
 
     Note: status enum does not include 'cancelled', so we mark it as 'failed' with a clear message.
@@ -1526,6 +1548,14 @@ def cancel_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
     run = db.query(models.SolverRun).filter(models.SolverRun.solver_run_id == solver_run_id).first()
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solver run not found")
+
+    if current_user.role != "admin":
+        allowed_department_ids = get_allowed_department_ids(db, current_user) or set()
+        run_scope = set(run.department_ids or ([] if not run.department_id else [run.department_id]))
+        in_scope = bool(run_scope and not run_scope.isdisjoint(allowed_department_ids))
+        is_owner = int(getattr(run, "triggered_by_user_id", 0) or 0) == int(current_user.user_id)
+        if not (in_scope and is_owner):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not allowed to cancel this run")
 
     if run.status in ("completed", "failed"):
         return _serialize_solver_run(run)
@@ -1544,7 +1574,8 @@ def list_solver_runs(
     status: str = None,
     skip: int = 0,
     limit: int = 100,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
 ):
     """Get all solver runs with optional filters"""
     query = db.query(models.SolverRun)
@@ -1560,12 +1591,29 @@ def list_solver_runs(
     
     if status:
         query = query.filter(models.SolverRun.status == status)
-    
-    runs = query.order_by(models.SolverRun.run_timestamp.desc()).offset(skip).limit(limit).all()
+
+    runs = query.order_by(models.SolverRun.run_timestamp.desc()).all()
+
+    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    if allowed_department_ids is not None:
+        allowed_set = set(str(d) for d in allowed_department_ids)
+        scoped_runs: list[models.SolverRun] = []
+        for run in runs:
+            run_scope = set(run.department_ids or ([] if not run.department_id else [run.department_id]))
+            # Chairs should only see runs with explicit scope that intersects their allowed departments.
+            if run_scope and not run_scope.isdisjoint(allowed_set):
+                scoped_runs.append(run)
+        runs = scoped_runs
+
+    runs = runs[skip : (skip + limit)]
     return [_serialize_solver_run(run) for run in runs]
 
 @router.get("/runs/{solver_run_id}", response_model=schemas.SolverRunResponse)
-def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
+def get_solver_run(
+    solver_run_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get details of a specific solver run"""
     run = db.query(models.SolverRun).filter(
         models.SolverRun.solver_run_id == solver_run_id
@@ -1576,11 +1624,21 @@ def get_solver_run(solver_run_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Solver run with id {solver_run_id} not found"
         )
+
+    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    if allowed_department_ids is not None:
+        run_scope = set(run.department_ids or ([] if not run.department_id else [run.department_id]))
+        if run_scope and run_scope.isdisjoint(allowed_department_ids):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Run is outside your department access")
     
     return _serialize_solver_run(run)
 
 @router.get("/runs/{solver_run_id}/schedules", response_model=List[schemas.GeneratedScheduleResponse])
-def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):
+def get_solver_run_schedules(
+    solver_run_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get all schedules generated by a solver run"""
     run = db.query(models.SolverRun).filter(
         models.SolverRun.solver_run_id == solver_run_id
@@ -1592,6 +1650,12 @@ def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):
             detail=f"Solver run with id {solver_run_id} not found"
         )
 
+    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    if allowed_department_ids is not None:
+        run_scope = set(run.department_ids or ([] if not run.department_id else [run.department_id]))
+        if run_scope and run_scope.isdisjoint(allowed_department_ids):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Run is outside your department access")
+
     schedules = db.query(models.GeneratedSchedule).filter(
         models.GeneratedSchedule.solver_run_id == solver_run_id
     ).all()
@@ -1600,7 +1664,11 @@ def get_solver_run_schedules(solver_run_id: int, db: Session = Depends(get_db)):
     return schedules
 
 @router.get("/runs/{solver_run_id}/statistics")
-def get_solver_run_statistics(solver_run_id: int, db: Session = Depends(get_db)):
+def get_solver_run_statistics(
+    solver_run_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
     """Get statistics for a solver run"""
     run = db.query(models.SolverRun).filter(
         models.SolverRun.solver_run_id == solver_run_id
@@ -1611,6 +1679,12 @@ def get_solver_run_statistics(solver_run_id: int, db: Session = Depends(get_db))
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Solver run with id {solver_run_id} not found"
         )
+
+    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    if allowed_department_ids is not None:
+        run_scope = set(run.department_ids or ([] if not run.department_id else [run.department_id]))
+        if run_scope and run_scope.isdisjoint(allowed_department_ids):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Run is outside your department access")
     
     schedules = db.query(models.GeneratedSchedule).filter(
         models.GeneratedSchedule.solver_run_id == solver_run_id

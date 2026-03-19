@@ -3,6 +3,7 @@ Rooms API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 
 from app.database import get_db
@@ -65,7 +66,14 @@ def create_room(room: schemas.RoomCreate, db: Session = Depends(get_db)):
     
     db_room = models.Room(**room.dict())
     db.add(db_room)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Room creation conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(db_room)
     
     return db_room
@@ -86,7 +94,14 @@ def update_room(room_id: int, room: schemas.RoomUpdate, db: Session = Depends(ge
         setattr(db_room, field, value)
     
     db.add(db_room)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Room update conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(db_room)
     
     return db_room
@@ -114,7 +129,14 @@ def delete_room(room_id: int, db: Session = Depends(get_db)):
         )
     
     db.delete(db_room)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Room cannot be deleted because it is still referenced by other records.",
+        )
     
     return None
 
@@ -165,7 +187,14 @@ def assign_room_to_department(room_id: int, assignment: schemas.RoomDepartmentCr
     
     db_assignment = models.RoomDepartment(room_id=room_id, **assignment.dict())
     db.add(db_assignment)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Room-department assignment conflicted with existing data.",
+        )
     db.refresh(db_assignment)
     
     return db_assignment
@@ -185,6 +214,13 @@ def unassign_room_from_department(room_id: int, department_id: str, db: Session 
         )
     
     db.delete(assignment)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Room-department unassignment failed due to related records.",
+        )
     
     return None

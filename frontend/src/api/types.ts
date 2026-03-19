@@ -163,8 +163,46 @@ export interface SolverRun {
   total_violations?: number
   total_penalty_points?: number
   error_message?: string
+  triggered_by_user_id?: number | null
+  triggered_by_display_name?: string | null
   created_at: string
   updated_at: string
+}
+
+export type UserRole = 'admin' | 'chair'
+
+export interface AuthUser {
+  user_id: number
+  username: string
+  display_name: string
+  role: UserRole
+  department_group?: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AuthLoginResponse {
+  access_token: string
+  token_type: 'bearer'
+  user: AuthUser
+}
+
+export interface ManagedUserCreate {
+  username: string
+  display_name: string
+  role: UserRole
+  department_group?: string | null
+  is_active: boolean
+  password: string
+}
+
+export interface ManagedUserUpdate {
+  display_name?: string
+  role?: UserRole
+  department_group?: string | null
+  is_active?: boolean
+  password?: string
 }
 
 export interface GeneratedSchedule {

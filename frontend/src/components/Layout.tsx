@@ -6,7 +6,7 @@ import { CHAIR_MODE_LABELS } from '../utils/chairMode'
 
 export default function Layout() {
   const location = useLocation()
-  const { sidebarOpen, chairMode, toggleSidebar } = useUIStore()
+  const { sidebarOpen, chairMode, toggleSidebar, authUser, clearAuth } = useUIStore()
 
   const sidebarScrollStorageKey = 'ui.sidebarNav.scrollTop'
   const navRef = useRef<HTMLElement | null>(null)
@@ -108,13 +108,15 @@ export default function Layout() {
           <div>
             <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">View</p>
             <p className="text-sm text-white font-medium mt-1">{CHAIR_MODE_LABELS[chairMode]}</p>
+            <p className="text-xs text-gray-400 mt-1">{authUser?.display_name || 'Unknown user'}</p>
           </div>
-          <Link
-            to="/"
+          <button
+            type="button"
+            onClick={clearAuth}
             className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
           >
-            Switch
-          </Link>
+            Logout
+          </button>
         </div>
 
         <nav ref={navRef} onScroll={handleNavScroll} className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
@@ -123,6 +125,7 @@ export default function Layout() {
 
             <NavHeader label="Master Data" />
             {chairMode === 'all' && <NavItem to="/dashboard/department-groups" icon={Building2} label="Departments" />}
+            {chairMode === 'all' && <NavItem to="/dashboard/users" icon={Shield} label="User Accounts" />}
             <NavItem to="/dashboard/departments" icon={Landmark} label="Programs" />
             <NavItem to="/dashboard/professors" icon={Users} label="Professors" />
             <NavItem to="/dashboard/rooms" icon={Building2} label="Rooms" />

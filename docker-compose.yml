@@ -57,8 +57,8 @@ services:
       ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT: ${ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT:-90}
       # Solver throughput knobs (override in .env for your machine).
       LP_HIGHS_THREADS: ${LP_HIGHS_THREADS:-8}
-      # Keep LP slightly sub-optimal when needed to return faster.
-      LP_HIGHS_GAP_REL: ${LP_HIGHS_GAP_REL:-0.01}
+      # Default: no relative-gap early stop. Set in .env when you intentionally want faster/looser runs.
+      LP_HIGHS_GAP_REL: ${LP_HIGHS_GAP_REL:-0}
       # Extra wall-clock cushion so LP worker can persist results after solve.
       LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS: ${LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS:-180}
       # Large-lab layout preferences.

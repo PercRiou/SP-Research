@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
@@ -42,6 +42,9 @@ type RunScheduleRow = {
   timeslot_id?: number | null
   meeting_type?: string
   schedule_source?: string
+  section_id_snapshot?: string | null
+  course_code_snapshot?: string | null
+  course_name_snapshot?: string | null
 }
 
 type EnrichedRunScheduleRow = RunScheduleRow & {
@@ -59,6 +62,36 @@ type EnrichedRunScheduleRow = RunScheduleRow & {
 
 type CollapsedRunScheduleRow = Omit<EnrichedRunScheduleRow, 'day_of_week'> & {
   day_of_week: string
+}
+
+const inferYearLevel = (course: any, section: unknown, courseCode: unknown): number | null => {
+  const direct = Number(course?.year_level)
+  if (Number.isFinite(direct) && direct > 0) return direct
+
+  const sectionToken = String(section || '').trim().toUpperCase()
+  const sectionMatch = sectionToken.match(/(^|[^0-9])([1-5])(?=[A-Z]|[^0-9]|$)/)
+  if (sectionMatch) {
+    const parsed = Number(sectionMatch[2])
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+
+  const codeToken = String(courseCode || '').trim().toUpperCase()
+  const codeMatch = codeToken.match(/(\d{3,4})/)
+  if (codeMatch) {
+    const n = Number(codeMatch[1])
+    if (Number.isFinite(n) && n >= 100) {
+      const lvl = Math.floor(n / 100)
+      if (lvl >= 1 && lvl <= 5) return lvl
+    }
+  }
+
+  const compactCodeMatch = codeToken.match(/(^|[^0-9])([1-5])(?=[A-Z]|[^0-9]|$)/)
+  if (compactCodeMatch) {
+    const parsed = Number(compactCodeMatch[2])
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+
+  return null
 }
 
 export default function Scheduler() {
@@ -118,6 +151,8 @@ export default function Scheduler() {
   } = useSchedulerStore()
 
   const { addNotification } = useUIStore()
+  const authUser = useUIStore((s) => s.authUser)
+  const knownRunIdsRef = useRef<Set<number>>(new Set())
 
   const visibleDepartments = useMemo(() => {
     if (chairMode === 'all') return availableDepartments
@@ -311,6 +346,34 @@ export default function Scheduler() {
       return () => clearInterval(interval)
     }
   }, [currentRun])
+
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const response = await schedulerAPI.listRuns(0, 50)
+        const nextRuns = ((response as any).items || response || []) as any[]
+        const nextIds = new Set<number>(nextRuns.map((r) => Number(r.id)).filter((n) => Number.isFinite(n) && n > 0))
+
+        if (knownRunIdsRef.current.size > 0) {
+          for (const run of nextRuns) {
+            const rid = Number(run?.id)
+            if (!Number.isFinite(rid) || rid <= 0) continue
+            if (!knownRunIdsRef.current.has(rid) && (run.status === 'running' || run.status === 'pending')) {
+              const by = run.triggered_by_display_name || 'another user'
+              if (!authUser || Number(run.triggered_by_user_id) !== Number(authUser.user_id)) {
+                addNotification('info', `New solver run started by ${by}: ${formatRunScope(run)}`)
+              }
+            }
+          }
+        }
+
+        knownRunIdsRef.current = nextIds
+        setRuns(nextRuns)
+      } catch {
+      }
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [addNotification, authUser, setRuns])
 
   // Load schedules when a run is selected
   useEffect(() => {
@@ -554,6 +617,45 @@ export default function Scheduler() {
         addNotification('success', `${solverName} Solver started for ${academicYear}-${semester} (${scopeLabel})`)
       }
     } catch (err: any) {
+      if (err?.response?.status === 409) {
+        const detail = String(err?.response?.data?.detail || 'Another overlapping run is active.')
+        const confirmed = window.confirm(`${detail}\n\nCancel the overlapping run and start yours?`)
+        if (confirmed) {
+          try {
+            const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
+            const effectiveSelectedDepartmentId = chairMode !== 'all' && selectedDepartmentId === 'all'
+              ? (canGenerateChairScope ? CHAIR_SCOPE_VALUE : (allowedDepartmentIds[0] ?? 'all'))
+              : selectedDepartmentId
+            const scope = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
+              ? { department_ids: allowedDepartmentIds }
+              : effectiveSelectedDepartmentId !== 'all'
+              ? { department_id: effectiveSelectedDepartmentId }
+              : undefined
+            const forcedRun = await schedulerAPI.triggerRun(
+              academicYear,
+              semester,
+              solverType,
+              safeTimeLimitSeconds,
+              scope,
+              { force: true },
+            )
+            if (forcedRun) {
+              addRun(forcedRun)
+              setCurrentRun(forcedRun)
+              if (Number.isFinite(Number((forcedRun as any)?.id))) {
+                setSelectedRun(Number((forcedRun as any).id))
+              }
+            }
+            addNotification('warning', 'Overlapping run was cancelled and replaced.')
+            return
+          } catch (forceErr: any) {
+            const msg = forceErr?.response?.data?.detail || 'Failed to start forced run'
+            setError(msg)
+            addNotification('error', msg)
+            return
+          }
+        }
+      }
       const message =
         err?.response?.data?.detail || err?.message || 'Failed to generate schedule'
       setError(message)
@@ -693,6 +795,9 @@ export default function Scheduler() {
       const professor = offering ? professorsById[offering.professor_id] : null
       const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
       const room = roomsById[s.room_id]
+      const fallbackSection = (s.section_id_snapshot || '').trim()
+      const fallbackCourseCode = (s.course_code_snapshot || '').trim()
+      const fallbackCourseName = (s.course_name_snapshot || '').trim()
 
       const deptLabel = department
         ? `${department.department_code} - ${department.department_name}`
@@ -701,11 +806,11 @@ export default function Scheduler() {
       return {
         ...s,
         department: deptLabel,
-        year_level: course?.year_level ?? null,
-        course_code: course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`,
-        course_name: course?.course_name ?? '',
+        year_level: inferYearLevel(course, offering?.section_id ?? fallbackSection, course?.course_code ?? fallbackCourseCode),
+        course_code: course?.course_code ?? fallbackCourseCode ?? `COURSE#${offering?.course_id ?? '?'}`,
+        course_name: course?.course_name ?? fallbackCourseName ?? '',
         pay_units: (course as any)?.pay_units ?? (course as any)?.units ?? null,
-        section: offering?.section_id ?? '',
+        section: offering?.section_id ?? fallbackSection ?? '',
         professor: professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`,
         room: room?.room_code ?? `ROOM#${s.room_id}`,
         academic_year: offering?.academic_year ?? null,

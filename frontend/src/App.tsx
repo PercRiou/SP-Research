@@ -17,25 +17,26 @@ import ViolationRules from './pages/ViolationRules'
 import ProfessorTimeslots from './pages/ProfessorTimeslots'
 import CourseTimeslots from './pages/CourseTimeslots'
 import CourseRooms from './pages/CourseRooms'
-import RolePicker from './pages/RolePicker'
-import { hasChosenRole } from './utils/chairMode'
+import Login from './pages/Login'
+import UserAccounts from './pages/UserAccounts'
 import { useUIStore } from './store'
 
 function App() {
   const chairMode = useUIStore((s) => s.chairMode)
+  const authUser = useUIStore((s) => s.authUser)
 
   return (
     <Router>
       <Toast />
       <Routes>
-        {/* Landing – role picker (no sidebar) */}
-        <Route path="/" element={<RolePicker />} />
+        <Route path="/" element={authUser ? <Navigate to="/dashboard" replace /> : <Login />} />
 
-        <Route path="/dashboard" element={<Layout />}>
+        <Route path="/dashboard" element={authUser ? <Layout /> : <Navigate to="/" replace />}>
           <Route index element={<Dashboard />} />
           
           {/* Master Data Routes */}
           <Route path="department-groups" element={chairMode === 'all' ? <DepartmentGroups /> : <Navigate to="/dashboard" replace />} />
+          <Route path="users" element={chairMode === 'all' ? <UserAccounts /> : <Navigate to="/dashboard" replace />} />
           <Route path="departments" element={<Departments />} />
           <Route path="professors" element={<Professors />} />
           <Route path="rooms" element={<Rooms />} />
@@ -61,8 +62,7 @@ function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
 
-        {/* Global fallback */}
-        <Route path="*" element={hasChosenRole() ? <Navigate to="/dashboard" replace /> : <Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to={authUser ? '/dashboard' : '/'} replace />} />
       </Routes>
     </Router>
   )
