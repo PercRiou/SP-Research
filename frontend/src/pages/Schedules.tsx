@@ -35,6 +35,7 @@ type ScheduleRow = {
 	schedule_id: number
 	offering_id: number
 	days_list?: string[]
+	run_label?: string
 	department_id: string | null
 	department: string
 	year_level: number | null
@@ -94,14 +95,21 @@ type SchedulesCachePayload = {
 }
 
 const ALL_SECTIONS_VALUE = '__all_sections__'
-const SCHEDULES_CACHE_KEY = 'ui.schedules.cache.v1'
+const ALL_GENERATED_RUNS_VALUE = '__all_generated_runs__'
 const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
 const SCHEDULES_CACHE_TTL_MS = 60 * 1000
 
-const readSchedulesCache = (): SchedulesCachePayload | null => {
+const getSchedulesCacheKey = (userId: number | null | undefined, role: string | null | undefined, departmentGroup: string | null | undefined) => {
+	const userPart = Number.isFinite(Number(userId)) ? String(userId) : 'anon'
+	const rolePart = String(role || 'guest').trim().toLowerCase() || 'guest'
+	const groupPart = String(departmentGroup || 'all').trim().toLowerCase() || 'all'
+	return `ui.schedules.cache.v1:${userPart}:${rolePart}:${groupPart}`
+}
+
+const readSchedulesCache = (cacheKey: string): SchedulesCachePayload | null => {
 	if (typeof window === 'undefined') return null
 	try {
-		const raw = window.localStorage.getItem(SCHEDULES_CACHE_KEY)
+		const raw = window.localStorage.getItem(cacheKey)
 		if (!raw) return null
 		const parsed = JSON.parse(raw) as SchedulesCachePayload
 		if (!parsed || typeof parsed.timestamp !== 'number') return null
@@ -111,10 +119,10 @@ const readSchedulesCache = (): SchedulesCachePayload | null => {
 	}
 }
 
-const writeSchedulesCache = (payload: SchedulesCachePayload) => {
+const writeSchedulesCache = (cacheKey: string, payload: SchedulesCachePayload) => {
 	if (typeof window === 'undefined') return
 	try {
-		window.localStorage.setItem(SCHEDULES_CACHE_KEY, JSON.stringify(payload))
+		window.localStorage.setItem(cacheKey, JSON.stringify(payload))
 	} catch {
 	}
 }
@@ -163,6 +171,9 @@ const compareScheduleRows = (left: ScheduleRow, right: ScheduleRow) => {
 
 export default function Schedules() {
 	const [searchParams] = useSearchParams()
+	const authUser = useUIStore((s) => s.authUser)
+	const chairMode = useUIStore((s) => s.chairMode)
+	const { addNotification } = useUIStore()
 	const [rawSchedules, setRawSchedules] = useState<RawSchedule[]>([])
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState('')
@@ -187,6 +198,10 @@ export default function Schedules() {
 		setSelectedProgramId('')
 		setYearSectionFilters({})
 		setExpandedSchedule(null)
+		if (nextRunId === ALL_GENERATED_RUNS_VALUE) {
+			setExportScope('generated')
+			return
+		}
 		const runId = Number(nextRunId)
 		if (Number.isFinite(runId) && runId > 0) {
 			setExportScope(`run:${runId}`)
@@ -200,9 +215,14 @@ export default function Schedules() {
 	const [coursesById, setCoursesById] = useState<Record<number, any>>({})
 	const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 	const [solverRunsById, setSolverRunsById] = useState<Record<number, any>>({})
+	const isAdminView = authUser?.role === 'admin'
+	const schedulesCacheKey = useMemo(
+		() => getSchedulesCacheKey(authUser?.user_id, authUser?.role, authUser?.department_group),
+		[authUser?.department_group, authUser?.role, authUser?.user_id],
+	)
 
 	useEffect(() => {
-		const cached = readSchedulesCache()
+		const cached = readSchedulesCache(schedulesCacheKey)
 		const now = Date.now()
 		if (cached?.lookups && now - cached.timestamp <= LOOKUPS_CACHE_TTL_MS) {
 			setDepartmentsById(cached.lookups.departmentsById || {})
@@ -220,7 +240,7 @@ export default function Schedules() {
 		}
 
 		void loadAll()
-	}, [])
+	}, [schedulesCacheKey])
 
 	const normalizeList = (data: any): any[] => {
 		if (!data) return []
@@ -262,7 +282,7 @@ export default function Schedules() {
 			// Solver runs - map by id
 			setSolverRunsById(Object.fromEntries(runsList.map((r: any) => [r.id, r])))
 
-			writeSchedulesCache({
+			writeSchedulesCache(schedulesCacheKey, {
 				timestamp: Date.now(),
 				lookups: {
 					departmentsById: Object.fromEntries(depList.map((d: any) => [String(d.id), d])),
@@ -288,8 +308,8 @@ export default function Schedules() {
 			setError('')
 			const raw: RawSchedule[] = await scheduleAPI.listAll(0, 5000)
 			setRawSchedules(raw || [])
-			const cached = readSchedulesCache()
-			writeSchedulesCache({
+			const cached = readSchedulesCache(schedulesCacheKey)
+			writeSchedulesCache(schedulesCacheKey, {
 				timestamp: Date.now(),
 				lookups: cached?.lookups,
 				rawSchedules: raw || [],
@@ -337,7 +357,6 @@ export default function Schedules() {
 		return (runOptions || [])[0] || null
 	}, [runOptions])
 
-	const chairMode = useUIStore((s) => s.chairMode)
 	const allowedDepartmentIds = useMemo(() => {
 		const deptList = Object.values(departmentsById || {}) as any[]
 		const ids = getChairModeDepartmentIdsFromDepartments(chairMode, deptList)
@@ -458,14 +477,27 @@ export default function Schedules() {
 	}, [exportProfessorId, exportableProfessors])
 
 	useEffect(() => {
-		// Default to the latest run that is viewable in this page.
+		// Default admins to the cross-department generated-runs view.
 		if (selectedRunId) return
+		if (runIdFromUrl) return
+		if (isAdminView) {
+			setSelectedRunId(ALL_GENERATED_RUNS_VALUE)
+			setExportScope('generated')
+			return
+		}
+		// Default chairs to the latest run that is viewable in this page.
 		if (!latestRunnableRun?.id) return
 		setSelectedRunId(String(latestRunnableRun.id))
 		setExportScope(`run:${latestRunnableRun.id}`)
-	}, [latestRunnableRun?.id, selectedRunId])
+	}, [isAdminView, latestRunnableRun?.id, runIdFromUrl, selectedRunId])
 
 	const filteredRawSchedules = useMemo(() => {
+		if (selectedRunId === ALL_GENERATED_RUNS_VALUE) {
+			return (rawSchedules || []).filter((s) => {
+				const runId = Number((s as any)?.solver_run_id)
+				return Number.isFinite(runId) && runId > 0
+			})
+		}
 		const runId = Number(selectedRunId)
 		if (!Number.isFinite(runId) || runId <= 0) return []
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
@@ -528,6 +560,7 @@ export default function Schedules() {
 				schedule_source: s.schedule_source,
 				solver_type: solverType,
 				solver_run_id: s.solver_run_id ?? null,
+				run_label: s.solver_run_id ? `Schedule #${s.solver_run_id}` : 'Manual',
 				created_at: s.created_at,
 			}
 		})
@@ -950,6 +983,7 @@ export default function Schedules() {
 	}
 
 	const columns: Column<ScheduleRow>[] = [
+		{ header: 'Schedule', key: 'run_label', width: '110px', render: (_, row) => row.run_label || '-' },
 		{ header: 'Course', key: 'course_code', width: '120px' },
 		{ header: 'Course Name', key: 'course_name' },
 		{ header: 'Pay Units', key: 'pay_units', width: '90px', render: (v) => (v != null ? String(v) : '-') },
@@ -1079,13 +1113,12 @@ export default function Schedules() {
 		})
 	}
 
-	const { addNotification } = useUIStore()
-
 	const downloadSelectedProgramCsv = async () => {
 		try {
 			setError('')
 			const runIdNum = Number(selectedRunId)
-			if (!Number.isFinite(runIdNum) || runIdNum <= 0) {
+			const isAllGeneratedRunsView = selectedRunId === ALL_GENERATED_RUNS_VALUE
+			if (!isAllGeneratedRunsView && (!Number.isFinite(runIdNum) || runIdNum <= 0)) {
 				setError('Select a schedule run first.')
 				return
 			}
@@ -1177,7 +1210,9 @@ export default function Schedules() {
 				|| 'program'
 
 			const target = await chooseSaveTarget({
-				suggestedName: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
+				suggestedName: isAllGeneratedRunsView
+					? `schedules_${filePart(programLabel)}_all-generated-runs.csv`
+					: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
 				types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
 			})
 			if (!target) return
@@ -1350,6 +1385,9 @@ export default function Schedules() {
 								onChange={(e) => handleRunChange(e.target.value)}
 								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
+								{isAdminView && (
+									<option value={ALL_GENERATED_RUNS_VALUE}>All Generated Runs</option>
+								)}
 								{runOptions.map((r: any) => (
 									<option key={r.id} value={String(r.id)}>
 										Schedule #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
@@ -1586,7 +1624,9 @@ export default function Schedules() {
 					<p className="text-gray-500">
 						{runOptions.length === 0
 							? 'No schedules are available yet. Generate one first on the Scheduler page.'
-							: 'No schedules found for the selected schedule.'}
+							: selectedRunId === ALL_GENERATED_RUNS_VALUE
+								? 'No generated schedules are available across the current solver runs.'
+								: 'No schedules found for the selected schedule.'}
 					</p>
 				</div>
 			) : (

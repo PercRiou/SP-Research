@@ -31,6 +31,7 @@ import {
 const CHAIR_SCOPE_VALUE = '__chair_scope__'
 const DEFAULT_ACADEMIC_YEAR = 2025
 const DEFAULT_TIME_LIMIT_SECONDS = 600
+const RUN_HISTORY_LIMIT = 500
 
 type RunScheduleRow = {
   schedule_id: number
@@ -152,6 +153,7 @@ export default function Scheduler() {
 
   const { addNotification } = useUIStore()
   const authUser = useUIStore((s) => s.authUser)
+  const isAdminView = authUser?.role === 'admin'
   const knownRunIdsRef = useRef<Set<number>>(new Set())
 
   const visibleDepartments = useMemo(() => {
@@ -207,6 +209,7 @@ export default function Scheduler() {
   }
 
   const visibleRuns = useMemo(() => {
+    if (isAdminView) return runs
     if (allowedDepartmentIds.length === 0) return runs
     return runs.filter((run: any) => {
       if (Array.isArray(run.department_ids) && run.department_ids.length > 0) {
@@ -214,7 +217,7 @@ export default function Scheduler() {
       }
       return !run.department_id || allowedDepartmentIds.includes(String(run.department_id))
     })
-  }, [allowedDepartmentIds, runs])
+  }, [allowedDepartmentIds, isAdminView, runs])
 
   useEffect(() => {
     // Auto-open preview by selecting the latest visible run.
@@ -350,7 +353,7 @@ export default function Scheduler() {
   useEffect(() => {
     const interval = setInterval(async () => {
       try {
-        const response = await schedulerAPI.listRuns(0, 50)
+        const response = await schedulerAPI.listRuns(0, RUN_HISTORY_LIMIT)
         const nextRuns = ((response as any).items || response || []) as any[]
         const nextIds = new Set<number>(nextRuns.map((r) => Number(r.id)).filter((n) => Number.isFinite(n) && n > 0))
 
@@ -512,7 +515,7 @@ export default function Scheduler() {
   const loadRuns = async () => {
     try {
       setIsLoading(true)
-      const response = await schedulerAPI.listRuns(0, 50)
+      const response = await schedulerAPI.listRuns(0, RUN_HISTORY_LIMIT)
       setRuns((response as any).items || response || [])
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load schedules'
