@@ -172,7 +172,7 @@ const compareScheduleRows = (left: ScheduleRow, right: ScheduleRow) => {
 export default function Schedules() {
 	const [searchParams] = useSearchParams()
 	const authUser = useUIStore((s) => s.authUser)
-	const chairMode = useUIStore((s) => s.chairMode)
+	const uiChairMode = useUIStore((s) => s.chairMode)
 	const { addNotification } = useUIStore()
 	const [rawSchedules, setRawSchedules] = useState<RawSchedule[]>([])
 	const [isLoading, setIsLoading] = useState(false)
@@ -216,6 +216,7 @@ export default function Schedules() {
 	const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 	const [solverRunsById, setSolverRunsById] = useState<Record<number, any>>({})
 	const isAdminView = authUser?.role === 'admin'
+	const chairMode = isAdminView ? 'all' : uiChairMode
 	const schedulesCacheKey = useMemo(
 		() => getSchedulesCacheKey(authUser?.user_id, authUser?.role, authUser?.department_group),
 		[authUser?.department_group, authUser?.role, authUser?.user_id],
@@ -358,10 +359,11 @@ export default function Schedules() {
 	}, [runOptions])
 
 	const allowedDepartmentIds = useMemo(() => {
+		if (isAdminView) return null
 		const deptList = Object.values(departmentsById || {}) as any[]
 		const ids = getChairModeDepartmentIdsFromDepartments(chairMode, deptList)
 		return ids.length > 0 ? new Set(ids.map((id) => String(id).toUpperCase())) : null
-	}, [chairMode, departmentsById])
+	}, [chairMode, departmentsById, isAdminView])
 
 	const runIdFromUrl = useMemo(() => {
 		const raw = searchParams.get('runId')

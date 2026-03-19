@@ -98,7 +98,10 @@ const inferYearLevel = (course: any, section: unknown, courseCode: unknown): num
 export default function Scheduler() {
   const navigate = useNavigate()
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
-  const chairMode = useUIStore((s) => s.chairMode)
+  const authUser = useUIStore((s) => s.authUser)
+  const uiChairMode = useUIStore((s) => s.chairMode)
+  const isAdminView = authUser?.role === 'admin'
+  const chairMode = isAdminView ? 'all' : uiChairMode
   const [academicYear, setAcademicYear] = useState(DEFAULT_ACADEMIC_YEAR)
   const [semester, setSemester] = useState(1)
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
@@ -152,8 +155,6 @@ export default function Scheduler() {
   } = useSchedulerStore()
 
   const { addNotification } = useUIStore()
-  const authUser = useUIStore((s) => s.authUser)
-  const isAdminView = authUser?.role === 'admin'
   const knownRunIdsRef = useRef<Set<number>>(new Set())
 
   const visibleDepartments = useMemo(() => {
