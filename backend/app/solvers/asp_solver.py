@@ -295,6 +295,18 @@ def run_asp_solver_from_db(
     except Exception:
         sc_low_priority = max(int(soft_time_priority) + 1, min(int(max_secondary_prio), 15))
     sc_low_priority = max(int(soft_time_priority) + 1, min(int(sc_low_priority), int(max_secondary_prio)))
+    try:
+        default_sc7_priority = max(int(sc_low_priority), int(sc_primary_priority) - 1)
+        asp_sc7_priority = int((os.getenv("ASP_SC7_PRIORITY", str(default_sc7_priority)) or str(default_sc7_priority)).strip())
+    except Exception:
+        asp_sc7_priority = max(int(sc_low_priority), int(sc_primary_priority) - 1)
+    asp_sc7_priority = max(int(soft_time_priority), min(int(asp_sc7_priority), int(sc_primary_priority)))
+    try:
+        default_sc4_priority = int(sc_primary_priority) + 1
+        asp_sc4_priority = int((os.getenv("ASP_SC4_PRIORITY", str(default_sc4_priority)) or str(default_sc4_priority)).strip())
+    except Exception:
+        asp_sc4_priority = int(sc_primary_priority) + 1
+    asp_sc4_priority = max(int(sc_primary_priority), int(asp_sc4_priority))
 
     # Optional mode: first attempt hard-forbids Friday/Saturday classes.
     # If this causes UNSAT, later attempts can relax it automatically.
@@ -349,11 +361,17 @@ def run_asp_solver_from_db(
 
     try:
         asp_saturday_class_penalty = int(
-            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "3")) or "3").strip()
+            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "5")) or "5").strip()
         )
     except Exception:
-        asp_saturday_class_penalty = 3
+        asp_saturday_class_penalty = 5
     asp_saturday_class_penalty = max(0, int(asp_saturday_class_penalty))
+    try:
+        asp_sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        asp_sc7_weight_multiplier = 3
+    asp_sc7_weight_multiplier = max(1, int(asp_sc7_weight_multiplier))
+    asp_saturday_effective_penalty = int(asp_saturday_class_penalty) * int(asp_sc7_weight_multiplier)
 
     try:
         asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "4") or "4").strip())
@@ -377,47 +395,61 @@ def run_asp_solver_from_db(
     sc3_base_minutes = max(0, int(sc3_base_minutes))
 
     try:
-        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "60")) or "60").strip())
+        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "90")) or "90").strip())
     except Exception:
-        sc5_base_minutes = 60
+        sc5_base_minutes = 90
     sc5_base_minutes = max(0, int(sc5_base_minutes))
 
     # Strengthen SC5 with configurable weight multiplier.
     # Default >1 makes SC5 more assertive while remaining soft.
     try:
-        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "2") or "2").strip())
+        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "3") or "3").strip())
     except Exception:
-        sc5_weight_multiplier = 2
+        sc5_weight_multiplier = 3
     sc5_weight_multiplier = max(1, int(sc5_weight_multiplier))
     sc5_effective_penalty = int(sc5_penalty) * int(sc5_weight_multiplier)
 
     # Optional extra count-bias for SC5 violations (in penalty units).
     # Set to 0 to disable; default 1 slightly prioritizes reducing violation count.
     try:
-        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "1") or "1").strip())
+        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "2") or "2").strip())
     except Exception:
-        sc5_count_bias = 1
+        sc5_count_bias = 2
     sc5_count_bias = max(0, int(sc5_count_bias))
+
+    try:
+        sc1_weight_multiplier = int((os.getenv("ASP_SC1_WEIGHT_MULTIPLIER", "2") or "2").strip())
+    except Exception:
+        sc1_weight_multiplier = 2
+    sc1_weight_multiplier = max(1, int(sc1_weight_multiplier))
+    sc1_effective_penalty = int(sc1_penalty) * int(sc1_weight_multiplier)
+
+    try:
+        sc4_weight_multiplier = int((os.getenv("ASP_SC4_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        sc4_weight_multiplier = 3
+    sc4_weight_multiplier = max(1, int(sc4_weight_multiplier))
+    sc4_effective_penalty = int(sc4_penalty) * int(sc4_weight_multiplier)
 
     # Strengthen SC6 with configurable weight multiplier and base-day costs.
     # Defaults prioritize reducing both excess teaching days and non-consecutive gaps.
     try:
-        sc6_weight_multiplier = int((os.getenv("ASP_SC6_WEIGHT_MULTIPLIER", "2") or "2").strip())
+        sc6_weight_multiplier = int((os.getenv("ASP_SC6_WEIGHT_MULTIPLIER", "3") or "3").strip())
     except Exception:
-        sc6_weight_multiplier = 2
+        sc6_weight_multiplier = 3
     sc6_weight_multiplier = max(1, int(sc6_weight_multiplier))
     sc6_effective_penalty = int(sc6_penalty) * int(sc6_weight_multiplier)
 
     try:
-        sc6_over4_base_days = int((os.getenv("ASP_SC6_OVER4_BASE_DAYS", "1") or "1").strip())
+        sc6_over4_base_days = int((os.getenv("ASP_SC6_OVER4_BASE_DAYS", "2") or "2").strip())
     except Exception:
-        sc6_over4_base_days = 1
+        sc6_over4_base_days = 2
     sc6_over4_base_days = max(0, int(sc6_over4_base_days))
 
     try:
-        sc6_gap_base_days = int((os.getenv("ASP_SC6_GAP_BASE_DAYS", "1") or "1").strip())
+        sc6_gap_base_days = int((os.getenv("ASP_SC6_GAP_BASE_DAYS", "2") or "2").strip())
     except Exception:
-        sc6_gap_base_days = 1
+        sc6_gap_base_days = 2
     sc6_gap_base_days = max(0, int(sc6_gap_base_days))
 
     # ------------------------------------------------------------------
@@ -2550,7 +2582,7 @@ def run_asp_solver_from_db(
                 else (
                     [
                         f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). "
-                        f"[{int(sc1_penalty)}@{int(sc_primary_priority)},O,M,T,P]"
+                        f"[{int(sc1_effective_penalty)}@{int(sc_primary_priority)},O,M,T,P]"
                     ]
                     if apply_sc1 and (not sc1_is_hard) and int(sc1_penalty) > 0
                     else []
@@ -2598,8 +2630,8 @@ def run_asp_solver_from_db(
             *(
                 [":- sc4_target_year(O), assign(O,_,T,_), late_ts(T)."]
                 if apply_sc4 and sc4_is_hard
-                else ([f":~ sc4_target_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
-                      if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
+                else ([f":~ sc4_target_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_effective_penalty)}@{int(asp_sc4_priority)},O,T]"]
+                      if apply_sc4 and (not sc4_is_hard) and int(sc4_effective_penalty) > 0
                       else [])
             ),
 
@@ -2645,8 +2677,8 @@ def run_asp_solver_from_db(
                 else []
             ),
             *(
-                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
-                if int(asp_saturday_class_penalty) > 0
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_effective_penalty)}@{int(asp_sc7_priority)},O,M,T]"]
+                if int(asp_saturday_effective_penalty) > 0
                 else []
             ),
             *(

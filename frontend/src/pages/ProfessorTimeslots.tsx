@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
-import BulkEditModal from '../components/BulkEditModal'
 import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
 import { AlertCircle, Check, Clock, Grid3X3, Users, X } from 'lucide-react'
@@ -86,10 +85,6 @@ export default function ProfessorTimeslots() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
-
-  const [bulkShowModal, setBulkShowModal] = useState(false)
-  const [bulkIds, setBulkIds] = useState<number[]>([])
-  const [bulkError, setBulkError] = useState('')
 
   const [brush, setBrush] = useState<BrushType>('preferred')
 
@@ -938,18 +933,6 @@ export default function ProfessorTimeslots() {
     setShowModal(true)
   }
 
-  const handleEdit = (row: ProfessorTimeslotRow) => {
-    setEditingId(row.id)
-    const ts = timeslotsById[Number(row.timeslot_id)]
-    setFormValues({
-      day_filter: (ts?.day_of_week as DayFilter) || 'ALL',
-      timeslot_id: row.timeslot_id,
-      constraint_type: row.constraint_type,
-    })
-    setFormError('')
-    setShowModal(true)
-  }
-
   const handleDelete = async (id: number) => {
     const row = rowsRef.current.find((r) => r.id === id)
     if (!row) return
@@ -972,12 +955,6 @@ export default function ProfessorTimeslots() {
     } finally {
       setIsLoading(false)
     }
-  }
-
-  const openBulkEdit = async (ids: Array<number | string>) => {
-    setBulkIds(ids.map((x) => Number(x)).filter((x) => Number.isFinite(x)))
-    setBulkError('')
-    setBulkShowModal(true)
   }
 
   const handleBulkDelete = async (ids: Array<number | string>) => {
@@ -1005,58 +982,6 @@ export default function ProfessorTimeslots() {
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all constraints'
       setError(message)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
-    try {
-      setIsLoading(true)
-      setBulkError('')
-
-      await Promise.all(
-        updatedRows.map(async (r) => {
-          const existing = rowsRef.current.find((x) => x.id === Number(r.id))
-          if (!existing) return
-
-          const professorId = selectedProfessorId
-            ? Number(selectedProfessorId)
-            : Number(existing.professor_id)
-          if (!Number.isFinite(professorId) || professorId <= 0) return
-
-          const nextTimeslotId = Number(r.timeslot_id)
-          const nextType = r.constraint_type as ConstraintType
-
-          if (nextTimeslotId !== existing.timeslot_id) {
-            try {
-              await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
-            } catch (err: any) {
-              if (!isConstraintMissingError(err)) throw err
-            }
-            try {
-              await professorAPI.addTimeslotConstraint(professorId, {
-                timeslot_id: nextTimeslotId,
-                constraint_type: nextType,
-              })
-            } catch (err: any) {
-              if (isAlreadyExistsError(err)) {
-                await professorAPI.updateTimeslotConstraint(professorId, nextTimeslotId, { constraint_type: nextType })
-              } else {
-                throw err
-              }
-            }
-          } else {
-            await professorAPI.updateTimeslotConstraint(professorId, existing.timeslot_id, { constraint_type: nextType })
-          }
-        })
-      )
-
-      await reloadVisibleConstraints()
-      setBulkShowModal(false)
-    } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to edit all constraints'
-      setBulkError(message)
     } finally {
       setIsLoading(false)
     }
@@ -1304,21 +1229,6 @@ export default function ProfessorTimeslots() {
           ],
         },
       ]
-
-  const bulkFields: FormField[] = [
-    { name: 'timeslot_id', label: 'Timeslot', type: 'select', required: true, options: timeslotOptions },
-    {
-      name: 'constraint_type',
-      label: 'Constraint Type',
-      type: 'select',
-      required: true,
-      options: [
-        { value: 'fixed', label: 'Required' },
-        { value: 'preferred', label: 'Preferred' },
-        { value: 'forbidden', label: 'Unavailable' },
-      ],
-    },
-  ]
 
   return (
     <div className="space-y-6">
@@ -1662,10 +1572,8 @@ export default function ProfessorTimeslots() {
         data={filteredConstraintRows}
         columns={columns}
         onAdd={handleAdd}
-        onEdit={handleEdit}
         onDelete={(id) => handleDelete(Number(id))}
         rowActionsIconOnly
-        onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
         headerExtra={(
@@ -1711,18 +1619,6 @@ export default function ProfessorTimeslots() {
         isLoading={isLoading}
         error={formError}
         onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
-      />
-
-      <BulkEditModal
-        title={bulkIds.length > 0 ? `Edit All Constraints (${bulkIds.length})` : 'Edit All Constraints'}
-        isOpen={bulkShowModal}
-        fields={bulkFields}
-        rows={rows.filter((r) => bulkIds.includes(r.id)) as any}
-        onClose={() => setBulkShowModal(false)}
-        onSubmit={handleBulkSubmit as any}
-        isLoading={isLoading}
-        error={bulkError}
-        rowLabel={(r: any) => `#${r.id}`}
       />
     </div>
   )
