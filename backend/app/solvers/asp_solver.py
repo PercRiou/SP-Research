@@ -1164,6 +1164,7 @@ def run_asp_solver_from_db(
     lecture_type_labels: set[str] = {"lecture"}
 
     meeting_required_hours: dict[tuple[int, str], float] = {}
+    meeting_weekend_block_only: set[tuple[int, str]] = set()
 
     base_slot_hours = _compute_base_slot_hours()
 
@@ -1365,6 +1366,11 @@ def run_asp_solver_from_db(
     }
     all_timeslot_ids: set[int] = {int(t.timeslot_id) for t in timeslots}
     timeslot_by_id_pre: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
+    weekend_block_timeslot_ids: set[int] = {
+        int(t.timeslot_id)
+        for t in timeslots
+        if str(getattr(t, "day_of_week", "") or "") in {"Friday", "Saturday"}
+    }
     adjacent_nexts_for_fallback: dict[int, list[int]] = {}
     for _a_id, _b_id in adjacent_pairs:
         adjacent_nexts_for_fallback.setdefault(int(_a_id), []).append(int(_b_id))
@@ -1620,6 +1626,7 @@ def run_asp_solver_from_db(
             pay_units = int(getattr(off.course, "pay_units", 0) or 0)
         except Exception:
             pay_units = 0
+        force_weekend_block_fallback = False
         if pay_units == 6 and int(getattr(off.course, "lecture_hours", 0) or 0) == 3 and int(getattr(off.course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [float(getattr(off.course, "lecture_hours", 3) or 3)]
             facts.append(f"six_unit({int(off.offering_id)}).")
@@ -1630,6 +1637,7 @@ def run_asp_solver_from_db(
                 lecture_hours = _effective_lecture_hours(off.course)
             if _should_force_friday_block_fallback_for_lecture(off, float(lecture_hours)):
                 lecture_parts = [3.0]
+                force_weekend_block_fallback = True
             else:
                 lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
         if lecture_parts:
@@ -1638,6 +1646,8 @@ def run_asp_solver_from_db(
                 lecture_type_labels.add(mtype)
                 meeting_keys.append((off.offering_id, mtype))
                 meeting_required_hours[(int(off.offering_id), str(mtype))] = float(dur_h)
+                if force_weekend_block_fallback:
+                    meeting_weekend_block_only.add((int(off.offering_id), str(mtype)))
                 facts.append(f"meeting({off.offering_id},{mtype},{prof_key},{students},{section_key},0).")
 
                 # Provide required duration in minutes for the ASP rules (Clingo integers only).
@@ -1901,6 +1911,9 @@ def run_asp_solver_from_db(
         if locked_ts:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
 
+        if (int(off_id), str(mtype)) in meeting_weekend_block_only:
+            allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
+
         locked_room = None
         if base_m == "lecture":
             locked_room = getattr(off, "locked_lecture_room_id", None)
@@ -2108,6 +2121,9 @@ def run_asp_solver_from_db(
             locked_ts = getattr(off, "locked_lab_timeslot_id", None)
         if locked_ts:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
+
+        if (int(off_id), str(mtype)) in meeting_weekend_block_only:
+            allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
 
         feasible_ts_ids: list[int] = []
         needs_double_lecture = False
@@ -3998,6 +4014,9 @@ def run_asp_solver_from_db(
                 locked_ts = getattr(off, "locked_lab_timeslot_id", None)
             if locked_ts:
                 allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
+
+            if (int(off_id), str(mtype)) in meeting_weekend_block_only:
+                allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
 
             locked_room = None
             if base_m == "lecture":

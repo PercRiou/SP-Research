@@ -463,6 +463,11 @@ def _run_lp_solver_core(
     # Day-pairing patterns: prefer MW / TTh / FriSat when possible.
     # Standalone meetings are still allowed on any day.
     timeslot_by_id: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
+    weekend_block_timeslot_ids: set[int] = {
+        int(t.timeslot_id)
+        for t in timeslots
+        if str(getattr(t, "day_of_week", "") or "") in {"Friday", "Saturday"}
+    }
     timeslot_key_to_id: dict[tuple[str, dt_time, dt_time], int] = {
         (str(t.day_of_week), t.start_time, t.end_time): int(t.timeslot_id) for t in timeslots
     }
@@ -1572,6 +1577,7 @@ def _run_lp_solver_core(
     meeting_section: dict[tuple[int, str], str] = {}
     meeting_locked_room: dict[tuple[int, str], int | None] = {}
     meeting_locked_timeslot: dict[tuple[int, str], int | None] = {}
+    meeting_weekend_block_only: set[tuple[int, str]] = set()
 
     for off in offerings:
         course = off.course
@@ -1589,12 +1595,14 @@ def _run_lp_solver_core(
         except Exception:
             pay_units = 0
 
+        force_weekend_block_fallback = False
         if pay_units == 6 and int(getattr(course, "lecture_hours", 0) or 0) == 3 and int(getattr(course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [float(getattr(course, "lecture_hours", 3) or 3)]
         else:
             lecture_hours = _effective_lecture_hours(course)
             if _should_force_friday_block_fallback_for_lecture(off, float(lecture_hours)):
                 lecture_parts = [3.0]
+                force_weekend_block_fallback = True
             else:
                 lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
         if lecture_parts:
@@ -1604,6 +1612,8 @@ def _run_lp_solver_core(
                 meeting_required_hours[mk] = float(dur_h)
                 meeting_professor[mk] = prof_id
                 meeting_section[mk] = section_id
+                if force_weekend_block_fallback:
+                    meeting_weekend_block_only.add(mk)
 
         lab_hours_val = float(getattr(course, "lab_hours", 0) or 0)
         if lab_hours_val > 0:
@@ -2171,6 +2181,11 @@ def _run_lp_solver_core(
 
         if locked_timeslot_id:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_timeslot_id)})
+
+        if mk in meeting_weekend_block_only:
+            allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
+            required_ids = {int(ts_id) for ts_id in required_ids if int(ts_id) in weekend_block_timeslot_ids}
+            preferred_ids = {int(ts_id) for ts_id in preferred_ids if int(ts_id) in weekend_block_timeslot_ids}
 
         # Check for course-room restrictions
         # If course has assigned rooms for this meeting type, only those are allowed
