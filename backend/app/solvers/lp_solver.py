@@ -705,10 +705,10 @@ def _run_lp_solver_core(
     # LP_SC7_ONLY_AFTER_CUTOFF=1 to use legacy cutoff-only behavior.
     # This is intentionally soft to avoid infeasibility.
     try:
-        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "6") or "6").strip())
+        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "18") or "18").strip())
         saturday_class_penalty = max(0, int(saturday_class_penalty))
     except Exception:
-        saturday_class_penalty = 6
+        saturday_class_penalty = 18
     try:
         raw_sat_cutoff = (os.getenv("LP_SATURDAY_MORNING_CUTOFF", "12:00") or "12:00").strip()
         hh, mm = raw_sat_cutoff.split(":", 1)
@@ -738,14 +738,14 @@ def _run_lp_solver_core(
     sc7_only_after_cutoff = (os.getenv("LP_SC7_ONLY_AFTER_CUTOFF", "0") or "0").strip().lower() in {"1", "true", "yes"}
     sc7_respect_sat_prof_pref = (os.getenv("LP_SC7_RESPECT_SATURDAY_PROF_PREFERENCE", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
-        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "18") or "18").strip())
+        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "48") or "48").strip())
         sc7_count_base_points = max(1, int(sc7_count_base_points))
     except Exception:
-        sc7_count_base_points = 18
+        sc7_count_base_points = 48
     try:
-        sc7_weight_multiplier = int((os.getenv("LP_SC7_WEIGHT_MULTIPLIER", "4") or "4").strip())
+        sc7_weight_multiplier = int((os.getenv("LP_SC7_WEIGHT_MULTIPLIER", "8") or "8").strip())
     except Exception:
-        sc7_weight_multiplier = 4
+        sc7_weight_multiplier = 8
     sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
     sc7_effective_penalty = int(saturday_class_penalty) * int(sc7_weight_multiplier)
 
@@ -762,14 +762,14 @@ def _run_lp_solver_core(
     except Exception:
         saturday_window_end_minutes = 15 * 60
     try:
-        saturday_outside_window_penalty = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_PENALTY", "180") or "180").strip())
+        saturday_outside_window_penalty = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_PENALTY", "320") or "320").strip())
     except Exception:
-        saturday_outside_window_penalty = 180
+        saturday_outside_window_penalty = 320
     saturday_outside_window_penalty = max(0, int(saturday_outside_window_penalty))
     try:
-        saturday_outside_window_count_bonus = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_COUNT_BONUS", "120") or "120").strip())
+        saturday_outside_window_count_bonus = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_COUNT_BONUS", "240") or "240").strip())
     except Exception:
-        saturday_outside_window_count_bonus = 120
+        saturday_outside_window_count_bonus = 240
     saturday_outside_window_count_bonus = max(0, int(saturday_outside_window_count_bonus))
 
     # ASP-aligned schedule aesthetics: discourage night classes globally when the
@@ -3786,11 +3786,11 @@ def _run_lp_solver_core(
     sc7_enforce_case_target = (os.getenv("LP_SC7_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
     sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
-        default_sc7_case_target_penalty = max(int(RELAX_PENALTY) * 3, 3000)
+        default_sc7_case_target_penalty = max(int(RELAX_PENALTY) * 5, 500000)
         sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(default_sc7_case_target_penalty)) or str(default_sc7_case_target_penalty)).strip())
         sc7_case_target_penalty = max(1, int(sc7_case_target_penalty))
     except Exception:
-        sc7_case_target_penalty = int(max(3000, int(RELAX_PENALTY) * 3))
+        sc7_case_target_penalty = int(max(500000, int(RELAX_PENALTY) * 5))
 
     # Default to HARD: first-year students should not have classes starting from the cutoff onward.
     # Override with LP_FIRST_YEAR_LATE_HARD=0 or configure SC4 as soft/disabled in Violation Rules.
@@ -4965,10 +4965,10 @@ def _run_lp_solver_core(
                 # Reserve a substantial final phase budget so feasibility/objective search
                 # is not starved by early count-min phases.
                 weights = {
-                    "SC4": 0.22,
-                    "SC7": 0.23,
-                    "SC1": 0.15,
-                    "SC6": 0.15,
+                    "SC4": 0.20,
+                    "SC7": 0.26,
+                    "SC1": 0.14,
+                    "SC6": 0.14,
                     "SC5": 0.16,
                     "SC3": 0.09,
                 }
