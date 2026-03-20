@@ -62,7 +62,21 @@ export default function ProfessorTimeslots() {
   const selectedProfessorIdRef = useRef<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
 
-  const [rows, setRows] = useState<ProfessorTimeslotRow[]>([])
+  const [_rows, _setRows] = useState<ProfessorTimeslotRow[]>([])
+  const rowsRef = useRef<ProfessorTimeslotRow[]>([])
+  // Wrapper: updates both React state and ref synchronously so queued async
+  // closures always see the latest rows without waiting for a render cycle.
+  const setRows = (next: ProfessorTimeslotRow[] | ((prev: ProfessorTimeslotRow[]) => ProfessorTimeslotRow[])) => {
+    if (typeof next === 'function') {
+      const computed = next(rowsRef.current)
+      rowsRef.current = computed
+      _setRows(computed)
+    } else {
+      rowsRef.current = next
+      _setRows(next)
+    }
+  }
+  const rows = _rows
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -84,13 +98,7 @@ export default function ProfessorTimeslots() {
   const pendingPaintRef = useRef<Record<number, ConstraintType | null>>({})
   const isSavingRef = useRef(false)
   const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true))
-  const rowsRef = useRef<ProfessorTimeslotRow[]>([])
   const saveCounterRef = useRef(0)
-
-  // Keep rowsRef in sync so async closures always see latest rows.
-  useEffect(() => {
-    rowsRef.current = rows
-  }, [rows])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
