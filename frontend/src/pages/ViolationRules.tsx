@@ -176,20 +176,27 @@ export default function ViolationRules() {
       setIsLoading(true)
       setFormError('')
 
-      const payload: Partial<ViolationRule> = {
-        rule_code: values.rule_code,
-        rule_name: values.rule_name,
-        constraint_type: values.constraint_type,
-        enabled: Boolean(values.enabled),
-        penalty_points: Number(values.penalty_points),
-        description: values.description || '',
-      }
-
       if (editingId) {
-        const updated = await violationAPI.update(editingId, payload)
+        // Keep primary/business key immutable during edits.
+        const updatePayload: Partial<ViolationRule> = {
+          rule_name: values.rule_name,
+          constraint_type: values.constraint_type,
+          enabled: Boolean(values.enabled),
+          penalty_points: Number(values.penalty_points),
+          description: values.description || '',
+        }
+        const updated = await violationAPI.update(editingId, updatePayload)
         setRules(rules.map((r) => (r.id === editingId ? updated : r)))
       } else {
-        const created = await violationAPI.create(payload)
+        const createPayload: Partial<ViolationRule> = {
+          rule_code: values.rule_code,
+          rule_name: values.rule_name,
+          constraint_type: values.constraint_type,
+          enabled: Boolean(values.enabled),
+          penalty_points: Number(values.penalty_points),
+          description: values.description || '',
+        }
+        const created = await violationAPI.create(createPayload)
         setRules([...rules, created])
       }
 
