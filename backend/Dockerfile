@@ -3,11 +3,31 @@ FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+ARG CLINGO_VERSION=5.8.0
+
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends clingo \
-    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl tar gzip; \
+    if apt-cache show clingo >/dev/null 2>&1; then \
+        apt-get install -y --no-install-recommends clingo; \
+    elif apt-cache show gringo >/dev/null 2>&1; then \
+        apt-get install -y --no-install-recommends gringo clasp; \
+    fi; \
+    if ! command -v clingo >/dev/null 2>&1; then \
+        arch="$(dpkg --print-architecture)"; \
+        case "$arch" in \
+            amd64) clingo_arch='linux-x86_64' ;; \
+            arm64) clingo_arch='linux-aarch64' ;; \
+            *) echo "Unsupported architecture for native clingo fallback: $arch" >&2; exit 1 ;; \
+        esac; \
+        curl -fsSL -o /tmp/clingo.tar.gz "https://github.com/potassco/clingo/releases/download/v${CLINGO_VERSION}/clingo-${CLINGO_VERSION}-${clingo_arch}.tar.gz"; \
+        tar -xzf /tmp/clingo.tar.gz -C /tmp; \
+        install -m 0755 "/tmp/clingo-${CLINGO_VERSION}-${clingo_arch}/bin/clingo" /usr/local/bin/clingo; \
+    fi; \
+    clingo --version; \
+    rm -rf /var/lib/apt/lists/* /tmp/clingo.tar.gz /tmp/clingo-${CLINGO_VERSION}-*
 
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN python -m pip install --no-cache-dir -r backend/requirements.txt

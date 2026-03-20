@@ -96,6 +96,25 @@ export default function ProfessorTimeslots() {
     return []
   }
 
+  const getApiErrorDetail = (err: any): string => {
+    const raw = err?.response?.data?.detail
+    return String(raw || err?.message || '').trim()
+  }
+
+  const isAlreadyExistsError = (err: any): boolean => {
+    const status = Number(err?.response?.status)
+    if (status !== 400 && status !== 409) return false
+    const detail = getApiErrorDetail(err).toLowerCase()
+    return detail.includes('already exists') || detail.includes('constraint already exists')
+  }
+
+  const isConstraintMissingError = (err: any): boolean => {
+    const status = Number(err?.response?.status)
+    if (status === 404) return true
+    const detail = getApiErrorDetail(err).toLowerCase()
+    return detail.includes('no constraint found') || detail.includes('not found')
+  }
+
   useEffect(() => {
     void loadLookups()
   }, [])
@@ -552,7 +571,7 @@ export default function ProfessorTimeslots() {
               await professorAPI.removeTimeslotConstraint(professorId, timeslotId)
             } catch (err: any) {
               // Keep painting idempotent: deleting an already-removed row is effectively success.
-              if (err?.response?.status !== 404) throw err
+              if (!isConstraintMissingError(err)) throw err
             }
             return
           }
@@ -565,7 +584,7 @@ export default function ProfessorTimeslots() {
               })
             } catch (err: any) {
               // Another request may have created it first; converge by updating.
-              if (err?.response?.status === 400) {
+              if (isAlreadyExistsError(err)) {
                 await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
               } else {
                 throw err
@@ -880,7 +899,11 @@ export default function ProfessorTimeslots() {
     try {
       setIsLoading(true)
       setError('')
-      await professorAPI.removeTimeslotConstraint(professorId, row.timeslot_id)
+      try {
+        await professorAPI.removeTimeslotConstraint(professorId, row.timeslot_id)
+      } catch (err: any) {
+        if (!isConstraintMissingError(err)) throw err
+      }
       setRows(rows.filter((r) => r.id !== id))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete constraint'
@@ -908,7 +931,9 @@ export default function ProfessorTimeslots() {
       await Promise.all(
         targets.map((r) => {
           const professorId = selectedPid ?? Number(r.professor_id)
-          return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id)
+          return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id).catch((err: any) => {
+            if (!isConstraintMissingError(err)) throw err
+          })
         })
       )
       setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
@@ -937,11 +962,23 @@ export default function ProfessorTimeslots() {
           const nextType = r.constraint_type as ConstraintType
 
           if (nextTimeslotId !== existing.timeslot_id) {
-            await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
-            await professorAPI.addTimeslotConstraint(professorId, {
-              timeslot_id: nextTimeslotId,
-              constraint_type: nextType,
-            })
+            try {
+              await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
+            } catch (err: any) {
+              if (!isConstraintMissingError(err)) throw err
+            }
+            try {
+              await professorAPI.addTimeslotConstraint(professorId, {
+                timeslot_id: nextTimeslotId,
+                constraint_type: nextType,
+              })
+            } catch (err: any) {
+              if (isAlreadyExistsError(err)) {
+                await professorAPI.updateTimeslotConstraint(professorId, nextTimeslotId, { constraint_type: nextType })
+              } else {
+                throw err
+              }
+            }
           } else {
             await professorAPI.updateTimeslotConstraint(professorId, existing.timeslot_id, { constraint_type: nextType })
           }
@@ -978,8 +1015,23 @@ export default function ProfessorTimeslots() {
 
         // Backend identity is (professor_id, timeslot_id). If timeslot changes, recreate.
         if (Number(values.timeslot_id) !== existing.timeslot_id) {
-          await professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), existing.timeslot_id)
-          const createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          try {
+            await professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), existing.timeslot_id)
+          } catch (err: any) {
+            if (!isConstraintMissingError(err)) throw err
+          }
+          let createdRaw: any
+          try {
+            createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          } catch (err: any) {
+            if (isAlreadyExistsError(err)) {
+              createdRaw = await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(values.timeslot_id), {
+                constraint_type: values.constraint_type,
+              })
+            } else {
+              throw err
+            }
+          }
           const created: ProfessorTimeslotRow = {
             id: createdRaw.professor_timeslot_id,
             professor_id: createdRaw.professor_id,
@@ -1013,10 +1065,19 @@ export default function ProfessorTimeslots() {
 
           const createdRaw = await Promise.all(
             pair.map((timeslotId) =>
-              professorAPI.addTimeslotConstraint(Number(selectedProfessorId), {
-                timeslot_id: timeslotId,
-                constraint_type: values.constraint_type,
-              })
+              professorAPI
+                .addTimeslotConstraint(Number(selectedProfessorId), {
+                  timeslot_id: timeslotId,
+                  constraint_type: values.constraint_type,
+                })
+                .catch(async (err: any) => {
+                  if (isAlreadyExistsError(err)) {
+                    return await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(timeslotId), {
+                      constraint_type: values.constraint_type,
+                    })
+                  }
+                  throw err
+                })
             )
           )
 
@@ -1034,7 +1095,18 @@ export default function ProfessorTimeslots() {
             timeslot_id: Number(values.timeslot_id),
             constraint_type: values.constraint_type,
           }
-          const createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          let createdRaw: any
+          try {
+            createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          } catch (err: any) {
+            if (isAlreadyExistsError(err)) {
+              createdRaw = await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(values.timeslot_id), {
+                constraint_type: values.constraint_type,
+              })
+            } else {
+              throw err
+            }
+          }
           const created: ProfessorTimeslotRow = {
             id: createdRaw.professor_timeslot_id,
             professor_id: createdRaw.professor_id,
