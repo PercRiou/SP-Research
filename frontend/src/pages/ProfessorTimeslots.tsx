@@ -987,9 +987,10 @@ export default function ProfessorTimeslots() {
 
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
       const targets = rowsRef.current.filter((r) => normalized.includes(r.id))
+      if (targets.length === 0) return
 
       const selectedPid = selectedProfessorId ? Number(selectedProfessorId) : null
-      await Promise.all(
+      const results = await Promise.allSettled(
         targets.map((r) => {
           const professorId = selectedPid ?? Number(r.professor_id)
           return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id).catch((err: any) => {
@@ -997,7 +998,10 @@ export default function ProfessorTimeslots() {
           })
         })
       )
-      setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
+      const firstFailure = results.find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined
+      if (firstFailure) throw firstFailure.reason
+
+      await reloadVisibleConstraints()
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all constraints'
       setError(message)
@@ -1106,10 +1110,7 @@ export default function ProfessorTimeslots() {
             constraint_type: createdRaw.constraint_type,
             created_at: createdRaw.created_at,
           }
-          setRows((prev) => {
-            const remaining = prev.filter((r) => r.id !== editingId)
-            return mergeConstraintRows(remaining, [created])
-          })
+          void created
         } else {
           const updatedRaw = await professorAPI.updateTimeslotConstraint(
             professorId,
@@ -1123,8 +1124,9 @@ export default function ProfessorTimeslots() {
             constraint_type: updatedRaw.constraint_type,
             created_at: updatedRaw.created_at,
           }
-          setRows((prev) => prev.map((r) => (r.id === editingId ? updated : r)))
+          void updated
         }
+        await reloadVisibleConstraints()
       } else {
         if (!selectedProfessorId) throw new Error('Select a professor first')
         if (mode === 'paired') {
@@ -1190,6 +1192,7 @@ export default function ProfessorTimeslots() {
       }
 
       setShowModal(false)
+      setEditingId(null)
     } catch (err: any) {
       const message = err.response?.data?.detail || err?.message || 'Failed to save constraint'
       setFormError(message)
