@@ -373,6 +373,25 @@ def run_asp_solver_from_db(
         asp_sc7_weight_multiplier = 4
     asp_sc7_weight_multiplier = max(1, int(asp_sc7_weight_multiplier))
     asp_saturday_effective_penalty = int(asp_saturday_class_penalty) * int(asp_sc7_weight_multiplier)
+    try:
+        raw_sat_window_start = (os.getenv("ASP_SATURDAY_WINDOW_START", os.getenv("LP_SATURDAY_WINDOW_START", "08:00")) or "08:00").strip()
+        sat_window_start_hh, sat_window_start_mm = raw_sat_window_start.split(":", 1)
+        asp_saturday_window_start_minutes = max(0, int(sat_window_start_hh) * 60 + int(sat_window_start_mm))
+    except Exception:
+        asp_saturday_window_start_minutes = 8 * 60
+    try:
+        raw_sat_window_end = (os.getenv("ASP_SATURDAY_WINDOW_END", os.getenv("LP_SATURDAY_WINDOW_END", "15:00")) or "15:00").strip()
+        sat_window_end_hh, sat_window_end_mm = raw_sat_window_end.split(":", 1)
+        asp_saturday_window_end_minutes = max(0, int(sat_window_end_hh) * 60 + int(sat_window_end_mm))
+    except Exception:
+        asp_saturday_window_end_minutes = 15 * 60
+    try:
+        asp_saturday_outside_window_penalty = int(
+            (os.getenv("ASP_SATURDAY_OUTSIDE_WINDOW_PENALTY", os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_PENALTY", "180")) or "180").strip()
+        )
+    except Exception:
+        asp_saturday_outside_window_penalty = 180
+    asp_saturday_outside_window_penalty = max(0, int(asp_saturday_outside_window_penalty))
 
     try:
         asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "4") or "4").strip())
@@ -386,6 +405,28 @@ def run_asp_solver_from_db(
         asp_night_cutoff_minutes = max(0, int(hh) * 60 + int(mm))
     except Exception:
         asp_night_cutoff_minutes = 18 * 60
+    try:
+        raw_lab_late_start = (os.getenv("ASP_LAB_LATE_START_THRESHOLD", os.getenv("LP_LAB_LATE_START_THRESHOLD", "15:00")) or "15:00").strip()
+        lab_late_start_hh, lab_late_start_mm = raw_lab_late_start.split(":", 1)
+        asp_lab_late_start_threshold_minutes = max(0, int(lab_late_start_hh) * 60 + int(lab_late_start_mm))
+    except Exception:
+        asp_lab_late_start_threshold_minutes = 15 * 60
+    try:
+        raw_lab_end_cutoff = (os.getenv("ASP_LAB_LATE_END_CUTOFF", os.getenv("LP_LAB_LATE_END_CUTOFF", "18:00")) or "18:00").strip()
+        lab_late_end_hh, lab_late_end_mm = raw_lab_end_cutoff.split(":", 1)
+        asp_lab_late_end_cutoff_minutes = max(0, int(lab_late_end_hh) * 60 + int(lab_late_end_mm))
+    except Exception:
+        asp_lab_late_end_cutoff_minutes = 18 * 60
+    try:
+        asp_lab_late_start_penalty = int((os.getenv("ASP_LAB_LATE_START_PENALTY", os.getenv("LP_LAB_LATE_START_PENALTY", "45")) or "45").strip())
+    except Exception:
+        asp_lab_late_start_penalty = 45
+    asp_lab_late_start_penalty = max(0, int(asp_lab_late_start_penalty))
+    try:
+        asp_lab_after_6pm_penalty = int((os.getenv("ASP_LAB_AFTER_6PM_PENALTY", os.getenv("LP_LAB_AFTER_6PM_PENALTY", "240")) or "240").strip())
+    except Exception:
+        asp_lab_after_6pm_penalty = 240
+    asp_lab_after_6pm_penalty = max(0, int(asp_lab_after_6pm_penalty))
 
     # Add fixed base minutes to reduce violation counts, not just magnitudes.
     # This mirrors LP objective shaping but keeps ASP constraints soft.
@@ -396,26 +437,26 @@ def run_asp_solver_from_db(
     sc3_base_minutes = max(0, int(sc3_base_minutes))
 
     try:
-        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "90")) or "90").strip())
+        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "120")) or "120").strip())
     except Exception:
-        sc5_base_minutes = 90
+        sc5_base_minutes = 120
     sc5_base_minutes = max(0, int(sc5_base_minutes))
 
     # Strengthen SC5 with configurable weight multiplier.
     # Default >1 makes SC5 more assertive while remaining soft.
     try:
-        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "3") or "3").strip())
+        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "4") or "4").strip())
     except Exception:
-        sc5_weight_multiplier = 3
+        sc5_weight_multiplier = 4
     sc5_weight_multiplier = max(1, int(sc5_weight_multiplier))
     sc5_effective_penalty = int(sc5_penalty) * int(sc5_weight_multiplier)
 
     # Optional extra count-bias for SC5 violations (in penalty units).
     # Set to 0 to disable; default 1 slightly prioritizes reducing violation count.
     try:
-        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "2") or "2").strip())
+        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "4") or "4").strip())
     except Exception:
-        sc5_count_bias = 2
+        sc5_count_bias = 4
     sc5_count_bias = max(0, int(sc5_count_bias))
 
     try:
@@ -2864,8 +2905,40 @@ def run_asp_solver_from_db(
                 else []
             ),
             *(
+                [
+                    f":~ sess(O,M,TS,TE,_), meeting(O,M,P,_,_,_), ts(TS,\"Saturday\",ST,_,_), ST < {int(asp_saturday_window_start_minutes)}, not pref(P,TS). "
+                    f"[{int(asp_saturday_outside_window_penalty)}@{int(asp_sc7_priority)},O,M,TS,TE,sat_early]"
+                ]
+                if int(asp_saturday_outside_window_penalty) > 0
+                else []
+            ),
+            *(
+                [
+                    f":~ sess(O,M,TS,TE,_), meeting(O,M,P,_,_,_), ts(TS,\"Saturday\",_,_,_), ts(TE,\"Saturday\",_,ET,_), ET > {int(asp_saturday_window_end_minutes)}, not pref(P,TS). "
+                    f"[{int(asp_saturday_outside_window_penalty)}@{int(asp_sc7_priority)},O,M,TS,TE,sat_late]"
+                ]
+                if int(asp_saturday_outside_window_penalty) > 0
+                else []
+            ),
+            *(
                 [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), night_ts(T), not pref(P,T). [{int(asp_night_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
                 if int(asp_night_class_penalty) > 0
+                else []
+            ),
+            *(
+                [
+                    f":~ sess(O,M,TS,TE,lab), ts(TS,_,ST,_,_), ST > {int(asp_lab_late_start_threshold_minutes)}. "
+                    f"[{int(asp_lab_late_start_penalty)}@{int(soft_time_priority)},O,M,TS,TE,lab_late_start]"
+                ]
+                if int(asp_lab_late_start_penalty) > 0
+                else []
+            ),
+            *(
+                [
+                    f":~ sess(O,M,TS,TE,lab), ts(TE,_,_,ET,_), ET > {int(asp_lab_late_end_cutoff_minutes)}. "
+                    f"[{int(asp_lab_after_6pm_penalty)}@{int(soft_time_priority)},O,M,TS,TE,lab_late_end]"
+                ]
+                if int(asp_lab_after_6pm_penalty) > 0
                 else []
             ),
 

@@ -749,6 +749,29 @@ def _run_lp_solver_core(
     sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
     sc7_effective_penalty = int(saturday_class_penalty) * int(sc7_weight_multiplier)
 
+    try:
+        raw_sat_window_start = (os.getenv("LP_SATURDAY_WINDOW_START", "08:00") or "08:00").strip()
+        sat_window_start_hh, sat_window_start_mm = raw_sat_window_start.split(":", 1)
+        saturday_window_start_minutes = max(0, (int(sat_window_start_hh) * 60) + int(sat_window_start_mm))
+    except Exception:
+        saturday_window_start_minutes = 8 * 60
+    try:
+        raw_sat_window_end = (os.getenv("LP_SATURDAY_WINDOW_END", "15:00") or "15:00").strip()
+        sat_window_end_hh, sat_window_end_mm = raw_sat_window_end.split(":", 1)
+        saturday_window_end_minutes = max(0, (int(sat_window_end_hh) * 60) + int(sat_window_end_mm))
+    except Exception:
+        saturday_window_end_minutes = 15 * 60
+    try:
+        saturday_outside_window_penalty = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_PENALTY", "180") or "180").strip())
+    except Exception:
+        saturday_outside_window_penalty = 180
+    saturday_outside_window_penalty = max(0, int(saturday_outside_window_penalty))
+    try:
+        saturday_outside_window_count_bonus = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_COUNT_BONUS", "120") or "120").strip())
+    except Exception:
+        saturday_outside_window_count_bonus = 120
+    saturday_outside_window_count_bonus = max(0, int(saturday_outside_window_count_bonus))
+
     # ASP-aligned schedule aesthetics: discourage night classes globally when the
     # assigned timeslot is outside professor preference.
     try:
@@ -762,6 +785,29 @@ def _run_lp_solver_core(
         night_cutoff_minutes = max(0, (int(hh) * 60) + int(mm))
     except Exception:
         night_cutoff_minutes = 18 * 60
+
+    try:
+        raw_lab_late_start = (os.getenv("LP_LAB_LATE_START_THRESHOLD", "15:00") or "15:00").strip()
+        lab_late_start_hh, lab_late_start_mm = raw_lab_late_start.split(":", 1)
+        lab_late_start_threshold_minutes = max(0, (int(lab_late_start_hh) * 60) + int(lab_late_start_mm))
+    except Exception:
+        lab_late_start_threshold_minutes = 15 * 60
+    try:
+        raw_lab_end_cutoff = (os.getenv("LP_LAB_LATE_END_CUTOFF", "18:00") or "18:00").strip()
+        lab_late_end_hh, lab_late_end_mm = raw_lab_end_cutoff.split(":", 1)
+        lab_late_end_cutoff_minutes = max(0, (int(lab_late_end_hh) * 60) + int(lab_late_end_mm))
+    except Exception:
+        lab_late_end_cutoff_minutes = 18 * 60
+    try:
+        lab_late_start_penalty = int((os.getenv("LP_LAB_LATE_START_PENALTY", "45") or "45").strip())
+    except Exception:
+        lab_late_start_penalty = 45
+    lab_late_start_penalty = max(0, int(lab_late_start_penalty))
+    try:
+        lab_after_6pm_penalty = int((os.getenv("LP_LAB_AFTER_6PM_PENALTY", "240") or "240").strip())
+    except Exception:
+        lab_after_6pm_penalty = 240
+    lab_after_6pm_penalty = max(0, int(lab_after_6pm_penalty))
 
     # Keep in sync with validator semantics: prefer <= 4 distinct teaching days.
     try:
@@ -796,9 +842,9 @@ def _run_lp_solver_core(
 
     apply_sc5 = bool(sc5_enabled and int(sc5_penalty_points) > 0)
     try:
-        sc5_weight_multiplier = int((os.getenv("LP_SC5_WEIGHT_MULTIPLIER", "3") or "3").strip())
+        sc5_weight_multiplier = int((os.getenv("LP_SC5_WEIGHT_MULTIPLIER", "4") or "4").strip())
     except Exception:
-        sc5_weight_multiplier = 3
+        sc5_weight_multiplier = 4
     sc5_weight_multiplier = max(1, int(sc5_weight_multiplier))
     sc5_effective_penalty_points = int(sc5_penalty_points) * int(sc5_weight_multiplier)
 
@@ -812,16 +858,16 @@ def _run_lp_solver_core(
     # Objective shaping: add a fixed base cost per SC5 violation to reduce violation count,
     # plus a per-minute excess cost for larger-than-allowed gaps.
     try:
-        SC5_BASE_MINUTES = int(os.getenv("LP_SC5_BASE_MINUTES", "90") or 90)
+        SC5_BASE_MINUTES = int(os.getenv("LP_SC5_BASE_MINUTES", "120") or 120)
     except Exception:
-        SC5_BASE_MINUTES = 90
+        SC5_BASE_MINUTES = 120
     if SC5_BASE_MINUTES < 0:
         SC5_BASE_MINUTES = 0
 
     try:
-        SC5_COUNT_BASE_MINUTES = int(os.getenv("LP_SC5_COUNT_BASE_MINUTES", "120") or 120)
+        SC5_COUNT_BASE_MINUTES = int(os.getenv("LP_SC5_COUNT_BASE_MINUTES", "180") or 180)
     except Exception:
-        SC5_COUNT_BASE_MINUTES = 120
+        SC5_COUNT_BASE_MINUTES = 180
     if SC5_COUNT_BASE_MINUTES < 0:
         SC5_COUNT_BASE_MINUTES = 0
 
@@ -4006,6 +4052,24 @@ def _run_lp_solver_core(
         except Exception:
             return False
 
+    def _is_sc7_sat_outside_window_violation(ts_start: models.Timeslot | None, ts_end: models.Timeslot | None, offering_id: int | None = None) -> bool:
+        if ts_start is None:
+            return False
+        if not _is_sc7_sat_violation(ts_start, offering_id):
+            return False
+        try:
+            if str(getattr(ts_start, "day_of_week", "") or "") != "Saturday":
+                return False
+            end_ts = ts_end if ts_end is not None else ts_start
+            start_minutes = _tmin(ts_start.start_time)
+            end_minutes = _tmin(end_ts.end_time)
+            return bool(
+                start_minutes < int(saturday_window_start_minutes)
+                or end_minutes > int(saturday_window_end_minutes)
+            )
+        except Exception:
+            return False
+
     # Optional hard constraint: forbid selected target-year meetings in late timeslots.
     # Note: If the instance is infeasible without late slots, this can make the model infeasible.
     # By default, this stays hard even when relax_hard_constraints is enabled.
@@ -4346,6 +4410,28 @@ def _run_lp_solver_core(
         if sc6_count_terms:
             sc6_count_expr = lp.lpSum(sc6_count_terms)
 
+    def _lab_timing_penalty_for_assignment(mtype: str, ts_start_id: int, ts_end_id: int) -> int:
+        if _base_mtype(str(mtype)) != "lab":
+            return 0
+        ts_start = timeslot_by_id.get(int(ts_start_id))
+        ts_end = timeslot_by_id.get(int(ts_end_id))
+        if ts_start is None:
+            return 0
+        if ts_end is None:
+            ts_end = ts_start
+        penalty = 0
+        try:
+            if _tmin(ts_start.start_time) > int(lab_late_start_threshold_minutes):
+                penalty += int(lab_late_start_penalty)
+        except Exception:
+            pass
+        try:
+            if _tmin(ts_end.end_time) > int(lab_late_end_cutoff_minutes):
+                penalty += int(lab_after_6pm_penalty)
+        except Exception:
+            pass
+        return int(penalty)
+
     soft_terms: list = []
     if optimize_sc2 and sc2_excess_units_by_professor:
         # SC2 is data-driven in LP (professor assignments are already fixed/derived),
@@ -4370,6 +4456,11 @@ def _run_lp_solver_core(
             soft_terms.append(int(sc4_effective_penalty) * int(scale) * int(yr_mul) * var)
         if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id)), int(off_id)):
             soft_terms.append(int(sc7_effective_penalty) * var)
+        if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts_id)), timeslot_by_id.get(int(ts_id)), int(off_id)):
+            soft_terms.append(int(saturday_outside_window_penalty) * var)
+        lab_timing_penalty = _lab_timing_penalty_for_assignment(str(mtype), int(ts_id), int(ts_id))
+        if lab_timing_penalty > 0:
+            soft_terms.append(int(lab_timing_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -4408,6 +4499,19 @@ def _run_lp_solver_core(
             sat_cnt = int(_is_sc7_sat_violation(ts1, int(off_id))) + int(_is_sc7_sat_violation(ts2, int(off_id)))
             if sat_cnt > 0:
                 soft_terms.append(int(sc7_effective_penalty) * sat_cnt * var)
+        sat_window_cnt = int(
+            _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts1_id)), int(off_id))
+        ) + int(
+            _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts2_id)), timeslot_by_id.get(int(ts2_id)), int(off_id))
+        )
+        if sat_window_cnt > 0:
+            soft_terms.append(int(saturday_outside_window_penalty) * int(sat_window_cnt) * var)
+        lab_timing_penalty = (
+            _lab_timing_penalty_for_assignment(str(mtype), int(ts1_id), int(ts1_id))
+            + _lab_timing_penalty_for_assignment(str(mtype), int(ts2_id), int(ts2_id))
+        )
+        if lab_timing_penalty > 0:
+            soft_terms.append(int(lab_timing_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -4442,6 +4546,11 @@ def _run_lp_solver_core(
                 soft_terms.append(int(sc4_effective_penalty) * int(late_scale) * int(yr_mul) * var)
         if _is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(off_id)):
             soft_terms.append(int(sc7_effective_penalty) * var)
+        if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts2_id)), int(off_id)):
+            soft_terms.append(int(saturday_outside_window_penalty) * var)
+        lab_timing_penalty = _lab_timing_penalty_for_assignment(str(mtype), int(ts1_id), int(ts2_id))
+        if lab_timing_penalty > 0:
+            soft_terms.append(int(lab_timing_penalty) * var)
 
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk
@@ -4572,16 +4681,27 @@ def _run_lp_solver_core(
             if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id)), int(_off_id)):
                 sc7_case_terms.append(var)
                 sc7_count_terms.append(int(sc7_count_base_points) * var)
+                if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts_id)), timeslot_by_id.get(int(ts_id)), int(_off_id)):
+                    sc7_count_terms.append(int(saturday_outside_window_count_bonus) * var)
         for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in y.items():
             sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(_off_id))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id)), int(_off_id)))
             if sat_cnt > 0:
                 sc7_case_terms.append(int(sat_cnt) * var)
                 sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
+            sat_window_cnt = int(
+                _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts1_id)), int(_off_id))
+            ) + int(
+                _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts2_id)), timeslot_by_id.get(int(ts2_id)), int(_off_id))
+            )
+            if sat_window_cnt > 0:
+                sc7_count_terms.append(int(saturday_outside_window_count_bonus) * int(sat_window_cnt) * var)
         for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in z.items():
             sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(_off_id))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id)), int(_off_id)))
             if sat_cnt > 0:
                 sc7_case_terms.append(int(sat_cnt) * var)
                 sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
+            if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts2_id)), int(_off_id)):
+                sc7_count_terms.append(int(saturday_outside_window_count_bonus) * var)
 
         if sc7_case_terms:
             sc7_case_expr = lp.lpSum(sc7_case_terms)
@@ -4830,7 +4950,7 @@ def _run_lp_solver_core(
             phases.append(("SC1", sc1_count_expr))
         if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 20.0:
             phases.append(("SC6", sc6_count_expr))
-        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 20.0:
+        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 14.0:
             phases.append(("SC5", sc5_count_expr))
         if sc3_count_expr is not None:
             phases.append(("SC3", sc3_count_expr))
@@ -4845,12 +4965,12 @@ def _run_lp_solver_core(
                 # Reserve a substantial final phase budget so feasibility/objective search
                 # is not starved by early count-min phases.
                 weights = {
-                    "SC4": 0.23,
-                    "SC7": 0.24,
-                    "SC1": 0.16,
+                    "SC4": 0.22,
+                    "SC7": 0.23,
+                    "SC1": 0.15,
                     "SC6": 0.15,
-                    "SC5": 0.13,
-                    "SC3": 0.10,
+                    "SC5": 0.16,
+                    "SC3": 0.09,
                 }
                 raw_secs = [max(3.0, float(solve_budget) * float(weights.get(name, 0.10))) for name, _expr in phases]
 
