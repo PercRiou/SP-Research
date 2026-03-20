@@ -59,6 +59,7 @@ export default function ProfessorTimeslots() {
     [chairMode, departments]
   )
   const [selectedProfessorId, setSelectedProfessorId] = useState<number | ''>('')
+  const selectedProfessorIdRef = useRef<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
 
   const [rows, setRows] = useState<ProfessorTimeslotRow[]>([])
@@ -135,6 +136,10 @@ export default function ProfessorTimeslots() {
       : (prof.department_id ? [String(prof.department_id)] : [])
     if (!ids.some((id: string) => allowedDepartmentIds.includes(id))) setSelectedProfessorId('')
   }, [allowedDepartmentIds, chairMode, professors, selectedProfessorId])
+
+  useEffect(() => {
+    selectedProfessorIdRef.current = selectedProfessorId
+  }, [selectedProfessorId])
 
   useEffect(() => {
     if (!selectedProfessorId) {
@@ -407,8 +412,12 @@ export default function ProfessorTimeslots() {
       const desired = nextTypeFromBrush(brush)
       if (desired === null) return null
       const existing = rowByTimeslotId.get(Number(timeslotId))
-      // Toggle behavior: clicking with the same selected type clears that slot.
-      return existing?.constraint_type === desired ? null : desired
+      // Clear-first behavior: if a slot is already set to any type, first click clears it.
+      // A second click then applies the selected brush type.
+      if (existing?.constraint_type) {
+        return null
+      }
+      return desired
     }
 
     if (selectedDurationMin === 0) {
@@ -649,6 +658,17 @@ export default function ProfessorTimeslots() {
         return false
       }
 
+      // Keep local state accurate without blocking the UI again.
+      void (async () => {
+        try {
+          const fresh = await professorAPI.getTimeslotConstraints(professorId)
+          if (Number(selectedProfessorIdRef.current) !== professorId) return
+          setRows(normalizeList(fresh) as ProfessorTimeslotRow[])
+        } catch {
+          // Ignore silent resync failures; optimistic state remains visible.
+        }
+      })()
+
       return true
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to save timeslot preferences'
@@ -670,9 +690,20 @@ export default function ProfessorTimeslots() {
       return
     }
 
+    const professorId = Number(selectedProfessorId)
+
     if (action === 'clear_all') {
+      // Use fresh server state to ensure clear-all always removes everything.
+      let sourceRows = rows
+      try {
+        const fresh = await professorAPI.getTimeslotConstraints(professorId)
+        sourceRows = normalizeList(fresh) as ProfessorTimeslotRow[]
+      } catch {
+        // Fall back to current in-memory rows.
+      }
+
       const desired: Record<number, ConstraintType | null> = {}
-      for (const r of rows || []) desired[Number(r.timeslot_id)] = null
+      for (const r of sourceRows || []) desired[Number(r.timeslot_id)] = null
       await commitChanges(desired)
       return
     }
@@ -685,7 +716,7 @@ export default function ProfessorTimeslots() {
       return false
     }
 
-    const desired: Record<number, ConstraintType | null> = {}
+    const targetTimeslotIds: number[] = []
     for (const ts of timeslots || []) {
       if (ts.day_of_week !== day) continue
       if (ts.is_blocked) continue
@@ -696,7 +727,29 @@ export default function ProfessorTimeslots() {
       if (endMin > CALENDAR_END_MIN) continue
       if (overlapsBlockedWindow(startMin, endMin)) continue
 
-      desired[Number(ts.id)] = 'forbidden'
+      targetTimeslotIds.push(Number(ts.id))
+    }
+
+    if (targetTimeslotIds.length === 0) return
+
+    let sourceRows = rows
+    try {
+      const fresh = await professorAPI.getTimeslotConstraints(professorId)
+      sourceRows = normalizeList(fresh) as ProfessorTimeslotRow[]
+    } catch {
+      // Fall back to current in-memory rows.
+    }
+    const sourceMap = new Map<number, ProfessorTimeslotRow>()
+    for (const r of sourceRows || []) {
+      sourceMap.set(Number(r.timeslot_id), r)
+    }
+
+    // Toggle behavior: clicking Block Friday/Saturday again clears that day.
+    const shouldClearDay = targetTimeslotIds.every((id) => sourceMap.get(id)?.constraint_type === 'forbidden')
+
+    const desired: Record<number, ConstraintType | null> = {}
+    for (const id of targetTimeslotIds) {
+      desired[id] = shouldClearDay ? null : 'forbidden'
     }
 
     await commitChanges(desired)
