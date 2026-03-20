@@ -2938,9 +2938,9 @@ def run_asp_solver_from_db(
         "no",
     }
     try:
-        asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "45") or "45").strip())
+        asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "120") or "120").strip())
     except Exception:
-        asp_timeout_reserve_seconds = 45
+        asp_timeout_reserve_seconds = 120
     asp_timeout_reserve_seconds = max(0, min(int(time_limit_seconds), int(asp_timeout_reserve_seconds)))
 
     class _AspUserCancelled(Exception):
@@ -3137,7 +3137,12 @@ def run_asp_solver_from_db(
                 calls = data_probe.get("Call") or []
                 if calls and isinstance(calls[0], dict):
                     witnesses = calls[0].get("Witnesses") or []
-                    has_witness = bool(witnesses)
+                    # Only consider witness usable if the last entry has a Value
+                    # list with actual atoms (CLI clingo can leave Witnesses
+                    # empty on interrupt even when Result=SATISFIABLE).
+                    if witnesses and isinstance(witnesses[-1], dict):
+                        vals = witnesses[-1].get("Value")
+                        has_witness = isinstance(vals, list) and len(vals) > 0
         except Exception:
             data_probe = {}
             result_text = ""
@@ -3209,30 +3214,6 @@ def run_asp_solver_from_db(
 
                 raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
 
-            # clingo exit code 11 (INTERRUPTED by its own --time-limit) without
-            # the runner's timeout marker: treat as timeout so the feasible fallback
-            # fires instead of falling through to the generic "exited with code 11" error.
-            if (not run_timed_out
-                    and completed is not None
-                    and completed.returncode == _CLINGO_INTERRUPTED):
-                if asp_feasible_fallback_on_timeout and _seconds_left() > 1.0:
-                    attempt_used = f"{label}+feasible_fallback"
-                    completed = _run_clingo(prog, opt_mode="ignore", reserve_seconds=0)
-                    last_returncode = completed.returncode
-                    run_timed_out_fb, parsed_stderr_fb, parsed_stdout_fb, last_clingo_result, data_probe, has_witness_fb = _extract_attempt_probe(completed)
-                    last_stdout = parsed_stdout_fb
-                    last_stderr = parsed_stderr_fb
-
-                    fb_status = last_clingo_result or "unknown"
-                    if run_timed_out_fb:
-                        fb_status = f"{fb_status}(timeout)"
-                    attempt_results.append(f"feasible_fallback_code11:{fb_status}")
-
-                    if has_witness_fb:
-                        break
-
-                raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
-
             # If UNSAT, try next relaxation (if any). Otherwise stop here.
             if (last_clingo_result or "").upper() != "UNSATISFIABLE":
                 break
@@ -3288,13 +3269,17 @@ def run_asp_solver_from_db(
                 if not isinstance(d, dict):
                     return False
                 calls = d.get("Call")
-                if not isinstance(calls, list) or not calls:
-                    return False
-                first = calls[0]
-                if not isinstance(first, dict):
-                    return False
-                witnesses = first.get("Witnesses")
-                return isinstance(witnesses, list) and len(witnesses) > 0
+                if isinstance(calls, list) and calls:
+                    first = calls[0]
+                    if isinstance(first, dict):
+                        witnesses = first.get("Witnesses")
+                        if isinstance(witnesses, list) and witnesses:
+                            last_w = witnesses[-1]
+                            if isinstance(last_w, dict):
+                                vals = last_w.get("Value")
+                                if isinstance(vals, list) and len(vals) > 0:
+                                    return True
+                return False
 
             def _fmt_num(v: object) -> str:
                 try:
@@ -3325,6 +3310,8 @@ def run_asp_solver_from_db(
                 time_obj = data_nonzero.get("Time") if isinstance(data_nonzero.get("Time"), dict) else {}
                 total = time_obj.get("Total")
                 solve = time_obj.get("Solve")
+                cpu = time_obj.get("CPU")
+                models_num = None
                 models_obj = data_nonzero.get("Models")
                 if isinstance(models_obj, dict):
                     models_num = models_obj.get("Number")
