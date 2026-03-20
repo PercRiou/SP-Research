@@ -108,6 +108,7 @@ def run_asp_solver_from_db(
         asp_3h_policy = (os.getenv("LP_3H_POLICY", "split") or "split").strip().lower()
     if asp_3h_policy not in {"split", "block", "auto", "prefer_block"}:
         asp_3h_policy = "split"
+    asp_3h_fri_block_fallback = (os.getenv("ASP_3H_FRI_BLOCK_FALLBACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
 
     # ------------------------------------------------------------------
     # Optional policy toggles + UNSAT diagnostics.
@@ -1230,6 +1231,184 @@ def run_asp_solver_from_db(
         n = int((h / bs) + 0.999999)
         return [bs] * max(1, n)
 
+    lecture_pair_start_to_other_day: dict[str, str] = {
+        "Monday": "Wednesday",
+        "Tuesday": "Thursday",
+        "Friday": "Saturday",
+    }
+    lecture_pair_pattern_by_start_day: dict[str, str] = {
+        "Monday": "MW",
+        "Tuesday": "TTh",
+        "Friday": "FriSat",
+    }
+    lecture_timeslot_key_to_id: dict[tuple[str, dt_time, dt_time], int] = {
+        (str(t.day_of_week), t.start_time, t.end_time): int(t.timeslot_id) for t in timeslots
+    }
+    all_timeslot_ids: set[int] = {int(t.timeslot_id) for t in timeslots}
+    timeslot_by_id_pre: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
+    adjacent_nexts_for_fallback: dict[int, list[int]] = {}
+    for _a_id, _b_id in adjacent_pairs:
+        adjacent_nexts_for_fallback.setdefault(int(_a_id), []).append(int(_b_id))
+    for _a_id in list(adjacent_nexts_for_fallback.keys()):
+        adjacent_nexts_for_fallback[_a_id] = sorted(set(adjacent_nexts_for_fallback[_a_id]))
+
+    def _is_sc4_hard_late_timeslot_for_fallback(ts: models.Timeslot | None, course: models.Course | None) -> bool:
+        if not sc4_is_hard or ts is None or course is None:
+            return False
+        try:
+            year_level = int(getattr(course, "year_level", 0) or 0)
+        except Exception:
+            year_level = 0
+        if year_level not in (1, 2):
+            return False
+        try:
+            start_minutes = _tmin(ts.start_time)
+            end_minutes = _tmin(ts.end_time)
+        except Exception:
+            return False
+        return bool(
+            start_minutes >= int(sc4_cutoff_minutes)
+            or end_minutes > int(sc4_cutoff_minutes)
+        )
+
+    def _duration_matches_for_fallback(ts_id: int, required_hours: float) -> bool:
+        try:
+            ts_duration = float(getattr(timeslot_by_id_pre.get(int(ts_id)), "duration_hours", base_slot_hours) or base_slot_hours)
+        except Exception:
+            ts_duration = float(base_slot_hours)
+        return abs(float(ts_duration) - float(required_hours)) <= 0.01
+
+    def _lecture_allowed_ts_ids_for_friday_block_fallback(
+        off: models.CourseOffering,
+        prof_id: int | None,
+        required_hours: float,
+    ) -> set[int]:
+        ts_rows = course_ts_map.get((off.course_id, "lecture"), [])
+        required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
+        allowed_ts_ids = set(required_ids) if required_ids else set(all_timeslot_ids)
+
+        if required_ids:
+            any_match = False
+            for ts_id in required_ids:
+                if _duration_matches_for_fallback(int(ts_id), required_hours):
+                    any_match = True
+                    break
+            if not any_match:
+                allowed_ts_ids = set(all_timeslot_ids)
+
+        fixed_allowed = fixed_map.get(int(prof_id)) if prof_id is not None else None
+        if fixed_allowed:
+            allowed_ts_ids = allowed_ts_ids.intersection({int(ts_id) for ts_id in fixed_allowed})
+
+        locked_timeslot_id = getattr(off, "locked_lecture_timeslot_id", None)
+        if locked_timeslot_id:
+            allowed_ts_ids = allowed_ts_ids.intersection({int(locked_timeslot_id)})
+
+        return {int(ts_id) for ts_id in allowed_ts_ids}
+
+    def _feasible_single_lecture_times_for_friday_block_fallback(
+        off: models.CourseOffering,
+        prof_id: int | None,
+        required_hours: float,
+    ) -> set[int]:
+        feasible_ids: set[int] = set()
+        allowed_ts_ids = _lecture_allowed_ts_ids_for_friday_block_fallback(off, prof_id, required_hours)
+        for ts_id in allowed_ts_ids:
+            ts_obj = timeslot_by_id_pre.get(int(ts_id))
+            if ts_obj is None:
+                continue
+            if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
+                continue
+            if _is_sc4_hard_late_timeslot_for_fallback(ts_obj, off.course):
+                continue
+            if not _duration_matches_for_fallback(int(ts_id), required_hours):
+                continue
+            feasible_ids.add(int(ts_id))
+        return feasible_ids
+
+    def _has_feasible_friday_three_hour_block_for_fallback(
+        off: models.CourseOffering,
+        prof_id: int | None,
+    ) -> bool:
+        allowed_ts_ids = _lecture_allowed_ts_ids_for_friday_block_fallback(off, prof_id, 3.0)
+        needs_double = _meeting_needs_double(3.0)
+        for ts_id in sorted(allowed_ts_ids):
+            ts_obj = timeslot_by_id_pre.get(int(ts_id))
+            if ts_obj is None or str(getattr(ts_obj, "day_of_week", "") or "") != "Friday":
+                continue
+            if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
+                continue
+            if _is_sc4_hard_late_timeslot_for_fallback(ts_obj, off.course):
+                continue
+            if not needs_double:
+                if _duration_matches_for_fallback(int(ts_id), 3.0):
+                    return True
+                continue
+            if not _duration_matches_for_fallback(int(ts_id), float(base_slot_hours)):
+                continue
+            for next_ts_id in adjacent_nexts_for_fallback.get(int(ts_id), []):
+                if int(next_ts_id) not in allowed_ts_ids:
+                    continue
+                next_ts = timeslot_by_id_pre.get(int(next_ts_id))
+                if next_ts is None or str(getattr(next_ts, "day_of_week", "") or "") != "Friday":
+                    continue
+                if prof_id is not None and (int(prof_id), int(next_ts_id)) in forbidden_set:
+                    continue
+                if _is_sc4_hard_late_timeslot_for_fallback(next_ts, off.course):
+                    continue
+                if _duration_matches_for_fallback(int(next_ts_id), float(base_slot_hours)):
+                    return True
+        return False
+
+    def _should_force_friday_block_fallback_for_lecture(off: models.CourseOffering, lecture_hours: float) -> bool:
+        if not asp_3h_fri_block_fallback:
+            return False
+        if asp_3h_policy not in {"split", "auto"}:
+            return False
+        if off.course is None:
+            return False
+        if not _near(float(lecture_hours), 3.0):
+            return False
+        try:
+            if float(getattr(off.course, "lab_hours", 0) or 0) > 0:
+                return False
+        except Exception:
+            return False
+        if not (_supports_duration(1.5) and _supports_duration(3.0)):
+            return False
+
+        prof_id = int(off.professor_id) if off.professor_id is not None else None
+        feasible_split_ids = _feasible_single_lecture_times_for_friday_block_fallback(off, prof_id, 1.5)
+        if not feasible_split_ids:
+            return False
+
+        has_weekday_pair = False
+        has_nonpreferred_frisat_pair = False
+        preferred_ids = preferred_map.get(int(prof_id), set()) if prof_id is not None else set()
+
+        for ts_id in sorted(feasible_split_ids):
+            ts_obj = timeslot_by_id_pre.get(int(ts_id))
+            if ts_obj is None:
+                continue
+            start_day = str(getattr(ts_obj, "day_of_week", "") or "")
+            other_day = lecture_pair_start_to_other_day.get(start_day)
+            if not other_day:
+                continue
+            partner_id = lecture_timeslot_key_to_id.get((other_day, ts_obj.start_time, ts_obj.end_time))
+            if partner_id is None or int(partner_id) not in feasible_split_ids:
+                continue
+            pattern = lecture_pair_pattern_by_start_day.get(start_day)
+            if pattern == "FriSat":
+                if int(partner_id) not in preferred_ids:
+                    has_nonpreferred_frisat_pair = True
+            elif pattern in {"MW", "TTh"}:
+                has_weekday_pair = True
+
+        if has_weekday_pair or not has_nonpreferred_frisat_pair:
+            return False
+
+        return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
+
     for idx_off, off in enumerate(offerings):
         if (idx_off % 50) == 0 and _seconds_left() <= 0:
             return _fail_timeout("during preprocessing (facts)")
@@ -1321,7 +1500,10 @@ def run_asp_solver_from_db(
                 lecture_hours = float(lab_hours)
             else:
                 lecture_hours = _effective_lecture_hours(off.course)
-            lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
+            if _should_force_friday_block_fallback_for_lecture(off, float(lecture_hours)):
+                lecture_parts = [3.0]
+            else:
+                lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
         if lecture_parts:
             for i, dur_h in enumerate(lecture_parts, start=1):
                 mtype = f"lecture_{i}" if len(lecture_parts) > 1 else "lecture"
