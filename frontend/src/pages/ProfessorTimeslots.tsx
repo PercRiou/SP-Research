@@ -61,6 +61,8 @@ export default function ProfessorTimeslots() {
   const [selectedProfessorId, setSelectedProfessorId] = useState<number | ''>('')
   const selectedProfessorIdRef = useRef<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
+  const selectedDepartmentIdRef = useRef<string | ''>('')
+  const constraintsLoadSeqRef = useRef(0)
 
   const [_rows, _setRows] = useState<ProfessorTimeslotRow[]>([])
   const rowsRef = useRef<ProfessorTimeslotRow[]>([])
@@ -159,6 +161,10 @@ export default function ProfessorTimeslots() {
   }, [selectedProfessorId])
 
   useEffect(() => {
+    selectedDepartmentIdRef.current = selectedDepartmentId
+  }, [selectedDepartmentId])
+
+  useEffect(() => {
     if (!selectedProfessorId) {
       void loadAllConstraints(selectedDepartmentId ? String(selectedDepartmentId) : undefined)
       return
@@ -207,6 +213,21 @@ export default function ProfessorTimeslots() {
     }
     return map
   }, [rows])
+
+  const constraintRowKey = (row: Pick<ProfessorTimeslotRow, 'professor_id' | 'timeslot_id'>) => {
+    return `${Number(row.professor_id)}::${Number(row.timeslot_id)}`
+  }
+
+  const mergeConstraintRows = (current: ProfessorTimeslotRow[], incoming: ProfessorTimeslotRow[]) => {
+    const next = new Map<string, ProfessorTimeslotRow>()
+    for (const row of current) {
+      next.set(constraintRowKey(row), row)
+    }
+    for (const row of incoming) {
+      next.set(constraintRowKey(row), row)
+    }
+    return Array.from(next.values())
+  }
 
   const durationSortKey = (hours: number | null | undefined): number => {
     if (hours === null || hours === undefined || !Number.isFinite(hours)) return 10_000
@@ -836,20 +857,28 @@ export default function ProfessorTimeslots() {
   }, [timeslotOptions, formValues.day_filter, timeslotsById])
 
   const loadProfessorConstraints = async (professorId: number) => {
+    const loadSeq = ++constraintsLoadSeqRef.current
     try {
       setIsLoading(true)
       setError('')
       const data = await professorAPI.getTimeslotConstraints(professorId)
+      if (loadSeq !== constraintsLoadSeqRef.current) return
+      if (Number(selectedProfessorIdRef.current) !== professorId) return
       setRows(normalizeList(data) as ProfessorTimeslotRow[])
     } catch (err: any) {
+      if (loadSeq !== constraintsLoadSeqRef.current) return
       const message = err.response?.data?.detail || 'Failed to load professor timeslot constraints'
       setError(message)
     } finally {
-      setIsLoading(false)
+      if (loadSeq === constraintsLoadSeqRef.current) {
+        setIsLoading(false)
+      }
     }
   }
 
   const loadAllConstraints = async (departmentId?: string) => {
+    const normalizedDepartmentId = String(departmentId || '')
+    const loadSeq = ++constraintsLoadSeqRef.current
     try {
       setIsLoading(true)
       setError('')
@@ -865,14 +894,31 @@ export default function ProfessorTimeslots() {
         if (!r || !Number.isFinite(Number(r.id))) continue
         byId.set(Number(r.id), r)
       }
+      if (loadSeq !== constraintsLoadSeqRef.current) return
+      if (selectedProfessorIdRef.current) return
+      if (String(selectedDepartmentIdRef.current || '') !== normalizedDepartmentId) return
       setRows(Array.from(byId.values()))
     } catch (err: any) {
+      if (loadSeq !== constraintsLoadSeqRef.current) return
       const message = err.response?.data?.detail || 'Failed to load professor timeslot constraints'
       setError(message)
-      setRows([])
+      if (!selectedProfessorIdRef.current && String(selectedDepartmentIdRef.current || '') === normalizedDepartmentId) {
+        setRows([])
+      }
     } finally {
-      setIsLoading(false)
+      if (loadSeq === constraintsLoadSeqRef.current) {
+        setIsLoading(false)
+      }
     }
+  }
+
+  const reloadVisibleConstraints = async () => {
+    const currentProfessorId = selectedProfessorIdRef.current
+    if (currentProfessorId) {
+      await loadProfessorConstraints(Number(currentProfessorId))
+      return
+    }
+    await loadAllConstraints(selectedDepartmentIdRef.current ? String(selectedDepartmentIdRef.current) : undefined)
   }
 
   const handleAdd = () => {
@@ -905,7 +951,7 @@ export default function ProfessorTimeslots() {
   }
 
   const handleDelete = async (id: number) => {
-    const row = rows.find((r) => r.id === id)
+    const row = rowsRef.current.find((r) => r.id === id)
     if (!row) return
 
     const professorId = selectedProfessorId ? Number(selectedProfessorId) : Number(row.professor_id)
@@ -919,7 +965,7 @@ export default function ProfessorTimeslots() {
       } catch (err: any) {
         if (!isConstraintMissingError(err)) throw err
       }
-      setRows(rows.filter((r) => r.id !== id))
+      setRows((prev) => prev.filter((r) => r.id !== id))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete constraint'
       setError(message)
@@ -940,10 +986,11 @@ export default function ProfessorTimeslots() {
       setError('')
 
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
-      const targets = rows.filter((r) => normalized.includes(r.id))
+      const targets = rowsRef.current.filter((r) => normalized.includes(r.id))
+      if (targets.length === 0) return
 
       const selectedPid = selectedProfessorId ? Number(selectedProfessorId) : null
-      await Promise.all(
+      const results = await Promise.allSettled(
         targets.map((r) => {
           const professorId = selectedPid ?? Number(r.professor_id)
           return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id).catch((err: any) => {
@@ -951,7 +998,10 @@ export default function ProfessorTimeslots() {
           })
         })
       )
-      setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
+      const firstFailure = results.find((result) => result.status === 'rejected') as PromiseRejectedResult | undefined
+      if (firstFailure) throw firstFailure.reason
+
+      await reloadVisibleConstraints()
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all constraints'
       setError(message)
@@ -961,17 +1011,19 @@ export default function ProfessorTimeslots() {
   }
 
   const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
-    if (!selectedProfessorId) return
-    const professorId = Number(selectedProfessorId)
-
     try {
       setIsLoading(true)
       setBulkError('')
 
       await Promise.all(
         updatedRows.map(async (r) => {
-          const existing = rows.find((x) => x.id === Number(r.id))
+          const existing = rowsRef.current.find((x) => x.id === Number(r.id))
           if (!existing) return
+
+          const professorId = selectedProfessorId
+            ? Number(selectedProfessorId)
+            : Number(existing.professor_id)
+          if (!Number.isFinite(professorId) || professorId <= 0) return
 
           const nextTimeslotId = Number(r.timeslot_id)
           const nextType = r.constraint_type as ConstraintType
@@ -1000,7 +1052,7 @@ export default function ProfessorTimeslots() {
         })
       )
 
-      await loadProfessorConstraints(professorId)
+      await reloadVisibleConstraints()
       setBulkShowModal(false)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to edit all constraints'
@@ -1011,8 +1063,6 @@ export default function ProfessorTimeslots() {
   }
 
   const handleSubmit = async (values: Record<string, any>) => {
-    if (!selectedProfessorId) return
-
     try {
       setIsLoading(true)
       setFormError('')
@@ -1020,8 +1070,14 @@ export default function ProfessorTimeslots() {
       const mode = String(values.entry_mode || 'single')
 
       if (editingId) {
-        const existing = rows.find((r) => r.id === editingId)
+        const existing = rowsRef.current.find((r) => r.id === editingId)
         if (!existing) throw new Error('Selected row not found')
+        const professorId = selectedProfessorId
+          ? Number(selectedProfessorId)
+          : Number(existing.professor_id)
+        if (!Number.isFinite(professorId) || professorId <= 0) {
+          throw new Error('Select a professor first')
+        }
 
         const payload = {
           timeslot_id: Number(values.timeslot_id),
@@ -1031,16 +1087,16 @@ export default function ProfessorTimeslots() {
         // Backend identity is (professor_id, timeslot_id). If timeslot changes, recreate.
         if (Number(values.timeslot_id) !== existing.timeslot_id) {
           try {
-            await professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), existing.timeslot_id)
+            await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
           } catch (err: any) {
             if (!isConstraintMissingError(err)) throw err
           }
           let createdRaw: any
           try {
-            createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+            createdRaw = await professorAPI.addTimeslotConstraint(professorId, payload)
           } catch (err: any) {
             if (isAlreadyExistsError(err)) {
-              createdRaw = await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(values.timeslot_id), {
+              createdRaw = await professorAPI.updateTimeslotConstraint(professorId, Number(values.timeslot_id), {
                 constraint_type: values.constraint_type,
               })
             } else {
@@ -1054,10 +1110,10 @@ export default function ProfessorTimeslots() {
             constraint_type: createdRaw.constraint_type,
             created_at: createdRaw.created_at,
           }
-          setRows(rows.filter((r) => r.id !== editingId).concat(created))
+          void created
         } else {
           const updatedRaw = await professorAPI.updateTimeslotConstraint(
-            Number(selectedProfessorId),
+            professorId,
             existing.timeslot_id,
             { constraint_type: values.constraint_type }
           )
@@ -1068,9 +1124,11 @@ export default function ProfessorTimeslots() {
             constraint_type: updatedRaw.constraint_type,
             created_at: updatedRaw.created_at,
           }
-          setRows(rows.map((r) => (r.id === editingId ? updated : r)))
+          void updated
         }
+        await reloadVisibleConstraints()
       } else {
+        if (!selectedProfessorId) throw new Error('Select a professor first')
         if (mode === 'paired') {
           const key = String(values.paired_timeslot_key || '')
           const pair = pairedTimeslotIdsByKey.get(key)
@@ -1104,7 +1162,7 @@ export default function ProfessorTimeslots() {
             created_at: r.created_at,
           }))
 
-          setRows([...rows, ...created])
+          setRows((prev) => mergeConstraintRows(prev, created))
         } else {
           const payload = {
             timeslot_id: Number(values.timeslot_id),
@@ -1129,11 +1187,12 @@ export default function ProfessorTimeslots() {
             constraint_type: createdRaw.constraint_type,
             created_at: createdRaw.created_at,
           }
-          setRows([...rows, created])
+          setRows((prev) => mergeConstraintRows(prev, [created]))
         }
       }
 
       setShowModal(false)
+      setEditingId(null)
     } catch (err: any) {
       const message = err.response?.data?.detail || err?.message || 'Failed to save constraint'
       setFormError(message)

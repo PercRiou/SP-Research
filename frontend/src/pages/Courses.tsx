@@ -48,6 +48,23 @@ function departmentOrderIndex(deptCode: string): number {
   return idx === -1 ? Number.POSITIVE_INFINITY : idx
 }
 
+function toOptionalNumber(value: any): number | null {
+  if (value === '' || value == null) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function computePayUnitsFromValues(values: Record<string, any>): number | '' {
+  const lectureHours = toOptionalNumber(values.lecture_hours)
+  const labHours = toOptionalNumber(values.lab_hours)
+  if (lectureHours !== null || labHours !== null) {
+    return Math.max(0, (lectureHours || 0) + (labHours || 0))
+  }
+
+  const units = toOptionalNumber(values.units)
+  return units !== null ? Math.max(0, units) : ''
+}
+
 export default function Courses() {
   const chairMode = useUIStore((state) => state.chairMode)
   const sidebarOpen = useUIStore((state) => state.sidebarOpen)
@@ -449,9 +466,9 @@ export default function Courses() {
       year_level: 1,
       is_lab: false,
       units: 3,
-      pay_units: 3,
       lecture_hours: 3,
       lab_hours: 0,
+      pay_units: 3,
     })
     setFormError('')
     setShowModal(true)
@@ -477,7 +494,7 @@ export default function Courses() {
       year_level: course.year_level,
       is_lab: course.is_lab,
       units,
-      pay_units: (course as any).pay_units ?? units,
+      pay_units: (course as any).pay_units ?? computePayUnitsFromValues(course as any),
       lecture_hours: course.lecture_hours,
       lab_hours: course.lab_hours,
     })
@@ -615,7 +632,12 @@ export default function Courses() {
             course_name: r.course_name,
             year_level: Number(r.year_level),
             units: Number(r.units),
-            pay_units: r.pay_units != null ? Number(r.pay_units) : undefined,
+            pay_units: (() => {
+              const explicit = toOptionalNumber(r.pay_units)
+              if (explicit !== null) return explicit
+              const computed = computePayUnitsFromValues(r)
+              return computed === '' ? undefined : Number(computed)
+            })(),
             lecture_hours: Number(r.lecture_hours),
             lab_hours: Number(r.lab_hours),
             is_lab: Boolean(r.is_lab),
@@ -667,7 +689,12 @@ export default function Courses() {
         ...Object.fromEntries(Object.entries(values).filter(([k]) => k !== 'department_id' && k !== 'semester')),
         year_level: parseInt(values.year_level),
         units: parseInt(values.units),
-        pay_units: values.pay_units != null && String(values.pay_units).trim() !== '' ? parseInt(values.pay_units) : undefined,
+        pay_units: (() => {
+          const explicit = toOptionalNumber(values.pay_units)
+          if (explicit !== null) return explicit
+          const computed = computePayUnitsFromValues(values)
+          return computed === '' ? undefined : Number(computed)
+        })(),
         lecture_hours: parseInt(values.lecture_hours),
         lab_hours: parseInt(values.lab_hours),
       }
@@ -973,7 +1000,15 @@ export default function Courses() {
         onSubmit={handleSubmit}
         isLoading={isLoading}
         error={formError}
-        onValueChange={(name, value) => setFormValues({ ...formValues, [name]: value })}
+        onValueChange={(name, value) => {
+          setFormValues((prev) => {
+            const next = { ...prev, [name]: value }
+            if (name === 'lecture_hours' || name === 'lab_hours') {
+              next.pay_units = computePayUnitsFromValues(next)
+            }
+            return next
+          })
+        }}
         fieldsLayout="grid"
         gridColumns={2}
         maxWidthClassName="max-w-2xl"

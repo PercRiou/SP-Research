@@ -29,7 +29,7 @@ export const authAPI = {
     const { data } = await axiosInstance.put(`/auth/users/${userId}`, payload)
     return data
   },
-  deactivateUser: async (userId: number) => {
+  deleteUser: async (userId: number) => {
     const { data } = await axiosInstance.delete(`/auth/users/${userId}`)
     return data
   },
@@ -761,6 +761,7 @@ export const custodianAPI = {
   },
   update: async (id: number, payload: Partial<Custodian>) => {
     const backendPayload: any = {
+      employee_id: payload.employee_id,
       first_name: payload.first_name,
       last_name: payload.last_name,
       department_id: payload.department_id || null,

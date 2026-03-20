@@ -44,6 +44,7 @@ export default function CourseTimeslots() {
   const [departments, setDepartments] = useState<Department[]>([])
   const [professors, setProfessors] = useState<Professor[]>([])
   const [timeslots, setTimeslots] = useState<Timeslot[]>([])
+  const [courseSearch, setCourseSearch] = useState('')
 
   const allowedDepartmentIds = useMemo(
     () => getChairModeDepartmentIdsFromDepartments(chairMode, departments),
@@ -351,6 +352,20 @@ export default function CourseTimeslots() {
     return list
   }, [courses, departmentCourseIds, termOfferingCourseIds, selectedYearLevel])
 
+  const searchedCourses = useMemo(() => {
+    const query = String(courseSearch || '').trim().toLowerCase()
+    if (!query) return filteredCourses
+
+    const selectedId = Number(selectedCourseId)
+    return filteredCourses.filter((course) => {
+      if (Number.isFinite(selectedId) && course.id === selectedId) return true
+      return (
+        String(course.course_code || '').toLowerCase().includes(query) ||
+        String(course.course_name || '').toLowerCase().includes(query)
+      )
+    })
+  }, [courseSearch, filteredCourses, selectedCourseId])
+
   const selectedCourse = useMemo(() => {
     if (!selectedCourseId) return null
     const id = Number(selectedCourseId)
@@ -380,16 +395,14 @@ export default function CourseTimeslots() {
     const lectureHours = Number(c.lecture_hours ?? 0) || 0
     const labHours = Number(c.lab_hours ?? 0) || 0
 
-    // Mirror backend logic (lp_solver._effective_lecture_hours):
-    // - If no lecture hours, don't invent lecture for lab-only courses.
-    // - Lecture-only: use pay_units (or units fallback) as basis.
-    // - With labs: use seeded lecture_hours.
+    // Prefer the explicit course lecture-hours definition when present so the
+    // UI can expose patterns like 6h -> 3h + 3h paired meetings correctly.
+    // Only fall back to pay_units/units when lecture hours are not seeded.
     if (lectureHours <= 0) {
       if (labHours > 0) return 0
       return basisUnits
     }
 
-    if (labHours <= 0) return basisUnits
     return lectureHours
   }, [selectedCourse])
 
@@ -418,13 +431,13 @@ export default function CourseTimeslots() {
 
   const coursesByYearLevel = useMemo(() => {
     const groups = new Map<number, Course[]>()
-    for (const c of filteredCourses) {
+    for (const c of searchedCourses) {
       const y = Number(c.year_level || 0)
       if (!groups.has(y)) groups.set(y, [])
       groups.get(y)!.push(c)
     }
     return Array.from(groups.entries()).sort((a, b) => a[0] - b[0])
-  }, [filteredCourses])
+  }, [searchedCourses])
 
   const timeslotsById = useMemo(() => {
     return Object.fromEntries((timeslots || []).map((t) => [t.id, t])) as Record<number, Timeslot>
@@ -695,6 +708,8 @@ export default function CourseTimeslots() {
 
   const patternTileOptions = useMemo(() => {
     const req = Number(normalizedRequiredHoursForModal) || 0
+    const meetingType = String(formValues.meeting_type || 'lecture')
+    const isThreePlusThreeCourse = Number(selectedCourse?.lecture_hours || 0) === 3 && Number(selectedCourse?.lab_hours || 0) === 3
 
     const threeExample = isApprox(req, 5)
       ? 'e.g., 1.5h + 1.5h + 2h'
@@ -703,7 +718,14 @@ export default function CourseTimeslots() {
         : 'based on this course'
 
     const pairedExample = req > 0 ? `e.g., ${(req / 2).toFixed(1).replace(/\.0$/, '')}h + ${(req / 2).toFixed(1).replace(/\.0$/, '')}h` : 'based on this course'
-    const blockExample = req > 0 ? `e.g., ${req.toFixed(1).replace(/\.0$/, '')}h block` : 'based on this course'
+    const blockExample = (() => {
+      if (isThreePlusThreeCourse && req === 3) {
+        return meetingType === 'lab'
+          ? '3h lab block for the lab half of this 3+3 course'
+          : '3h lecture block for the lecture half of this 3+3 course'
+      }
+      return req > 0 ? `e.g., ${req.toFixed(1).replace(/\.0$/, '')}h block` : 'based on this course'
+    })()
 
     return [
       {
@@ -731,7 +753,7 @@ export default function CourseTimeslots() {
         icon: '▮──────▮',
       },
     ].filter((o) => supportedPatterns.has(o.value as PatternKey))
-  }, [normalizedRequiredHoursForModal, supportedPatterns])
+  }, [formValues.meeting_type, normalizedRequiredHoursForModal, selectedCourse, supportedPatterns])
 
   const timeslotOptions = useMemo(() => {
     const list = [...(timeslots || [])]
@@ -1157,6 +1179,14 @@ export default function CourseTimeslots() {
       ] as FormField[])
     : [
         {
+          name: 'meeting_type',
+          label: 'Meeting Type',
+          type: 'select',
+          required: true,
+          options: [...meetingTypeOptionsForSelectedCourse],
+          disabled: meetingTypeOptionsForSelectedCourse.length <= 1,
+        },
+        {
           name: 'pattern',
           label: 'Preferred Pattern',
           type: 'tiles',
@@ -1253,14 +1283,6 @@ export default function CourseTimeslots() {
                     } as FormField,
                   ] as FormField[])
                 : ([] as FormField[])),
-        {
-          name: 'meeting_type',
-          label: 'Meeting Type',
-          type: 'select',
-          required: true,
-          options: [...meetingTypeOptionsForSelectedCourse],
-          disabled: meetingTypeOptionsForSelectedCourse.length <= 1,
-        },
         { name: 'is_required', label: 'Required', type: 'checkbox', inlineLabel: true },
       ]
 
@@ -1359,30 +1381,43 @@ export default function CourseTimeslots() {
           </div>
 
           {/* Secondary filter: Course */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-gray-700">Course</label>
-            <select
-              value={selectedCourseId}
-              onChange={(e) => setSelectedCourseId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
-            >
-              <option value="">Select Course</option>
-              {selectedYearLevel
-                ? filteredCourses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.course_code} - {c.course_name}
-                    </option>
-                  ))
-                : coursesByYearLevel.map(([y, list]) => (
-                    <optgroup key={y} label={`Year ${y || '-'}`}>
-                      {list.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.course_code} - {c.course_name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-            </select>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-700">Search Course</label>
+              <input
+                type="text"
+                value={courseSearch}
+                onChange={(e) => setCourseSearch(e.target.value)}
+                placeholder="Search by course code or course name"
+                className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-gray-700">Course</label>
+              <select
+                value={selectedCourseId}
+                onChange={(e) => setSelectedCourseId(e.target.value ? Number(e.target.value) : '')}
+                className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white"
+              >
+                <option value="">Select Course</option>
+                {selectedYearLevel
+                  ? searchedCourses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.course_code} - {c.course_name}
+                      </option>
+                    ))
+                  : coursesByYearLevel.map(([y, list]) => (
+                      <optgroup key={y} label={`Year ${y || '-'}`}>
+                        {list.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.course_code} - {c.course_name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1393,6 +1428,11 @@ export default function CourseTimeslots() {
               Units: {Number((selectedCourse as any).units ?? 0) || 0} | Lecture hours: {effectiveLectureHours} | Lab hours:{' '}
               {Number(selectedCourse.lab_hours || 0) || 0}
             </div>
+            {Number(selectedCourse.lecture_hours || 0) === 3 && Number(selectedCourse.lab_hours || 0) === 3 ? (
+              <div className="text-blue-700">
+                This 3lec + 3lab course is set in two parts: add one 3-hour lecture block and one 3-hour lab block.
+              </div>
+            ) : null}
             <div>
               Offerings this term (AY {academicYear}-{academicYear + 1} / {semesterLabel(semester)}): {termOfferingsForSelectedCourse.length}{' '}
               {termOfferingsForSelectedCourse.length > 0
