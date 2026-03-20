@@ -296,10 +296,10 @@ def run_asp_solver_from_db(
         sc_low_priority = max(int(soft_time_priority) + 1, min(int(max_secondary_prio), 15))
     sc_low_priority = max(int(soft_time_priority) + 1, min(int(sc_low_priority), int(max_secondary_prio)))
     try:
-        default_sc7_priority = max(int(sc_low_priority), int(sc_primary_priority) - 1)
+        default_sc7_priority = int(sc_primary_priority)
         asp_sc7_priority = int((os.getenv("ASP_SC7_PRIORITY", str(default_sc7_priority)) or str(default_sc7_priority)).strip())
     except Exception:
-        asp_sc7_priority = max(int(sc_low_priority), int(sc_primary_priority) - 1)
+        asp_sc7_priority = int(sc_primary_priority)
     asp_sc7_priority = max(int(soft_time_priority), min(int(asp_sc7_priority), int(sc_primary_priority)))
     try:
         default_sc4_priority = int(sc_primary_priority) + 1
@@ -361,15 +361,15 @@ def run_asp_solver_from_db(
 
     try:
         asp_saturday_class_penalty = int(
-            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "5")) or "5").strip()
+            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "6")) or "6").strip()
         )
     except Exception:
-        asp_saturday_class_penalty = 5
+        asp_saturday_class_penalty = 6
     asp_saturday_class_penalty = max(0, int(asp_saturday_class_penalty))
     try:
-        asp_sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+        asp_sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "4") or "4").strip())
     except Exception:
-        asp_sc7_weight_multiplier = 3
+        asp_sc7_weight_multiplier = 4
     asp_sc7_weight_multiplier = max(1, int(asp_sc7_weight_multiplier))
     asp_saturday_effective_penalty = int(asp_saturday_class_penalty) * int(asp_sc7_weight_multiplier)
 

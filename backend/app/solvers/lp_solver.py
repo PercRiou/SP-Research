@@ -704,10 +704,10 @@ def _run_lp_solver_core(
     # LP_SC7_ONLY_AFTER_CUTOFF=1 to use legacy cutoff-only behavior.
     # This is intentionally soft to avoid infeasibility.
     try:
-        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "5") or "5").strip())
+        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "6") or "6").strip())
         saturday_class_penalty = max(0, int(saturday_class_penalty))
     except Exception:
-        saturday_class_penalty = 5
+        saturday_class_penalty = 6
     try:
         raw_sat_cutoff = (os.getenv("LP_SATURDAY_MORNING_CUTOFF", "12:00") or "12:00").strip()
         hh, mm = raw_sat_cutoff.split(":", 1)
@@ -737,14 +737,14 @@ def _run_lp_solver_core(
     sc7_only_after_cutoff = (os.getenv("LP_SC7_ONLY_AFTER_CUTOFF", "0") or "0").strip().lower() in {"1", "true", "yes"}
     sc7_respect_sat_prof_pref = (os.getenv("LP_SC7_RESPECT_SATURDAY_PROF_PREFERENCE", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
-        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "14") or "14").strip())
+        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "18") or "18").strip())
         sc7_count_base_points = max(1, int(sc7_count_base_points))
     except Exception:
-        sc7_count_base_points = 14
+        sc7_count_base_points = 18
     try:
-        sc7_weight_multiplier = int((os.getenv("LP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+        sc7_weight_multiplier = int((os.getenv("LP_SC7_WEIGHT_MULTIPLIER", "4") or "4").strip())
     except Exception:
-        sc7_weight_multiplier = 3
+        sc7_weight_multiplier = 4
     sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
     sc7_effective_penalty = int(saturday_class_penalty) * int(sc7_weight_multiplier)
 
@@ -3519,20 +3519,21 @@ def _run_lp_solver_core(
     except Exception:
         sc4_case_target_penalty = int(max(3000, int(RELAX_PENALTY) * 3))
 
-    # SC7 target: aggressively reduce Saturday classes (using current SC7 semantics:
-    # Saturday starts at/after LP_SATURDAY_MORNING_CUTOFF).
+    # SC7 target: push Saturday classes as close to zero as possible unless the
+    # selected professor preference exempts them.
     try:
-        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "10") or "10").strip())
+        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "0") or "0").strip())
         sc7_case_target = max(0, int(sc7_case_target))
     except Exception:
-        sc7_case_target = 10
+        sc7_case_target = 0
     sc7_enforce_case_target = (os.getenv("LP_SC7_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
-        sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
+        default_sc7_case_target_penalty = max(int(RELAX_PENALTY) * 3, 3000)
+        sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(default_sc7_case_target_penalty)) or str(default_sc7_case_target_penalty)).strip())
         sc7_case_target_penalty = max(1, int(sc7_case_target_penalty))
     except Exception:
-        sc7_case_target_penalty = int(max(1, int(RELAX_PENALTY)))
+        sc7_case_target_penalty = int(max(3000, int(RELAX_PENALTY) * 3))
 
     # Default to HARD: first-year students should not have classes starting from the cutoff onward.
     # Override with LP_FIRST_YEAR_LATE_HARD=0 or configure SC4 as soft/disabled in Violation Rules.
@@ -4633,8 +4634,8 @@ def _run_lp_solver_core(
                 # Reserve a substantial final phase budget so feasibility/objective search
                 # is not starved by early count-min phases.
                 weights = {
-                    "SC4": 0.24,
-                    "SC7": 0.22,
+                    "SC4": 0.23,
+                    "SC7": 0.24,
                     "SC1": 0.16,
                     "SC6": 0.15,
                     "SC5": 0.13,
