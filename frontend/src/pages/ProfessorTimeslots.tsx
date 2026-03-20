@@ -76,18 +76,11 @@ export default function ProfessorTimeslots() {
 
   const [brush, setBrush] = useState<BrushType>('preferred')
 
-  const [commonActionsEnabled, setCommonActionsEnabled] = useState(false)
-
   const [constraintsDayFilter, setConstraintsDayFilter] = useState<Timeslot['day_of_week'] | 'ALL'>('ALL')
   const [constraintsTypeFilter, setConstraintsTypeFilter] = useState<ConstraintType | 'ALL'>('ALL')
   const isPaintingRef = useRef(false)
   const draggedCellKeysRef = useRef<Set<string>>(new Set())
   const pendingPaintRef = useRef<Record<number, ConstraintType | null>>({})
-
-  useEffect(() => {
-    // New professor selection resets gated common actions.
-    setCommonActionsEnabled(false)
-  }, [selectedProfessorId])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -632,8 +625,6 @@ export default function ProfessorTimeslots() {
       setError('Select a professor first')
       return
     }
-
-    if (!commonActionsEnabled) return
 
     if (action === 'clear_all') {
       const desired: Record<number, ConstraintType | null> = {}
@@ -1347,20 +1338,9 @@ export default function ProfessorTimeslots() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="text-sm font-semibold text-gray-700 sm:w-32">Common Actions:</div>
               <div className="flex flex-wrap gap-2">
-                <label className="flex items-center gap-2 px-2 py-1.5 rounded-md border border-gray-200 bg-white text-xs font-semibold text-gray-700">
-                  <input
-                    type="checkbox"
-                    checked={commonActionsEnabled}
-                    onChange={(e) => setCommonActionsEnabled(e.target.checked)}
-                    disabled={!selectedProfessorId || isLoading}
-                    className="h-4 w-4"
-                    aria-label="Enable common actions"
-                  />
-                  Enable
-                </label>
                 <button
                   type="button"
-                  disabled={!selectedProfessorId || isLoading || !commonActionsEnabled}
+                  disabled={!selectedProfessorId || isLoading}
                   onClick={() => void applyQuickAction('clear_all')}
                   className={commonActionButtonClass('neutral')}
                 >
@@ -1368,7 +1348,7 @@ export default function ProfessorTimeslots() {
                 </button>
                 <button
                   type="button"
-                  disabled={!selectedProfessorId || isLoading || !commonActionsEnabled}
+                  disabled={!selectedProfessorId || isLoading}
                   onClick={() => void applyQuickAction('forbid_friday')}
                   className={commonActionButtonClass('danger')}
                 >
@@ -1376,7 +1356,7 @@ export default function ProfessorTimeslots() {
                 </button>
                 <button
                   type="button"
-                  disabled={!selectedProfessorId || isLoading || !commonActionsEnabled}
+                  disabled={!selectedProfessorId || isLoading}
                   onClick={() => void applyQuickAction('forbid_saturday')}
                   className={commonActionButtonClass('danger')}
                 >

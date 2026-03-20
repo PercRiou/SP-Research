@@ -1163,7 +1163,7 @@ const withCourseRoomPathFallback = async <T>(
 
 export const courseRoomAPI = {
   list: async (params?: { course_id?: number; room_id?: number; meeting_type?: string }) => {
-    const { data } = await withCourseRoomPathFallback('/course-rooms', (path) =>
+    const { data } = await withCourseRoomPathFallback('/course-rooms/', (path) =>
       axiosInstance.get<CourseRoomAssignment[]>(path, { params })
     )
     return data
@@ -1191,7 +1191,7 @@ export const courseRoomAPI = {
     priority?: number
     notes?: string
   }) => {
-    const { data } = await withCourseRoomPathFallback('/course-rooms', (path) =>
+    const { data } = await withCourseRoomPathFallback('/course-rooms/', (path) =>
       axiosInstance.post<CourseRoomAssignment>(path, payload)
     )
     return data
