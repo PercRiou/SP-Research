@@ -19,6 +19,8 @@ RUN set -eux; \
     if curl -fL -o /tmp/clingo.tar.gz "https://github.com/potassco/clingo/releases/download/v${CLINGO_VERSION}/clingo-${CLINGO_VERSION}-${clingo_arch}.tar.gz"; then \
         tar -xzf /tmp/clingo.tar.gz -C /tmp; \
         install -m 0755 "/tmp/clingo-${CLINGO_VERSION}-${clingo_arch}/bin/clingo" /usr/local/bin/clingo; \
+        find "/tmp/clingo-${CLINGO_VERSION}-${clingo_arch}/lib" -name '*.so*' -exec install -m 0644 {} /usr/local/lib/ \; 2>/dev/null || true; \
+        ldconfig; \
     else \
         echo "Binary asset not available for v${CLINGO_VERSION}; building clingo from source"; \
         curl -fL -o /tmp/clingo-src.tar.gz "https://github.com/potassco/clingo/archive/refs/tags/v${CLINGO_VERSION}.tar.gz"; \
