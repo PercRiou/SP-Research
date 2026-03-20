@@ -554,61 +554,105 @@ export default function ProfessorTimeslots() {
       setIsLoading(true)
       setError('')
 
-      await Promise.all(
-        entries.map(async ([timeslotId, desiredType]) => {
-          const existing = rowByTimeslotId.get(timeslotId)
+      // Optimistic UI update so quick actions feel instant.
+      const previousRows = rows
+      const nextByTimeslotId = new Map<number, ProfessorTimeslotRow>()
+      for (const r of previousRows) {
+        nextByTimeslotId.set(Number(r.timeslot_id), r)
+      }
 
-          if (desiredType === null) {
-            if (!existing) return
-            try {
-              await professorAPI.removeTimeslotConstraint(professorId, timeslotId)
-            } catch (err: any) {
-              // Keep painting idempotent: deleting an already-removed row is effectively success.
-              if (!isConstraintMissingError(err)) throw err
-            }
-            return
-          }
+      for (const [timeslotId, desiredType] of entries) {
+        const existing = nextByTimeslotId.get(timeslotId)
+        if (desiredType === null) {
+          if (existing) nextByTimeslotId.delete(timeslotId)
+          continue
+        }
+        if (existing) {
+          nextByTimeslotId.set(timeslotId, { ...existing, constraint_type: desiredType })
+        } else {
+          nextByTimeslotId.set(timeslotId, {
+            // Temporary local id; authoritative id will be refreshed on next full fetch.
+            id: -timeslotId,
+            professor_id: professorId,
+            timeslot_id: timeslotId,
+            constraint_type: desiredType,
+            created_at: '',
+          })
+        }
+      }
+      setRows(Array.from(nextByTimeslotId.values()))
 
-          if (!existing) {
-            try {
-              await professorAPI.addTimeslotConstraint(professorId, {
-                timeslot_id: timeslotId,
-                constraint_type: desiredType,
-              })
-            } catch (err: any) {
-              // Another request may have created it first; converge by updating.
-              if (isAlreadyExistsError(err)) {
-                await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
-              } else {
-                throw err
-              }
-            }
-            return
-          }
+      const ops = entries.map(([timeslotId, desiredType]) => async () => {
+        const existing = rowByTimeslotId.get(timeslotId)
 
-          if (existing.constraint_type === desiredType) return
+        if (desiredType === null) {
+          if (!existing) return
           try {
-            await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
+            await professorAPI.removeTimeslotConstraint(professorId, timeslotId)
           } catch (err: any) {
-            // If row disappeared between read/update, recreate it.
-            if (err?.response?.status === 404) {
-              await professorAPI.addTimeslotConstraint(professorId, {
-                timeslot_id: timeslotId,
-                constraint_type: desiredType,
-              })
+            if (!isConstraintMissingError(err)) throw err
+          }
+          return
+        }
+
+        if (!existing) {
+          try {
+            await professorAPI.addTimeslotConstraint(professorId, {
+              timeslot_id: timeslotId,
+              constraint_type: desiredType,
+            })
+          } catch (err: any) {
+            if (isAlreadyExistsError(err)) {
+              await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
             } else {
               throw err
             }
           }
-        })
-      )
+          return
+        }
 
-      await loadProfessorConstraints(professorId)
+        if (existing.constraint_type === desiredType) return
+        try {
+          await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
+        } catch (err: any) {
+          if (err?.response?.status === 404) {
+            await professorAPI.addTimeslotConstraint(professorId, {
+              timeslot_id: timeslotId,
+              constraint_type: desiredType,
+            })
+          } else {
+            throw err
+          }
+        }
+      })
+
+      const concurrency = 12
+      const failures: any[] = []
+      for (let i = 0; i < ops.length; i += concurrency) {
+        const batch = ops.slice(i, i + concurrency)
+        const results = await Promise.allSettled(batch.map((op) => op()))
+        for (const res of results) {
+          if (res.status === 'rejected') failures.push(res.reason)
+        }
+      }
+
+      if (failures.length > 0) {
+        const first = failures[0]
+        const detail = String(first?.response?.data?.detail || first?.message || '').trim()
+        setError(detail || `Failed to save ${failures.length} timeslot preference(s)`)
+        // Re-sync after partial failures.
+        try {
+          await loadProfessorConstraints(professorId)
+        } catch {
+          // Keep original error message.
+        }
+        return false
+      }
+
       return true
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to save timeslot preferences'
       setError(message)
-      // Even on partial failures, refresh once so users do not need a hard refresh.
       try {
         await loadProfessorConstraints(professorId)
       } catch {
