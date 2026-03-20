@@ -284,7 +284,7 @@ def _ensure_schema_on_startup() -> None:
             db.commit()
             logger.info("Applied schema patch: added solver_runs.triggered_by_user_id")
 
-        default_password = os.getenv("DEFAULT_USER_PASSWORD", "ChangeMe123!")
+        default_password = os.getenv("DEFAULT_USER_PASSWORD", "12345")
         seeds = [
             ("admin1", "Administrator 1", "admin", None),
             ("admin2", "Administrator 2", "admin", None),
