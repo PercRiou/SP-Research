@@ -209,6 +209,7 @@ def _run_lp_solver_core(
     if lp_3h_policy not in {"split", "block", "auto"}:
         lp_3h_policy = "split"
     lp_3h_fri_block_fallback = (os.getenv("LP_3H_FRI_BLOCK_FALLBACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    lp_3h_fri_block_strict_over_frisat = (os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "1") or "1").strip().lower() in {"1", "true", "yes"}
 
     start = _time.time()
     # We keep a strict deadline for model building + solve (user-specified), but allow
@@ -881,6 +882,82 @@ def _run_lp_solver_core(
     if SC6_COUNT_BASE_POINTS < 0:
         SC6_COUNT_BASE_POINTS = 0
 
+    # Section-side day utilization: keep student days compact, reduce long idle
+    # breaks, and avoid very late section end times without outranking professor
+    # soft constraints.
+    try:
+        section_gap_penalty_points = int((os.getenv("LP_SECTION_GAP_PENALTY", "6") or "6").strip())
+    except Exception:
+        section_gap_penalty_points = 6
+    section_gap_penalty_points = max(0, int(section_gap_penalty_points))
+    try:
+        section_gap_weight_multiplier = int((os.getenv("LP_SECTION_GAP_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        section_gap_weight_multiplier = 3
+    section_gap_weight_multiplier = max(1, int(section_gap_weight_multiplier))
+    section_gap_effective_penalty_points = int(section_gap_penalty_points) * int(section_gap_weight_multiplier)
+    try:
+        SECTION_MAX_GAP_MINUTES = int((os.getenv("LP_SECTION_MAX_GAP_MINUTES", "60") or "60").strip())
+    except Exception:
+        SECTION_MAX_GAP_MINUTES = 60
+    SECTION_MAX_GAP_MINUTES = max(0, int(SECTION_MAX_GAP_MINUTES))
+    try:
+        SECTION_GAP_BASE_MINUTES = int((os.getenv("LP_SECTION_GAP_BASE_MINUTES", "60") or "60").strip())
+    except Exception:
+        SECTION_GAP_BASE_MINUTES = 60
+    SECTION_GAP_BASE_MINUTES = max(0, int(SECTION_GAP_BASE_MINUTES))
+    try:
+        SECTION_GAP_COUNT_BASE_MINUTES = int((os.getenv("LP_SECTION_GAP_COUNT_BASE_MINUTES", "90") or "90").strip())
+    except Exception:
+        SECTION_GAP_COUNT_BASE_MINUTES = 90
+    SECTION_GAP_COUNT_BASE_MINUTES = max(0, int(SECTION_GAP_COUNT_BASE_MINUTES))
+    try:
+        raw_section_late_end_cutoff = (os.getenv("LP_SECTION_LATE_END_CUTOFF", "18:00") or "18:00").strip()
+        section_late_end_hh, section_late_end_mm = raw_section_late_end_cutoff.split(":", 1)
+        section_late_end_cutoff_minutes = max(0, (int(section_late_end_hh) * 60) + int(section_late_end_mm))
+    except Exception:
+        section_late_end_cutoff_minutes = 18 * 60
+    try:
+        section_late_end_penalty_points = int((os.getenv("LP_SECTION_LATE_END_PENALTY", "3") or "3").strip())
+    except Exception:
+        section_late_end_penalty_points = 3
+    section_late_end_penalty_points = max(0, int(section_late_end_penalty_points))
+    try:
+        section_late_end_base_minutes = int((os.getenv("LP_SECTION_LATE_END_BASE_MINUTES", "45") or "45").strip())
+    except Exception:
+        section_late_end_base_minutes = 45
+    section_late_end_base_minutes = max(0, int(section_late_end_base_minutes))
+    try:
+        section_singleton_day_penalty_points = int((os.getenv("LP_SECTION_SINGLETON_DAY_PENALTY", "18") or "18").strip())
+    except Exception:
+        section_singleton_day_penalty_points = 18
+    section_singleton_day_penalty_points = max(0, int(section_singleton_day_penalty_points))
+    try:
+        SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES = int((os.getenv("LP_SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES", "180") or "180").strip())
+    except Exception:
+        SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES = 180
+    SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES = max(0, int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES))
+    try:
+        section_friday_sat_penalty_points = int((os.getenv("LP_SECTION_FRIDAY_SAT_PENALTY", "4") or "4").strip())
+    except Exception:
+        section_friday_sat_penalty_points = 4
+    section_friday_sat_penalty_points = max(0, int(section_friday_sat_penalty_points))
+    try:
+        SECTION_DAY_SPAN_TARGET_MINUTES = int((os.getenv("LP_SECTION_DAY_SPAN_TARGET_MINUTES", "360") or "360").strip())
+    except Exception:
+        SECTION_DAY_SPAN_TARGET_MINUTES = 360
+    SECTION_DAY_SPAN_TARGET_MINUTES = max(0, int(SECTION_DAY_SPAN_TARGET_MINUTES))
+    try:
+        section_day_span_penalty_points = int((os.getenv("LP_SECTION_DAY_SPAN_PENALTY", "3") or "3").strip())
+    except Exception:
+        section_day_span_penalty_points = 3
+    section_day_span_penalty_points = max(0, int(section_day_span_penalty_points))
+    try:
+        section_day_span_base_minutes = int((os.getenv("LP_SECTION_DAY_SPAN_BASE_MINUTES", "45") or "45").strip())
+    except Exception:
+        section_day_span_base_minutes = 45
+    section_day_span_base_minutes = max(0, int(section_day_span_base_minutes))
+
     # SC3 stays in the lower-priority tier by default, so do not add an extra
     # fixed base penalty unless a deployment explicitly opts in via env.
     try:
@@ -1471,7 +1548,16 @@ def _run_lp_solver_core(
             elif pattern in {"MW", "TTh"}:
                 has_weekday_pair = True
 
-        if has_weekday_pair or not has_nonpreferred_frisat_pair:
+        if not has_nonpreferred_frisat_pair:
+            return False
+
+        # Stronger Friday-block policy: if a non-preferred Fri/Sat split is on the table
+        # and a Friday 3h block exists, default to the Friday block even when MW/TTh is
+        # also feasible. This specifically targets "Friday instead of Saturday" behavior.
+        if bool(lp_3h_fri_block_strict_over_frisat):
+            return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
+
+        if has_weekday_pair:
             return False
 
         return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
@@ -4410,6 +4496,177 @@ def _run_lp_solver_core(
         if sc6_count_terms:
             sc6_count_expr = lp.lpSum(sc6_count_terms)
 
+    section_gap_penalty_terms: list = []
+    if int(section_gap_effective_penalty_points) > 0 and sections and triplets:
+        for sid in sorted(sections):
+            safe_sid = str(sid).replace("-", "_").replace(" ", "_")
+            for t1_id, t2_id, t3_id in triplets:
+                ts1 = timeslot_by_id.get(int(t1_id))
+                ts2 = timeslot_by_id.get(int(t2_id))
+                ts3 = timeslot_by_id.get(int(t3_id))
+                if ts1 is None or ts2 is None or ts3 is None:
+                    continue
+                day = str(getattr(ts1, "day_of_week", "") or "")
+                if not day:
+                    continue
+                if day != str(getattr(ts2, "day_of_week", "") or "") or day != str(getattr(ts3, "day_of_week", "") or ""):
+                    continue
+                gap2 = max(0, _tmin(ts2.end_time) - _tmin(ts2.start_time))
+                if gap2 <= int(SECTION_MAX_GAP_MINUTES):
+                    continue
+
+                vars1 = occ_by_section_base.get((str(sid), int(t1_id)), []) or []
+                vars3 = occ_by_section_base.get((str(sid), int(t3_id)), []) or []
+                if not vars1 or not vars3:
+                    continue
+
+                occ1 = lp.lpSum(_dedupe_vars(list(vars1)))
+                occ2 = lp.lpSum(_dedupe_vars(list(occ_by_section_base.get((str(sid), int(t2_id)), []) or [])))
+                occ3 = lp.lpSum(_dedupe_vars(list(vars3)))
+
+                safe_day = str(day).replace(" ", "_")
+                v = lp.LpVariable(
+                    f"sect_gap_{safe_sid}_{safe_day}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}",
+                    cat=lp.LpBinary,
+                )
+                model += v <= occ1
+                model += v <= occ3
+                model += v <= 1 - occ2
+                model += v >= occ1 + occ3 - occ2 - 1
+
+                excess = int(gap2) - int(SECTION_MAX_GAP_MINUTES)
+                section_gap_penalty_terms.append(
+                    int(section_gap_effective_penalty_points) * int(SECTION_GAP_BASE_MINUTES + int(excess)) * v
+                )
+                if int(SECTION_GAP_COUNT_BASE_MINUTES) > 0:
+                    section_gap_penalty_terms.append(
+                        int(section_gap_effective_penalty_points) * int(SECTION_GAP_COUNT_BASE_MINUTES) * v
+                    )
+
+    section_day_util_penalty_terms: list = []
+    section_day_has: dict[tuple[str, str], lp.LpVariable] = {}
+    section_day_minutes_expr: dict[tuple[str, str], object] = {}
+    if sections and blocks_by_section_day:
+        for (sid, day), blocks in sorted(blocks_by_section_day.items(), key=lambda item: (str(item[0][0]), str(item[0][1]))):
+            if not blocks:
+                continue
+            safe_sid = str(sid).replace("-", "_").replace(" ", "_")
+            safe_day = str(day).replace(" ", "_")
+            ordered_blocks = sorted(blocks.items(), key=lambda item: (item[0][0], item[0][1]))
+            block_use_entries: list[tuple[lp.LpVariable, dt_time, dt_time]] = []
+            for idx, ((st, et), vars_for_block) in enumerate(ordered_blocks):
+                vv = _dedupe_vars(list(vars_for_block) or [])
+                if not vv:
+                    continue
+                use_var = lp.LpVariable(
+                    f"sect_day_block_{safe_sid}_{safe_day}_{idx}_{_tname(st)}{_tname(et)}",
+                    cat=lp.LpBinary,
+                )
+                block_expr = lp.lpSum(vv)
+                model += use_var <= block_expr
+                model += block_expr <= use_var
+                block_use_entries.append((use_var, st, et))
+            if not block_use_entries:
+                continue
+
+            count_expr = lp.lpSum([use_var for use_var, _st, _et in block_use_entries])
+            minutes_expr = lp.lpSum([int(_block_minutes(st, et)) * use_var for use_var, st, et in block_use_entries])
+            day_has = lp.LpVariable(f"sect_day_has_{safe_sid}_{safe_day}", cat=lp.LpBinary)
+            day_multi = lp.LpVariable(f"sect_day_multi_{safe_sid}_{safe_day}", cat=lp.LpBinary)
+            block_count = int(len(block_use_entries))
+            model += count_expr <= int(block_count) * day_has
+            model += day_has <= count_expr
+            model += day_multi <= day_has
+            model += count_expr >= 2 * day_multi
+            model += count_expr - 1 <= int(block_count) * day_multi
+            section_day_has[(str(sid), str(day))] = day_has
+            section_day_minutes_expr[(str(sid), str(day))] = minutes_expr
+
+            if int(section_singleton_day_penalty_points) > 0:
+                section_day_util_penalty_terms.append(
+                    int(section_singleton_day_penalty_points) * (day_has - day_multi)
+                )
+
+            if int(section_day_span_penalty_points) > 0 and block_count > 0:
+                earliest_vars: list[lp.LpVariable] = []
+                latest_vars: list[lp.LpVariable] = []
+                for idx, (use_var, st, et) in enumerate(block_use_entries):
+                    earliest = lp.LpVariable(
+                        f"sect_day_earliest_{safe_sid}_{safe_day}_{idx}_{_tname(st)}{_tname(et)}",
+                        cat=lp.LpBinary,
+                    )
+                    latest = lp.LpVariable(
+                        f"sect_day_latest_{safe_sid}_{safe_day}_{idx}_{_tname(st)}{_tname(et)}",
+                        cat=lp.LpBinary,
+                    )
+                    prev_vars = [prev_use for prev_use, _pst, _pet in block_use_entries[:idx]]
+                    next_vars = [next_use for next_use, _nst, _net in block_use_entries[idx + 1 :]]
+                    model += earliest <= use_var
+                    if prev_vars:
+                        for prev_use in prev_vars:
+                            model += earliest <= 1 - prev_use
+                        model += earliest >= use_var - lp.lpSum(prev_vars)
+                    else:
+                        model += earliest == use_var
+                    model += latest <= use_var
+                    if next_vars:
+                        for next_use in next_vars:
+                            model += latest <= 1 - next_use
+                        model += latest >= use_var - lp.lpSum(next_vars)
+                    else:
+                        model += latest == use_var
+                    earliest_vars.append(earliest)
+                    latest_vars.append(latest)
+
+                model += lp.lpSum(earliest_vars) == day_has
+                model += lp.lpSum(latest_vars) == day_has
+
+                span_pair_terms: list = []
+                for i, (_use_i, st_i, _et_i) in enumerate(block_use_entries):
+                    for j, (_use_j, _st_j, et_j) in enumerate(block_use_entries):
+                        if j < i:
+                            continue
+                        pair_var = lp.LpVariable(
+                            f"sect_day_span_pair_{safe_sid}_{safe_day}_{i}_{j}",
+                            cat=lp.LpBinary,
+                        )
+                        model += pair_var <= earliest_vars[i]
+                        model += pair_var <= latest_vars[j]
+                        model += pair_var >= earliest_vars[i] + latest_vars[j] - 1
+                        span_minutes = max(0, _tmin(et_j) - _tmin(st_i))
+                        span_pair_terms.append(int(span_minutes) * pair_var)
+
+                if span_pair_terms:
+                    span_expr = lp.lpSum(span_pair_terms)
+                    span_excess = lp.LpVariable(f"sect_day_span_excess_{safe_sid}_{safe_day}", lowBound=0, cat=lp.LpInteger)
+                    model += span_excess >= span_expr - int(SECTION_DAY_SPAN_TARGET_MINUTES) * day_has
+                    max_span_minutes = max(
+                        0,
+                        max(_tmin(et) for _use, _st, et in block_use_entries) - min(_tmin(st) for _use, st, _et in block_use_entries),
+                    )
+                    max_span_excess = max(0, int(max_span_minutes) - int(SECTION_DAY_SPAN_TARGET_MINUTES))
+                    if max_span_excess > 0:
+                        span_wide = lp.LpVariable(f"sect_day_span_wide_{safe_sid}_{safe_day}", cat=lp.LpBinary)
+                        model += span_excess <= int(max_span_excess) * span_wide
+                        model += span_excess >= span_wide
+                        if int(section_day_span_base_minutes) > 0:
+                            section_day_util_penalty_terms.append(
+                                int(section_day_span_penalty_points) * int(section_day_span_base_minutes) * span_wide
+                            )
+                    section_day_util_penalty_terms.append(int(section_day_span_penalty_points) * span_excess)
+
+        if int(section_friday_sat_penalty_points) > 0 and int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES) > 0:
+            for sid in sorted(sections):
+                sat_has = section_day_has.get((str(sid), "Saturday"))
+                if sat_has is None:
+                    continue
+                friday_minutes_expr = section_day_minutes_expr.get((str(sid), "Friday"), 0)
+                safe_sid = str(sid).replace("-", "_").replace(" ", "_")
+                shortfall = lp.LpVariable(f"sect_frisat_shortfall_{safe_sid}", lowBound=0, cat=lp.LpInteger)
+                model += shortfall >= int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES) * sat_has - friday_minutes_expr
+                model += shortfall <= int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES) * sat_has
+                section_day_util_penalty_terms.append(int(section_friday_sat_penalty_points) * shortfall)
+
     def _lab_timing_penalty_for_assignment(mtype: str, ts_start_id: int, ts_end_id: int) -> int:
         if _base_mtype(str(mtype)) != "lab":
             return 0
@@ -4432,7 +4689,27 @@ def _run_lp_solver_core(
             pass
         return int(penalty)
 
+    def _section_late_end_penalty_for_assignment(
+        section_id: str | None,
+        ts_start: models.Timeslot | None,
+        ts_end: models.Timeslot | None,
+    ) -> int:
+        if not section_id or int(section_late_end_penalty_points) <= 0 or ts_start is None:
+            return 0
+        try:
+            end_ts = ts_end if ts_end is not None else ts_start
+            late_minutes = _tmin(end_ts.end_time) - int(section_late_end_cutoff_minutes)
+            if late_minutes <= 0:
+                return 0
+            return int(section_late_end_penalty_points) * int(int(section_late_end_base_minutes) + int(late_minutes))
+        except Exception:
+            return 0
+
     soft_terms: list = []
+    if section_gap_penalty_terms:
+        soft_terms.extend(section_gap_penalty_terms)
+    if section_day_util_penalty_terms:
+        soft_terms.extend(section_day_util_penalty_terms)
     if optimize_sc2 and sc2_excess_units_by_professor:
         # SC2 is data-driven in LP (professor assignments are already fixed/derived),
         # so keep it as a low-priority advisory objective term only.
@@ -4461,6 +4738,13 @@ def _run_lp_solver_core(
         lab_timing_penalty = _lab_timing_penalty_for_assignment(str(mtype), int(ts_id), int(ts_id))
         if lab_timing_penalty > 0:
             soft_terms.append(int(lab_timing_penalty) * var)
+        section_late_end_penalty = _section_late_end_penalty_for_assignment(
+            str(meeting_section.get((int(off_id), str(mtype))) or ""),
+            timeslot_by_id.get(int(ts_id)),
+            timeslot_by_id.get(int(ts_id)),
+        )
+        if section_late_end_penalty > 0:
+            soft_terms.append(int(section_late_end_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -4512,6 +4796,20 @@ def _run_lp_solver_core(
         )
         if lab_timing_penalty > 0:
             soft_terms.append(int(lab_timing_penalty) * var)
+        section_late_end_penalty = (
+            _section_late_end_penalty_for_assignment(
+                str(meeting_section.get((int(off_id), str(mtype))) or ""),
+                timeslot_by_id.get(int(ts1_id)),
+                timeslot_by_id.get(int(ts1_id)),
+            )
+            + _section_late_end_penalty_for_assignment(
+                str(meeting_section.get((int(off_id), str(mtype))) or ""),
+                timeslot_by_id.get(int(ts2_id)),
+                timeslot_by_id.get(int(ts2_id)),
+            )
+        )
+        if section_late_end_penalty > 0:
+            soft_terms.append(int(section_late_end_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -4551,6 +4849,13 @@ def _run_lp_solver_core(
         lab_timing_penalty = _lab_timing_penalty_for_assignment(str(mtype), int(ts1_id), int(ts2_id))
         if lab_timing_penalty > 0:
             soft_terms.append(int(lab_timing_penalty) * var)
+        section_late_end_penalty = _section_late_end_penalty_for_assignment(
+            str(meeting_section.get((int(off_id), str(mtype))) or ""),
+            timeslot_by_id.get(int(ts1_id)),
+            timeslot_by_id.get(int(ts2_id)),
+        )
+        if section_late_end_penalty > 0:
+            soft_terms.append(int(section_late_end_penalty) * var)
 
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk
