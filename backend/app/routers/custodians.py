@@ -75,6 +75,26 @@ def update_custodian(custodian_id: int, payload: schemas.CustodianUpdate, db: Se
 
     update_data = payload.model_dump(exclude_unset=True)
 
+    if "employee_id" in update_data:
+        employee_id = str(update_data["employee_id"] or "").strip()
+        if not employee_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="employee_id is required",
+            )
+        duplicate = (
+            db.query(models.Custodian)
+            .filter(models.Custodian.employee_id == employee_id)
+            .filter(models.Custodian.custodian_id != custodian_id)
+            .first()
+        )
+        if duplicate:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Custodian with employee_id {employee_id} already exists",
+            )
+        update_data["employee_id"] = employee_id
+
     if "department_id" in update_data and update_data["department_id"]:
         dept = db.query(models.Department).filter(models.Department.department_id == update_data["department_id"]).first()
         if not dept:

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Shield, UserCog } from 'lucide-react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
+import BulkEditModal from '../components/BulkEditModal'
 import { authAPI } from '../api/endpoints'
 import { AuthUser, ManagedUserCreate, ManagedUserUpdate, UserRole } from '../api/types'
 import { useUIStore } from '../store'
@@ -47,6 +48,9 @@ export default function UserAccounts() {
   const [editingUser, setEditingUser] = useState<UserRow | null>(null)
   const [formValues, setFormValues] = useState<Record<string, any>>({})
   const [formError, setFormError] = useState('')
+  const [bulkShowModal, setBulkShowModal] = useState(false)
+  const [bulkIds, setBulkIds] = useState<number[]>([])
+  const [bulkError, setBulkError] = useState('')
 
   useEffect(() => {
     void loadUsers()
@@ -128,22 +132,94 @@ export default function UserAccounts() {
     const target = users.find((user) => user.id === userId)
     if (!target) return
     if (authUser && Number(authUser.user_id) === Number(userId)) {
-      addNotification('error', 'You cannot deactivate your own account while logged in.')
+      addNotification('error', 'You cannot delete your own account while logged in.')
       return
     }
 
-    const confirmed = window.confirm(`Deactivate ${target.username}?`)
+    const confirmed = window.confirm(`Delete ${target.username}? This action cannot be undone.`)
     if (!confirmed) return
 
     try {
       setIsLoading(true)
-      await authAPI.deactivateUser(userId)
-      addNotification('success', `${target.username} has been deactivated.`)
+      await authAPI.deleteUser(userId)
+      addNotification('success', `${target.username} has been deleted.`)
       await loadUsers()
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to deactivate user'
+      const message = err?.response?.data?.detail || 'Failed to delete user'
       setError(message)
       addNotification('error', message)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const openBulkEdit = async (ids: Array<number | string>) => {
+    const normalized = ids.map((id) => Number(id)).filter((id) => Number.isFinite(id))
+    setBulkIds(normalized)
+    setBulkError('')
+    setBulkShowModal(true)
+  }
+
+  const handleBulkDelete = async (ids: Array<number | string>) => {
+    const normalized = ids.map((id) => Number(id)).filter((id) => Number.isFinite(id))
+    const currentUserId = Number(authUser?.user_id)
+    const deletableIds = normalized.filter((id) => id !== currentUserId)
+    const skippedSelf = normalized.length !== deletableIds.length
+
+    if (deletableIds.length === 0) {
+      const message = 'Your current account cannot be deleted while you are logged in.'
+      setError(message)
+      addNotification('error', message)
+      return true
+    }
+
+    const confirmed = window.confirm(`Delete ${deletableIds.length} selected account(s)? This action cannot be undone.`)
+    if (!confirmed) return false
+
+    try {
+      setIsLoading(true)
+      setError('')
+      await Promise.all(deletableIds.map((userId) => authAPI.deleteUser(userId)))
+      if (skippedSelf) {
+        addNotification('error', 'Your current account was skipped and was not deleted.')
+      }
+      addNotification('success', `${deletableIds.length} account(s) deleted.`)
+      await loadUsers()
+      return true
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to delete selected users'
+      setError(message)
+      addNotification('error', message)
+      return false
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleBulkSubmit = async (updatedRows: Array<{ id: string | number } & Record<string, any>>) => {
+    try {
+      setIsLoading(true)
+      setBulkError('')
+
+      await Promise.all(
+        updatedRows.map((row) => {
+          const role = String(row.role || 'chair') as UserRole
+          const trimmedGroup = String(row.department_group || '').trim() || null
+          const payload: ManagedUserUpdate = {
+            display_name: String(row.display_name || '').trim(),
+            role,
+            department_group: role === 'admin' ? null : trimmedGroup,
+            is_active: Boolean(row.is_active),
+          }
+          return authAPI.updateUser(Number(row.id), payload)
+        })
+      )
+
+      setBulkShowModal(false)
+      await loadUsers()
+    } catch (err: any) {
+      const message = err?.response?.data?.detail || 'Failed to update selected users'
+      setBulkError(message)
     } finally {
       setIsLoading(false)
     }
@@ -249,6 +325,38 @@ export default function UserAccounts() {
     ]
   }, [editingUser, formValues.role])
 
+  const bulkFields = useMemo<FormField[]>(() => [
+    {
+      name: 'display_name',
+      label: 'Display Name',
+      type: 'text',
+      required: true,
+    },
+    {
+      name: 'role',
+      label: 'Role',
+      type: 'select',
+      required: true,
+      options: [
+        { value: 'admin', label: 'Administrator' },
+        { value: 'chair', label: 'Department Chair' },
+      ],
+    },
+    {
+      name: 'department_group',
+      label: 'Chair Group',
+      type: 'select',
+      options: [{ value: '', label: 'Not assigned' }, ...DEPARTMENT_GROUP_OPTIONS],
+    },
+    {
+      name: 'is_active',
+      label: 'Account Active',
+      type: 'checkbox',
+      inlineLabel: true,
+      colSpan: 2,
+    },
+  ], [])
+
   const columns: Column<UserRow>[] = [
     { header: 'Username', key: 'username' },
     { header: 'Display Name', key: 'display_name' },
@@ -282,7 +390,7 @@ export default function UserAccounts() {
             <span>User Accounts</span>
           </h1>
           <p className="mt-2 text-sm text-gray-600">
-            Create administrator and chair accounts, reset passwords, and deactivate access without touching the database directly.
+            Create administrator and chair accounts, reset passwords, and manage access without touching the database directly.
           </p>
         </div>
       </div>
@@ -384,11 +492,13 @@ export default function UserAccounts() {
         onAdd={openCreateModal}
         onEdit={openEditModal}
         onDelete={(id) => handleDelete(Number(id))}
+        onBulkEdit={openBulkEdit}
+        onBulkDelete={handleBulkDelete}
         confirmDelete={false}
         isLoading={isLoading}
         rowActionsIconOnly
         canDeleteRow={(row) => !authUser || Number(row.id) !== Number(authUser.user_id)}
-        getDeleteDisabledReason={(row) => Number(row.id) === Number(authUser?.user_id) ? 'You cannot deactivate your current account.' : null}
+        getDeleteDisabledReason={(row) => Number(row.id) === Number(authUser?.user_id) ? 'You cannot delete your current account.' : null}
       />
 
       <FormModal
@@ -410,6 +520,19 @@ export default function UserAccounts() {
         fieldsLayout="grid"
         gridColumns={2}
         maxWidthClassName="max-w-2xl"
+      />
+
+      <BulkEditModal
+        title={bulkIds.length > 0 ? `Edit All Users (${bulkIds.length})` : 'Edit All Users'}
+        isOpen={bulkShowModal}
+        fields={bulkFields}
+        rows={users.filter((user) => bulkIds.includes(user.id)) as any}
+        onClose={() => setBulkShowModal(false)}
+        onSubmit={handleBulkSubmit as any}
+        isLoading={isLoading}
+        error={bulkError}
+        rowLabel={(row: any) => row.username || `#${row.id}`}
+        maxWidthClassName="max-w-3xl"
       />
     </div>
   )

@@ -13,23 +13,32 @@ from app import models, schemas
 def _normalize_course_fields(data: dict) -> dict:
     """Apply domain policies for course fields.
 
-    - If `pay_units` is omitted/null, default to `units`.
+    - If `pay_units` is omitted/null, default to lecture+lab hours when available.
     - Policy: 4-unit courses meet 6 contact-hours/week as 3h lecture + 3h lab.
     """
 
-    units = data.get("units")
-    try:
-        units_int = int(units) if units is not None else None
-    except Exception:
-        units_int = None
+    def _as_int(value):
+        try:
+            return int(value) if value is not None else None
+        except Exception:
+            return None
 
-    if data.get("pay_units", None) is None and units_int is not None:
-        data["pay_units"] = units_int
+    units_int = _as_int(data.get("units"))
+    lecture_hours_int = _as_int(data.get("lecture_hours"))
+    lab_hours_int = _as_int(data.get("lab_hours"))
 
     if units_int == 4:
         data["lecture_hours"] = 3
         data["lab_hours"] = 3
         data["is_lab"] = True
+        lecture_hours_int = 3
+        lab_hours_int = 3
+
+    if data.get("pay_units", None) is None:
+        if lecture_hours_int is not None or lab_hours_int is not None:
+            data["pay_units"] = (lecture_hours_int or 0) + (lab_hours_int or 0)
+        elif units_int is not None:
+            data["pay_units"] = units_int
 
     return data
 
@@ -186,15 +195,32 @@ def update_course(course_id: int, course: schemas.CourseUpdate, db: Session = De
 
         update_data["course_code"] = normalized_code
 
-    # If units is being updated and pay_units isn't explicitly set, keep them aligned.
-    if "units" in update_data and "pay_units" not in update_data:
-        try:
-            update_data["pay_units"] = int(update_data["units"]) if update_data["units"] is not None else None
-        except Exception:
-            update_data["pay_units"] = None
+    effective_data = {
+        "course_code": db_course.course_code,
+        "course_name": db_course.course_name,
+        "year_level": db_course.year_level,
+        "is_lab": db_course.is_lab,
+        "units": db_course.units,
+        "pay_units": db_course.pay_units,
+        "lecture_hours": db_course.lecture_hours,
+        "lab_hours": db_course.lab_hours,
+        "description": db_course.description,
+    }
+    effective_data.update(update_data)
+    effective_data = _normalize_course_fields(effective_data)
 
-    update_data = _normalize_course_fields(update_data)
-    for field, value in update_data.items():
+    keys_to_apply = set(update_data.keys())
+    if "pay_units" not in update_data and any(k in update_data for k in ("units", "lecture_hours", "lab_hours")):
+        keys_to_apply.add("pay_units")
+    if "units" in update_data:
+        try:
+            if int(update_data["units"]) == 4:
+                keys_to_apply.update({"lecture_hours", "lab_hours", "is_lab", "pay_units"})
+        except Exception:
+            pass
+
+    for field in keys_to_apply:
+        value = effective_data.get(field)
         setattr(db_course, field, value)
     
     db.add(db_course)

@@ -380,16 +380,14 @@ export default function CourseTimeslots() {
     const lectureHours = Number(c.lecture_hours ?? 0) || 0
     const labHours = Number(c.lab_hours ?? 0) || 0
 
-    // Mirror backend logic (lp_solver._effective_lecture_hours):
-    // - If no lecture hours, don't invent lecture for lab-only courses.
-    // - Lecture-only: use pay_units (or units fallback) as basis.
-    // - With labs: use seeded lecture_hours.
+    // Prefer the explicit course lecture-hours definition when present so the
+    // UI can expose patterns like 6h -> 3h + 3h paired meetings correctly.
+    // Only fall back to pay_units/units when lecture hours are not seeded.
     if (lectureHours <= 0) {
       if (labHours > 0) return 0
       return basisUnits
     }
 
-    if (labHours <= 0) return basisUnits
     return lectureHours
   }, [selectedCourse])
 

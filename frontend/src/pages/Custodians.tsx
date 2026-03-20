@@ -120,14 +120,8 @@ export default function Custodians() {
       }
 
       if (editingId) {
-        setCustodians((prev) =>
-          prev.map((c) =>
-            c.id === editingId
-              ? ({
-                  ...c,
-                  ...payload,
-                } as Custodian)
-              : c))
+        const updated = await custodianAPI.update(editingId, payload)
+        setCustodians((prev) => prev.map((c) => (c.id === editingId ? updated : c)))
       } else {
         const created = await custodianAPI.create(payload)
         setCustodians([...custodians, created])

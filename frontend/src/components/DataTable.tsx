@@ -124,6 +124,7 @@ export default function DataTable<T extends { id: string | number }>({
   }, [totalPages, currentPage])
 
   const visibleIds = useMemo(() => paginatedData.map((r) => r.id), [paginatedData])
+  const dataIds = useMemo(() => data.map((r) => r.id), [data])
   const allSelected = useMemo(() => {
     if (!selectionEnabled) return false
     if (visibleIds.length === 0) return false
@@ -142,15 +143,17 @@ export default function DataTable<T extends { id: string | number }>({
   useEffect(() => {
     if (!selectionEnabled) return
 
-    // Remove selections that are no longer visible.
+    // Preserve selections across pagination, but clear ids that no longer exist
+    // in the current dataset after filtering/reloading.
     setSelectedIds((prev) => {
+      const allowed = new Set(dataIds)
       const next = new Set<T['id']>()
       for (const id of prev) {
-        if (visibleIds.includes(id)) next.add(id)
+        if (allowed.has(id)) next.add(id)
       }
       return next
     })
-  }, [selectionEnabled, visibleIds])
+  }, [selectionEnabled, dataIds])
 
   useEffect(() => {
     if (!selectionEnabled) return

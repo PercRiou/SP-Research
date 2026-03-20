@@ -5,6 +5,7 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -95,11 +96,20 @@ def update_user(user_id: int, payload: schemas.UserUpdate, db: Session = Depends
 
 
 @router.delete("/users/{user_id}", response_model=schemas.MessageResponse)
-def deactivate_user(user_id: int, db: Session = Depends(get_db), _: models.User = Depends(require_admin)):
+def delete_user(user_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(require_admin)):
     user = db.query(models.User).filter(models.User.user_id == user_id).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    user.is_active = False
-    db.add(user)
-    db.commit()
-    return schemas.MessageResponse(message="User deactivated")
+    if current_user.user_id == user_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot delete your own account while logged in")
+
+    db.delete(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User cannot be deleted because related records still depend on it.",
+        )
+    return schemas.MessageResponse(message="User deleted")
