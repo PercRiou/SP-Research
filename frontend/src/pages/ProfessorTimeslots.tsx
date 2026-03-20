@@ -84,6 +84,13 @@ export default function ProfessorTimeslots() {
   const pendingPaintRef = useRef<Record<number, ConstraintType | null>>({})
   const isSavingRef = useRef(false)
   const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true))
+  const rowsRef = useRef<ProfessorTimeslotRow[]>([])
+  const saveCounterRef = useRef(0)
+
+  // Keep rowsRef in sync so async closures always see latest rows.
+  useEffect(() => {
+    rowsRef.current = rows
+  }, [rows])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -558,13 +565,16 @@ export default function ProfessorTimeslots() {
 
     if (entries.length === 0) return true
 
+    // Track this save so we can skip stale server responses.
+    const mySave = ++saveCounterRef.current
+
     try {
       setError('')
       isSavingRef.current = true
 
-      // Optimistic UI update so the grid reacts instantly.
+      // Optimistic UI update — always read from rowsRef for latest state.
       const nextByTimeslotId = new Map<number, ProfessorTimeslotRow>()
-      for (const r of rows) {
+      for (const r of rowsRef.current) {
         nextByTimeslotId.set(Number(r.timeslot_id), r)
       }
 
@@ -586,17 +596,18 @@ export default function ProfessorTimeslots() {
           })
         }
       }
-      setRows(Array.from(nextByTimeslotId.values()))
+      const optimistic = Array.from(nextByTimeslotId.values())
+      setRows(optimistic)
 
-      // Single bulk request — avoids nginx rate-limiter issues.
+      // Single bulk request.
       const items = entries.map(([timeslotId, desiredType]) => ({
         timeslot_id: timeslotId,
         constraint_type: desiredType,
       }))
       const freshRows = await professorAPI.bulkSyncTimeslotConstraints(professorId, items)
 
-      // Apply authoritative server state if still on the same professor.
-      if (Number(selectedProfessorIdRef.current) === professorId) {
+      // Only apply server state if this is still the latest save and same professor.
+      if (saveCounterRef.current === mySave && Number(selectedProfessorIdRef.current) === professorId) {
         setRows(freshRows as ProfessorTimeslotRow[])
       }
 
@@ -623,8 +634,7 @@ export default function ProfessorTimeslots() {
 
     if (action === 'clear_all') {
       const desired: Record<number, ConstraintType | null> = {}
-      for (const r of rows || []) desired[Number(r.timeslot_id)] = null
-      setRows([])
+      for (const r of rowsRef.current || []) desired[Number(r.timeslot_id)] = null
       await commitChanges(desired)
       return
     }
