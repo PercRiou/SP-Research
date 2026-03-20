@@ -247,6 +247,13 @@ class ProfessorTimeslotUpdate(BaseModel):
     constraint_type: Optional[ConstraintType] = None
     notes: Optional[str] = None
 
+class ProfessorTimeslotBulkItem(BaseModel):
+    timeslot_id: int
+    constraint_type: Optional[ConstraintType] = None  # None = delete
+
+class ProfessorTimeslotBulkRequest(BaseModel):
+    items: List[ProfessorTimeslotBulkItem]
+
 class ProfessorTimeslotResponse(ProfessorTimeslotBase):
     professor_timeslot_id: int
     professor_id: int

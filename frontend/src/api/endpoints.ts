@@ -314,6 +314,16 @@ export const professorAPI = {
   removeTimeslotConstraint: async (professorId: number, timeslotId: number) => {
     await axiosInstance.delete(`/professors/${professorId}/timeslots/${timeslotId}`)
   },
+  bulkSyncTimeslotConstraints: async (professorId: number, items: Array<{ timeslot_id: number; constraint_type: string | null }>) => {
+    const { data } = await axiosInstance.put(`/professors/${professorId}/timeslots`, { items })
+    return (data || []).map((r: any) => ({
+      id: r.professor_timeslot_id,
+      professor_id: r.professor_id,
+      timeslot_id: r.timeslot_id,
+      constraint_type: r.constraint_type,
+      created_at: r.created_at,
+    }))
+  },
 }
 
 // ============================================================================

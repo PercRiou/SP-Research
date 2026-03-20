@@ -9,7 +9,7 @@ import { useUIStore } from '../store'
 import { getChairModeDepartmentIdsFromDepartments, getDefaultDepartmentIdForChairMode } from '../utils/chairMode'
 import { formatMinutes12, formatTimeRange12 } from '../utils/timeFormat'
 
-type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
+type BrushType = 'preferred' | 'fixed' | 'forbidden'
 type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
 
 type ProfessorTimeslotRow = {
@@ -83,6 +83,7 @@ export default function ProfessorTimeslots() {
   const draggedCellKeysRef = useRef<Set<string>>(new Set())
   const pendingPaintRef = useRef<Record<number, ConstraintType | null>>({})
   const isSavingRef = useRef(false)
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true))
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -411,11 +412,9 @@ export default function ProfessorTimeslots() {
     const desiredByTimeslotId: Record<number, ConstraintType | null> = {}
     const resolveDesired = (timeslotId: number): ConstraintType | null => {
       const desired = nextTypeFromBrush(brush)
-      if (desired === null) return null
       const existing = rowByTimeslotId.get(Number(timeslotId))
-      // Clear-first behavior: if a slot is already set to any type, first click clears it.
-      // A second click then applies the selected brush type.
-      if (existing?.constraint_type) {
+      // Toggle behavior: if cell already has this type, clear it; otherwise set it.
+      if (existing?.constraint_type === desired) {
         return null
       }
       return desired
@@ -485,7 +484,6 @@ export default function ProfessorTimeslots() {
   }
 
   const brushLabel = (b: BrushType): string => {
-    if (b === 'clear') return 'Clear Selection'
     if (b === 'fixed') return 'Required'
     if (b === 'forbidden') return 'Unavailable'
     return 'Preferred'
@@ -516,22 +514,13 @@ export default function ProfessorTimeslots() {
           : ' bg-blue-200 border-blue-300 text-blue-900 hover:bg-blue-300')
       )
     }
-    if (b === 'forbidden') {
-      return (
-        base +
-        opacity +
-        (isActive
-          ? ' bg-red-300 border-red-400 text-red-900 hover:bg-red-400'
-          : ' bg-red-200 border-red-300 text-red-900 hover:bg-red-300')
-      )
-    }
-    // clear
+    // forbidden (last remaining case)
     return (
       base +
       opacity +
       (isActive
-        ? ' bg-gray-300 border-gray-400 text-gray-900 hover:bg-gray-400'
-        : ' bg-gray-200 border-gray-300 text-gray-900 hover:bg-gray-300')
+        ? ' bg-red-300 border-red-400 text-red-900 hover:bg-red-400'
+        : ' bg-red-200 border-red-300 text-red-900 hover:bg-red-300')
     )
   }
 
@@ -544,12 +533,21 @@ export default function ProfessorTimeslots() {
     return base + ' bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
   }
 
-  const nextTypeFromBrush = (b: BrushType): ConstraintType | null => {
-    if (b === 'clear') return null
+  const nextTypeFromBrush = (b: BrushType): ConstraintType => {
     return b
   }
 
-  const commitChanges = async (
+  const commitChanges = (
+    desiredByTimeslotId: Record<number, ConstraintType | null>,
+  ): Promise<boolean> => {
+    const promise = saveQueueRef.current.then(() =>
+      _doCommit(desiredByTimeslotId),
+    )
+    saveQueueRef.current = promise.catch(() => false)
+    return promise
+  }
+
+  const _doCommit = async (
     desiredByTimeslotId: Record<number, ConstraintType | null>,
   ): Promise<boolean> => {
     if (!selectedProfessorId) return false
@@ -564,10 +562,9 @@ export default function ProfessorTimeslots() {
       setError('')
       isSavingRef.current = true
 
-      // Optimistic UI update so quick actions feel instant.
-      const previousRows = rows
+      // Optimistic UI update so the grid reacts instantly.
       const nextByTimeslotId = new Map<number, ProfessorTimeslotRow>()
-      for (const r of previousRows) {
+      for (const r of rows) {
         nextByTimeslotId.set(Number(r.timeslot_id), r)
       }
 
@@ -581,7 +578,6 @@ export default function ProfessorTimeslots() {
           nextByTimeslotId.set(timeslotId, { ...existing, constraint_type: desiredType })
         } else {
           nextByTimeslotId.set(timeslotId, {
-            // Temporary local id; authoritative id will be refreshed on next full fetch.
             id: -timeslotId,
             professor_id: professorId,
             timeslot_id: timeslotId,
@@ -592,80 +588,16 @@ export default function ProfessorTimeslots() {
       }
       setRows(Array.from(nextByTimeslotId.values()))
 
-      const ops = entries.map(([timeslotId, desiredType]) => async () => {
-        const existing = rowByTimeslotId.get(timeslotId)
+      // Single bulk request — avoids nginx rate-limiter issues.
+      const items = entries.map(([timeslotId, desiredType]) => ({
+        timeslot_id: timeslotId,
+        constraint_type: desiredType,
+      }))
+      const freshRows = await professorAPI.bulkSyncTimeslotConstraints(professorId, items)
 
-        if (desiredType === null) {
-          if (!existing) return
-          try {
-            await professorAPI.removeTimeslotConstraint(professorId, timeslotId)
-          } catch (err: any) {
-            if (!isConstraintMissingError(err)) throw err
-          }
-          return
-        }
-
-        if (!existing) {
-          try {
-            await professorAPI.addTimeslotConstraint(professorId, {
-              timeslot_id: timeslotId,
-              constraint_type: desiredType,
-            })
-          } catch (err: any) {
-            if (isAlreadyExistsError(err)) {
-              await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
-            } else {
-              throw err
-            }
-          }
-          return
-        }
-
-        if (existing.constraint_type === desiredType) return
-        try {
-          await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
-        } catch (err: any) {
-          if (err?.response?.status === 404) {
-            await professorAPI.addTimeslotConstraint(professorId, {
-              timeslot_id: timeslotId,
-              constraint_type: desiredType,
-            })
-          } else {
-            throw err
-          }
-        }
-      })
-
-      const concurrency = 12
-      const failures: any[] = []
-      for (let i = 0; i < ops.length; i += concurrency) {
-        const batch = ops.slice(i, i + concurrency)
-        const results = await Promise.allSettled(batch.map((op) => op()))
-        for (const res of results) {
-          if (res.status === 'rejected') failures.push(res.reason)
-        }
-      }
-
-      if (failures.length > 0) {
-        const first = failures[0]
-        const detail = String(first?.response?.data?.detail || first?.message || '').trim()
-        setError(detail || `Failed to save ${failures.length} timeslot preference(s)`)
-        // Re-sync after partial failures.
-        try {
-          await loadProfessorConstraints(professorId)
-        } catch {
-          // Keep original error message.
-        }
-        return false
-      }
-
-      // Resync from server to get authoritative IDs.
-      try {
-        const fresh = await professorAPI.getTimeslotConstraints(professorId)
-        if (Number(selectedProfessorIdRef.current) !== professorId) return true
-        setRows(normalizeList(fresh) as ProfessorTimeslotRow[])
-      } catch {
-        // Optimistic state remains visible.
+      // Apply authoritative server state if still on the same professor.
+      if (Number(selectedProfessorIdRef.current) === professorId) {
+        setRows(freshRows as ProfessorTimeslotRow[])
       }
 
       return true
@@ -690,12 +622,10 @@ export default function ProfessorTimeslots() {
     }
 
     if (action === 'clear_all') {
-      // Use current rows + all known timeslots to ensure a full clear.
       const desired: Record<number, ConstraintType | null> = {}
       for (const r of rows || []) desired[Number(r.timeslot_id)] = null
-      // Optimistic: wipe rows instantly, network follows.
       setRows([])
-      void commitChanges(desired)
+      await commitChanges(desired)
       return
     }
 
@@ -731,7 +661,7 @@ export default function ProfessorTimeslots() {
       desired[id] = shouldClearDay ? null : 'forbidden'
     }
 
-    void commitChanges(desired)
+    await commitChanges(desired)
   }
 
   const pairedTimeslotOptions = useMemo(() => {
@@ -1380,7 +1310,7 @@ export default function ProfessorTimeslots() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="text-sm font-semibold text-gray-700 sm:w-32">Mark Time As:</div>
               <div className="flex flex-wrap gap-2">
-                {(['preferred', 'fixed', 'forbidden', 'clear'] as const).map((b) => (
+                {(['preferred', 'fixed', 'forbidden'] as const).map((b) => (
                   <button
                     key={b}
                     type="button"

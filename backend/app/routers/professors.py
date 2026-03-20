@@ -446,3 +446,73 @@ def update_professor_timeslot(professor_id: int, timeslot_id: int,
     db.refresh(prof_timeslot)
     
     return prof_timeslot
+
+
+@router.put("/{professor_id}/timeslots", response_model=List[schemas.ProfessorTimeslotResponse])
+def bulk_sync_professor_timeslots(
+    professor_id: int,
+    payload: schemas.ProfessorTimeslotBulkRequest,
+    db: Session = Depends(get_db),
+):
+    """Bulk create / update / delete timeslot constraints for a professor.
+
+    Each item in *payload.items* declares the desired state for one timeslot.
+    - constraint_type present  -> upsert the constraint
+    - constraint_type is null  -> delete the constraint if it exists
+
+    Returns the full list of constraints after applying all changes.
+    """
+    professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id,
+    ).first()
+    if not professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found",
+        )
+
+    # Fetch current constraints keyed by timeslot_id.
+    existing_map: dict[int, models.ProfessorTimeslot] = {
+        row.timeslot_id: row
+        for row in db.query(models.ProfessorTimeslot).filter(
+            models.ProfessorTimeslot.professor_id == professor_id,
+        ).all()
+    }
+
+    for item in payload.items:
+        current = existing_map.get(item.timeslot_id)
+
+        if item.constraint_type is None:
+            # Delete.
+            if current:
+                db.delete(current)
+                del existing_map[item.timeslot_id]
+            continue
+
+        if current:
+            # Update only if changed.
+            if current.constraint_type != item.constraint_type:
+                current.constraint_type = item.constraint_type
+                db.add(current)
+        else:
+            # Verify the timeslot exists before creating.
+            ts = db.query(models.Timeslot).filter(
+                models.Timeslot.timeslot_id == item.timeslot_id,
+            ).first()
+            if not ts:
+                continue  # Skip unknown timeslots silently.
+            new_row = models.ProfessorTimeslot(
+                professor_id=professor_id,
+                timeslot_id=item.timeslot_id,
+                constraint_type=item.constraint_type,
+            )
+            db.add(new_row)
+            existing_map[item.timeslot_id] = new_row
+
+    db.commit()
+
+    # Return authoritative state.
+    rows = db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id,
+    ).all()
+    return rows
