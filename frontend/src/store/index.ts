@@ -1,6 +1,30 @@
 import { create } from 'zustand'
-import { SolverRun, GeneratedSchedule, ScheduleViolation, Department, Professor, Room, Course, Timeslot, CourseOffering } from '../api/types'
+import { SolverRun, GeneratedSchedule, ScheduleViolation, Department, Professor, Room, Course, Timeslot, CourseOffering, AuthUser } from '../api/types'
 import { ChairMode, getStoredChairMode, persistChairMode } from '../utils/chairMode'
+
+const AUTH_TOKEN_KEY = 'auth_token'
+const AUTH_USER_KEY = 'auth_user'
+
+const readStoredUser = (): AuthUser | null => {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(AUTH_USER_KEY)
+    if (!raw) return null
+    return JSON.parse(raw) as AuthUser
+  } catch {
+    return null
+  }
+}
+
+const mapChairModeFromUser = (user: AuthUser | null): ChairMode => {
+  if (!user) return getStoredChairMode()
+  if (user.role === 'admin') return 'all'
+  const group = String(user.department_group || '').trim().toLowerCase()
+  if (group === 'ece-cpe' || group === 'ce-arch' || group === 'bio' || group === 'math') {
+    return group
+  }
+  return 'all'
+}
 
 export interface SchedulerStore {
   // State
@@ -134,6 +158,8 @@ export const useMasterDataStore = create<MasterDataStore>((set: any) => ({
 export interface UIStore {
   sidebarOpen: boolean
   chairMode: ChairMode
+  authUser: AuthUser | null
+  authToken: string | null
   notifications: Array<{
     id: string
     type: 'success' | 'error' | 'warning' | 'info'
@@ -143,19 +169,44 @@ export interface UIStore {
   // Actions
   toggleSidebar: () => void
   setChairMode: (mode: ChairMode) => void
+  setAuth: (payload: { user: AuthUser; token: string }) => void
+  clearAuth: () => void
   addNotification: (type: string, message: string) => void
   removeNotification: (id: string) => void
 }
 
+const initialAuthUser = readStoredUser()
+const initialAuthToken = (typeof window !== 'undefined') ? window.localStorage.getItem(AUTH_TOKEN_KEY) : null
+
 export const useUIStore = create<UIStore>((set: any) => ({
   sidebarOpen: true,
-  chairMode: getStoredChairMode(),
+  chairMode: mapChairModeFromUser(initialAuthUser),
+  authUser: initialAuthUser,
+  authToken: initialAuthToken,
   notifications: [],
 
   toggleSidebar: () => set((state: UIStore) => ({ sidebarOpen: !state.sidebarOpen })),
   setChairMode: (mode: ChairMode) => {
     persistChairMode(mode)
     set({ chairMode: mode })
+  },
+  setAuth: ({ user, token }: { user: AuthUser; token: string }) => {
+    try {
+      localStorage.setItem(AUTH_TOKEN_KEY, token)
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user))
+    } catch {
+    }
+    const nextMode = mapChairModeFromUser(user)
+    persistChairMode(nextMode)
+    set({ authUser: user, authToken: token, chairMode: nextMode })
+  },
+  clearAuth: () => {
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY)
+      localStorage.removeItem(AUTH_USER_KEY)
+    } catch {
+    }
+    set({ authUser: null, authToken: null, chairMode: 'all' })
   },
   addNotification: (type: string, message: string) => set((state: UIStore) => ({
     notifications: [

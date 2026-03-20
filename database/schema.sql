@@ -286,6 +286,23 @@ CREATE TABLE IF NOT EXISTS violation_rules (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
+-- 13B. USERS (authentication & access control)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS users (
+  user_id INT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(50) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  display_name VARCHAR(100) NOT NULL,
+  role ENUM('admin', 'chair') NOT NULL DEFAULT 'chair',
+  department_group VARCHAR(20) NULL COMMENT 'Maps to chairMode: ece-cpe, ce-arch, bio, math. NULL for admins.',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_role (role),
+  INDEX idx_active (is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================================
 -- 14. SOLVER_RUNS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS solver_runs (
@@ -301,13 +318,15 @@ CREATE TABLE IF NOT EXISTS solver_runs (
   total_penalty_points INT DEFAULT 0,
   status ENUM('pending', 'running', 'completed', 'failed') NOT NULL DEFAULT 'pending',
   error_message TEXT,
+  triggered_by_user_id INT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE SET NULL,
   INDEX idx_academic_year_semester (academic_year, semester),
   INDEX idx_solver_run_department (department_id),
   INDEX idx_status (status),
-  INDEX idx_run_timestamp (run_timestamp)
+  INDEX idx_run_timestamp (run_timestamp),
+  INDEX idx_triggered_by (triggered_by_user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

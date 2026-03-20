@@ -29,8 +29,6 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    include /etc/nginx/conf.d/auth.inc;
-
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options SAMEORIGIN always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
@@ -71,6 +69,10 @@ server {
     }
 
     location / {
+        # Keep the optional reverse-proxy gate on the SPA shell only.
+        # API requests use app-level authentication and should not keep
+        # re-triggering browser basic-auth prompts during navigation.
+        include /etc/nginx/conf.d/auth.inc;
         try_files $uri $uri/ /index.html;
     }
 }

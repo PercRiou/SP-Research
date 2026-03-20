@@ -2995,15 +2995,25 @@ def run_asp_solver_from_db(
     clingo_result: str = ""
     attempt_used: str = attempt_specs[0][0] if attempt_specs else "(unknown)"
     timeout_marker = "__ASP_RUNNER_TIMEOUT__"
-    asp_feasible_fallback_on_timeout = (os.getenv("ASP_FEASIBLE_FALLBACK_ON_TIMEOUT", "1") or "1").strip().lower() not in {
+    # VM-safe default: use the full requested time budget for optimization.
+    # Early feasible fallback is now explicit opt-in to avoid premature stops.
+    asp_allow_early_fallback = (os.getenv("ASP_ALLOW_EARLY_FEASIBLE_FALLBACK", "0") or "0").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    asp_feasible_fallback_requested = (os.getenv("ASP_FEASIBLE_FALLBACK_ON_TIMEOUT", "1") or "1").strip().lower() not in {
         "0",
         "false",
         "no",
     }
+    asp_feasible_fallback_on_timeout = bool(asp_allow_early_fallback and asp_feasible_fallback_requested)
     try:
         asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "45") or "45").strip())
     except Exception:
         asp_timeout_reserve_seconds = 45
+    if not asp_allow_early_fallback:
+        asp_timeout_reserve_seconds = 0
     asp_timeout_reserve_seconds = max(0, min(int(time_limit_seconds), int(asp_timeout_reserve_seconds)))
 
     class _AspUserCancelled(Exception):
@@ -3042,138 +3052,184 @@ def run_asp_solver_from_db(
         except Exception:
             rand_args = []
 
-        # Rand freq
-        try:
-            freq_val: float | None = None
-            if asp_rand_freq is not None:
-                freq_val = float(asp_rand_freq)
-            else:
-                raw_freq = (os.getenv("ASP_RAND_FREQ", "") or "").strip()
-                if raw_freq:
-                    freq_val = float(raw_freq)
-            if freq_val is not None and float(freq_val) > 0:
-                if float(freq_val) > 1:
-                    freq_val = 1.0
-                rand_args.append(f"--rand-freq={float(freq_val)}")
-        except Exception:
-            pass
+        # Prefer single-thread search by default in server deployments because
+        # pyclingo/clingo can occasionally crash with signal 11 on large instances.
+        raw_parallel_mode = (os.getenv("ASP_CLINGO_PARALLEL_MODE", "1") or "1").strip()
 
-        base_args = [
-            "--warn=none",
-            "--outf=2",
-            f"--opt-mode={str(opt_mode)}",
-            "--stats=2",
-            f"--time-limit={clingo_limit}",
-            *rand_args,
-            "-",
-        ]
-        if str(opt_mode) == "ignore":
-            base_args.insert(-1, "--models=1")
+        def _make_args(*, include_random: bool, parallel_mode: str | None) -> list[str]:
+            args = [
+                "--warn=none",
+                "--outf=2",
+                f"--opt-mode={str(opt_mode)}",
+                "--stats=2",
+                f"--time-limit={clingo_limit}",
+            ]
+            if include_random:
+                args.extend(rand_args)
+            if parallel_mode:
+                args.append(f"--parallel-mode={parallel_mode}")
+            if str(opt_mode) == "ignore":
+                args.append("--models=1")
+            args.append("-")
+            return args
+
+        base_args = _make_args(include_random=True, parallel_mode=raw_parallel_mode)
+        safe_retry_args = _make_args(include_random=False, parallel_mode="1")
+        # Ultra-safe profile for environments that run via pyclingo and are prone to
+        # native crashes on large ground programs.
+        ultra_safe_retry_args = [*safe_retry_args]
+        if "--configuration=frumpy" not in ultra_safe_retry_args:
+            ultra_safe_retry_args.insert(0, "--configuration=frumpy")
+
         cmd = ([clingo_exe] + base_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + base_args)
+        safe_retry_cmd = ([clingo_exe] + safe_retry_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + safe_retry_args)
+        ultra_safe_retry_cmd = ([clingo_exe] + ultra_safe_retry_args) if clingo_exe else ([_sys.executable, "-m", "clingo"] + ultra_safe_retry_args)
 
-        # Run clingo in a cancellable way.
-        # We cannot rely on subprocess.run() here because it blocks until completion
-        # and prevents us from reacting to user cancellation.
-        import tempfile as _tempfile
+        def _looks_like_native_crash(returncode: int | None, stderr_text: str) -> bool:
+            try:
+                rc = int(returncode) if returncode is not None else 0
+            except Exception:
+                rc = 0
+            stderr_lower = (stderr_text or "").lower()
+            return rc in (-11, 139) or "segmentation fault" in stderr_lower
 
-        poll_s = 0.5
-        try:
-            raw_poll = (os.getenv("ASP_CANCEL_POLL_INTERVAL_SECONDS", "") or "").strip()
-            if raw_poll:
-                poll_s = max(0.1, float(raw_poll))
-        except Exception:
+        def _execute_cmd(run_cmd: list[str]) -> _subprocess.CompletedProcess:
+            # Run clingo in a cancellable way.
+            # We cannot rely on subprocess.run() here because it blocks until completion
+            # and prevents us from reacting to user cancellation.
+            import tempfile as _tempfile
+
             poll_s = 0.5
+            try:
+                raw_poll = (os.getenv("ASP_CANCEL_POLL_INTERVAL_SECONDS", "") or "").strip()
+                if raw_poll:
+                    poll_s = max(0.1, float(raw_poll))
+            except Exception:
+                poll_s = 0.5
 
-        def _terminate_process(proc: _subprocess.Popen) -> None:
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-            try:
-                proc.wait(timeout=3.0)
-                return
-            except Exception:
-                pass
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            try:
-                proc.wait(timeout=3.0)
-            except Exception:
-                pass
-
-        with _tempfile.TemporaryDirectory(prefix="asp_clingo_") as tmpdir:
-            out_path = os.path.join(tmpdir, "stdout.json")
-            err_path = os.path.join(tmpdir, "stderr.txt")
-            runner_timeout = False
-
-            with open(out_path, "w", encoding="utf-8") as out_f, open(
-                err_path, "w", encoding="utf-8"
-            ) as err_f:
-                proc = _subprocess.Popen(
-                    cmd,
-                    stdin=_subprocess.PIPE,
-                    stdout=out_f,
-                    stderr=err_f,
-                    text=True,
-                )
+            def _terminate_process(proc: _subprocess.Popen) -> None:
                 try:
-                    if proc.stdin is not None:
-                        proc.stdin.write(program_str)
-                        proc.stdin.close()
-
-                    while True:
-                        # User cancellation takes precedence.
-                        if _abort_if_cancelled():
-                            _terminate_process(proc)
-                            raise _AspUserCancelled()
-
-                        remaining_now = _seconds_left()
-                        if remaining_now <= 0:
-                            _terminate_process(proc)
-                            runner_timeout = True
-                            break
-
-                        try:
-                            proc.wait(timeout=min(float(poll_s), float(max(0.1, remaining_now))))
-                            break
-                        except _subprocess.TimeoutExpired:
-                            continue
-                finally:
-                    # Ensure the process isn't left running if we error mid-loop.
-                    if proc.poll() is None:
-                        _terminate_process(proc)
-
-            try:
-                stdout_text = ""
-                stderr_text = ""
-                try:
-                    with open(out_path, "r", encoding="utf-8", errors="replace") as f:
-                        stdout_text = f.read()
+                    proc.terminate()
                 except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=3.0)
+                    return
+                except Exception:
+                    pass
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=3.0)
+                except Exception:
+                    pass
+
+            proc_env = dict(os.environ)
+            # Keep native runtime threading conservative in container/VM deployments.
+            proc_env.setdefault("OMP_NUM_THREADS", "1")
+            proc_env.setdefault("OPENBLAS_NUM_THREADS", "1")
+            proc_env.setdefault("MKL_NUM_THREADS", "1")
+
+            with _tempfile.TemporaryDirectory(prefix="asp_clingo_") as tmpdir:
+                out_path = os.path.join(tmpdir, "stdout.json")
+                err_path = os.path.join(tmpdir, "stderr.txt")
+                runner_timeout = False
+
+                with open(out_path, "w", encoding="utf-8") as out_f, open(
+                    err_path, "w", encoding="utf-8"
+                ) as err_f:
+                    proc = _subprocess.Popen(
+                        run_cmd,
+                        stdin=_subprocess.PIPE,
+                        stdout=out_f,
+                        stderr=err_f,
+                        text=True,
+                        env=proc_env,
+                    )
+                    try:
+                        if proc.stdin is not None:
+                            proc.stdin.write(program_str)
+                            proc.stdin.close()
+
+                        while True:
+                            # User cancellation takes precedence.
+                            if _abort_if_cancelled():
+                                _terminate_process(proc)
+                                raise _AspUserCancelled()
+
+                            remaining_now = _seconds_left()
+                            if remaining_now <= 0:
+                                _terminate_process(proc)
+                                runner_timeout = True
+                                break
+
+                            try:
+                                proc.wait(timeout=min(float(poll_s), float(max(0.1, remaining_now))))
+                                break
+                            except _subprocess.TimeoutExpired:
+                                continue
+                    finally:
+                        # Ensure the process isn't left running if we error mid-loop.
+                        if proc.poll() is None:
+                            _terminate_process(proc)
+
+                try:
                     stdout_text = ""
-                try:
-                    with open(err_path, "r", encoding="utf-8", errors="replace") as f:
-                        stderr_text = f.read()
-                except Exception:
                     stderr_text = ""
+                    try:
+                        with open(out_path, "r", encoding="utf-8", errors="replace") as f:
+                            stdout_text = f.read()
+                    except Exception:
+                        stdout_text = ""
+                    try:
+                        with open(err_path, "r", encoding="utf-8", errors="replace") as f:
+                            stderr_text = f.read()
+                    except Exception:
+                        stderr_text = ""
 
-                if runner_timeout:
-                    stderr_text = (stderr_text + "\n" if stderr_text else "") + timeout_marker
+                    if runner_timeout:
+                        stderr_text = (stderr_text + "\n" if stderr_text else "") + timeout_marker
 
-                returncode = proc.returncode
-                if runner_timeout and returncode in (None, 0):
-                    returncode = 124
+                    returncode = proc.returncode
+                    if runner_timeout and returncode in (None, 0):
+                        returncode = 124
 
-                return _subprocess.CompletedProcess(
-                    args=cmd,
-                    returncode=returncode,
-                    stdout=stdout_text,
-                    stderr=stderr_text,
-                )
-            except Exception:
-                return _subprocess.CompletedProcess(args=cmd, returncode=proc.returncode, stdout="", stderr="")
+                    return _subprocess.CompletedProcess(
+                        args=run_cmd,
+                        returncode=returncode,
+                        stdout=stdout_text,
+                        stderr=stderr_text,
+                    )
+                except Exception:
+                    return _subprocess.CompletedProcess(args=run_cmd, returncode=proc.returncode, stdout="", stderr="")
+
+        completed = _execute_cmd(cmd)
+        if _looks_like_native_crash(completed.returncode, completed.stderr or ""):
+            # One automatic retry with conservative settings: no randomization and
+            # forced single-thread search. This avoids many -11 crashes in production.
+            retried = _execute_cmd(safe_retry_cmd)
+            if not _looks_like_native_crash(retried.returncode, retried.stderr or ""):
+                retried.stderr = (
+                    (retried.stderr or "")
+                    + "\n[asp] clingo crashed on first attempt; retried with --parallel-mode=1 and no randomization."
+                ).strip()
+                return retried
+            # Last resort retry with a conservative clasp configuration profile.
+            retried_ultra = _execute_cmd(ultra_safe_retry_cmd)
+            if not _looks_like_native_crash(retried_ultra.returncode, retried_ultra.stderr or ""):
+                retried_ultra.stderr = (
+                    (retried_ultra.stderr or "")
+                    + "\n[asp] clingo required ultra-safe retry (--parallel-mode=1, --configuration=frumpy, no randomization)."
+                ).strip()
+                return retried_ultra
+
+            completed.stderr = (
+                (completed.stderr or "")
+                + "\n[asp] retries with safe/ultra-safe clingo flags also crashed (--parallel-mode=1, no randomization, --configuration=frumpy)."
+            ).strip()
+        return completed
 
     def _extract_attempt_probe(
         completed_proc: _subprocess.CompletedProcess,

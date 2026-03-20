@@ -455,6 +455,30 @@ class ViolationRule(Base):
 
 
 # ============================================================================
+# 13B. USERS
+# ============================================================================
+class User(Base):
+    __tablename__ = "users"
+
+    user_id = Column(Integer, primary_key=True)
+    username = Column(String(50), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    display_name = Column(String(100), nullable=False)
+    role = Column(Enum('admin', 'chair'), nullable=False, default='chair')
+    department_group = Column(String(20), nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+    solver_runs = relationship("SolverRun", back_populates="triggered_by_user")
+
+    __table_args__ = (
+        Index('idx_role', 'role'),
+        Index('idx_active', 'is_active'),
+    )
+
+
+# ============================================================================
 # 14. SOLVER_RUNS
 # ============================================================================
 class SolverRun(Base):
@@ -472,11 +496,13 @@ class SolverRun(Base):
     total_penalty_points = Column(Integer, default=0)
     status = Column(Enum('pending', 'running', 'completed', 'failed'), default='pending')
     error_message = Column(Text)
+    triggered_by_user_id = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
     
     # Relationships
     generated_schedules = relationship("GeneratedSchedule", back_populates="solver_run")
+    triggered_by_user = relationship("User", back_populates="solver_runs")
 
     @property
     def department_ids(self) -> List[str] | None:
@@ -497,6 +523,7 @@ class SolverRun(Base):
         Index('idx_solver_run_department', 'department_id'),
         Index('idx_status', 'status'),
         Index('idx_run_timestamp', 'run_timestamp'),
+        Index('idx_triggered_by', 'triggered_by_user_id'),
     )
 
 

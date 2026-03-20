@@ -3,6 +3,7 @@ Courses API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 
 from app.database import get_db
@@ -114,7 +115,14 @@ def create_course(course: schemas.CourseCreate, db: Session = Depends(get_db)):
             is_primary=is_primary,
         )
         db.add(db_assignment)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Course creation conflicted with existing data. Please refresh and retry.",
+            )
         db.refresh(db_course)
         return db_course
 
@@ -122,7 +130,14 @@ def create_course(course: schemas.CourseCreate, db: Session = Depends(get_db)):
     payload["course_code"] = (payload.get("course_code") or "").strip()
     db_course = models.Course(**payload)
     db.add(db_course)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course creation conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(db_course)
     return db_course
 
@@ -183,7 +198,14 @@ def update_course(course_id: int, course: schemas.CourseUpdate, db: Session = De
         setattr(db_course, field, value)
     
     db.add(db_course)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course update conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(db_course)
     
     return db_course
@@ -312,7 +334,14 @@ def clone_course_for_department(
             .update({models.CourseOffering.course_id: db_course.course_id}, synchronize_session=False)
         )
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course clone operation conflicted with existing data. Please retry.",
+        )
     db.refresh(db_course)
     return db_course
 
@@ -339,7 +368,14 @@ def delete_course(course_id: int, db: Session = Depends(get_db)):
         )
     
     db.delete(db_course)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course cannot be deleted because it is still referenced by related records.",
+        )
     
     return None
 
@@ -409,7 +445,14 @@ def assign_course_to_department(course_id: int, assignment: schemas.CourseDepart
     # for historical reasons / client convenience; ignore it to avoid passing it twice.
     db_assignment = models.CourseDepartment(course_id=course_id, **assignment.dict(exclude={"course_id"}))
     db.add(db_assignment)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course-department assignment conflicted with existing data.",
+        )
     db.refresh(db_assignment)
     
     return db_assignment
@@ -429,7 +472,14 @@ def unassign_course_from_department(course_id: int, department_id: str, db: Sess
         )
     
     db.delete(assignment)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course-department unassignment failed because related records still depend on it.",
+        )
     
     return None
 
@@ -480,7 +530,14 @@ def add_course_timeslot(course_id: int, timeslot: schemas.CourseTimeslotCreate,
     
     db_timeslot = models.CourseTimeslot(course_id=course_id, **timeslot.dict(exclude={"course_id"}))
     db.add(db_timeslot)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course timeslot creation conflicted with existing data.",
+        )
     db.refresh(db_timeslot)
     
     return db_timeslot
@@ -522,7 +579,14 @@ def update_course_timeslot(
         course_timeslot.is_required = bool(update_data["is_required"])
 
     db.add(course_timeslot)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course timeslot update conflicted with existing data.",
+        )
     db.refresh(course_timeslot)
     return course_timeslot
 
@@ -542,6 +606,13 @@ def remove_course_timeslot(course_id: int, timeslot_id: int, meeting_type: str, 
         )
     
     db.delete(course_timeslot)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course timeslot delete failed because related records still depend on it.",
+        )
     
     return None

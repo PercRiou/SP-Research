@@ -216,7 +216,7 @@ export default function DataTable<T extends { id: string | number }>({
           className={
             fitToScreen
               ? 'flex flex-wrap items-center justify-between gap-3 mb-6'
-              : 'flex items-center justify-between mb-6'
+              : 'flex flex-wrap items-center justify-between gap-3 mb-6'
           }
         >
           <h2 className="text-2xl font-bold">{title}</h2>
@@ -224,7 +224,7 @@ export default function DataTable<T extends { id: string | number }>({
             className={
               fitToScreen
                 ? 'flex flex-wrap items-center justify-end gap-2'
-                : 'flex items-center gap-2'
+                : 'flex flex-wrap items-center justify-end gap-2'
             }
           >
             {headerExtra}
@@ -246,7 +246,7 @@ export default function DataTable<T extends { id: string | number }>({
           className={
             fitToScreen
               ? 'flex flex-wrap items-center justify-between gap-3 mb-4'
-              : 'flex items-center justify-between gap-3 mb-4'
+              : 'flex flex-wrap items-center justify-between gap-3 mb-4'
           }
         >
           <div className={fitToScreen ? 'min-w-0 text-sm text-gray-600' : 'text-sm text-gray-600'}>
@@ -256,7 +256,7 @@ export default function DataTable<T extends { id: string | number }>({
             className={
               fitToScreen
                 ? 'flex flex-wrap items-center justify-end gap-2'
-                : 'flex gap-2'
+                : 'flex flex-wrap items-center justify-end gap-2'
             }
           >
             {toolbarExtra}
@@ -288,7 +288,7 @@ export default function DataTable<T extends { id: string | number }>({
         </div>
       )}
 
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
         <table
           className={
             (fitToScreen ? 'w-full min-w-full' : 'w-full min-w-max')
@@ -315,7 +315,7 @@ export default function DataTable<T extends { id: string | number }>({
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50">
               {selectionEnabled && (
-                <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700 whitespace-nowrap" style={{ width: '48px' }}>
+                <th className="px-3 sm:px-4 py-3 text-left text-sm font-semibold text-gray-700 whitespace-nowrap" style={{ width: '48px' }}>
                   <input
                     ref={selectAllRef}
                     type="checkbox"
@@ -332,7 +332,7 @@ export default function DataTable<T extends { id: string | number }>({
                   className={
                     (fitToScreen
                       ? 'px-4 py-3 text-left text-sm font-semibold text-gray-700'
-                      : 'px-6 py-3 text-left text-sm font-semibold text-gray-700')
+                      : 'px-3 sm:px-6 py-3 text-left text-sm font-semibold text-gray-700')
                     + (nowrapHeaders ? ' whitespace-nowrap' : '')
                   }
                   style={{ width: col.width }}
@@ -349,8 +349,8 @@ export default function DataTable<T extends { id: string | number }>({
                         : 'px-4 py-3 text-left text-sm font-semibold text-gray-700'
                     }
                     return resolvedActionsAlign === 'right'
-                      ? 'px-6 py-3 text-right text-sm font-semibold text-gray-700'
-                      : 'px-6 py-3 text-left text-sm font-semibold text-gray-700'
+                      ? 'px-3 sm:px-6 py-3 text-right text-sm font-semibold text-gray-700'
+                      : 'px-3 sm:px-6 py-3 text-left text-sm font-semibold text-gray-700'
                   })() + (nowrapHeaders ? ' whitespace-nowrap' : '')}
                 >
                   {actionsHeader}
@@ -363,7 +363,7 @@ export default function DataTable<T extends { id: string | number }>({
               <tr>
                 <td
                   colSpan={colSpan}
-                  className="px-6 py-4 text-center text-gray-500"
+                  className="px-3 sm:px-6 py-4 text-center text-gray-500"
                 >
                   Loading...
                 </td>
@@ -372,7 +372,7 @@ export default function DataTable<T extends { id: string | number }>({
               <tr>
                 <td
                   colSpan={colSpan}
-                  className="px-6 py-4 text-center text-gray-500"
+                  className="px-3 sm:px-6 py-4 text-center text-gray-500"
                 >
                   No data available
                 </td>
@@ -384,7 +384,7 @@ export default function DataTable<T extends { id: string | number }>({
                   className="border-b border-gray-100 hover:bg-gray-50 transition"
                 >
                   {selectionEnabled && (
-                    <td className="px-4 py-4 text-sm">
+                    <td className="px-3 sm:px-4 py-4 text-sm">
                       <input
                         type="checkbox"
                         checked={selectedIds.has(row.id)}
@@ -397,7 +397,7 @@ export default function DataTable<T extends { id: string | number }>({
                   {columns.map((col) => (
                     <td
                       key={String(col.key)}
-                      className={fitToScreen ? 'px-4 py-4 text-sm text-gray-900' : 'px-6 py-4 text-sm text-gray-900'}
+                      className={fitToScreen ? 'px-3 sm:px-4 py-4 text-sm text-gray-900' : 'px-3 sm:px-6 py-4 text-sm text-gray-900'}
                       style={{ width: col.width }}
                     >
                       {col.render
@@ -406,7 +406,7 @@ export default function DataTable<T extends { id: string | number }>({
                     </td>
                   ))}
                   {(onEdit || onDelete) && (
-                    <td className={(fitToScreen ? 'px-4 py-4 text-sm' : 'px-6 py-4 text-sm') + (rowActionsIconOnly ? ' whitespace-nowrap' : '')}>
+                    <td className={(fitToScreen ? 'px-3 sm:px-4 py-4 text-sm' : 'px-3 sm:px-6 py-4 text-sm') + (rowActionsIconOnly ? ' whitespace-nowrap' : '')}>
                       <div
                         className={(() => {
                           if (fitToScreen) {

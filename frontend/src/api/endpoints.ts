@@ -1,5 +1,39 @@
 import axiosInstance from './client'
-import { Department, DepartmentGroup, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian } from './types'
+import { Department, DepartmentGroup, Professor, Room, Course, Timeslot, CourseOffering, ViolationRule, Custodian, AuthLoginResponse, AuthUser, ManagedUserCreate, ManagedUserUpdate } from './types'
+
+// ============================================================================
+// Auth
+// ============================================================================
+export const authAPI = {
+  login: async (username: string, password: string): Promise<AuthLoginResponse> => {
+    const { data } = await axiosInstance.post('/auth/login', { username, password })
+    return data
+  },
+  me: async (): Promise<AuthUser> => {
+    const { data } = await axiosInstance.get('/auth/me')
+    return data
+  },
+  changePassword: async (current_password: string, new_password: string) => {
+    const { data } = await axiosInstance.put('/auth/password', { current_password, new_password })
+    return data
+  },
+  listUsers: async (): Promise<AuthUser[]> => {
+    const { data } = await axiosInstance.get('/auth/users')
+    return data
+  },
+  createUser: async (payload: ManagedUserCreate): Promise<AuthUser> => {
+    const { data } = await axiosInstance.post('/auth/users', payload)
+    return data
+  },
+  updateUser: async (userId: number, payload: ManagedUserUpdate): Promise<AuthUser> => {
+    const { data } = await axiosInstance.put(`/auth/users/${userId}`, payload)
+    return data
+  },
+  deactivateUser: async (userId: number) => {
+    const { data } = await axiosInstance.delete(`/auth/users/${userId}`)
+    return data
+  },
+}
 
 // ============================================================================
 // Department Groups (real academic departments)
@@ -279,6 +313,16 @@ export const professorAPI = {
   },
   removeTimeslotConstraint: async (professorId: number, timeslotId: number) => {
     await axiosInstance.delete(`/professors/${professorId}/timeslots/${timeslotId}`)
+  },
+  bulkSyncTimeslotConstraints: async (professorId: number, items: Array<{ timeslot_id: number; constraint_type: string | null }>) => {
+    const { data } = await axiosInstance.put(`/professors/${professorId}/timeslots`, { items })
+    return (data || []).map((r: any) => ({
+      id: r.professor_timeslot_id,
+      professor_id: r.professor_id,
+      timeslot_id: r.timeslot_id,
+      constraint_type: r.constraint_type,
+      created_at: r.created_at,
+    }))
   },
 }
 
@@ -878,6 +922,8 @@ const normalizeSolverRun = (data: any) => ({
   total_violations: data.total_violations,
   total_penalty_points: data.total_penalty_points,
   error_message: data.error_message,
+  triggered_by_user_id: data.triggered_by_user_id ?? null,
+  triggered_by_display_name: data.triggered_by_display_name ?? null,
   created_at: data.created_at,
   updated_at: data.updated_at,
 })
@@ -889,6 +935,7 @@ export const schedulerAPI = {
     solver_type: 'asp' | 'lp' = 'lp',
     time_limit_seconds?: number,
     scope?: { department_id?: string; department_ids?: string[] },
+    options?: { force?: boolean },
   ) => {
     // Backend expects query params (not JSON body)
     const { data } = await axiosInstance.post('/scheduler/runs', null, {
@@ -916,9 +963,7 @@ export const schedulerAPI = {
           }
           : {}),
         ...(time_limit_seconds != null ? { time_limit_seconds } : {}),
-        // Always force-start: auto-cancel any overlapping active run so the user
-        // does not have to manually cancel before re-running the same scope.
-        force: true,
+        ...(options?.force ? { force: true } : {}),
       },
     })
     return normalizeSolverRun(data)
@@ -1108,19 +1153,43 @@ export interface CourseWithRoomCount {
   uses_all_rooms: boolean
 }
 
+const withCourseRoomPathFallback = async <T>(
+  primaryPath: string,
+  call: (path: string) => Promise<T>
+): Promise<T> => {
+  try {
+    return await call(primaryPath)
+  } catch (err: any) {
+    if (err?.response?.status !== 404) throw err
+
+    const fallbackPath = primaryPath
+      .replace('/course-rooms', '/course_rooms')
+      .replace('/courses-with-rooms', '/courses_with_rooms')
+
+    if (fallbackPath === primaryPath) throw err
+    return await call(fallbackPath)
+  }
+}
+
 export const courseRoomAPI = {
   list: async (params?: { course_id?: number; room_id?: number; meeting_type?: string }) => {
-    const { data } = await axiosInstance.get<CourseRoomAssignment[]>('/course-rooms', { params })
+    const { data } = await withCourseRoomPathFallback('/course-rooms/', (path) =>
+      axiosInstance.get<CourseRoomAssignment[]>(path, { params })
+    )
     return data
   },
 
   getCoursesWithRoomAssignments: async () => {
-    const { data } = await axiosInstance.get<CourseWithRoomCount[]>('/course-rooms/courses-with-rooms')
+    const { data } = await withCourseRoomPathFallback('/course-rooms/courses-with-rooms', (path) =>
+      axiosInstance.get<CourseWithRoomCount[]>(path)
+    )
     return data
   },
 
   get: async (id: number) => {
-    const { data } = await axiosInstance.get<CourseRoomAssignment>(`/course-rooms/${id}`)
+    const { data } = await withCourseRoomPathFallback(`/course-rooms/${id}`, (path) =>
+      axiosInstance.get<CourseRoomAssignment>(path)
+    )
     return data
   },
 
@@ -1132,7 +1201,9 @@ export const courseRoomAPI = {
     priority?: number
     notes?: string
   }) => {
-    const { data } = await axiosInstance.post<CourseRoomAssignment>('/course-rooms', payload)
+    const { data } = await withCourseRoomPathFallback('/course-rooms/', (path) =>
+      axiosInstance.post<CourseRoomAssignment>(path, payload)
+    )
     return data
   },
 
@@ -1142,12 +1213,14 @@ export const courseRoomAPI = {
     priority?: number
     notes?: string
   }) => {
-    const { data } = await axiosInstance.put<CourseRoomAssignment>(`/course-rooms/${id}`, payload)
+    const { data } = await withCourseRoomPathFallback(`/course-rooms/${id}`, (path) =>
+      axiosInstance.put<CourseRoomAssignment>(path, payload)
+    )
     return data
   },
 
   delete: async (id: number) => {
-    await axiosInstance.delete(`/course-rooms/${id}`)
+    await withCourseRoomPathFallback(`/course-rooms/${id}`, (path) => axiosInstance.delete(path))
   },
 
   bulkAssign: async (payload: {
@@ -1156,11 +1229,15 @@ export const courseRoomAPI = {
     room_ids: number[]
     is_preferred?: boolean
   }) => {
-    const { data } = await axiosInstance.post<CourseRoomAssignment[]>('/course-rooms/bulk-assign', payload)
+    const { data } = await withCourseRoomPathFallback('/course-rooms/bulk-assign', (path) =>
+      axiosInstance.post<CourseRoomAssignment[]>(path, payload)
+    )
     return data
   },
 
   clearCourseRooms: async (course_id: number, meeting_type?: string) => {
-    await axiosInstance.delete(`/course-rooms/course/${course_id}`, { params: { meeting_type } })
+    await withCourseRoomPathFallback(`/course-rooms/course/${course_id}`, (path) =>
+      axiosInstance.delete(path, { params: { meeting_type } })
+    )
   },
 }

@@ -30,6 +30,12 @@ type DepartmentGroup = {
   total_courses: number
 }
 
+type CourseSemesterEntry = {
+  sem1: boolean
+  sem2: boolean
+  preferred: 1 | 2
+}
+
 const PREFERRED_DEPARTMENT_ORDER = ['cpe', 'ece', 'ce', 'arch', 'bio', 'math']
 
 function normalizeDeptCode(value: string): string {
@@ -257,47 +263,63 @@ export default function Courses() {
     return maxYear
   }, [rawOfferings, selectedDepartmentId])
 
-  const courseSemestersById = useMemo(() => {
+  const courseSemestersByDeptCourse = useMemo(() => {
     const list = normalizeList(rawOfferings).filter((offering) => (
       selectedDepartmentId === 'all' || String(offering?.department_id || '') === selectedDepartmentId
     ))
     const ay = offeringsAcademicYear
-    const map = new Map<number, { sem1: boolean; sem2: boolean; preferred: 1 | 2 }>()
-    const earliest = new Map<number, { offeringId: number; semester: 1 | 2 }>()
+    const map = new Map<string, CourseSemesterEntry>()
+    const earliest = new Map<string, { offeringId: number; semester: 1 | 2 }>()
     if (ay == null) return map
 
     for (const o of list) {
       if (Number(o?.academic_year) !== ay) continue
       const courseId = Number(o?.course_id)
       if (!Number.isFinite(courseId)) continue
+      const departmentId = String(o?.department_id || '').trim()
+      if (!departmentId) continue
       const sem = Number(o?.semester)
       if (sem !== 1 && sem !== 2) continue
+      const key = `${departmentId}::${courseId}`
 
       const oid = Number(o?.offering_id)
       if (Number.isFinite(oid)) {
-        const current = earliest.get(courseId)
-        if (!current || oid < current.offeringId) earliest.set(courseId, { offeringId: oid, semester: sem as 1 | 2 })
+        const current = earliest.get(key)
+        if (!current || oid < current.offeringId) earliest.set(key, { offeringId: oid, semester: sem as 1 | 2 })
       }
 
-      if (!map.has(courseId)) map.set(courseId, { sem1: false, sem2: false, preferred: 1 })
-      const entry = map.get(courseId)!
+      if (!map.has(key)) map.set(key, { sem1: false, sem2: false, preferred: 1 })
+      const entry = map.get(key)!
       if (sem === 1) entry.sem1 = true
       if (sem === 2) entry.sem2 = true
     }
 
-    // Pick a deterministic preferred semester so a course doesn't appear in both lists.
-    for (const [courseId, entry] of map.entries()) {
+    // Pick a deterministic preferred semester per department+course so shared
+    // cross-department courses do not leak another department's semester.
+    for (const [key, entry] of map.entries()) {
       if (entry.sem1 && entry.sem2) {
-        entry.preferred = earliest.get(courseId)?.semester ?? 1
+        entry.preferred = earliest.get(key)?.semester ?? 1
       } else if (entry.sem2 && !entry.sem1) {
         entry.preferred = 2
       } else {
         entry.preferred = 1
       }
-      map.set(courseId, entry)
+      map.set(key, entry)
     }
     return map
   }, [rawOfferings, offeringsAcademicYear, selectedDepartmentId])
+
+  const getCourseSemesterEntry = (courseId: number, departmentId?: string | null): CourseSemesterEntry | undefined => {
+    const normalizedDepartmentId = String(departmentId || '').trim()
+    if (normalizedDepartmentId) {
+      const scopedEntry = courseSemestersByDeptCourse.get(`${normalizedDepartmentId}::${courseId}`)
+      if (scopedEntry) return scopedEntry
+    }
+    if (selectedDepartmentId !== 'all') {
+      return courseSemestersByDeptCourse.get(`${selectedDepartmentId}::${courseId}`)
+    }
+    return undefined
+  }
 
   const departmentsById = useMemo(() => {
     return Object.fromEntries((departments || []).map((d) => [d.id, d])) as Record<string, Department>
@@ -441,7 +463,7 @@ export default function Courses() {
     setEditingDeptId(contextDeptId)
     const units = (course as any).units ?? 3
     const semesterPref = (() => {
-      const entry = courseSemestersById.get(Number(course.id))
+      const entry = getCourseSemesterEntry(Number(course.id), contextDeptId)
       if (!entry) return 1
       if (entry.sem1 && !entry.sem2) return 1
       if (entry.sem2 && !entry.sem1) return 2
@@ -755,14 +777,14 @@ export default function Courses() {
       ...c,
       department_id: bulkDeptId || ((courseDeptMap[c.id] ?? [])[0] ?? ''),
       semester: (() => {
-        const entry = courseSemestersById.get(Number(c.id))
+        const entry = getCourseSemesterEntry(Number(c.id), bulkDeptId || ((courseDeptMap[c.id] ?? [])[0] ?? ''))
         if (!entry) return bulkSemester ?? 1
         if (entry.sem1 && !entry.sem2) return 1
         if (entry.sem2 && !entry.sem1) return 2
         return entry.preferred ?? (bulkSemester ?? 1)
       })(),
     }))
-  }, [bulkDeptId, bulkIds, bulkSemester, courseDeptMap, courseSemestersById, courses])
+  }, [bulkDeptId, bulkIds, bulkSemester, courseDeptMap, courseSemestersByDeptCourse, courses])
 
   return (
     <div className="space-y-6">
@@ -893,7 +915,10 @@ export default function Courses() {
                                 const semCourses = offeringsAcademicYear == null
                                   ? yearGroup.courses
                                   : yearGroup.courses.filter((c) => {
-                                      const entry = courseSemestersById.get(Number(c.id))
+                                      const entry = getCourseSemesterEntry(
+                                        Number(c.id),
+                                        String(c.department_id ?? deptGroup.department?.id ?? ''),
+                                      )
                                       if (!entry) return sem === 1
                                       const has1 = Boolean(entry.sem1)
                                       const has2 = Boolean(entry.sem2)

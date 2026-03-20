@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { departmentAPI, professorAPI, timeslotAPI } from '../api/endpoints'
 import { Department, Professor, Timeslot } from '../api/types'
-import { AlertCircle, Check, Clock, Grid3X3, Undo2, Users, X } from 'lucide-react'
+import { AlertCircle, Check, Clock, Grid3X3, Users, X } from 'lucide-react'
 import { useUIStore } from '../store'
 import { getChairModeDepartmentIdsFromDepartments, getDefaultDepartmentIdForChairMode } from '../utils/chairMode'
 import { formatMinutes12, formatTimeRange12 } from '../utils/timeFormat'
 
-type BrushType = 'preferred' | 'fixed' | 'forbidden' | 'clear'
+type BrushType = 'preferred' | 'fixed' | 'forbidden'
 type ConstraintType = 'fixed' | 'preferred' | 'forbidden'
 
 type ProfessorTimeslotRow = {
@@ -59,9 +59,24 @@ export default function ProfessorTimeslots() {
     [chairMode, departments]
   )
   const [selectedProfessorId, setSelectedProfessorId] = useState<number | ''>('')
+  const selectedProfessorIdRef = useRef<number | ''>('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | ''>('')
 
-  const [rows, setRows] = useState<ProfessorTimeslotRow[]>([])
+  const [_rows, _setRows] = useState<ProfessorTimeslotRow[]>([])
+  const rowsRef = useRef<ProfessorTimeslotRow[]>([])
+  // Wrapper: updates both React state and ref synchronously so queued async
+  // closures always see the latest rows without waiting for a render cycle.
+  const setRows = (next: ProfessorTimeslotRow[] | ((prev: ProfessorTimeslotRow[]) => ProfessorTimeslotRow[])) => {
+    if (typeof next === 'function') {
+      const computed = next(rowsRef.current)
+      rowsRef.current = computed
+      _setRows(computed)
+    } else {
+      rowsRef.current = next
+      _setRows(next)
+    }
+  }
+  const rows = _rows
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -76,30 +91,39 @@ export default function ProfessorTimeslots() {
 
   const [brush, setBrush] = useState<BrushType>('preferred')
 
-  const [commonActionsEnabled, setCommonActionsEnabled] = useState(false)
-  const [undoStack, setUndoStack] = useState<ProfessorTimeslotRow[][]>([])
-
   const [constraintsDayFilter, setConstraintsDayFilter] = useState<Timeslot['day_of_week'] | 'ALL'>('ALL')
   const [constraintsTypeFilter, setConstraintsTypeFilter] = useState<ConstraintType | 'ALL'>('ALL')
-
-  useEffect(() => {
-    // New professor selection = new undo history + safety re-lock.
-    setUndoStack([])
-    setCommonActionsEnabled(false)
-  }, [selectedProfessorId])
-
-  const pushUndoSnapshot = (snapshot: ProfessorTimeslotRow[]) => {
-    setUndoStack((prev) => {
-      const next = [...prev, snapshot]
-      return next.length > 25 ? next.slice(next.length - 25) : next
-    })
-  }
+  const isPaintingRef = useRef(false)
+  const draggedCellKeysRef = useRef<Set<string>>(new Set())
+  const pendingPaintRef = useRef<Record<number, ConstraintType | null>>({})
+  const isSavingRef = useRef(false)
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true))
+  const saveCounterRef = useRef(0)
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
     if (Array.isArray(data)) return data
     if (Array.isArray(data.items)) return data.items
     return []
+  }
+
+  const getApiErrorDetail = (err: any): string => {
+    const raw = err?.response?.data?.detail
+    return String(raw || err?.message || '').trim()
+  }
+
+  const isAlreadyExistsError = (err: any): boolean => {
+    const status = Number(err?.response?.status)
+    if (status !== 400 && status !== 409) return false
+    const detail = getApiErrorDetail(err).toLowerCase()
+    return detail.includes('already exists') || detail.includes('constraint already exists')
+  }
+
+  const isConstraintMissingError = (err: any): boolean => {
+    const status = Number(err?.response?.status)
+    if (status === 404) return true
+    const detail = getApiErrorDetail(err).toLowerCase()
+    return detail.includes('no constraint found') || detail.includes('not found')
   }
 
   useEffect(() => {
@@ -129,6 +153,10 @@ export default function ProfessorTimeslots() {
       : (prof.department_id ? [String(prof.department_id)] : [])
     if (!ids.some((id: string) => allowedDepartmentIds.includes(id))) setSelectedProfessorId('')
   }, [allowedDepartmentIds, chairMode, professors, selectedProfessorId])
+
+  useEffect(() => {
+    selectedProfessorIdRef.current = selectedProfessorId
+  }, [selectedProfessorId])
 
   useEffect(() => {
     if (!selectedProfessorId) {
@@ -395,11 +423,17 @@ export default function ProfessorTimeslots() {
     return 'bg-white border-gray-300 text-gray-400'
   }
 
-  const handleStartClick = async (day: Timeslot['day_of_week'], startMin: number) => {
-    if (!selectedProfessorId) return
-    const desired = nextTypeFromBrush(brush)
-
+  const buildDesiredForCell = (day: Timeslot['day_of_week'], startMin: number): Record<number, ConstraintType | null> => {
     const desiredByTimeslotId: Record<number, ConstraintType | null> = {}
+    const resolveDesired = (timeslotId: number): ConstraintType | null => {
+      const desired = nextTypeFromBrush(brush)
+      const existing = rowByTimeslotId.get(Number(timeslotId))
+      // Toggle behavior: if cell already has this type, clear it; otherwise set it.
+      if (existing?.constraint_type === desired) {
+        return null
+      }
+      return desired
+    }
 
     if (selectedDurationMin === 0) {
       // “All” is the master synchronized view: apply to all non-blocked
@@ -416,28 +450,55 @@ export default function ProfessorTimeslots() {
         if (tsEnd > CALENDAR_END_MIN) continue
 
         if (overlapsBlockedWindow(day, tsStart, tsEnd)) continue
-        desiredByTimeslotId[Number(ts.id)] = desired
+        desiredByTimeslotId[Number(ts.id)] = resolveDesired(Number(ts.id))
       }
     } else {
       // Duration-specific views are independent: only update the selected duration.
       const key = `${day}__${startMin}`
       const ts = startTimeslotByDayStart.get(key)
-      if (!ts) return
+      if (!ts) return desiredByTimeslotId
 
       const tsStart = parseStartMinutes(ts.start_time)
       const tsEnd = parseStartMinutes(ts.end_time)
-      if (tsStart < CALENDAR_START_MIN) return
-      if (tsEnd > CALENDAR_END_MIN) return
-      if (overlapsBlockedWindow(day, tsStart, tsEnd)) return
+      if (tsStart < CALENDAR_START_MIN) return desiredByTimeslotId
+      if (tsEnd > CALENDAR_END_MIN) return desiredByTimeslotId
+      if (overlapsBlockedWindow(day, tsStart, tsEnd)) return desiredByTimeslotId
 
-      desiredByTimeslotId[Number(ts.id)] = desired
+      desiredByTimeslotId[Number(ts.id)] = resolveDesired(Number(ts.id))
     }
 
-    await commitChanges(desiredByTimeslotId)
+    return desiredByTimeslotId
+  }
+
+  const beginPaint = (day: Timeslot['day_of_week'], startMin: number) => {
+    if (!selectedProfessorId) return
+    isPaintingRef.current = true
+    draggedCellKeysRef.current = new Set()
+    pendingPaintRef.current = {}
+    updatePaintSelection(day, startMin)
+  }
+
+  const updatePaintSelection = (day: Timeslot['day_of_week'], startMin: number) => {
+    if (!isPaintingRef.current || !selectedProfessorId) return
+    const key = `${day}__${startMin}`
+    if (draggedCellKeysRef.current.has(key)) return
+    draggedCellKeysRef.current.add(key)
+
+    const desired = buildDesiredForCell(day, startMin)
+    pendingPaintRef.current = { ...pendingPaintRef.current, ...desired }
+  }
+
+  const endPaint = async () => {
+    if (!isPaintingRef.current) return
+    isPaintingRef.current = false
+    const desired = pendingPaintRef.current
+    pendingPaintRef.current = {}
+    draggedCellKeysRef.current = new Set()
+    if (Object.keys(desired).length === 0) return
+    await commitChanges(desired)
   }
 
   const brushLabel = (b: BrushType): string => {
-    if (b === 'clear') return 'Clear Selection'
     if (b === 'fixed') return 'Required'
     if (b === 'forbidden') return 'Unavailable'
     return 'Preferred'
@@ -468,22 +529,13 @@ export default function ProfessorTimeslots() {
           : ' bg-blue-200 border-blue-300 text-blue-900 hover:bg-blue-300')
       )
     }
-    if (b === 'forbidden') {
-      return (
-        base +
-        opacity +
-        (isActive
-          ? ' bg-red-300 border-red-400 text-red-900 hover:bg-red-400'
-          : ' bg-red-200 border-red-300 text-red-900 hover:bg-red-300')
-      )
-    }
-    // clear
+    // forbidden (last remaining case)
     return (
       base +
       opacity +
       (isActive
-        ? ' bg-gray-300 border-gray-400 text-gray-900 hover:bg-gray-400'
-        : ' bg-gray-200 border-gray-300 text-gray-900 hover:bg-gray-300')
+        ? ' bg-red-300 border-red-400 text-red-900 hover:bg-red-400'
+        : ' bg-red-200 border-red-300 text-red-900 hover:bg-red-300')
     )
   }
 
@@ -496,14 +548,22 @@ export default function ProfessorTimeslots() {
     return base + ' bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
   }
 
-  const nextTypeFromBrush = (b: BrushType): ConstraintType | null => {
-    if (b === 'clear') return null
+  const nextTypeFromBrush = (b: BrushType): ConstraintType => {
     return b
   }
 
-  const commitChanges = async (
+  const commitChanges = (
     desiredByTimeslotId: Record<number, ConstraintType | null>,
-    opts?: { recordUndo?: boolean }
+  ): Promise<boolean> => {
+    const promise = saveQueueRef.current.then(() =>
+      _doCommit(desiredByTimeslotId),
+    )
+    saveQueueRef.current = promise.catch(() => false)
+    return promise
+  }
+
+  const _doCommit = async (
+    desiredByTimeslotId: Record<number, ConstraintType | null>,
   ): Promise<boolean> => {
     if (!selectedProfessorId) return false
     const professorId = Number(selectedProfessorId)
@@ -513,75 +573,65 @@ export default function ProfessorTimeslots() {
 
     if (entries.length === 0) return true
 
-    const recordUndo = opts?.recordUndo !== false
-    const undoSnapshot = recordUndo ? (rows || []).map((r) => ({ ...r })) : null
+    // Track this save so we can skip stale server responses.
+    const mySave = ++saveCounterRef.current
 
     try {
-      setIsLoading(true)
       setError('')
+      isSavingRef.current = true
 
-      await Promise.all(
-        entries.map(async ([timeslotId, desiredType]) => {
-          const existing = rowByTimeslotId.get(timeslotId)
+      // Optimistic UI update — always read from rowsRef for latest state.
+      const nextByTimeslotId = new Map<number, ProfessorTimeslotRow>()
+      for (const r of rowsRef.current) {
+        nextByTimeslotId.set(Number(r.timeslot_id), r)
+      }
 
-          if (desiredType === null) {
-            if (!existing) return
-            await professorAPI.removeTimeslotConstraint(professorId, timeslotId)
-            return
-          }
+      for (const [timeslotId, desiredType] of entries) {
+        const existing = nextByTimeslotId.get(timeslotId)
+        if (desiredType === null) {
+          if (existing) nextByTimeslotId.delete(timeslotId)
+          continue
+        }
+        if (existing) {
+          nextByTimeslotId.set(timeslotId, { ...existing, constraint_type: desiredType })
+        } else {
+          nextByTimeslotId.set(timeslotId, {
+            id: -timeslotId,
+            professor_id: professorId,
+            timeslot_id: timeslotId,
+            constraint_type: desiredType,
+            created_at: '',
+          })
+        }
+      }
+      const optimistic = Array.from(nextByTimeslotId.values())
+      setRows(optimistic)
 
-          if (!existing) {
-            await professorAPI.addTimeslotConstraint(professorId, {
-              timeslot_id: timeslotId,
-              constraint_type: desiredType,
-            })
-            return
-          }
+      // Single bulk request.
+      const items = entries.map(([timeslotId, desiredType]) => ({
+        timeslot_id: timeslotId,
+        constraint_type: desiredType,
+      }))
+      const freshRows = await professorAPI.bulkSyncTimeslotConstraints(professorId, items)
 
-          if (existing.constraint_type === desiredType) return
-          await professorAPI.updateTimeslotConstraint(professorId, timeslotId, { constraint_type: desiredType })
-        })
-      )
+      // Only apply server state if this is still the latest save and same professor.
+      if (saveCounterRef.current === mySave && Number(selectedProfessorIdRef.current) === professorId) {
+        setRows(freshRows as ProfessorTimeslotRow[])
+      }
 
-      await loadProfessorConstraints(professorId)
-
-      if (undoSnapshot) pushUndoSnapshot(undoSnapshot)
       return true
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to save timeslot preferences'
       setError(message)
+      try {
+        await loadProfessorConstraints(professorId)
+      } catch {
+        // Keep the original error.
+      }
       return false
     } finally {
-      setIsLoading(false)
+      isSavingRef.current = false
     }
-  }
-
-  const restoreSnapshot = async (snapshot: ProfessorTimeslotRow[]): Promise<boolean> => {
-    if (!selectedProfessorId) return false
-    const currentMap = new Map<number, ConstraintType>()
-    for (const r of rows || []) currentMap.set(Number(r.timeslot_id), r.constraint_type)
-
-    const snapshotMap = new Map<number, ConstraintType>()
-    for (const r of snapshot || []) snapshotMap.set(Number(r.timeslot_id), r.constraint_type)
-
-    const allTimeslotIds = new Set<number>([...currentMap.keys(), ...snapshotMap.keys()])
-    const desired: Record<number, ConstraintType | null> = {}
-    for (const timeslotId of allTimeslotIds) {
-      const cur = currentMap.get(timeslotId) ?? null
-      const prev = snapshotMap.get(timeslotId) ?? null
-      if (cur !== prev) desired[timeslotId] = prev
-    }
-
-    if (Object.keys(desired).length === 0) return true
-    return await commitChanges(desired, { recordUndo: false })
-  }
-
-  const handleUndo = async () => {
-    if (!selectedProfessorId) return
-    if (undoStack.length === 0) return
-    const snapshot = undoStack[undoStack.length - 1]
-    const ok = await restoreSnapshot(snapshot)
-    if (ok) setUndoStack((prev) => prev.slice(0, prev.length - 1))
   }
 
   const applyQuickAction = async (action: 'clear_all' | 'forbid_friday' | 'forbid_saturday') => {
@@ -590,11 +640,9 @@ export default function ProfessorTimeslots() {
       return
     }
 
-    if (!commonActionsEnabled) return
-
     if (action === 'clear_all') {
       const desired: Record<number, ConstraintType | null> = {}
-      for (const r of rows || []) desired[Number(r.timeslot_id)] = null
+      for (const r of rowsRef.current || []) desired[Number(r.timeslot_id)] = null
       await commitChanges(desired)
       return
     }
@@ -607,7 +655,7 @@ export default function ProfessorTimeslots() {
       return false
     }
 
-    const desired: Record<number, ConstraintType | null> = {}
+    const targetTimeslotIds: number[] = []
     for (const ts of timeslots || []) {
       if (ts.day_of_week !== day) continue
       if (ts.is_blocked) continue
@@ -618,7 +666,17 @@ export default function ProfessorTimeslots() {
       if (endMin > CALENDAR_END_MIN) continue
       if (overlapsBlockedWindow(startMin, endMin)) continue
 
-      desired[Number(ts.id)] = 'forbidden'
+      targetTimeslotIds.push(Number(ts.id))
+    }
+
+    if (targetTimeslotIds.length === 0) return
+
+    // Toggle behavior: clicking Block Friday/Saturday again clears that day.
+    const shouldClearDay = targetTimeslotIds.every((id) => rowByTimeslotId.get(id)?.constraint_type === 'forbidden')
+
+    const desired: Record<number, ConstraintType | null> = {}
+    for (const id of targetTimeslotIds) {
+      desired[id] = shouldClearDay ? null : 'forbidden'
     }
 
     await commitChanges(desired)
@@ -688,28 +746,27 @@ export default function ProfessorTimeslots() {
     })
   }, [timeslots])
 
-  const paired15hOptions = useMemo(() => {
-    // Match CourseTimeslots behavior: paired-days dropdown only shows 1.5h pairings.
-    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Math.abs(o.durationHours - 1.5) <= 0.01)
+  const pairedDurationOptions = useMemo(() => {
+    return pairedTimeslotOptions.filter((o) => o.durationHours !== null && Number(o.durationHours) > 0)
   }, [pairedTimeslotOptions])
 
-  const filteredPaired15hOptions = useMemo(() => {
+  const filteredPairedDurationOptions = useMemo(() => {
     const filter = (String(formValues.day_filter || 'ALL') as DayFilter) || 'ALL'
     const pairingFilter = pairingCodeFromDayFilter(filter)
-    if (pairingFilter === 'ALL') return paired15hOptions
+    if (pairingFilter === 'ALL') return pairedDurationOptions
 
-    return paired15hOptions.filter((o: any) => {
+    return pairedDurationOptions.filter((o: any) => {
       const daysKey = String((o as any).daysKey || '')
       if (pairingFilter === 'MW') return daysKey === 'Monday__Wednesday'
       if (pairingFilter === 'TTH') return daysKey === 'Tuesday__Thursday'
       if (pairingFilter === 'FSA') return daysKey === 'Friday__Saturday'
       return true
     })
-  }, [paired15hOptions, formValues.day_filter])
+  }, [pairedDurationOptions, formValues.day_filter])
 
   const pairedTimeslotIdsByKey = useMemo(() => {
-    return new Map(paired15hOptions.map((o) => [o.value, o.timeslotIds] as const))
-  }, [paired15hOptions])
+    return new Map(pairedDurationOptions.map((o) => [o.value, o.timeslotIds] as const))
+  }, [pairedDurationOptions])
 
   const professorOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -854,14 +911,15 @@ export default function ProfessorTimeslots() {
     const professorId = selectedProfessorId ? Number(selectedProfessorId) : Number(row.professor_id)
     if (!Number.isFinite(professorId)) return
 
-    const undoSnapshot = selectedProfessorId && Number(selectedProfessorId) === professorId ? (rows || []).map((r) => ({ ...r })) : null
-
     try {
       setIsLoading(true)
       setError('')
-      await professorAPI.removeTimeslotConstraint(professorId, row.timeslot_id)
+      try {
+        await professorAPI.removeTimeslotConstraint(professorId, row.timeslot_id)
+      } catch (err: any) {
+        if (!isConstraintMissingError(err)) throw err
+      }
       setRows(rows.filter((r) => r.id !== id))
-      if (undoSnapshot) pushUndoSnapshot(undoSnapshot)
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to delete constraint'
       setError(message)
@@ -877,7 +935,6 @@ export default function ProfessorTimeslots() {
   }
 
   const handleBulkDelete = async (ids: Array<number | string>) => {
-    const undoSnapshot = selectedProfessorId ? (rows || []).map((r) => ({ ...r })) : null
     try {
       setIsLoading(true)
       setError('')
@@ -889,11 +946,12 @@ export default function ProfessorTimeslots() {
       await Promise.all(
         targets.map((r) => {
           const professorId = selectedPid ?? Number(r.professor_id)
-          return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id)
+          return professorAPI.removeTimeslotConstraint(professorId, r.timeslot_id).catch((err: any) => {
+            if (!isConstraintMissingError(err)) throw err
+          })
         })
       )
       setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
-      if (undoSnapshot) pushUndoSnapshot(undoSnapshot)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all constraints'
       setError(message)
@@ -906,7 +964,6 @@ export default function ProfessorTimeslots() {
     if (!selectedProfessorId) return
     const professorId = Number(selectedProfessorId)
 
-    const undoSnapshot = (rows || []).map((r) => ({ ...r }))
     try {
       setIsLoading(true)
       setBulkError('')
@@ -920,11 +977,23 @@ export default function ProfessorTimeslots() {
           const nextType = r.constraint_type as ConstraintType
 
           if (nextTimeslotId !== existing.timeslot_id) {
-            await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
-            await professorAPI.addTimeslotConstraint(professorId, {
-              timeslot_id: nextTimeslotId,
-              constraint_type: nextType,
-            })
+            try {
+              await professorAPI.removeTimeslotConstraint(professorId, existing.timeslot_id)
+            } catch (err: any) {
+              if (!isConstraintMissingError(err)) throw err
+            }
+            try {
+              await professorAPI.addTimeslotConstraint(professorId, {
+                timeslot_id: nextTimeslotId,
+                constraint_type: nextType,
+              })
+            } catch (err: any) {
+              if (isAlreadyExistsError(err)) {
+                await professorAPI.updateTimeslotConstraint(professorId, nextTimeslotId, { constraint_type: nextType })
+              } else {
+                throw err
+              }
+            }
           } else {
             await professorAPI.updateTimeslotConstraint(professorId, existing.timeslot_id, { constraint_type: nextType })
           }
@@ -933,7 +1002,6 @@ export default function ProfessorTimeslots() {
 
       await loadProfessorConstraints(professorId)
       setBulkShowModal(false)
-      pushUndoSnapshot(undoSnapshot)
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to edit all constraints'
       setBulkError(message)
@@ -944,8 +1012,6 @@ export default function ProfessorTimeslots() {
 
   const handleSubmit = async (values: Record<string, any>) => {
     if (!selectedProfessorId) return
-
-    const undoSnapshot = (rows || []).map((r) => ({ ...r }))
 
     try {
       setIsLoading(true)
@@ -964,8 +1030,23 @@ export default function ProfessorTimeslots() {
 
         // Backend identity is (professor_id, timeslot_id). If timeslot changes, recreate.
         if (Number(values.timeslot_id) !== existing.timeslot_id) {
-          await professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), existing.timeslot_id)
-          const createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          try {
+            await professorAPI.removeTimeslotConstraint(Number(selectedProfessorId), existing.timeslot_id)
+          } catch (err: any) {
+            if (!isConstraintMissingError(err)) throw err
+          }
+          let createdRaw: any
+          try {
+            createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          } catch (err: any) {
+            if (isAlreadyExistsError(err)) {
+              createdRaw = await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(values.timeslot_id), {
+                constraint_type: values.constraint_type,
+              })
+            } else {
+              throw err
+            }
+          }
           const created: ProfessorTimeslotRow = {
             id: createdRaw.professor_timeslot_id,
             professor_id: createdRaw.professor_id,
@@ -994,15 +1075,24 @@ export default function ProfessorTimeslots() {
           const key = String(values.paired_timeslot_key || '')
           const pair = pairedTimeslotIdsByKey.get(key)
           if (!pair) {
-            throw new Error('Select a paired-days 1.5h timeslot')
+            throw new Error('Select a paired-days timeslot')
           }
 
           const createdRaw = await Promise.all(
             pair.map((timeslotId) =>
-              professorAPI.addTimeslotConstraint(Number(selectedProfessorId), {
-                timeslot_id: timeslotId,
-                constraint_type: values.constraint_type,
-              })
+              professorAPI
+                .addTimeslotConstraint(Number(selectedProfessorId), {
+                  timeslot_id: timeslotId,
+                  constraint_type: values.constraint_type,
+                })
+                .catch(async (err: any) => {
+                  if (isAlreadyExistsError(err)) {
+                    return await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(timeslotId), {
+                      constraint_type: values.constraint_type,
+                    })
+                  }
+                  throw err
+                })
             )
           )
 
@@ -1020,7 +1110,18 @@ export default function ProfessorTimeslots() {
             timeslot_id: Number(values.timeslot_id),
             constraint_type: values.constraint_type,
           }
-          const createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          let createdRaw: any
+          try {
+            createdRaw = await professorAPI.addTimeslotConstraint(Number(selectedProfessorId), payload)
+          } catch (err: any) {
+            if (isAlreadyExistsError(err)) {
+              createdRaw = await professorAPI.updateTimeslotConstraint(Number(selectedProfessorId), Number(values.timeslot_id), {
+                constraint_type: values.constraint_type,
+              })
+            } else {
+              throw err
+            }
+          }
           const created: ProfessorTimeslotRow = {
             id: createdRaw.professor_timeslot_id,
             professor_id: createdRaw.professor_id,
@@ -1033,7 +1134,6 @@ export default function ProfessorTimeslots() {
       }
 
       setShowModal(false)
-      pushUndoSnapshot(undoSnapshot)
     } catch (err: any) {
       const message = err.response?.data?.detail || err?.message || 'Failed to save constraint'
       setFormError(message)
@@ -1120,10 +1220,10 @@ export default function ProfessorTimeslots() {
           ? [
               {
                 name: 'paired_timeslot_key',
-                label: 'Paired Days Timeslot (1.5h)',
+                label: 'Paired Days Timeslot',
                 type: 'select',
                 required: true,
-                options: filteredPaired15hOptions.map((o: any) => ({
+                options: filteredPairedDurationOptions.map((o: any) => ({
                   value: o.value,
                   label: o.label,
                   group: pairingGroupLabel((o as any).daysKey),
@@ -1228,7 +1328,7 @@ export default function ProfessorTimeslots() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="text-sm font-semibold text-gray-700 sm:w-32">Mark Time As:</div>
               <div className="flex flex-wrap gap-2">
-                {(['preferred', 'fixed', 'forbidden', 'clear'] as const).map((b) => (
+                {(['preferred', 'fixed', 'forbidden'] as const).map((b) => (
                   <button
                     key={b}
                     type="button"
@@ -1262,20 +1362,9 @@ export default function ProfessorTimeslots() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="text-sm font-semibold text-gray-700 sm:w-32">Common Actions:</div>
               <div className="flex flex-wrap gap-2">
-                <label className="flex items-center gap-2 px-2 py-1.5 rounded-md border border-gray-200 bg-white text-xs font-semibold text-gray-700">
-                  <input
-                    type="checkbox"
-                    checked={commonActionsEnabled}
-                    onChange={(e) => setCommonActionsEnabled(e.target.checked)}
-                    disabled={!selectedProfessorId || isLoading}
-                    className="h-4 w-4"
-                    aria-label="Enable common actions"
-                  />
-                  Enable
-                </label>
                 <button
                   type="button"
-                  disabled={!selectedProfessorId || isLoading || !commonActionsEnabled}
+                  disabled={!selectedProfessorId || isLoading}
                   onClick={() => void applyQuickAction('clear_all')}
                   className={commonActionButtonClass('neutral')}
                 >
@@ -1283,7 +1372,7 @@ export default function ProfessorTimeslots() {
                 </button>
                 <button
                   type="button"
-                  disabled={!selectedProfessorId || isLoading || !commonActionsEnabled}
+                  disabled={!selectedProfessorId || isLoading}
                   onClick={() => void applyQuickAction('forbid_friday')}
                   className={commonActionButtonClass('danger')}
                 >
@@ -1291,23 +1380,13 @@ export default function ProfessorTimeslots() {
                 </button>
                 <button
                   type="button"
-                  disabled={!selectedProfessorId || isLoading || !commonActionsEnabled}
+                  disabled={!selectedProfessorId || isLoading}
                   onClick={() => void applyQuickAction('forbid_saturday')}
                   className={commonActionButtonClass('danger')}
                 >
                   Block Saturday
                 </button>
 
-                <button
-                  type="button"
-                  disabled={!selectedProfessorId || isLoading || undoStack.length === 0}
-                  onClick={() => void handleUndo()}
-                  className={commonActionButtonClass('neutral') + ' flex items-center gap-1'}
-                  title={undoStack.length > 0 ? 'Undo last change' : 'Nothing to undo'}
-                >
-                  <Undo2 size={14} />
-                  Undo
-                </button>
               </div>
             </div>
           </div>
@@ -1316,7 +1395,7 @@ export default function ProfessorTimeslots() {
         {!selectedProfessorId ? (
           <div className="mt-4 text-sm text-gray-600">Choose a professor to set their schedule preferences.</div>
         ) : (
-          <div className="mt-4 overflow-auto border border-gray-200 rounded-lg">
+          <div className="mt-4 overflow-auto border border-gray-200 rounded-lg" onMouseLeave={() => { void endPaint() }}>
             <table className="min-w-full text-sm border-collapse">
               <thead className="bg-gray-50">
                 <tr>
@@ -1408,8 +1487,9 @@ export default function ProfessorTimeslots() {
                             <div className="h-10 w-full p-0.5">
                               <button
                                 type="button"
-                                disabled={isLoading}
-                                onClick={() => void handleStartClick(d, startMin)}
+                                onMouseDown={() => beginPaint(d, startMin)}
+                                onMouseEnter={() => updatePaintSelection(d, startMin)}
+                                onMouseUp={() => { void endPaint() }}
                                 className={
                                   'w-full h-full rounded-md border flex items-center justify-center select-none transition-colors ' +
                                   cls +
@@ -1459,8 +1539,9 @@ export default function ProfessorTimeslots() {
                           <div className="h-10 w-full p-0.5">
                             <button
                               type="button"
-                              disabled={isLoading}
-                              onClick={() => void handleStartClick(d, startMin)}
+                              onMouseDown={() => beginPaint(d, startMin)}
+                              onMouseEnter={() => updatePaintSelection(d, startMin)}
+                              onMouseUp={() => { void endPaint() }}
                               className={
                                 'w-full h-full rounded-md border flex items-center justify-center select-none transition-colors ' +
                                 cls +

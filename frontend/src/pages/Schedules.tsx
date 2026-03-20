@@ -35,6 +35,7 @@ type ScheduleRow = {
 	schedule_id: number
 	offering_id: number
 	days_list?: string[]
+	run_label?: string
 	department_id: string | null
 	department: string
 	year_level: number | null
@@ -79,9 +80,82 @@ type RawSchedule = {
 	created_at?: string
 }
 
+type SchedulesCachePayload = {
+	timestamp: number
+	lookups?: {
+		departmentsById: Record<string, any>
+		professorsById: Record<number, any>
+		roomsById: Record<number, any>
+		custodiansById: Record<number, any>
+		coursesById: Record<number, any>
+		offeringsById: Record<number, any>
+		solverRunsById: Record<number, any>
+	}
+	rawSchedules?: RawSchedule[]
+}
+
 const ALL_SECTIONS_VALUE = '__all_sections__'
+const ALL_GENERATED_RUNS_VALUE = '__all_generated_runs__'
+const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
+const SCHEDULES_CACHE_TTL_MS = 60 * 1000
+const LOOKUP_PAGE_SIZE = 1000
+const RUNS_PAGE_SIZE = 500
+const SCHEDULES_PAGE_SIZE = 2000
+const MAX_PAGES = 50
+
+const getSchedulesCacheKey = (userId: number | null | undefined, role: string | null | undefined, departmentGroup: string | null | undefined) => {
+	const userPart = Number.isFinite(Number(userId)) ? String(userId) : 'anon'
+	const rolePart = String(role || 'guest').trim().toLowerCase() || 'guest'
+	const groupPart = String(departmentGroup || 'all').trim().toLowerCase() || 'all'
+	return `ui.schedules.cache.v1:${userPart}:${rolePart}:${groupPart}`
+}
+
+const readSchedulesCache = (cacheKey: string): SchedulesCachePayload | null => {
+	if (typeof window === 'undefined') return null
+	try {
+		const raw = window.localStorage.getItem(cacheKey)
+		if (!raw) return null
+		const parsed = JSON.parse(raw) as SchedulesCachePayload
+		if (!parsed || typeof parsed.timestamp !== 'number') return null
+		return parsed
+	} catch {
+		return null
+	}
+}
+
+const writeSchedulesCache = (cacheKey: string, payload: SchedulesCachePayload) => {
+	if (typeof window === 'undefined') return
+	try {
+		window.localStorage.setItem(cacheKey, JSON.stringify(payload))
+	} catch {
+	}
+}
 
 const normalizeSectionLabel = (value: unknown) => String(value || '').trim().toUpperCase()
+
+const inferYearLevel = (course: any, section: unknown, courseCode: unknown): number | null => {
+	const direct = Number(course?.year_level)
+	if (Number.isFinite(direct) && direct > 0) return direct
+
+	const sectionToken = String(section || '').trim().toUpperCase()
+	const sectionMatch = sectionToken.match(/^(\d)/)
+	if (sectionMatch) {
+		const parsed = Number(sectionMatch[1])
+		if (Number.isFinite(parsed) && parsed > 0) return parsed
+	}
+
+	const codeToken = String(courseCode || '').trim().toUpperCase()
+	const codeMatch = codeToken.match(/(\d{3,4})/)
+	if (codeMatch) {
+		const n = Number(codeMatch[1])
+		if (Number.isFinite(n) && n >= 100) {
+			const lvl = Math.floor(n / 100)
+			if (lvl >= 1 && lvl <= 5) return lvl
+		}
+	}
+
+	return null
+}
 
 const compareScheduleRows = (left: ScheduleRow, right: ScheduleRow) => {
 	const sectionCompare = normalizeSectionLabel(left.section).localeCompare(normalizeSectionLabel(right.section))
@@ -101,6 +175,9 @@ const compareScheduleRows = (left: ScheduleRow, right: ScheduleRow) => {
 
 export default function Schedules() {
 	const [searchParams] = useSearchParams()
+	const authUser = useUIStore((s) => s.authUser)
+	const uiChairMode = useUIStore((s) => s.chairMode)
+	const { addNotification } = useUIStore()
 	const [rawSchedules, setRawSchedules] = useState<RawSchedule[]>([])
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState('')
@@ -125,6 +202,10 @@ export default function Schedules() {
 		setSelectedProgramId('')
 		setYearSectionFilters({})
 		setExpandedSchedule(null)
+		if (nextRunId === ALL_GENERATED_RUNS_VALUE) {
+			setExportScope('generated')
+			return
+		}
 		const runId = Number(nextRunId)
 		if (Number.isFinite(runId) && runId > 0) {
 			setExportScope(`run:${runId}`)
@@ -138,10 +219,33 @@ export default function Schedules() {
 	const [coursesById, setCoursesById] = useState<Record<number, any>>({})
 	const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 	const [solverRunsById, setSolverRunsById] = useState<Record<number, any>>({})
+	const isAdminView = authUser?.role === 'admin'
+	const chairMode = isAdminView ? 'all' : uiChairMode
+	const schedulesCacheKey = useMemo(
+		() => getSchedulesCacheKey(authUser?.user_id, authUser?.role, authUser?.department_group),
+		[authUser?.department_group, authUser?.role, authUser?.user_id],
+	)
 
 	useEffect(() => {
-		loadAll()
-	}, [])
+		const cached = readSchedulesCache(schedulesCacheKey)
+		const now = Date.now()
+		if (cached?.lookups && now - cached.timestamp <= LOOKUPS_CACHE_TTL_MS) {
+			setDepartmentsById(cached.lookups.departmentsById || {})
+			setProfessorsById(cached.lookups.professorsById || {})
+			setRoomsById(cached.lookups.roomsById || {})
+			setCustodiansById(cached.lookups.custodiansById || {})
+			setCoursesById(cached.lookups.coursesById || {})
+			setOfferingsById(cached.lookups.offeringsById || {})
+			setSolverRunsById(cached.lookups.solverRunsById || {})
+			setLookupsLoaded(true)
+		}
+
+		if (cached?.rawSchedules && now - cached.timestamp <= SCHEDULES_CACHE_TTL_MS) {
+			setRawSchedules(cached.rawSchedules)
+		}
+
+		void loadAll()
+	}, [schedulesCacheKey])
 
 	const normalizeList = (data: any): any[] => {
 		if (!data) return []
@@ -151,18 +255,37 @@ export default function Schedules() {
 		return []
 	}
 
+	const fetchAllPages = async (
+		fetchPage: (skip: number, limit: number) => Promise<any>,
+		pageSize: number,
+	): Promise<any[]> => {
+		const items: any[] = []
+		let skip = 0
+
+		for (let page = 0; page < MAX_PAGES; page++) {
+			const resp = await fetchPage(skip, pageSize)
+			const batch = normalizeList(resp)
+			if (!batch.length) break
+			items.push(...batch)
+			if (batch.length < pageSize) break
+			skip += batch.length
+		}
+
+		return items
+	}
+
 	const loadLookups = async () => {
 		try {
 			setLookupsError('')
 			setLookupsLoaded(false)
 			const [deps, profs, rooms, custodians, courses, offs, runs] = await Promise.all([
 				departmentAPI.list(0, 500),
-				professorAPI.list(0, 5000),
-				roomAPI.list(0, 5000),
-				custodianAPI.list(0, 5000),
-				courseAPI.list(0, 5000),
-				offeringAPI.list(0, 10000),
-				schedulerAPI.listRuns(0, 500),
+				fetchAllPages((skip, limit) => professorAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => roomAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => custodianAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => courseAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => offeringAPI.list(skip, limit), LOOKUP_PAGE_SIZE),
+				fetchAllPages((skip, limit) => schedulerAPI.listRuns(skip, limit), RUNS_PAGE_SIZE),
 			])
 
 			const depList = normalizeList(deps)
@@ -183,6 +306,20 @@ export default function Schedules() {
 			// Solver runs - map by id
 			setSolverRunsById(Object.fromEntries(runsList.map((r: any) => [r.id, r])))
 
+			writeSchedulesCache(schedulesCacheKey, {
+				timestamp: Date.now(),
+				lookups: {
+					departmentsById: Object.fromEntries(depList.map((d: any) => [String(d.id), d])),
+					professorsById: Object.fromEntries(profList.map((p: any) => [p.id, p])),
+					roomsById: Object.fromEntries(roomList.map((r: any) => [r.id, r])),
+					custodiansById: Object.fromEntries(custodianList.map((c: any) => [c.id, c])),
+					coursesById: Object.fromEntries(courseList.map((c: any) => [c.id, c])),
+					offeringsById: Object.fromEntries(offList.map((o: any) => [o.offering_id ?? o.id, o])),
+					solverRunsById: Object.fromEntries(runsList.map((r: any) => [r.id, r])),
+				},
+				rawSchedules,
+			})
+
 			setLookupsLoaded(true)
 		} catch (e: any) {
 			setLookupsError(e?.response?.data?.detail || 'Failed to load schedule reference data')
@@ -193,8 +330,14 @@ export default function Schedules() {
 	const loadSchedules = async () => {
 		try {
 			setError('')
-			const raw: RawSchedule[] = await scheduleAPI.listAll(0, 5000)
+			const raw = await fetchAllPages((skip, limit) => scheduleAPI.listAll(skip, limit), SCHEDULES_PAGE_SIZE) as RawSchedule[]
 			setRawSchedules(raw || [])
+			const cached = readSchedulesCache(schedulesCacheKey)
+			writeSchedulesCache(schedulesCacheKey, {
+				timestamp: Date.now(),
+				lookups: cached?.lookups,
+				rawSchedules: raw || [],
+			})
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to load schedules'
 			setError(message)
@@ -238,12 +381,12 @@ export default function Schedules() {
 		return (runOptions || [])[0] || null
 	}, [runOptions])
 
-	const chairMode = useUIStore((s) => s.chairMode)
 	const allowedDepartmentIds = useMemo(() => {
+		if (isAdminView) return null
 		const deptList = Object.values(departmentsById || {}) as any[]
 		const ids = getChairModeDepartmentIdsFromDepartments(chairMode, deptList)
 		return ids.length > 0 ? new Set(ids.map((id) => String(id).toUpperCase())) : null
-	}, [chairMode, departmentsById])
+	}, [chairMode, departmentsById, isAdminView])
 
 	const runIdFromUrl = useMemo(() => {
 		const raw = searchParams.get('runId')
@@ -359,14 +502,27 @@ export default function Schedules() {
 	}, [exportProfessorId, exportableProfessors])
 
 	useEffect(() => {
-		// Default to the latest run that is viewable in this page.
+		// Default admins to the cross-department generated-runs view.
 		if (selectedRunId) return
+		if (runIdFromUrl) return
+		if (isAdminView) {
+			setSelectedRunId(ALL_GENERATED_RUNS_VALUE)
+			setExportScope('generated')
+			return
+		}
+		// Default chairs to the latest run that is viewable in this page.
 		if (!latestRunnableRun?.id) return
 		setSelectedRunId(String(latestRunnableRun.id))
 		setExportScope(`run:${latestRunnableRun.id}`)
-	}, [latestRunnableRun?.id, selectedRunId])
+	}, [isAdminView, latestRunnableRun?.id, runIdFromUrl, selectedRunId])
 
 	const filteredRawSchedules = useMemo(() => {
+		if (selectedRunId === ALL_GENERATED_RUNS_VALUE) {
+			return (rawSchedules || []).filter((s) => {
+				const runId = Number((s as any)?.solver_run_id)
+				return Number.isFinite(runId) && runId > 0
+			})
+		}
 		const runId = Number(selectedRunId)
 		if (!Number.isFinite(runId) || runId <= 0) return []
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
@@ -386,7 +542,7 @@ export default function Schedules() {
 				? `${department.department_code} - ${department.department_name}`
 				: 'Unknown Program'
 
-			const yearLevel = course?.year_level ?? null
+			const yearLevel = inferYearLevel(course, s.section_id_snapshot || offering?.section_id, s.course_code_snapshot || course?.course_code)
 			// Prefer snapshot fields so historical runs don't change when offerings/courses are edited.
 			const courseCode = s.course_code_snapshot || course?.course_code || `COURSE#${offering?.course_id ?? '?'}`
 			const courseName = s.course_name_snapshot || course?.course_name || ''
@@ -429,6 +585,7 @@ export default function Schedules() {
 				schedule_source: s.schedule_source,
 				solver_type: solverType,
 				solver_run_id: s.solver_run_id ?? null,
+				run_label: s.solver_run_id ? `Schedule #${s.solver_run_id}` : 'Manual',
 				created_at: s.created_at,
 			}
 		})
@@ -506,10 +663,24 @@ export default function Schedules() {
 		isLoading: boolean
 	}) => {
 	const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+		const [isMobileCalendar, setIsMobileCalendar] = useState<boolean>(() => {
+			if (typeof window === 'undefined') return false
+			return window.matchMedia('(max-width: 767px)').matches
+		})
+
+		useEffect(() => {
+			if (typeof window === 'undefined') return
+			const mediaQuery = window.matchMedia('(max-width: 767px)')
+			const update = () => setIsMobileCalendar(mediaQuery.matches)
+			update()
+			mediaQuery.addEventListener('change', update)
+			return () => mediaQuery.removeEventListener('change', update)
+		}, [])
 
 		// 30-minute calendar grid with overlap rendering.
 		const GRID_MINUTES = 30
-		const ROW_HEIGHT_PX = 28
+		const ROW_HEIGHT_PX = isMobileCalendar ? 40 : 28
+		const MIN_EVENT_HEIGHT_PX = isMobileCalendar ? 28 : 18
 		const PX_PER_MINUTE = ROW_HEIGHT_PX / GRID_MINUTES
 
 		const parseTimeToMinutes = (value: unknown): number | null => {
@@ -694,6 +865,10 @@ export default function Schedules() {
 		}, [allDayEvents, days])
 
 		const totalHeight = Math.max(0, timeSlots.length * ROW_HEIGHT_PX)
+		const timeColumnWidthPx = isMobileCalendar ? 64 : 84
+		const dayColumnMinWidthPx = isMobileCalendar ? 168 : 150
+		const calendarGridTemplateColumns = `${timeColumnWidthPx}px repeat(${days.length}, minmax(${dayColumnMinWidthPx}px, 1fr))`
+		const calendarMinWidthPx = timeColumnWidthPx + dayColumnMinWidthPx * days.length
 
 		return (
 			<div className="p-3 relative">
@@ -706,18 +881,18 @@ export default function Schedules() {
 						</div>
 					)}
 
-				<div className="overflow-auto max-h-[70vh]">
-					<div className="min-w-[980px] border border-gray-200 rounded-lg bg-white">
-						<div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
-							<div className="p-2 text-sm font-semibold text-gray-800 sticky left-0 z-20 bg-gray-50 border-r border-gray-200">Time</div>
+				<div className="overflow-auto max-h-[78vh] md:max-h-[70vh]">
+					<div className="border border-gray-200 rounded-lg bg-white" style={{ minWidth: calendarMinWidthPx }}>
+						<div className="grid bg-gray-50 border-b border-gray-200 sticky top-0 z-10" style={{ gridTemplateColumns: calendarGridTemplateColumns }}>
+							<div className="p-3 md:p-2 text-base md:text-sm font-semibold text-gray-800 sticky left-0 z-20 bg-gray-50 border-r border-gray-200">Time</div>
 							{days.map((d) => (
-								<div key={d} className="p-2 text-sm font-semibold text-gray-800 border-l border-gray-200">
+								<div key={d} className="p-3 md:p-2 text-base md:text-sm font-semibold text-gray-800 border-l border-gray-200">
 									{d}
 								</div>
 							))}
 						</div>
 
-						<div className="grid grid-cols-7">
+						<div className="grid" style={{ gridTemplateColumns: calendarGridTemplateColumns }}>
 							{/* Time column */}
 							<div className="bg-gray-50 sticky left-0 z-10 border-r border-gray-200">
 								{timeSlots.map((t, idx) => {
@@ -725,7 +900,7 @@ export default function Schedules() {
 									return (
 										<div
 											key={`t-${t}`}
-											className={`px-2 text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
+											className={`px-2 text-sm md:text-xs font-mono border-b ${isHour ? 'border-gray-300 text-gray-800 font-semibold' : 'border-gray-200 text-gray-600'} ${idx % 2 === 1 ? 'bg-gray-50/30' : ''}`}
 											style={{ height: ROW_HEIGHT_PX }}
 										>
 											{formatMinutes12(t)}
@@ -758,7 +933,7 @@ export default function Schedules() {
 										) : (
 											dayEvents.map((ev) => {
 												const top = (ev.startMin - timeBounds.startMin) * PX_PER_MINUTE
-												const height = Math.max(18, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
+												const height = Math.max(MIN_EVENT_HEIGHT_PX, (ev.endMin - ev.startMin) * PX_PER_MINUTE - 2)
 												const cols = Math.max(1, ev.cols || 1)
 												const col = Math.max(0, ev.col || 0)
 												const widthPct = 100 / cols
@@ -768,8 +943,8 @@ export default function Schedules() {
 												// columns outside the day boundary (which can hide/overpaint events).
 												const widthGapPx = (gapPx * (cols - 1)) / cols
 												const leftGapPx = (gapPx * col) / cols
-												const compactMode = height < 72 || widthPct < 55
-												const ultraCompactMode = height < 44 || widthPct < 34
+												const compactMode = height < (isMobileCalendar ? 86 : 72) || widthPct < (isMobileCalendar ? 62 : 55)
+												const ultraCompactMode = height < (isMobileCalendar ? 56 : 44) || widthPct < (isMobileCalendar ? 40 : 34)
 												const showRoomAndTypeLine = !ultraCompactMode
 												const showProfessorOwnLine = !compactMode && height >= 78
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
@@ -805,33 +980,33 @@ export default function Schedules() {
 															width: `calc(${widthPct}% - ${widthGapPx}px)`,
 													}}
 													>
-														<div className={`h-full ${compactMode ? 'px-1.5 py-1' : 'px-2 py-1'} flex flex-col justify-start`}>
-															<div className={`${ultraCompactMode ? 'text-[10px]' : 'text-xs'} font-semibold text-gray-800 whitespace-normal break-words leading-tight`} title={ev.item.course_code}>
+																<div className={`h-full ${compactMode ? 'px-2 py-1.5 md:px-1.5 md:py-1' : 'px-2.5 py-1.5 md:px-2 md:py-1'} flex flex-col justify-start`}>
+																	<div className={`${ultraCompactMode ? 'text-xs md:text-[10px]' : 'text-sm md:text-xs'} font-semibold text-gray-800 whitespace-normal break-words leading-tight`} title={ev.item.course_code}>
 																{ev.item.course_code}
 															</div>
 															{ev.item.section ? (
 																<div className="mt-0.5 min-w-0">
-																	<span className={`inline-flex max-w-full rounded bg-gray-100 px-1.5 py-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[10px]'} font-semibold uppercase tracking-wide text-gray-700`} title={`Section ${ev.item.section}`}>
+																			<span className={`inline-flex max-w-full rounded bg-gray-100 px-1.5 py-0.5 ${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[10px]'} font-semibold uppercase tracking-wide text-gray-700`} title={`Section ${ev.item.section}`}>
 																		<span className="whitespace-normal break-words">Section {ev.item.section}</span>
 																	</span>
 																</div>
 															) : null}
-															<div className={`mt-0.5 ${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-500 leading-tight whitespace-normal break-words`} title={timeLabel}>
+																	<div className={`mt-0.5 ${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[11px]'} text-gray-500 leading-tight whitespace-normal break-words`} title={timeLabel}>
 																{timeLabel}
 															</div>
 														{showRoomAndTypeLine ? (
-															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={roomAndType}>
+																	<div className={`${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={roomAndType}>
 																<span className="font-medium">{ev.item.room}</span>
 																<span className="text-gray-400"> • </span>
 																<span className="capitalize">{ev.item.meeting_type}</span>
 															</div>
 														) : (
-															<div className={`${ultraCompactMode ? 'text-[9px]' : 'text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={compactLine}>
+																	<div className={`${ultraCompactMode ? 'text-[10px] md:text-[9px]' : 'text-xs md:text-[11px]'} text-gray-700 whitespace-normal break-words leading-tight`} title={compactLine}>
 																{compactLine}
 															</div>
 														)}
 														{showProfessorOwnLine ? (
-															<div className="text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={ev.item.professor}>
+																	<div className="text-xs md:text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={ev.item.professor}>
 																{ev.item.professor}
 															</div>
 														) : null}
@@ -851,6 +1026,7 @@ export default function Schedules() {
 	}
 
 	const columns: Column<ScheduleRow>[] = [
+		{ header: 'Schedule', key: 'run_label', width: '110px', render: (_, row) => row.run_label || '-' },
 		{ header: 'Course', key: 'course_code', width: '120px' },
 		{ header: 'Course Name', key: 'course_name' },
 		{ header: 'Pay Units', key: 'pay_units', width: '90px', render: (v) => (v != null ? String(v) : '-') },
@@ -980,13 +1156,12 @@ export default function Schedules() {
 		})
 	}
 
-	const { addNotification } = useUIStore()
-
 	const downloadSelectedProgramCsv = async () => {
 		try {
 			setError('')
 			const runIdNum = Number(selectedRunId)
-			if (!Number.isFinite(runIdNum) || runIdNum <= 0) {
+			const isAllGeneratedRunsView = selectedRunId === ALL_GENERATED_RUNS_VALUE
+			if (!isAllGeneratedRunsView && (!Number.isFinite(runIdNum) || runIdNum <= 0)) {
 				setError('Select a schedule run first.')
 				return
 			}
@@ -1078,7 +1253,9 @@ export default function Schedules() {
 				|| 'program'
 
 			const target = await chooseSaveTarget({
-				suggestedName: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
+				suggestedName: isAllGeneratedRunsView
+					? `schedules_${filePart(programLabel)}_all-generated-runs.csv`
+					: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
 				types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
 			})
 			if (!target) return
@@ -1251,6 +1428,9 @@ export default function Schedules() {
 								onChange={(e) => handleRunChange(e.target.value)}
 								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
+								{isAdminView && (
+									<option value={ALL_GENERATED_RUNS_VALUE}>All Generated Runs</option>
+								)}
 								{runOptions.map((r: any) => (
 									<option key={r.id} value={String(r.id)}>
 										Schedule #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
@@ -1487,7 +1667,9 @@ export default function Schedules() {
 					<p className="text-gray-500">
 						{runOptions.length === 0
 							? 'No schedules are available yet. Generate one first on the Scheduler page.'
-							: 'No schedules found for the selected schedule.'}
+							: selectedRunId === ALL_GENERATED_RUNS_VALUE
+								? 'No generated schedules are available across the current solver runs.'
+								: 'No schedules found for the selected schedule.'}
 					</p>
 				</div>
 			) : (

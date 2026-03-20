@@ -18,6 +18,7 @@ except ImportError:
 from app.database import get_db, engine, Base
 from app import models
 from app.database import SessionLocal
+from app.auth import get_current_user, require_admin, hash_password
 
 logger = logging.getLogger(__name__)
 
@@ -106,25 +107,30 @@ def root():
 from app.routers import (
     departments, professors, rooms, timeslots, courses,
     offerings, violations, scheduler, manual_upload, schedules, custodians,
-    course_rooms, department_groups
+    course_rooms, department_groups, auth
 )
 
 # ============================================================================
 # INCLUDE ROUTERS
 # ============================================================================
-app.include_router(department_groups.router, prefix="/api/department-groups", tags=["department_groups"])
-app.include_router(departments.router, prefix="/api/departments", tags=["departments"])
-app.include_router(professors.router, prefix="/api/professors", tags=["professors"])
-app.include_router(custodians.router, prefix="/api/custodians", tags=["custodians"])
-app.include_router(rooms.router, prefix="/api/rooms", tags=["rooms"])
-app.include_router(timeslots.router, prefix="/api/timeslots", tags=["timeslots"])
-app.include_router(courses.router, prefix="/api/courses", tags=["courses"])
-app.include_router(course_rooms.router, prefix="/api/course-rooms", tags=["course_rooms"])
-app.include_router(offerings.router, prefix="/api/offerings", tags=["offerings"])
-app.include_router(violations.router, prefix="/api/violations", tags=["violations"])
-app.include_router(scheduler.router, prefix="/api/scheduler", tags=["scheduler"])
-app.include_router(manual_upload.router, prefix="/api/manual-upload", tags=["manual_upload"])
-app.include_router(schedules.router, prefix="/api/schedules", tags=["schedules"])
+app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+
+protected = [Depends(get_current_user)]
+admin_only = [Depends(require_admin)]
+
+app.include_router(department_groups.router, prefix="/api/department-groups", tags=["department_groups"], dependencies=admin_only)
+app.include_router(departments.router, prefix="/api/departments", tags=["departments"], dependencies=protected)
+app.include_router(professors.router, prefix="/api/professors", tags=["professors"], dependencies=protected)
+app.include_router(custodians.router, prefix="/api/custodians", tags=["custodians"], dependencies=protected)
+app.include_router(rooms.router, prefix="/api/rooms", tags=["rooms"], dependencies=protected)
+app.include_router(timeslots.router, prefix="/api/timeslots", tags=["timeslots"], dependencies=protected)
+app.include_router(courses.router, prefix="/api/courses", tags=["courses"], dependencies=protected)
+app.include_router(course_rooms.router, prefix="/api/course-rooms", tags=["course_rooms"], dependencies=protected)
+app.include_router(offerings.router, prefix="/api/offerings", tags=["offerings"], dependencies=protected)
+app.include_router(violations.router, prefix="/api/violations", tags=["violations"], dependencies=protected)
+app.include_router(scheduler.router, prefix="/api/scheduler", tags=["scheduler"], dependencies=protected)
+app.include_router(manual_upload.router, prefix="/api/manual-upload", tags=["manual_upload"], dependencies=admin_only)
+app.include_router(schedules.router, prefix="/api/schedules", tags=["schedules"], dependencies=protected)
 
 
 @app.on_event("startup")
@@ -226,6 +232,91 @@ def _ensure_schema_on_startup() -> None:
             db.execute(text("ALTER TABLE solver_runs ADD COLUMN department_scope_json TEXT NULL"))
             db.commit()
             logger.info("Applied schema patch: added solver_runs.department_scope_json")
+
+        users_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'users'
+                  AND COLUMN_NAME = 'user_id'
+                """
+            )
+        ).scalar_one()
+        if int(users_cnt or 0) == 0:
+            db.execute(
+                text(
+                    """
+                    CREATE TABLE users (
+                      user_id INT AUTO_INCREMENT PRIMARY KEY,
+                      username VARCHAR(50) NOT NULL UNIQUE,
+                      password_hash VARCHAR(255) NOT NULL,
+                      display_name VARCHAR(100) NOT NULL,
+                      role ENUM('admin', 'chair') NOT NULL DEFAULT 'chair',
+                      department_group VARCHAR(20) NULL,
+                      is_active TINYINT(1) NOT NULL DEFAULT 1,
+                      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                      INDEX idx_role (role),
+                      INDEX idx_active (is_active)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """
+                )
+            )
+            db.commit()
+            logger.info("Applied schema patch: created users table")
+
+        run_user_cnt = db.execute(
+            text(
+                """
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'solver_runs'
+                  AND COLUMN_NAME = 'triggered_by_user_id'
+                """
+            )
+        ).scalar_one()
+        if int(run_user_cnt or 0) == 0:
+            db.execute(text("ALTER TABLE solver_runs ADD COLUMN triggered_by_user_id INT NULL"))
+            db.execute(text("CREATE INDEX idx_triggered_by ON solver_runs (triggered_by_user_id)"))
+            db.commit()
+            logger.info("Applied schema patch: added solver_runs.triggered_by_user_id")
+
+        default_password = os.getenv("DEFAULT_USER_PASSWORD", "12345")
+        seeds = [
+            ("admin1", "Administrator 1", "admin", None),
+            ("admin2", "Administrator 2", "admin", None),
+            ("chair_ece_cpe", "Chair ECE/CPE", "chair", "ece-cpe"),
+            ("chair_ce_arch", "Chair CE/Arch", "chair", "ce-arch"),
+            ("chair_bio", "Chair NatSci", "chair", "bio"),
+            ("chair_math", "Chair Math", "chair", "math"),
+        ]
+        existing_usernames = {
+            str(username)
+            for (username,) in db.query(models.User.username).all()
+            if username
+        }
+        missing_users = [seed for seed in seeds if seed[0] not in existing_usernames]
+        if missing_users:
+            hashed_default_password = hash_password(default_password)
+            for username, display_name, role, department_group in missing_users:
+                db.add(
+                    models.User(
+                        username=username,
+                        password_hash=hashed_default_password,
+                        display_name=display_name,
+                        role=role,
+                        department_group=department_group,
+                        is_active=True,
+                    )
+                )
+            db.commit()
+            logger.info(
+                "Seeded %s missing default user account(s) (change DEFAULT_USER_PASSWORD in production)",
+                len(missing_users),
+            )
 
         upload_eval_mode_cnt = db.execute(
             text(

@@ -5,6 +5,7 @@ Custodians are used primarily for SC3 (custodian working hours) and room assignm
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from typing import List
 
 from app.database import get_db
@@ -51,7 +52,14 @@ def create_custodian(payload: schemas.CustodianCreate, db: Session = Depends(get
 
     custodian = models.Custodian(**payload.model_dump())
     db.add(custodian)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Custodian creation conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(custodian)
     return custodian
 
@@ -79,7 +87,14 @@ def update_custodian(custodian_id: int, payload: schemas.CustodianUpdate, db: Se
         setattr(custodian, field, value)
 
     db.add(custodian)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Custodian update conflicted with existing data. Please refresh and retry.",
+        )
     db.refresh(custodian)
     return custodian
 
@@ -101,5 +116,12 @@ def delete_custodian(custodian_id: int, db: Session = Depends(get_db)):
         )
 
     db.delete(custodian)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Custodian cannot be deleted because it is still referenced.",
+        )
     return None

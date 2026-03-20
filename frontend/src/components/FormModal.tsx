@@ -1,11 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import TimeSuggestionInput from './TimeSuggestionInput'
 import { useUIStore } from '../store'
 
 export interface FormField {
   name: string
   label: string
-  type: 'text' | 'email' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles' | 'time'
+  type: 'text' | 'email' | 'password' | 'number' | 'select' | 'multiselect' | 'checkbox' | 'textarea' | 'tiles' | 'time'
   placeholder?: string
   /** Optional browser tooltip shown on hover. */
   title?: string
@@ -98,14 +99,14 @@ export default function FormModal({
   return (
     <div className="fixed inset-0 z-50 flex">
       {sidebarOpen ? <div className="hidden md:block w-72" /> : null}
-      <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+      <div className="flex-1 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
         <div className={`bg-white rounded-lg shadow-lg w-full ${resolvedMaxWidthClassName} max-h-[90vh] overflow-y-auto`}>
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
+        <div className="flex items-center justify-between p-4 sm:p-6 border-b border-gray-200 sticky top-0 bg-white">
           <h2 className="text-xl font-bold text-gray-900">{title}</h2>
         </div>
         {/* Content */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
           {error && (
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{error}</div>
           )}
@@ -144,18 +145,18 @@ export default function FormModal({
           </div>
 
           {/* Buttons */}
-          <div className="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={isLoading}
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-primary)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
+              className="w-full sm:w-auto px-5 py-2.5 text-sm font-medium text-white bg-[color:var(--color-primary)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
               disabled={isLoading}
             >
               {isLoading ? 'Saving...' : 'Save'}
@@ -179,6 +180,7 @@ function FormField({ field, value, onChange }: FormFieldProps) {
     'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
   const [multiSearch, setMultiSearch] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   const normalizedMultiValue = (v: any): string[] => {
     if (Array.isArray(v)) return v.map(String)
@@ -522,39 +524,65 @@ function FormField({ field, value, onChange }: FormFieldProps) {
         </div>
       ) : (
         <div title={field.title}>
-          <input
-            type={field.type}
-            name={field.name}
-            value={value}
-            onChange={(e) => {
-              if (field.type !== 'number') {
-                onChange(e.target.value)
-                return
-              }
+          {field.type === 'password' ? (
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                name={field.name}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder={field.placeholder}
+                required={field.required}
+                disabled={field.disabled}
+                className={`${baseClasses} pr-11`}
+                title={field.title}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={field.disabled}
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 disabled:opacity-50"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          ) : (
+            <input
+              type={field.type}
+              name={field.name}
+              value={value}
+              onChange={(e) => {
+                if (field.type !== 'number') {
+                  onChange(e.target.value)
+                  return
+                }
 
-              if (e.target.value === '') {
-                onChange('')
-                return
-              }
+                if (e.target.value === '') {
+                  onChange('')
+                  return
+                }
 
-              const parsed = Number(e.target.value)
-              if (!Number.isFinite(parsed)) {
-                onChange(e.target.value)
-                return
-              }
+                const parsed = Number(e.target.value)
+                if (!Number.isFinite(parsed)) {
+                  onChange(e.target.value)
+                  return
+                }
 
-              const min = typeof field.min === 'number' ? field.min : undefined
-              onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
-            }}
-            placeholder={field.placeholder}
-            required={field.required}
-            disabled={field.disabled}
-            min={field.type === 'number' ? field.min : undefined}
-            max={field.type === 'number' ? field.max : undefined}
-            step={field.type === 'number' ? field.step : undefined}
-            className={baseClasses}
-            title={field.title}
-          />
+                const min = typeof field.min === 'number' ? field.min : undefined
+                onChange(typeof min === 'number' ? Math.max(min, parsed) : parsed)
+              }}
+              placeholder={field.placeholder}
+              required={field.required}
+              disabled={field.disabled}
+              min={field.type === 'number' ? field.min : undefined}
+              max={field.type === 'number' ? field.max : undefined}
+              step={field.type === 'number' ? field.step : undefined}
+              className={baseClasses}
+              title={field.title}
+            />
+          )}
         </div>
       )}
     </div>
