@@ -4,7 +4,7 @@ import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { violationAPI } from '../api/endpoints'
 import { ViolationRule } from '../api/types'
-import { AlertTriangle, Plus, SlidersHorizontal } from 'lucide-react'
+import { AlertTriangle, SlidersHorizontal } from 'lucide-react'
 
 export default function ViolationRules() {
   const [rules, setRules] = useState<ViolationRule[]>([])
@@ -114,20 +114,6 @@ export default function ViolationRules() {
     } finally {
       setIsLoading(false)
     }
-  }
-
-  const handleAdd = (defaultConstraintType: 'hard' | 'soft' = 'soft') => {
-    setEditingId(null)
-    setFormValues({
-      rule_code: '',
-      rule_name: '',
-      constraint_type: defaultConstraintType,
-      enabled: true,
-      penalty_points: 1,
-      description: '',
-    })
-    setFormError('')
-    setShowModal(true)
   }
 
   const handleEdit = (r: ViolationRule) => {
@@ -245,7 +231,6 @@ export default function ViolationRules() {
       const updated = await Promise.all(
         updatedRows.map((r) =>
           violationAPI.update(Number(r.id), {
-            rule_code: r.rule_code,
             rule_name: r.rule_name,
             constraint_type: r.constraint_type,
             enabled: Boolean(r.enabled),
@@ -318,7 +303,7 @@ export default function ViolationRules() {
   ]
 
   const fields: FormField[] = [
-    { name: 'rule_code', label: 'Rule Code (e.g., HC1, SC2)', type: 'text', required: true },
+    { name: 'rule_code', label: 'Rule Code (e.g., HC1, SC2)', type: 'text', required: true, disabled: true },
     { name: 'rule_name', label: 'Rule Name', type: 'text', required: true },
     {
       name: 'constraint_type',
@@ -349,12 +334,6 @@ export default function ViolationRules() {
             </span>
             <span>Violation Rules</span>
           </h2>
-          <div className="flex items-center gap-2">
-            <button onClick={() => handleAdd()} className="btn btn-primary flex items-center gap-2">
-              <Plus size={20} />
-              Add New
-            </button>
-          </div>
         </div>
       </div>
 
