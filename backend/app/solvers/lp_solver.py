@@ -209,7 +209,7 @@ def _run_lp_solver_core(
     if lp_3h_policy not in {"split", "block", "auto"}:
         lp_3h_policy = "split"
     lp_3h_fri_block_fallback = (os.getenv("LP_3H_FRI_BLOCK_FALLBACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    lp_3h_fri_block_strict_over_frisat = (os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    lp_3h_fri_block_strict_over_frisat = (os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "0") or "0").strip().lower() in {"1", "true", "yes"}
 
     start = _time.time()
     # We keep a strict deadline for model building + solve (user-specified), but allow
@@ -2728,13 +2728,11 @@ def _run_lp_solver_core(
 
     if bool(enforce_6unit_lect_lab_pairing):
         # ------------------------------------------------------------------
-        # Generalized Lecture-Lab Pairing Policy
-        # Replaces the old 6-unit-specific policy.
+        # 3h lecture + 3h lab pairing policy.
         #
-        # Rule: If a course has exactly 1 Lecture meeting and 1 Lab meeting,
-        # they must be scheduled on paired days (MW / TTh / FriSat) and
-        # share the same start time (implied "paired" slots).
-        # This prevents the solver from separating the components arbitrarily.
+        # Rule: Only offerings with exactly 1 lecture meeting and 1 lab meeting,
+        # where both meetings are 3 hours, must be scheduled on paired days
+        # (MW / TTh / FriSat) and share the same start time.
         # ------------------------------------------------------------------
         pair_other_day = {
             "Monday": "Wednesday",
@@ -2774,7 +2772,7 @@ def _run_lp_solver_core(
             if _tick_every("policy_constraints", _policy_counter, every=200):
                 return solver_run
             
-            # Identify single-lecture + single-lab courses
+            # Identify exact 3h lecture + 3h lab courses.
             lect_mks = [mk for mk in meeting_keys if int(mk[0]) == off.offering_id and _base_mtype(mk[1]) == "lecture"]
             lab_mks = [mk for mk in meeting_keys if int(mk[0]) == off.offering_id and _base_mtype(mk[1]) == "lab"]
             
@@ -2783,6 +2781,10 @@ def _run_lp_solver_core(
 
             mk_lect = lect_mks[0]
             mk_lab = lab_mks[0]
+            lect_req_h = float(meeting_required_hours.get(mk_lect, 0.0) or 0.0)
+            lab_req_h = float(meeting_required_hours.get(mk_lab, 0.0) or 0.0)
+            if not (_near(lect_req_h, 3.0) and _near(lab_req_h, 3.0)):
+                continue
             
             # Gather all variables (x and z) for lecture and lab
             # We care about the "Start Time" of the assignment.

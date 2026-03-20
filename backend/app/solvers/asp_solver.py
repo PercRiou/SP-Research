@@ -109,7 +109,7 @@ def run_asp_solver_from_db(
     if asp_3h_policy not in {"split", "block", "auto", "prefer_block"}:
         asp_3h_policy = "split"
     asp_3h_fri_block_fallback = (os.getenv("ASP_3H_FRI_BLOCK_FALLBACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    asp_3h_fri_block_strict_over_frisat = (os.getenv("ASP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "1")) or "1").strip().lower() in {"1", "true", "yes"}
+    asp_3h_fri_block_strict_over_frisat = (os.getenv("ASP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "0")) or "0").strip().lower() in {"1", "true", "yes"}
 
     # ------------------------------------------------------------------
     # Optional policy toggles + UNSAT diagnostics.
@@ -2324,9 +2324,8 @@ def run_asp_solver_from_db(
             lab_count_by_off[int(oid)] = lab_count_by_off.get(int(oid), 0) + 1
             lab_type_labels.add(mt)
 
-    # Offerings eligible for strict lecture-lab day/time pairing.
-    # Keep this hard policy to the LP-aligned shape: exactly 1 lecture meeting and
-    # exactly 1 lab meeting with matching required duration.
+    # Offerings eligible for strict 3h lecture + 3h lab day/time pairing.
+    # Keep this hard policy only for the exact 3+3 shape the user requested.
     lect_lab_course_facts: list[str] = []
     for oid in set(list(lecture_count_by_off.keys()) + list(lab_count_by_off.keys())):
         lc = lecture_count_by_off.get(oid, 0)
@@ -2345,7 +2344,7 @@ def run_asp_solver_from_db(
         except Exception:
             continue
 
-        if lect_req_h > 0 and lab_req_h > 0 and _near(lect_req_h, lab_req_h, 1e-3):
+        if _near(lect_req_h, 3.0, 1e-3) and _near(lab_req_h, 3.0, 1e-3):
             lect_lab_course_facts.append(f"lect_lab_course({oid}).")
 
     # Lab-only 6-hour offerings split into two equal lab meetings must follow
@@ -2540,8 +2539,8 @@ def run_asp_solver_from_db(
             "lect_blk_et(O,M,ET) :- meeting(O,M,_,_,_,_), lecture_type(M), lect_slots(O,M,2), ET = #max { E,T : assign(O,M,T,_), ts(T,_,_,E,_) }.",
 
             # ------------------------------------------------------------
-            # Generalized Lecture-Lab Pairing for Linked Courses
-            # (eligible single-lecture + single-lab offerings) -> paired days + same time-block
+            # Exact 3h lecture + 3h lab pairing
+            # (eligible single-lecture + single-lab 3+3 offerings) -> paired days + same time-block
             # This is a domain policy and can make some datasets infeasible.
             # Toggle via ASP_ENFORCE_SINGLE_LECT_LAB_PAIRING (or auto-relax on UNSAT).
             # ------------------------------------------------------------
