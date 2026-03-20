@@ -478,6 +478,34 @@ def _run_lp_solver_core(
     # Preload restrictions/preferences
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None} | set(_prof_overrides.values())
+    professors_by_id: dict[int, models.Professor] = {}
+    if professor_ids:
+        professor_rows = db.query(models.Professor).filter(models.Professor.professor_id.in_(professor_ids)).all()
+        professors_by_id = {int(p.professor_id): p for p in professor_rows}
+
+    sc2_excess_units_by_professor: dict[int, int] = {}
+    if optimize_sc2:
+        professor_load_units: dict[int, int] = {}
+        for off in offerings:
+            prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
+            if prof_id is None:
+                continue
+
+            course = getattr(off, "course", None)
+            pay_units = getattr(course, "pay_units", None) if course is not None else None
+            if pay_units is None:
+                pay_units = getattr(course, "units", 0) if course is not None else 0
+            professor_load_units[int(prof_id)] = professor_load_units.get(int(prof_id), 0) + int(pay_units or 0)
+
+        for prof_id, total_units in professor_load_units.items():
+            prof = professors_by_id.get(int(prof_id))
+            try:
+                max_units = int(getattr(prof, "max_teaching_units", 27) or 27) if prof is not None else 27
+            except Exception:
+                max_units = 27
+            excess_units = max(0, int(total_units) - int(max_units))
+            if excess_units > 0:
+                sc2_excess_units_by_professor[int(prof_id)] = int(excess_units)
 
     course_timeslots = db.query(models.CourseTimeslot).filter(models.CourseTimeslot.course_id.in_(course_ids)).all()
     course_ts_map: dict[tuple[int, str], list[models.CourseTimeslot]] = {}
@@ -527,8 +555,35 @@ def _run_lp_solver_core(
     # Note: room primary-owner preference is intentionally not modeled here because the thesis soft constraints
     # list only SC1–SC3.
 
+    # SC2 (Teaching Load Cap): professor assignments are mostly fixed before the LP
+    # solve, so overload is treated as a lower-priority advisory soft term.
+    sc2_enabled = True
+    sc2_penalty_points = 15
+    try:
+        sc2_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC2").first()
+    except Exception:
+        sc2_rule = None
+    if sc2_rule is not None:
+        try:
+            if hasattr(sc2_rule, "enabled") and bool(getattr(sc2_rule, "enabled")) is False:
+                sc2_enabled = False
+            try:
+                sc2_pen = int(getattr(sc2_rule, "penalty_points", None) or 0)
+            except Exception:
+                sc2_pen = 0
+            if sc2_pen > 0:
+                sc2_penalty_points = sc2_pen
+        except Exception:
+            pass
+    apply_sc2 = bool(sc2_enabled and int(sc2_penalty_points) > 0)
+    try:
+        optimize_sc2 = apply_sc2 and ((os.getenv("LP_OPTIMIZE_SC2", "1") or "1").strip().lower() in {"1", "true", "yes"})
+    except Exception:
+        optimize_sc2 = bool(apply_sc2)
+
     # SC3 (Custodian Availability): penalize assignments outside custodian hours.
-    # Keep this SOFT (matches validator behavior) but allow tuning via ViolationRule penalty_points.
+    # Keep this SOFT (matches validator behavior) but at a lower priority tier than
+    # the main schedule-quality constraints.
     sc3_enabled = True
     sc3_is_hard = False  # kept for backward-compat; SC3 should remain soft in LP
     sc3_penalty_points = 10
@@ -551,8 +606,8 @@ def _run_lp_solver_core(
             pass
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
-    # Optimize SC3 by default so custodian-availability violations are actively minimized.
-    # Set LP_OPTIMIZE_SC3=0 to disable optimization while keeping validator reporting.
+    # Optimize SC3 in the final objective by default, but keep it out of the early
+    # count-minimization phases unless explicitly re-enabled via env.
     optimize_sc3 = False
     try:
         optimize_sc3 = apply_sc3 and ((os.getenv("LP_OPTIMIZE_SC3", "1") or "1").strip().lower() in {"1", "true", "yes"})
@@ -755,24 +810,21 @@ def _run_lp_solver_core(
     if SC6_COUNT_BASE_POINTS < 0:
         SC6_COUNT_BASE_POINTS = 0
 
-    # Add a fixed base penalty for ANY SC3 violation to reduce violation *count*.
-    # This is expressed in "base minutes" and then multiplied by SC3 penalty points.
-    # Default 60 means any violation costs at least 60 * penalty_points.
+    # SC3 stays in the lower-priority tier by default, so do not add an extra
+    # fixed base penalty unless a deployment explicitly opts in via env.
     try:
-        SC3_BASE_MINUTES = int(os.getenv("LP_SC3_BASE_MINUTES", "60") or 60)
+        SC3_BASE_MINUTES = int(os.getenv("LP_SC3_BASE_MINUTES", "0") or 0)
     except Exception:
-        SC3_BASE_MINUTES = 60
+        SC3_BASE_MINUTES = 0
     if SC3_BASE_MINUTES < 0:
         SC3_BASE_MINUTES = 0
 
-    # Additional SC3 count-minimization term: apply a fixed penalty (in minutes)
-    # ONCE per violating meeting assignment (x/y/z variable), not per violating timeslot.
-    # This helps reduce the *number* of SC3 violations while keeping SC3 soft.
-    # Multiplied by SC3 penalty_points so ViolationRule weighting is preserved.
+    # Additional SC3 count-minimization term: disabled by default so SC3 remains
+    # a lower-priority soft preference unless a deployment explicitly boosts it.
     try:
-        SC3_COUNT_BASE_MINUTES = int(os.getenv("LP_SC3_COUNT_BASE_MINUTES", "90") or 90)
+        SC3_COUNT_BASE_MINUTES = int(os.getenv("LP_SC3_COUNT_BASE_MINUTES", "0") or 0)
     except Exception:
-        SC3_COUNT_BASE_MINUTES = 90
+        SC3_COUNT_BASE_MINUTES = 0
     if SC3_COUNT_BASE_MINUTES < 0:
         SC3_COUNT_BASE_MINUTES = 0
 
@@ -4052,6 +4104,12 @@ def _run_lp_solver_core(
             sc6_count_expr = lp.lpSum(sc6_count_terms)
 
     soft_terms: list = []
+    if optimize_sc2 and sc2_excess_units_by_professor:
+        # SC2 is data-driven in LP (professor assignments are already fixed/derived),
+        # so keep it as a low-priority advisory objective term only.
+        soft_terms.append(
+            sum(int(excess_units) * int(sc2_penalty_points) for excess_units in sc2_excess_units_by_professor.values())
+        )
     for key, var in x.items():
         off_id, mtype, room_id, ts_id = key
         soft_terms.append(int(penalty_nonpreferred.get(key, 0)) * var)
@@ -4450,10 +4508,10 @@ def _run_lp_solver_core(
             return problem.solve(highs_solver)
 
         # Multi-phase soft-constraint count minimization:
-        # - Early phases: minimize selected soft-violation counts (SC4/SC1/SC5/SC6/SC3)
+        # - Early phases: minimize selected high-priority soft-violation counts (SC4/SC1/SC5/SC6/SC7)
         # - Final phase: optimize the original objective under those best-known count bounds.
         #
-        # This keeps soft constraints feasible while strongly reducing violation *cases*.
+        # Lower-priority SC2/SC3 stay in the final objective only.
         status: int
 
         try:
@@ -4467,9 +4525,9 @@ def _run_lp_solver_core(
             enable_sc5_two_phase = True
 
         try:
-            enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", True)
+            enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", False)
         except Exception:
-            enable_sc3_two_phase = True
+            enable_sc3_two_phase = False
 
         try:
             enable_sc1_two_phase = _env_bool_local("LP_SC1_TWO_PHASE", True)
@@ -4519,7 +4577,8 @@ def _run_lp_solver_core(
                 sc3_count_expr = lp.lpSum(sc3_count_terms)
 
         phases: list[tuple[str, object]] = []
-        # Prioritize requested quality terms first: SC4 (night avoidance), SC6 (teaching-day gaps), SC3 (custodian).
+        # Prioritize the high-priority quality terms first. SC3 can still join later
+        # if a deployment explicitly re-enables its two-phase pass.
         if bool(enable_sc4_two_phase) and (sc4_case_expr is not None or sc4_count_expr is not None) and float(solve_budget) >= 10.0:
             phases.append(("SC4", sc4_case_expr if sc4_case_expr is not None else sc4_count_expr))
         if bool(enable_sc7_two_phase) and (sc7_case_expr is not None or sc7_count_expr is not None) and float(solve_budget) >= 10.0:

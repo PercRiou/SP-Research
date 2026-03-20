@@ -480,8 +480,19 @@ class CourseTimeslotCreate(CourseTimeslotBase):
     pass
 
 class CourseTimeslotUpdate(BaseModel):
+    timeslot_id: Optional[int] = None
     meeting_type: Optional[MeetingType] = None
     is_required: Optional[bool] = None
+
+class CourseTimeslotBulkItem(BaseModel):
+    course_timeslot_id: int
+    timeslot_id: Optional[int] = None
+    meeting_type: Optional[MeetingType] = None
+    is_required: Optional[bool] = None
+    delete: bool = False
+
+class CourseTimeslotBulkRequest(BaseModel):
+    items: List[CourseTimeslotBulkItem]
 
 class CourseTimeslotResponse(CourseTimeslotBase):
     course_id: int

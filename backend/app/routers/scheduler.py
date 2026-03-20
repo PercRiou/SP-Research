@@ -1958,7 +1958,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
     }
 
     # ------------------------------------------------------------------
-    # Synthetic SC4: discourage/forbid first-year late classes
+    # Synthetic SC4: discourage/forbid 1st/2nd-year late classes
     # This preference/constraint may be implemented inside the solver objective
     # (LP) or inside the ASP program (soft or hard), and therefore may not be
     # stored as ViolationRule/ScheduleViolation rows. We expose it here so the
@@ -1987,6 +1987,11 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         sc4_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
 
         try:
+            sc4_enabled_for_report = bool(getattr(sc4_rule, "enabled")) if sc4_rule is not None else True
+        except Exception:
+            sc4_enabled_for_report = True
+
+        try:
             penalty_points = int(getattr(sc4_rule, "penalty_points", None) or 0)
         except Exception:
             penalty_points = 0
@@ -2006,15 +2011,17 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             penalty_points = 50
 
         if (
+            sc4_enabled_for_report
+            and
             ((sc4_type_for_gate == "hard") or (int(penalty_points) > 0))
             and ("SC4" not in existing_rule_codes)
         ):
             sc4_active = True
             synthetic_code = "SC4"
             try:
-                synthetic_name = str(getattr(sc4_rule, "rule_name", "") or "").strip() or f"Avoid 1st-year classes at/after {cutoff.strftime('%H:%M')}"
+                synthetic_name = str(getattr(sc4_rule, "rule_name", "") or "").strip() or f"Avoid 1st/2nd-year classes at/after {cutoff.strftime('%H:%M')}"
             except Exception:
-                synthetic_name = f"Avoid 1st-year classes at/after {cutoff.strftime('%H:%M')}"
+                synthetic_name = f"Avoid 1st/2nd-year classes at/after {cutoff.strftime('%H:%M')}"
 
             try:
                 synthetic_type = str(getattr(sc4_rule, "constraint_type", "soft") or "soft") if sc4_rule is not None else "soft"
@@ -2077,6 +2084,11 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         )
 
         try:
+            sc7_enabled_for_report = bool(getattr(sc7_rule, "enabled")) if sc7_rule is not None else True
+        except Exception:
+            sc7_enabled_for_report = True
+
+        try:
             sc7_penalty_points = int(getattr(sc7_rule, "penalty_points", None) or 0)
         except Exception:
             sc7_penalty_points = 0
@@ -2086,7 +2098,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             except Exception:
                 sc7_penalty_points = 3
 
-        if int(sc7_penalty_points) > 0 and ("SC7" not in existing_rule_codes) and ("S7" not in existing_rule_codes):
+        if sc7_enabled_for_report and int(sc7_penalty_points) > 0 and ("SC7" not in existing_rule_codes) and ("S7" not in existing_rule_codes):
             synthetic_code = "SC7"
             try:
                 synthetic_name = str(getattr(sc7_rule, "rule_name", "") or "").strip() or "Avoid Saturday classes"

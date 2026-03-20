@@ -927,7 +927,7 @@ class ScheduleValidator:
         return not (end1 <= start2 or end2 <= start1)
 
     def check_first_year_late_rule(self, offering_id: int, start_time: time, end_time: time) -> Tuple[bool, str, str | None]:
-        """SC4: First-year courses should not start at/after 18:00 OR end after 18:00 (default cutoff).
+        """SC4: 1st/2nd-year courses should not start at/after 18:00 OR end after 18:00 (default cutoff).
         
         This rule is configurable via ViolationRule SC4.
         """
@@ -1120,7 +1120,7 @@ class ScheduleValidator:
         if not valid:
             results["warnings"].append({"rule_code": code, "message": msg})
 
-        # SC4: First-year late timeslot
+        # SC4: 1st/2nd-year late timeslot
         valid, msg, code = self.check_first_year_late_rule(offering_id, start_time, end_time)
         if not valid:
             rule = self._get_rule("SC4")

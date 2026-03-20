@@ -18,6 +18,7 @@ type CourseTimeslotRow = {
 }
 
 type PatternKey = 'standard' | 'three' | 'paired' | 'block'
+type AddMeetingType = 'lecture' | 'lab' | 'combined'
 
 type DayFilter = 'ALL' | 'MW' | 'TTH' | 'FSA' | Timeslot['day_of_week']
 
@@ -372,6 +373,10 @@ export default function CourseTimeslots() {
     return courses.find((c) => c.id === id) || null
   }, [courses, selectedCourseId])
 
+  const isThreePlusThreeCourse = useMemo(() => {
+    return Number(selectedCourse?.lecture_hours || 0) === 3 && Number(selectedCourse?.lab_hours || 0) === 3
+  }, [selectedCourse])
+
   const termOfferingsForSelectedCourse = useMemo(() => {
     if (!selectedCourseId) return []
     const id = Number(selectedCourseId)
@@ -418,7 +423,11 @@ export default function CourseTimeslots() {
     const lectureOk = Number(effectiveLectureHours) > 0
     const labOk = Number(c.lab_hours || 0) > 0
 
-    const opts: Array<{ value: 'lecture' | 'lab'; label: string }> = []
+    if (Number(c.lecture_hours || 0) === 3 && Number(c.lab_hours || 0) === 3) {
+      return [{ value: 'combined' as const, label: 'Lecture + Lab Pair (3h + 3h)' }]
+    }
+
+    const opts: Array<{ value: AddMeetingType; label: string }> = []
     if (lectureOk) opts.push({ value: 'lecture', label: 'Lecture' })
     if (labOk) opts.push({ value: 'lab', label: 'Lab' })
     return opts.length ? opts : [{ value: 'lecture', label: 'Lecture' }]
@@ -577,6 +586,9 @@ export default function CourseTimeslots() {
     // Used to drive pattern messaging/availability inside the modal.
     const mt = String(formValues.meeting_type || 'lecture')
     if (!selectedCourse) return 0
+    if (mt === 'combined') {
+      return (Number(selectedCourse.lecture_hours || 0) || 0) + (Number(selectedCourse.lab_hours || 0) || 0)
+    }
     if (mt === 'lab') return Number(selectedCourse.lab_hours || 0) || 0
     return Number(effectiveLectureHours) || 0
   }, [formValues.meeting_type, selectedCourse, effectiveLectureHours])
@@ -676,7 +688,9 @@ export default function CourseTimeslots() {
 
     if (req <= 0) return set
 
-    const isLabMeeting = String(formValues.meeting_type || 'lecture') === 'lab'
+    const mt = String(formValues.meeting_type || 'lecture')
+    const isLabMeeting = mt === 'lab'
+    const isCombinedMeeting = mt === 'combined'
 
     // Only offer explicit patterns when they match the course hours and the
     // configured timeslots can support them.
@@ -686,6 +700,8 @@ export default function CourseTimeslots() {
 
     // Paired Days: 2 equal meetings (req/2 each).
     if (hasPairedHalf) set.add('paired')
+
+    if (isCombinedMeeting) return set
 
     // Once a Week: one meeting of duration=req.
     if (hasSingleBlock) set.add('block')
@@ -709,7 +725,7 @@ export default function CourseTimeslots() {
   const patternTileOptions = useMemo(() => {
     const req = Number(normalizedRequiredHoursForModal) || 0
     const meetingType = String(formValues.meeting_type || 'lecture')
-    const isThreePlusThreeCourse = Number(selectedCourse?.lecture_hours || 0) === 3 && Number(selectedCourse?.lab_hours || 0) === 3
+    const isCombinedMeeting = meetingType === 'combined'
 
     const threeExample = isApprox(req, 5)
       ? 'e.g., 1.5h + 1.5h + 2h'
@@ -717,7 +733,9 @@ export default function CourseTimeslots() {
         ? 'e.g., 1h + 1h + 1h'
         : 'based on this course'
 
-    const pairedExample = req > 0 ? `e.g., ${(req / 2).toFixed(1).replace(/\.0$/, '')}h + ${(req / 2).toFixed(1).replace(/\.0$/, '')}h` : 'based on this course'
+    const pairedExample = isCombinedMeeting
+      ? '3h lecture on the first paired day + 3h lab on the second paired day'
+      : req > 0 ? `e.g., ${(req / 2).toFixed(1).replace(/\.0$/, '')}h + ${(req / 2).toFixed(1).replace(/\.0$/, '')}h` : 'based on this course'
     const blockExample = (() => {
       if (isThreePlusThreeCourse && req === 3) {
         return meetingType === 'lab'
@@ -753,7 +771,7 @@ export default function CourseTimeslots() {
         icon: '▮──────▮',
       },
     ].filter((o) => supportedPatterns.has(o.value as PatternKey))
-  }, [formValues.meeting_type, normalizedRequiredHoursForModal, selectedCourse, supportedPatterns])
+  }, [formValues.meeting_type, isThreePlusThreeCourse, normalizedRequiredHoursForModal, selectedCourse, supportedPatterns])
 
   const timeslotOptions = useMemo(() => {
     const list = [...(timeslots || [])]
@@ -817,9 +835,9 @@ export default function CourseTimeslots() {
 
     setEditingId(null)
 
-    const defaultMeetingType = (meetingTypeOptionsForSelectedCourse[0]?.value || 'lecture') as 'lecture' | 'lab'
+    const defaultMeetingType = (meetingTypeOptionsForSelectedCourse[0]?.value || 'lecture') as AddMeetingType
     setFormValues({
-      pattern: 'standard' as PatternKey,
+      pattern: isThreePlusThreeCourse ? ('paired' as PatternKey) : ('standard' as PatternKey),
       day_filter: 'ALL',
       timeslot_id: '',
       pattern_timeslot_key: '',
@@ -876,11 +894,11 @@ export default function CourseTimeslots() {
 
       const normalized = ids.map((x) => Number(x)).filter((x) => Number.isFinite(x))
       const targets = rows.filter((r) => normalized.includes(r.id))
-
-      await Promise.all(
-        targets.map((r) => courseAPI.removeTimeslotRequirement(Number(selectedCourseId), r.timeslot_id, r.meeting_type))
-      )
-      setRows((prev) => prev.filter((r) => !normalized.includes(r.id)))
+      const updated = await courseAPI.bulkSyncTimeslotRequirements(Number(selectedCourseId), targets.map((r) => ({
+        course_timeslot_id: Number(r.id),
+        delete: true,
+      })))
+      setRows(normalizeList(updated) as CourseTimeslotRow[])
     } catch (err: any) {
       const message = err?.response?.data?.detail || 'Failed to delete all requirements'
       setError(message)
@@ -896,34 +914,33 @@ export default function CourseTimeslots() {
       setIsLoading(true)
       setBulkError('')
 
-      await Promise.all(
-        updatedRows.map(async (r) => {
-          const existing = rows.find((x) => x.id === Number(r.id))
-          if (!existing) return
+      const payload = updatedRows.map((r) => {
+        const existing = rows.find((x) => x.id === Number(r.id))
+        if (!existing) {
+          throw new Error(`Requirement #${String(r.id)} was not found`)
+        }
 
-          const nextTimeslotId = Number(r.timeslot_id)
-          const nextMeetingType = r.meeting_type as 'lecture' | 'lab'
-          const nextRequired = Boolean(r.is_required)
+        const nextTimeslotId = Number(r.timeslot_id ?? existing.timeslot_id)
+        const nextMeetingType = (r.meeting_type ?? existing.meeting_type) as 'lecture' | 'lab'
+        const nextRequired = Boolean(r.is_required ?? existing.is_required)
 
-          if (nextTimeslotId !== existing.timeslot_id || nextMeetingType !== existing.meeting_type) {
-            await courseAPI.removeTimeslotRequirement(courseId, existing.timeslot_id, existing.meeting_type)
-            await courseAPI.addTimeslotRequirement(courseId, {
-              timeslot_id: nextTimeslotId,
-              meeting_type: nextMeetingType,
-              is_required: nextRequired,
-            })
-          } else {
-            await courseAPI.updateTimeslotRequirement(courseId, existing.timeslot_id, existing.meeting_type, {
-              is_required: nextRequired,
-            })
-          }
-        })
-      )
+        if (!Number.isFinite(nextTimeslotId) || nextTimeslotId <= 0) {
+          throw new Error(`Requirement #${String(r.id)} is missing a valid timeslot`)
+        }
 
-      await loadCourseRequirements(courseId)
+        return {
+          course_timeslot_id: Number(existing.id),
+          timeslot_id: nextTimeslotId,
+          meeting_type: nextMeetingType,
+          is_required: nextRequired,
+        }
+      })
+
+      const updated = await courseAPI.bulkSyncTimeslotRequirements(courseId, payload)
+      setRows(normalizeList(updated) as CourseTimeslotRow[])
       setBulkShowModal(false)
     } catch (err: any) {
-      const message = err?.response?.data?.detail || 'Failed to edit all requirements'
+      const message = err?.response?.data?.detail || err?.message || 'Failed to edit all requirements'
       setBulkError(message)
     } finally {
       setIsLoading(false)
@@ -943,31 +960,26 @@ export default function CourseTimeslots() {
 
         const nextTimeslotId = Number(values.timeslot_id ?? existing.timeslot_id)
         const nextMeetingType = (values.meeting_type ?? existing.meeting_type) as 'lecture' | 'lab'
-        const nextRequired = Boolean(values.is_required)
+        const nextRequired = Boolean(values.is_required ?? existing.is_required)
 
         if (!Number.isFinite(nextTimeslotId) || nextTimeslotId <= 0) {
           throw new Error('Select a timeslot')
         }
 
-        if (nextTimeslotId !== existing.timeslot_id || nextMeetingType !== existing.meeting_type) {
-          await courseAPI.removeTimeslotRequirement(Number(selectedCourseId), existing.timeslot_id, existing.meeting_type)
-          await courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+        await courseAPI.updateTimeslotRequirement(
+          Number(selectedCourseId),
+          existing.timeslot_id,
+          existing.meeting_type,
+          {
             timeslot_id: nextTimeslotId,
             meeting_type: nextMeetingType,
             is_required: nextRequired,
-          })
+          }
+        )
 
-          const refreshed = await courseAPI.getTimeslotRequirements(Number(selectedCourseId))
-          setRows(normalizeList(refreshed) as CourseTimeslotRow[])
-        } else {
-          const updated = await courseAPI.updateTimeslotRequirement(
-            Number(selectedCourseId),
-            existing.timeslot_id,
-            existing.meeting_type,
-            { is_required: nextRequired }
-          )
-          setRows(rows.map((r) => (r.id === editingId ? (updated as any) : r)))
-        }
+        const refreshed = await courseAPI.getTimeslotRequirements(Number(selectedCourseId))
+        setRows(normalizeList(refreshed) as CourseTimeslotRow[])
+        setEditingId(null)
       } else {
         if (termOfferingsForSelectedCourse.length === 0) {
           throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / ${semesterLabel(semester)}. Create an offering first.`)
@@ -975,7 +987,7 @@ export default function CourseTimeslots() {
 
         const pattern = String(values.pattern || 'standard') as PatternKey
 
-        const meetingType = String(values.meeting_type || 'lecture') as 'lecture' | 'lab'
+        const meetingType = String(values.meeting_type || 'lecture') as AddMeetingType
         const isRequired = Boolean(values.is_required)
 
         const getDurationHours = (timeslotId: number): number | null => {
@@ -997,6 +1009,7 @@ export default function CourseTimeslots() {
 
         const lectureReq = Number(effectiveLectureHours) || 0
         const labReq = Number(selectedCourse?.lab_hours || 0) || 0
+        const isCombinedMeeting = meetingType === 'combined'
 
         // "Standard" means: no explicit restriction saved (solver can auto-assign).
         if (pattern === 'standard') {
@@ -1011,6 +1024,39 @@ export default function CourseTimeslots() {
 
         if (!supportedPatterns.has(pattern)) {
           throw new Error('Selected pattern does not match this course. Choose a different pattern.')
+        }
+
+        if (isCombinedMeeting) {
+          if (pattern !== 'paired') {
+            throw new Error('A 3lec + 3lab course must use Paired Days so lecture and lab share a paired time block.')
+          }
+
+          const key = String(values.pattern_timeslot_key || '')
+          const pair = pairedTimeslotIdsByKey.get(key)
+          if (!pair) throw new Error('Select a paired-days 3h timeslot')
+
+          const combinedReq = lectureReq + labReq
+          if (combinedReq > 0) {
+            assertDuration(pair[0], combinedReq / 2, 'Lecture/Lab pair')
+            assertDuration(pair[1], combinedReq / 2, 'Lecture/Lab pair')
+          }
+
+          const [lectureTimeslotId, labTimeslotId] = pair
+          const created = await Promise.all([
+            courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+              timeslot_id: lectureTimeslotId,
+              meeting_type: 'lecture',
+              is_required: isRequired,
+            }),
+            courseAPI.addTimeslotRequirement(Number(selectedCourseId), {
+              timeslot_id: labTimeslotId,
+              meeting_type: 'lab',
+              is_required: isRequired,
+            }),
+          ])
+          setRows([...rows, ...(created as any[])])
+          setShowModal(false)
+          return
         }
 
         if (meetingType === 'lab') {
@@ -1428,9 +1474,9 @@ export default function CourseTimeslots() {
               Units: {Number((selectedCourse as any).units ?? 0) || 0} | Lecture hours: {effectiveLectureHours} | Lab hours:{' '}
               {Number(selectedCourse.lab_hours || 0) || 0}
             </div>
-            {Number(selectedCourse.lecture_hours || 0) === 3 && Number(selectedCourse.lab_hours || 0) === 3 ? (
+            {isThreePlusThreeCourse ? (
               <div className="text-blue-700">
-                This 3lec + 3lab course is set in two parts: add one 3-hour lecture block and one 3-hour lab block.
+                This 3lec + 3lab course is handled as one paired 6-hour requirement: choose a paired 3-hour timeslot and the page will save the lecture on the first day and the lab on the paired day.
               </div>
             ) : null}
             <div>

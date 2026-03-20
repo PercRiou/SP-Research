@@ -181,7 +181,7 @@ def run_asp_solver_from_db(
         asp_preserve_lect_lab_pairing_on_relax = True
 
     # ------------------------------------------------------------------
-    # SC4: discourage/forbid late classes for first-year students.
+    # SC4: discourage/forbid late classes for 1st/2nd-year students.
     # Mirror LP behavior: cutoff defaults to 18:00 and can be overridden via
     # LP_FIRST_YEAR_LATE_CUTOFF (HH:MM). Enable/disable + hard/soft + weight
     # are controlled by the ViolationRule row with rule_code="SC4".
@@ -289,6 +289,12 @@ def run_asp_solver_from_db(
     except Exception:
         max_secondary_prio = 1
     soft_time_priority = max(1, min(int(soft_time_priority), int(max_secondary_prio)))
+    try:
+        default_low_priority = max(int(soft_time_priority) + 1, min(int(max_secondary_prio), 15))
+        sc_low_priority = int((os.getenv("ASP_SC_LOW_PRIORITY", str(default_low_priority)) or str(default_low_priority)).strip())
+    except Exception:
+        sc_low_priority = max(int(soft_time_priority) + 1, min(int(max_secondary_prio), 15))
+    sc_low_priority = max(int(soft_time_priority) + 1, min(int(sc_low_priority), int(max_secondary_prio)))
 
     # Optional mode: first attempt hard-forbids Friday/Saturday classes.
     # If this causes UNSAT, later attempts can relax it automatically.
@@ -1253,8 +1259,8 @@ def run_asp_solver_from_db(
 
         if apply_sc4:
             yl = int(course_year_level)
-            if yl == 1:
-                facts.append(f"first_year({int(off.offering_id)}).")
+            if yl in (1, 2):
+                facts.append(f"sc4_target_year({int(off.offering_id)}).")
 
         # Mark 5-unit offerings (lecture-only) so we can enforce the requested
         # 1.5 + 1.5 + 2 day-pairing behavior in ASP.
@@ -1415,7 +1421,7 @@ def run_asp_solver_from_db(
             cust_et = int(room.custodian.work_end_time.hour) * 60 + int(room.custodian.work_end_time.minute)
         facts.append(f"room({room.room_id},{int(room.capacity or 0)},{1 if bool(room.is_lab) else 0},{has_cust},{cust_st},{cust_et}).")
 
-    # SC4: late timeslots for first-year offerings.
+    # SC4: late timeslots for 1st/2nd-year offerings.
     # A timeslot is considered "late" if it starts at/after the cutoff OR ends after the cutoff.
     # (We don't allow a slot that spills past 18:00, e.g., 16:30–18:30.)
     sc4_late_ts_ids: set[int] = set()
@@ -1508,12 +1514,12 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
-        is_first_year = False
+        is_sc4_target_year = False
         if apply_sc4:
             try:
-                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+                is_sc4_target_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
-                is_first_year = False
+                is_sc4_target_year = False
 
         # CourseTimeslot semantics:
         # - is_required=1 -> hard restriction
@@ -1593,7 +1599,7 @@ def run_asp_solver_from_db(
 
         feasible_ts_ids = []
         for ts_id in allowed_ts_ids:
-            if is_first_year and int(ts_id) in sc4_late_ts_ids:
+            if sc4_is_hard and is_sc4_target_year and int(ts_id) in sc4_late_ts_ids:
                 continue
             if prof_id is not None and (prof_id, int(ts_id)) in forbidden_set:
                 continue
@@ -1611,7 +1617,7 @@ def run_asp_solver_from_db(
                         for t2 in adjacent_nexts.get(int(ts_id), []):
                             if int(t2) not in allowed_ts_ids:
                                 continue
-                            if is_first_year and int(t2) in sc4_late_ts_ids:
+                            if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
                                 continue
                             if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                                 continue
@@ -1651,7 +1657,7 @@ def run_asp_solver_from_db(
                             for t2 in adjacent_nexts.get(int(ts_id), []):
                                 if int(t2) not in allowed_ts_ids:
                                     continue
-                                if is_first_year and int(t2) in sc4_late_ts_ids:
+                                if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
                                     continue
                                 if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                                     continue
@@ -1718,12 +1724,12 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
-        is_first_year = False
+        is_sc4_target_year = False
         if apply_sc4:
             try:
-                is_first_year = int(getattr(off.course, "year_level", 0) or 0) == 1
+                is_sc4_target_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
-                is_first_year = False
+                is_sc4_target_year = False
 
         base_m = _base_mtype(mtype)
         ts_rows = course_ts_map.get((off.course_id, base_m), [])
@@ -1766,7 +1772,7 @@ def run_asp_solver_from_db(
         lab2_start_candidates: set[int] = set()
         allowed_ts_set = {int(t) for t in allowed_ts_ids}
         for ts_id in allowed_ts_ids:
-            if is_first_year and int(ts_id) in sc4_late_ts_ids:
+            if sc4_is_hard and is_sc4_target_year and int(ts_id) in sc4_late_ts_ids:
                 continue
             if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
                 continue
@@ -1782,7 +1788,7 @@ def run_asp_solver_from_db(
                         # Require at least one adjacent successor that is also a base-slot.
                         has_base_successor = False
                         for t2 in adjacent_nexts.get(int(ts_id), []):
-                            if is_first_year and int(t2) in sc4_late_ts_ids:
+                            if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
                                 continue
                             try:
                                 t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
@@ -1822,7 +1828,7 @@ def run_asp_solver_from_db(
                     for t2 in adjacent_nexts.get(int(ts_id), []):
                         if int(t2) not in allowed_ts_set:
                             continue
-                        if is_first_year and int(t2) in sc4_late_ts_ids:
+                        if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
                             continue
                         if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                             continue
@@ -2565,8 +2571,8 @@ def run_asp_solver_from_db(
                 if apply_sc3 and sc3_is_hard
                 else (
                     [
-                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
-                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_low_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_low_priority)},R,T]",
                     ]
                     if apply_sc3 and (not sc3_is_hard) and int(sc3_penalty) > 0
                     else []
@@ -2580,19 +2586,19 @@ def run_asp_solver_from_db(
                 [
                     "prof_total(P,Total) :- prof_cap(P,_), Total = #sum {U,O : teaches(P,O,U)}.",
                     "sc2_over(P,Excess) :- prof_cap(P,Cap), prof_total(P,Total), Total > Cap, Excess = Total - Cap.",
-                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_primary_priority)},P,Excess]",
+                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_low_priority)},P,Excess]",
                 ]
                 if apply_sc2 and int(sc2_penalty) > 0
                 else []
             ),
 
-            # SC4: first-year late cutoff (>= cutoff time)
-            # Hard: forbid late timeslots for first-year offerings.
-            # Soft: penalize late timeslots for first-year offerings.
+            # SC4: 1st/2nd-year late cutoff (>= cutoff time)
+            # Hard: forbid late timeslots for target-year offerings.
+            # Soft: penalize late timeslots for target-year offerings.
             *(
-                [":- first_year(O), assign(O,_,T,_), late_ts(T)."]
+                [":- sc4_target_year(O), assign(O,_,T,_), late_ts(T)."]
                 if apply_sc4 and sc4_is_hard
-                else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
+                else ([f":~ sc4_target_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
                       if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
                       else [])
             ),
@@ -2941,7 +2947,14 @@ def run_asp_solver_from_db(
         asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "120") or "120").strip())
     except Exception:
         asp_timeout_reserve_seconds = 120
-    asp_timeout_reserve_seconds = max(0, min(int(time_limit_seconds), int(asp_timeout_reserve_seconds)))
+    try:
+        requested_time_limit = max(1, int(time_limit_seconds))
+    except Exception:
+        requested_time_limit = 60
+    # Keep fallback reserve proportional so short user-requested limits still leave
+    # most of the budget for the primary optimization attempt.
+    fallback_reserve_cap = min(60, max(0, requested_time_limit // 4))
+    asp_timeout_reserve_seconds = max(0, min(int(asp_timeout_reserve_seconds), int(fallback_reserve_cap)))
 
     class _AspUserCancelled(Exception):
         pass
