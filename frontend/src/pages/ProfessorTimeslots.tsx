@@ -82,6 +82,7 @@ export default function ProfessorTimeslots() {
   const isPaintingRef = useRef(false)
   const draggedCellKeysRef = useRef<Set<string>>(new Set())
   const pendingPaintRef = useRef<Record<number, ConstraintType | null>>({})
+  const isSavingRef = useRef(false)
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -456,7 +457,7 @@ export default function ProfessorTimeslots() {
   }
 
   const beginPaint = (day: Timeslot['day_of_week'], startMin: number) => {
-    if (!selectedProfessorId || isLoading) return
+    if (!selectedProfessorId) return
     isPaintingRef.current = true
     draggedCellKeysRef.current = new Set()
     pendingPaintRef.current = {}
@@ -464,7 +465,7 @@ export default function ProfessorTimeslots() {
   }
 
   const updatePaintSelection = (day: Timeslot['day_of_week'], startMin: number) => {
-    if (!isPaintingRef.current || !selectedProfessorId || isLoading) return
+    if (!isPaintingRef.current || !selectedProfessorId) return
     const key = `${day}__${startMin}`
     if (draggedCellKeysRef.current.has(key)) return
     draggedCellKeysRef.current.add(key)
@@ -560,8 +561,8 @@ export default function ProfessorTimeslots() {
     if (entries.length === 0) return true
 
     try {
-      setIsLoading(true)
       setError('')
+      isSavingRef.current = true
 
       // Optimistic UI update so quick actions feel instant.
       const previousRows = rows
@@ -658,16 +659,14 @@ export default function ProfessorTimeslots() {
         return false
       }
 
-      // Keep local state accurate without blocking the UI again.
-      void (async () => {
-        try {
-          const fresh = await professorAPI.getTimeslotConstraints(professorId)
-          if (Number(selectedProfessorIdRef.current) !== professorId) return
-          setRows(normalizeList(fresh) as ProfessorTimeslotRow[])
-        } catch {
-          // Ignore silent resync failures; optimistic state remains visible.
-        }
-      })()
+      // Resync from server to get authoritative IDs.
+      try {
+        const fresh = await professorAPI.getTimeslotConstraints(professorId)
+        if (Number(selectedProfessorIdRef.current) !== professorId) return true
+        setRows(normalizeList(fresh) as ProfessorTimeslotRow[])
+      } catch {
+        // Optimistic state remains visible.
+      }
 
       return true
     } catch (err: any) {
@@ -680,7 +679,7 @@ export default function ProfessorTimeslots() {
       }
       return false
     } finally {
-      setIsLoading(false)
+      isSavingRef.current = false
     }
   }
 
@@ -690,21 +689,13 @@ export default function ProfessorTimeslots() {
       return
     }
 
-    const professorId = Number(selectedProfessorId)
-
     if (action === 'clear_all') {
-      // Use fresh server state to ensure clear-all always removes everything.
-      let sourceRows = rows
-      try {
-        const fresh = await professorAPI.getTimeslotConstraints(professorId)
-        sourceRows = normalizeList(fresh) as ProfessorTimeslotRow[]
-      } catch {
-        // Fall back to current in-memory rows.
-      }
-
+      // Use current rows + all known timeslots to ensure a full clear.
       const desired: Record<number, ConstraintType | null> = {}
-      for (const r of sourceRows || []) desired[Number(r.timeslot_id)] = null
-      await commitChanges(desired)
+      for (const r of rows || []) desired[Number(r.timeslot_id)] = null
+      // Optimistic: wipe rows instantly, network follows.
+      setRows([])
+      void commitChanges(desired)
       return
     }
 
@@ -732,27 +723,15 @@ export default function ProfessorTimeslots() {
 
     if (targetTimeslotIds.length === 0) return
 
-    let sourceRows = rows
-    try {
-      const fresh = await professorAPI.getTimeslotConstraints(professorId)
-      sourceRows = normalizeList(fresh) as ProfessorTimeslotRow[]
-    } catch {
-      // Fall back to current in-memory rows.
-    }
-    const sourceMap = new Map<number, ProfessorTimeslotRow>()
-    for (const r of sourceRows || []) {
-      sourceMap.set(Number(r.timeslot_id), r)
-    }
-
     // Toggle behavior: clicking Block Friday/Saturday again clears that day.
-    const shouldClearDay = targetTimeslotIds.every((id) => sourceMap.get(id)?.constraint_type === 'forbidden')
+    const shouldClearDay = targetTimeslotIds.every((id) => rowByTimeslotId.get(id)?.constraint_type === 'forbidden')
 
     const desired: Record<number, ConstraintType | null> = {}
     for (const id of targetTimeslotIds) {
       desired[id] = shouldClearDay ? null : 'forbidden'
     }
 
-    await commitChanges(desired)
+    void commitChanges(desired)
   }
 
   const pairedTimeslotOptions = useMemo(() => {
@@ -1560,7 +1539,6 @@ export default function ProfessorTimeslots() {
                             <div className="h-10 w-full p-0.5">
                               <button
                                 type="button"
-                                disabled={isLoading}
                                 onMouseDown={() => beginPaint(d, startMin)}
                                 onMouseEnter={() => updatePaintSelection(d, startMin)}
                                 onMouseUp={() => { void endPaint() }}
@@ -1613,7 +1591,6 @@ export default function ProfessorTimeslots() {
                           <div className="h-10 w-full p-0.5">
                             <button
                               type="button"
-                              disabled={isLoading}
                               onMouseDown={() => beginPaint(d, startMin)}
                               onMouseEnter={() => updatePaintSelection(d, startMin)}
                               onMouseUp={() => { void endPaint() }}
