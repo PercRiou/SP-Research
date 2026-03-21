@@ -252,12 +252,12 @@ def run_asp_solver_from_db(
         sc6_max_days = 0
 
     # SC5 threshold for the middle (idle) slot in a class–free–class triplet.
-    # Policy: allow 0–90 minute breaks; penalize only when the gap-slot duration exceeds this.
+    # Policy: allow shorter buffers, but penalize larger idle breaks more aggressively.
     try:
-        sc5_max_gap_minutes = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "90")) or "90").strip())
+        sc5_max_gap_minutes = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "60")) or "60").strip())
         sc5_max_gap_minutes = max(0, sc5_max_gap_minutes)
     except Exception:
-        sc5_max_gap_minutes = 90
+        sc5_max_gap_minutes = 60
 
     # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
     # cannot be "optimized away" by changing times/rooms.
@@ -311,10 +311,16 @@ def run_asp_solver_from_db(
     except Exception:
         asp_sc4_priority = int(sc_primary_priority) + 1
     asp_sc4_priority = max(int(sc_primary_priority), int(asp_sc4_priority))
+    try:
+        default_section_priority = max(int(sc_low_priority), int(sc_primary_priority) - 5)
+        asp_section_priority = int((os.getenv("ASP_SECTION_PRIORITY", str(default_section_priority)) or str(default_section_priority)).strip())
+    except Exception:
+        asp_section_priority = max(int(sc_low_priority), int(sc_primary_priority) - 5)
+    asp_section_priority = max(int(sc_low_priority), min(int(asp_section_priority), max(1, int(sc_primary_priority) - 1)))
 
     # Optional mode: first attempt hard-forbids Friday/Saturday classes.
     # If this causes UNSAT, later attempts can relax it automatically.
-    asp_fri_sat_hard_first_attempt = (os.getenv("ASP_FRI_SAT_HARD_FIRST_ATTEMPT", "0") or "0").strip().lower() in {
+    asp_fri_sat_hard_first_attempt = (os.getenv("ASP_FRI_SAT_HARD_FIRST_ATTEMPT", "1") or "1").strip().lower() in {
         "1",
         "true",
         "yes",
@@ -396,10 +402,12 @@ def run_asp_solver_from_db(
         asp_saturday_outside_window_penalty = 320
     asp_saturday_outside_window_penalty = max(0, int(asp_saturday_outside_window_penalty))
 
+    # Keep the general night-class pressure light by default and let first-year
+    # SC4 plus stronger lab timing penalties do most of the work.
     try:
-        asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "4") or "4").strip())
+        asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "0") or "0").strip())
     except Exception:
-        asp_night_class_penalty = 4
+        asp_night_class_penalty = 0
     asp_night_class_penalty = max(0, int(asp_night_class_penalty))
 
     try:
@@ -421,18 +429,18 @@ def run_asp_solver_from_db(
     except Exception:
         asp_lab_late_end_cutoff_minutes = 18 * 60
     try:
-        asp_lab_late_start_penalty = int((os.getenv("ASP_LAB_LATE_START_PENALTY", os.getenv("LP_LAB_LATE_START_PENALTY", "45")) or "45").strip())
+        asp_lab_late_start_penalty = int((os.getenv("ASP_LAB_LATE_START_PENALTY", os.getenv("LP_LAB_LATE_START_PENALTY", "90")) or "90").strip())
     except Exception:
-        asp_lab_late_start_penalty = 45
+        asp_lab_late_start_penalty = 90
     asp_lab_late_start_penalty = max(0, int(asp_lab_late_start_penalty))
     try:
-        asp_lab_after_6pm_penalty = int((os.getenv("ASP_LAB_AFTER_6PM_PENALTY", os.getenv("LP_LAB_AFTER_6PM_PENALTY", "240")) or "240").strip())
+        asp_lab_after_6pm_penalty = int((os.getenv("ASP_LAB_AFTER_6PM_PENALTY", os.getenv("LP_LAB_AFTER_6PM_PENALTY", "400")) or "400").strip())
     except Exception:
-        asp_lab_after_6pm_penalty = 240
+        asp_lab_after_6pm_penalty = 400
     asp_lab_after_6pm_penalty = max(0, int(asp_lab_after_6pm_penalty))
 
     # Student day-utilization shaping: improve section compactness and avoid very
-    # late section endings, but keep these below professor-centered soft rules.
+    # late section endings, but keep these below the strongest professor soft rules.
     try:
         asp_section_gap_penalty = int((os.getenv("ASP_SECTION_GAP_PENALTY", os.getenv("LP_SECTION_GAP_PENALTY", "6")) or "6").strip())
     except Exception:
@@ -445,9 +453,9 @@ def run_asp_solver_from_db(
     asp_section_gap_weight_multiplier = max(1, int(asp_section_gap_weight_multiplier))
     asp_section_gap_effective_penalty = int(asp_section_gap_penalty) * int(asp_section_gap_weight_multiplier)
     try:
-        asp_section_max_gap_minutes = int((os.getenv("ASP_SECTION_MAX_GAP_MINUTES", os.getenv("LP_SECTION_MAX_GAP_MINUTES", "60")) or "60").strip())
+        asp_section_max_gap_minutes = int((os.getenv("ASP_SECTION_MAX_GAP_MINUTES", os.getenv("LP_SECTION_MAX_GAP_MINUTES", "45")) or "45").strip())
     except Exception:
-        asp_section_max_gap_minutes = 60
+        asp_section_max_gap_minutes = 45
     asp_section_max_gap_minutes = max(0, int(asp_section_max_gap_minutes))
     try:
         asp_section_gap_base_minutes = int((os.getenv("ASP_SECTION_GAP_BASE_MINUTES", os.getenv("LP_SECTION_GAP_BASE_MINUTES", "60")) or "60").strip())
@@ -505,6 +513,21 @@ def run_asp_solver_from_db(
     except Exception:
         asp_section_day_span_base_minutes = 45
     asp_section_day_span_base_minutes = max(0, int(asp_section_day_span_base_minutes))
+    try:
+        asp_section_day_overload_target_minutes = int((os.getenv("ASP_SECTION_DAY_OVERLOAD_TARGET_MINUTES", os.getenv("LP_SECTION_DAY_OVERLOAD_TARGET_MINUTES", "360")) or "360").strip())
+    except Exception:
+        asp_section_day_overload_target_minutes = 360
+    asp_section_day_overload_target_minutes = max(0, int(asp_section_day_overload_target_minutes))
+    try:
+        asp_section_day_overload_penalty = int((os.getenv("ASP_SECTION_DAY_OVERLOAD_PENALTY", os.getenv("LP_SECTION_DAY_OVERLOAD_PENALTY", "4")) or "4").strip())
+    except Exception:
+        asp_section_day_overload_penalty = 4
+    asp_section_day_overload_penalty = max(0, int(asp_section_day_overload_penalty))
+    try:
+        asp_section_week_gap_penalty = int((os.getenv("ASP_SECTION_WEEK_GAP_PENALTY", os.getenv("LP_SECTION_WEEK_GAP_PENALTY", "18")) or "18").strip())
+    except Exception:
+        asp_section_week_gap_penalty = 18
+    asp_section_week_gap_penalty = max(0, int(asp_section_week_gap_penalty))
 
     # Add fixed base minutes to reduce violation counts, not just magnitudes.
     # This mirrors LP objective shaping but keeps ASP constraints soft.
@@ -2756,17 +2779,29 @@ def run_asp_solver_from_db(
 
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
+            'sect_day_idx("Monday",1).',
+            'sect_day_idx("Tuesday",2).',
+            'sect_day_idx("Wednesday",3).',
+            'sect_day_idx("Thursday",4).',
+            'sect_day_idx("Friday",5).',
+            'sect_day_idx("Saturday",6).',
+            'sect_day_idx("Sunday",7).',
             "sect_day(S,D) :- s_sess(S,D,_,_,_).",
             "sect_day_sessions(S,D,N) :- sect_day(S,D), N = #count { TS,TE,K : s_sess(S,D,TS,TE,K) }.",
             "sect_meet_sess(S,O,M,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "sect_day_minutes(S,D,TOT) :- sect_day(S,D), TOT = #sum { DUR,O,M : sect_meet_sess(S,O,M,D,_,_,_), sess_dur(O,M,DUR) }.",
             "sect_min_start(S,D,MIN) :- sect_day(S,D), MIN = #min { ST,TS,TE,K : s_sess(S,D,TS,TE,K), ts(TS,D,ST,_,_) }.",
             "sect_max_end(S,D,MAX) :- sect_day(S,D), MAX = #max { ET,TS,TE,K : s_sess(S,D,TS,TE,K), ts(TE,D,_,ET,_) }.",
+            "sect_day_didx(S,I) :- sect_day(S,D), sect_day_idx(D,I).",
+            "sect_before_day(S,I) :- sect_day_didx(S,J), J < I.",
+            "sect_after_day(S,I) :- sect_day_didx(S,J), J > I.",
             "sect_gap_occ(S,D,T) :- s_sess(S,D,T,T,_).",
             "sect_gap_occ(S,D,TS) :- s_sess(S,D,TS,TE,_), TS != TE.",
             "sect_gap_occ(S,D,TE) :- s_sess(S,D,TS,TE,_), TS != TE.",
             f"sect_gap_violation(S,D,T1,T2,T3,EX) :- triple(T1,T2,T3), ts(T1,D,_,_,_), ts(T2,D,_,_,DUR2), ts(T3,D,_,_,_), sect_gap_occ(S,D,T1), not sect_gap_occ(S,D,T2), sect_gap_occ(S,D,T3), DUR2 > {int(asp_section_max_gap_minutes)}, EX = DUR2 - {int(asp_section_max_gap_minutes)}.",
             f"sect_span_violation(S,D,EX) :- sect_min_start(S,D,MIN), sect_max_end(S,D,MAX), MAX - MIN > {int(asp_section_day_span_target_minutes)}, EX = (MAX - MIN) - {int(asp_section_day_span_target_minutes)}.",
+            f"sect_day_overload(S,D,EX) :- sect_day_minutes(S,D,TOT), TOT > {int(asp_section_day_overload_target_minutes)}, EX = TOT - {int(asp_section_day_overload_target_minutes)}.",
+            "sect_week_gap(S,D,I) :- sect_day_idx(D,I), sect_before_day(S,I), sect_after_day(S,I), not sect_day(S,D).",
             f"sect_fri_sat_shortfall(S,SHORT) :- sect_day(S,\"Saturday\"), sect_day_minutes(S,\"Friday\",F), F < {int(asp_section_friday_sat_min_util_minutes)}, SHORT = {int(asp_section_friday_sat_min_util_minutes)} - F.",
             f"sect_fri_sat_shortfall(S,{int(asp_section_friday_sat_min_util_minutes)}) :- sect_day(S,\"Saturday\"), not sect_day_minutes(S,\"Friday\",_).",
 
@@ -3059,7 +3094,7 @@ def run_asp_solver_from_db(
             *(
                 [
                     f":~ sect_gap_violation(S,D,T1,T2,T3,EX), W = ({int(asp_section_gap_base_minutes)} + EX) * {int(asp_section_gap_effective_penalty)}. "
-                    f"[W@{int(sc_low_priority)},S,D,T1,T2,T3,sect_gap]"
+                    f"[W@{int(asp_section_priority)},S,D,T1,T2,T3,sect_gap]"
                 ]
                 if int(asp_section_gap_effective_penalty) > 0
                 else []
@@ -3067,7 +3102,7 @@ def run_asp_solver_from_db(
             *(
                 [
                     f":~ sect_gap_violation(S,D,T1,T2,T3,_). "
-                    f"[{int(asp_section_gap_count_bias) * int(asp_section_gap_effective_penalty)}@{int(sc_low_priority)},S,D,T1,T2,T3,sect_gap_count]"
+                    f"[{int(asp_section_gap_count_bias) * int(asp_section_gap_effective_penalty)}@{int(asp_section_priority)},S,D,T1,T2,T3,sect_gap_count]"
                 ]
                 if int(asp_section_gap_effective_penalty) > 0 and int(asp_section_gap_count_bias) > 0
                 else []
@@ -3077,14 +3112,14 @@ def run_asp_solver_from_db(
                     f":~ s_sess(S,D,TS,TE,_), ts(TE,D,_,ET,_), ET > {int(asp_section_late_end_cutoff_minutes)}, "
                     f"LATE = ET - {int(asp_section_late_end_cutoff_minutes)}, "
                     f"W = ({int(asp_section_late_end_base_minutes)} + LATE) * {int(asp_section_late_end_penalty)}. "
-                    f"[W@{int(sc_low_priority)},S,D,TS,TE,sect_late_end]"
+                    f"[W@{int(asp_section_priority)},S,D,TS,TE,sect_late_end]"
                 ]
                 if int(asp_section_late_end_penalty) > 0
                 else []
             ),
             *(
                 [
-                    f":~ sect_day_sessions(S,D,1). [{int(asp_section_singleton_day_penalty)}@{int(sc_low_priority)},S,D,sect_singleton]"
+                    f":~ sect_day_sessions(S,D,1). [{int(asp_section_singleton_day_penalty)}@{int(asp_section_priority)},S,D,sect_singleton]"
                 ]
                 if int(asp_section_singleton_day_penalty) > 0
                 else []
@@ -3092,15 +3127,29 @@ def run_asp_solver_from_db(
             *(
                 [
                     f":~ sect_span_violation(S,D,EX), W = ({int(asp_section_day_span_base_minutes)} + EX) * {int(asp_section_day_span_penalty)}. "
-                    f"[W@{int(sc_low_priority)},S,D,sect_span]"
+                    f"[W@{int(asp_section_priority)},S,D,sect_span]"
                 ]
                 if int(asp_section_day_span_penalty) > 0
                 else []
             ),
             *(
                 [
+                    f":~ sect_day_overload(S,D,EX), W = EX * {int(asp_section_day_overload_penalty)}. [W@{int(asp_section_priority)},S,D,EX,sect_overload]"
+                ]
+                if int(asp_section_day_overload_penalty) > 0 and int(asp_section_day_overload_target_minutes) > 0
+                else []
+            ),
+            *(
+                [
+                    f":~ sect_week_gap(S,D,I). [{int(asp_section_week_gap_penalty)}@{int(asp_section_priority)},S,D,I,sect_week_gap]"
+                ]
+                if int(asp_section_week_gap_penalty) > 0
+                else []
+            ),
+            *(
+                [
                     f":~ sect_fri_sat_shortfall(S,SHORT), W = SHORT * {int(asp_section_friday_sat_penalty)}. "
-                    f"[W@{int(sc_low_priority)},S,SHORT,sect_frisat]"
+                    f"[W@{int(asp_section_priority)},S,SHORT,sect_frisat]"
                 ]
                 if int(asp_section_friday_sat_penalty) > 0 and int(asp_section_friday_sat_min_util_minutes) > 0
                 else []
