@@ -5361,6 +5361,30 @@ def _run_lp_solver_core(
         if sc3_count_expr is not None:
             phases.append(("SC3", sc3_count_expr))
 
+        try:
+            max_two_phase_steps = int(os.getenv("LP_MAX_TWO_PHASE_STEPS", "0") or "0")
+        except Exception:
+            max_two_phase_steps = 0
+        if int(max_two_phase_steps) <= 0:
+            if float(solve_budget) < 180.0:
+                max_two_phase_steps = 3
+            elif float(solve_budget) < 300.0:
+                max_two_phase_steps = 4
+            elif float(solve_budget) < 600.0:
+                max_two_phase_steps = 5
+            else:
+                max_two_phase_steps = 0
+        if int(max_two_phase_steps) > 0 and len(phases) > int(max_two_phase_steps):
+            kept = phases[: int(max_two_phase_steps)]
+            skipped = phases[int(max_two_phase_steps) :]
+            print(
+                "[LP solver] Limiting two-phase passes to "
+                f"{int(max_two_phase_steps)} for remaining solve budget={float(solve_budget):.1f}s; "
+                f"skipping {', '.join(name for name, _expr in skipped)}.",
+                file=sys.stderr,
+            )
+            phases = kept
+
         if phases:
             # Allocate time: keep most budget for the final objective optimization.
             if len(phases) == 1:
