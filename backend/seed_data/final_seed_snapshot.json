@@ -1553,6 +1553,14 @@
     },
     {
       "day_of_week": "Friday",
+      "start_time": "12:00:00",
+      "end_time": "15:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Canonical; Friday long block shifted to 12:00-15:00"
+    },
+    {
+      "day_of_week": "Friday",
       "start_time": "18:00:00",
       "end_time": "21:00:00",
       "duration_hours": 3.0,
@@ -1849,11 +1857,11 @@
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "14:00:00",
-      "end_time": "17:00:00",
+      "start_time": "12:00:00",
+      "end_time": "15:00:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+      "notes": "Canonical; Saturday long block shifted to 12:00-15:00"
     },
     {
       "day_of_week": "Saturday",
