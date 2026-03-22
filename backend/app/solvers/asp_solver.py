@@ -19,6 +19,7 @@ from .shared import (
     _build_adjacent_timeslot_pairs,
     _build_consecutive_triplets,
     _build_overlapping_timeslot_pairs,
+    build_professor_override_map,
     _fmt_meeting_name,
     _query_offerings_for_term,
     _summarize_hard_violations_for_run,
@@ -108,8 +109,6 @@ def run_asp_solver_from_db(
         asp_3h_policy = (os.getenv("LP_3H_POLICY", "split") or "split").strip().lower()
     if asp_3h_policy not in {"split", "block", "auto", "prefer_block"}:
         asp_3h_policy = "split"
-    asp_3h_fri_block_fallback = (os.getenv("ASP_3H_FRI_BLOCK_FALLBACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    asp_3h_fri_block_strict_over_frisat = (os.getenv("ASP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "0")) or "0").strip().lower() in {"1", "true", "yes"}
 
     # ------------------------------------------------------------------
     # Optional policy toggles + UNSAT diagnostics.
@@ -183,7 +182,7 @@ def run_asp_solver_from_db(
         asp_preserve_lect_lab_pairing_on_relax = True
 
     # ------------------------------------------------------------------
-    # SC4: discourage/forbid late classes for 1st/2nd-year students.
+    # SC4: discourage/forbid late classes for first-year students.
     # Mirror LP behavior: cutoff defaults to 18:00 and can be overridden via
     # LP_FIRST_YEAR_LATE_CUTOFF (HH:MM). Enable/disable + hard/soft + weight
     # are controlled by the ViolationRule row with rule_code="SC4".
@@ -242,6 +241,9 @@ def run_asp_solver_from_db(
     # those days to be consecutive (clustered into a continuous block).
     # Policy: treat as a SOFT constraint in ASP to avoid infeasibility.
     sc6_enabled, sc6_is_hard, sc6_penalty = _rule_cfg("SC6", default_enabled=True, default_penalty=10)
+    # SC7: avoid Saturday classes for all year levels.
+    # Keep this as SOFT by policy.
+    sc7_enabled, sc7_is_hard, sc7_penalty = _rule_cfg("SC7", default_enabled=True, default_penalty=10)
 
     # Keep in sync with LP/validator semantics: preferred max distinct teaching days.
     try:
@@ -252,12 +254,12 @@ def run_asp_solver_from_db(
         sc6_max_days = 0
 
     # SC5 threshold for the middle (idle) slot in a class–free–class triplet.
-    # Policy: allow shorter buffers, but penalize larger idle breaks more aggressively.
+    # Policy: allow 0–90 minute breaks; penalize only when the gap-slot duration exceeds this.
     try:
-        sc5_max_gap_minutes = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "60")) or "60").strip())
+        sc5_max_gap_minutes = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "90")) or "90").strip())
         sc5_max_gap_minutes = max(0, sc5_max_gap_minutes)
     except Exception:
-        sc5_max_gap_minutes = 60
+        sc5_max_gap_minutes = 90
 
     # SC2 is special in ASP: professor assignments are fixed by the data, so overloads
     # cannot be "optimized away" by changing times/rooms.
@@ -273,12 +275,42 @@ def run_asp_solver_from_db(
 
     # SC6 is also treated as always-soft in ASP (even if configured as hard in DB).
     sc6_is_hard = False
+    # SC7 is modeled as a soft preference.
+    sc7_is_hard = False
 
     apply_sc1 = bool(sc1_enabled and (sc1_is_hard or int(sc1_penalty) > 0))
     apply_sc2 = bool(sc2_enabled and int(sc2_penalty) > 0)
     apply_sc3 = bool(sc3_enabled and (sc3_is_hard or int(sc3_penalty) > 0))
     apply_sc5 = bool(sc5_enabled and (sc5_is_hard or int(sc5_penalty) > 0))
     apply_sc6 = bool(sc6_enabled and int(sc6_penalty) > 0)
+    apply_sc7 = bool(sc7_enabled and int(sc7_penalty) > 0)
+
+    # SC7 strengthening knobs (ASP only):
+    # - use a slightly higher optimization priority than SC1-SC6 by default
+    # - increase per-assignment penalty weight
+    # - add a count-bias penalty for each meeting that uses Saturday at all
+    try:
+        _default_sc7_priority = int(sc_primary_priority) + 1
+    except Exception:
+        _default_sc7_priority = 51
+    try:
+        sc7_priority = int((os.getenv("ASP_SC7_PRIORITY", str(_default_sc7_priority)) or str(_default_sc7_priority)).strip())
+    except Exception:
+        sc7_priority = int(_default_sc7_priority)
+    sc7_priority = max(int(sc_primary_priority), int(sc7_priority))
+
+    try:
+        sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        sc7_weight_multiplier = 3
+    sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
+    sc7_effective_penalty = int(sc7_penalty) * int(sc7_weight_multiplier)
+
+    try:
+        sc7_count_bias = int((os.getenv("ASP_SC7_COUNT_BIAS", "1") or "1").strip())
+    except Exception:
+        sc7_count_bias = 1
+    sc7_count_bias = max(0, int(sc7_count_bias))
 
     # Optional objective shaping for SC3/SC5 and schedule aesthetics.
     # Keep these lower than SC primary priority so SC1-SC6 stay dominant.
@@ -291,36 +323,10 @@ def run_asp_solver_from_db(
     except Exception:
         max_secondary_prio = 1
     soft_time_priority = max(1, min(int(soft_time_priority), int(max_secondary_prio)))
-    try:
-        default_low_priority = max(int(soft_time_priority) + 1, min(int(max_secondary_prio), 15))
-        sc_low_priority = int((os.getenv("ASP_SC_LOW_PRIORITY", str(default_low_priority)) or str(default_low_priority)).strip())
-    except Exception:
-        sc_low_priority = max(int(soft_time_priority) + 1, min(int(max_secondary_prio), 15))
-    sc_low_priority = max(int(soft_time_priority) + 1, min(int(sc_low_priority), int(max_secondary_prio)))
-    try:
-        # Keep Saturday avoidance near-hard by default: stricter than the main
-        # soft tier, but still below the explicit inline-relax hard-ban channel.
-        default_sc7_priority = int(sc_primary_priority) + 2
-        asp_sc7_priority = int((os.getenv("ASP_SC7_PRIORITY", str(default_sc7_priority)) or str(default_sc7_priority)).strip())
-    except Exception:
-        asp_sc7_priority = int(sc_primary_priority) + 2
-    asp_sc7_priority = max(int(sc_primary_priority), int(asp_sc7_priority))
-    try:
-        default_sc4_priority = int(sc_primary_priority) + 1
-        asp_sc4_priority = int((os.getenv("ASP_SC4_PRIORITY", str(default_sc4_priority)) or str(default_sc4_priority)).strip())
-    except Exception:
-        asp_sc4_priority = int(sc_primary_priority) + 1
-    asp_sc4_priority = max(int(sc_primary_priority), int(asp_sc4_priority))
-    try:
-        default_section_priority = max(int(sc_low_priority), int(sc_primary_priority) - 5)
-        asp_section_priority = int((os.getenv("ASP_SECTION_PRIORITY", str(default_section_priority)) or str(default_section_priority)).strip())
-    except Exception:
-        asp_section_priority = max(int(sc_low_priority), int(sc_primary_priority) - 5)
-    asp_section_priority = max(int(sc_low_priority), min(int(asp_section_priority), max(1, int(sc_primary_priority) - 1)))
 
     # Optional mode: first attempt hard-forbids Friday/Saturday classes.
     # If this causes UNSAT, later attempts can relax it automatically.
-    asp_fri_sat_hard_first_attempt = (os.getenv("ASP_FRI_SAT_HARD_FIRST_ATTEMPT", "1") or "1").strip().lower() in {
+    asp_fri_sat_hard_first_attempt = (os.getenv("ASP_FRI_SAT_HARD_FIRST_ATTEMPT", "0") or "0").strip().lower() in {
         "1",
         "true",
         "yes",
@@ -371,43 +377,16 @@ def run_asp_solver_from_db(
 
     try:
         asp_saturday_class_penalty = int(
-            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "18")) or "18").strip()
+            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "3")) or "3").strip()
         )
     except Exception:
-        asp_saturday_class_penalty = 18
+        asp_saturday_class_penalty = 3
     asp_saturday_class_penalty = max(0, int(asp_saturday_class_penalty))
-    try:
-        asp_sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "8") or "8").strip())
-    except Exception:
-        asp_sc7_weight_multiplier = 8
-    asp_sc7_weight_multiplier = max(1, int(asp_sc7_weight_multiplier))
-    asp_saturday_effective_penalty = int(asp_saturday_class_penalty) * int(asp_sc7_weight_multiplier)
-    try:
-        raw_sat_window_start = (os.getenv("ASP_SATURDAY_WINDOW_START", os.getenv("LP_SATURDAY_WINDOW_START", "08:00")) or "08:00").strip()
-        sat_window_start_hh, sat_window_start_mm = raw_sat_window_start.split(":", 1)
-        asp_saturday_window_start_minutes = max(0, int(sat_window_start_hh) * 60 + int(sat_window_start_mm))
-    except Exception:
-        asp_saturday_window_start_minutes = 8 * 60
-    try:
-        raw_sat_window_end = (os.getenv("ASP_SATURDAY_WINDOW_END", os.getenv("LP_SATURDAY_WINDOW_END", "15:00")) or "15:00").strip()
-        sat_window_end_hh, sat_window_end_mm = raw_sat_window_end.split(":", 1)
-        asp_saturday_window_end_minutes = max(0, int(sat_window_end_hh) * 60 + int(sat_window_end_mm))
-    except Exception:
-        asp_saturday_window_end_minutes = 15 * 60
-    try:
-        asp_saturday_outside_window_penalty = int(
-            (os.getenv("ASP_SATURDAY_OUTSIDE_WINDOW_PENALTY", os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_PENALTY", "320")) or "320").strip()
-        )
-    except Exception:
-        asp_saturday_outside_window_penalty = 320
-    asp_saturday_outside_window_penalty = max(0, int(asp_saturday_outside_window_penalty))
 
-    # Keep the general night-class pressure light by default and let first-year
-    # SC4 plus stronger lab timing penalties do most of the work.
     try:
-        asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "0") or "0").strip())
+        asp_night_class_penalty = int((os.getenv("ASP_NIGHT_CLASS_PENALTY", "4") or "4").strip())
     except Exception:
-        asp_night_class_penalty = 0
+        asp_night_class_penalty = 4
     asp_night_class_penalty = max(0, int(asp_night_class_penalty))
 
     try:
@@ -416,118 +395,6 @@ def run_asp_solver_from_db(
         asp_night_cutoff_minutes = max(0, int(hh) * 60 + int(mm))
     except Exception:
         asp_night_cutoff_minutes = 18 * 60
-    try:
-        raw_lab_late_start = (os.getenv("ASP_LAB_LATE_START_THRESHOLD", os.getenv("LP_LAB_LATE_START_THRESHOLD", "15:00")) or "15:00").strip()
-        lab_late_start_hh, lab_late_start_mm = raw_lab_late_start.split(":", 1)
-        asp_lab_late_start_threshold_minutes = max(0, int(lab_late_start_hh) * 60 + int(lab_late_start_mm))
-    except Exception:
-        asp_lab_late_start_threshold_minutes = 15 * 60
-    try:
-        raw_lab_end_cutoff = (os.getenv("ASP_LAB_LATE_END_CUTOFF", os.getenv("LP_LAB_LATE_END_CUTOFF", "18:00")) or "18:00").strip()
-        lab_late_end_hh, lab_late_end_mm = raw_lab_end_cutoff.split(":", 1)
-        asp_lab_late_end_cutoff_minutes = max(0, int(lab_late_end_hh) * 60 + int(lab_late_end_mm))
-    except Exception:
-        asp_lab_late_end_cutoff_minutes = 18 * 60
-    try:
-        asp_lab_late_start_penalty = int((os.getenv("ASP_LAB_LATE_START_PENALTY", os.getenv("LP_LAB_LATE_START_PENALTY", "90")) or "90").strip())
-    except Exception:
-        asp_lab_late_start_penalty = 90
-    asp_lab_late_start_penalty = max(0, int(asp_lab_late_start_penalty))
-    try:
-        asp_lab_after_6pm_penalty = int((os.getenv("ASP_LAB_AFTER_6PM_PENALTY", os.getenv("LP_LAB_AFTER_6PM_PENALTY", "400")) or "400").strip())
-    except Exception:
-        asp_lab_after_6pm_penalty = 400
-    asp_lab_after_6pm_penalty = max(0, int(asp_lab_after_6pm_penalty))
-
-    # Student day-utilization shaping: improve section compactness and avoid very
-    # late section endings, but keep these below the strongest professor soft rules.
-    try:
-        asp_section_gap_penalty = int((os.getenv("ASP_SECTION_GAP_PENALTY", os.getenv("LP_SECTION_GAP_PENALTY", "6")) or "6").strip())
-    except Exception:
-        asp_section_gap_penalty = 6
-    asp_section_gap_penalty = max(0, int(asp_section_gap_penalty))
-    try:
-        asp_section_gap_weight_multiplier = int((os.getenv("ASP_SECTION_GAP_WEIGHT_MULTIPLIER", os.getenv("LP_SECTION_GAP_WEIGHT_MULTIPLIER", "3")) or "3").strip())
-    except Exception:
-        asp_section_gap_weight_multiplier = 3
-    asp_section_gap_weight_multiplier = max(1, int(asp_section_gap_weight_multiplier))
-    asp_section_gap_effective_penalty = int(asp_section_gap_penalty) * int(asp_section_gap_weight_multiplier)
-    try:
-        asp_section_max_gap_minutes = int((os.getenv("ASP_SECTION_MAX_GAP_MINUTES", os.getenv("LP_SECTION_MAX_GAP_MINUTES", "45")) or "45").strip())
-    except Exception:
-        asp_section_max_gap_minutes = 45
-    asp_section_max_gap_minutes = max(0, int(asp_section_max_gap_minutes))
-    try:
-        asp_section_gap_base_minutes = int((os.getenv("ASP_SECTION_GAP_BASE_MINUTES", os.getenv("LP_SECTION_GAP_BASE_MINUTES", "60")) or "60").strip())
-    except Exception:
-        asp_section_gap_base_minutes = 60
-    asp_section_gap_base_minutes = max(0, int(asp_section_gap_base_minutes))
-    try:
-        asp_section_gap_count_bias = int((os.getenv("ASP_SECTION_GAP_COUNT_BIAS", os.getenv("LP_SECTION_GAP_COUNT_BASE_MINUTES", "90")) or "90").strip())
-    except Exception:
-        asp_section_gap_count_bias = 90
-    asp_section_gap_count_bias = max(0, int(asp_section_gap_count_bias))
-    try:
-        raw_section_late_end_cutoff = (os.getenv("ASP_SECTION_LATE_END_CUTOFF", os.getenv("LP_SECTION_LATE_END_CUTOFF", "18:00")) or "18:00").strip()
-        section_late_end_hh, section_late_end_mm = raw_section_late_end_cutoff.split(":", 1)
-        asp_section_late_end_cutoff_minutes = max(0, int(section_late_end_hh) * 60 + int(section_late_end_mm))
-    except Exception:
-        asp_section_late_end_cutoff_minutes = 18 * 60
-    try:
-        asp_section_late_end_penalty = int((os.getenv("ASP_SECTION_LATE_END_PENALTY", os.getenv("LP_SECTION_LATE_END_PENALTY", "3")) or "3").strip())
-    except Exception:
-        asp_section_late_end_penalty = 3
-    asp_section_late_end_penalty = max(0, int(asp_section_late_end_penalty))
-    try:
-        asp_section_late_end_base_minutes = int((os.getenv("ASP_SECTION_LATE_END_BASE_MINUTES", os.getenv("LP_SECTION_LATE_END_BASE_MINUTES", "45")) or "45").strip())
-    except Exception:
-        asp_section_late_end_base_minutes = 45
-    asp_section_late_end_base_minutes = max(0, int(asp_section_late_end_base_minutes))
-    try:
-        asp_section_singleton_day_penalty = int((os.getenv("ASP_SECTION_SINGLETON_DAY_PENALTY", os.getenv("LP_SECTION_SINGLETON_DAY_PENALTY", "18")) or "18").strip())
-    except Exception:
-        asp_section_singleton_day_penalty = 18
-    asp_section_singleton_day_penalty = max(0, int(asp_section_singleton_day_penalty))
-    try:
-        asp_section_friday_sat_min_util_minutes = int((os.getenv("ASP_SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES", os.getenv("LP_SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES", "180")) or "180").strip())
-    except Exception:
-        asp_section_friday_sat_min_util_minutes = 180
-    asp_section_friday_sat_min_util_minutes = max(0, int(asp_section_friday_sat_min_util_minutes))
-    try:
-        asp_section_friday_sat_penalty = int((os.getenv("ASP_SECTION_FRIDAY_SAT_PENALTY", os.getenv("LP_SECTION_FRIDAY_SAT_PENALTY", "4")) or "4").strip())
-    except Exception:
-        asp_section_friday_sat_penalty = 4
-    asp_section_friday_sat_penalty = max(0, int(asp_section_friday_sat_penalty))
-    try:
-        asp_section_day_span_target_minutes = int((os.getenv("ASP_SECTION_DAY_SPAN_TARGET_MINUTES", os.getenv("LP_SECTION_DAY_SPAN_TARGET_MINUTES", "360")) or "360").strip())
-    except Exception:
-        asp_section_day_span_target_minutes = 360
-    asp_section_day_span_target_minutes = max(0, int(asp_section_day_span_target_minutes))
-    try:
-        asp_section_day_span_penalty = int((os.getenv("ASP_SECTION_DAY_SPAN_PENALTY", os.getenv("LP_SECTION_DAY_SPAN_PENALTY", "3")) or "3").strip())
-    except Exception:
-        asp_section_day_span_penalty = 3
-    asp_section_day_span_penalty = max(0, int(asp_section_day_span_penalty))
-    try:
-        asp_section_day_span_base_minutes = int((os.getenv("ASP_SECTION_DAY_SPAN_BASE_MINUTES", os.getenv("LP_SECTION_DAY_SPAN_BASE_MINUTES", "45")) or "45").strip())
-    except Exception:
-        asp_section_day_span_base_minutes = 45
-    asp_section_day_span_base_minutes = max(0, int(asp_section_day_span_base_minutes))
-    try:
-        asp_section_day_overload_target_minutes = int((os.getenv("ASP_SECTION_DAY_OVERLOAD_TARGET_MINUTES", os.getenv("LP_SECTION_DAY_OVERLOAD_TARGET_MINUTES", "360")) or "360").strip())
-    except Exception:
-        asp_section_day_overload_target_minutes = 360
-    asp_section_day_overload_target_minutes = max(0, int(asp_section_day_overload_target_minutes))
-    try:
-        asp_section_day_overload_penalty = int((os.getenv("ASP_SECTION_DAY_OVERLOAD_PENALTY", os.getenv("LP_SECTION_DAY_OVERLOAD_PENALTY", "4")) or "4").strip())
-    except Exception:
-        asp_section_day_overload_penalty = 4
-    asp_section_day_overload_penalty = max(0, int(asp_section_day_overload_penalty))
-    try:
-        asp_section_week_gap_penalty = int((os.getenv("ASP_SECTION_WEEK_GAP_PENALTY", os.getenv("LP_SECTION_WEEK_GAP_PENALTY", "18")) or "18").strip())
-    except Exception:
-        asp_section_week_gap_penalty = 18
-    asp_section_week_gap_penalty = max(0, int(asp_section_week_gap_penalty))
 
     # Add fixed base minutes to reduce violation counts, not just magnitudes.
     # This mirrors LP objective shaping but keeps ASP constraints soft.
@@ -538,61 +405,47 @@ def run_asp_solver_from_db(
     sc3_base_minutes = max(0, int(sc3_base_minutes))
 
     try:
-        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "120")) or "120").strip())
+        sc5_base_minutes = int((os.getenv("ASP_SC5_BASE_MINUTES", os.getenv("LP_SC5_BASE_MINUTES", "60")) or "60").strip())
     except Exception:
-        sc5_base_minutes = 120
+        sc5_base_minutes = 60
     sc5_base_minutes = max(0, int(sc5_base_minutes))
 
     # Strengthen SC5 with configurable weight multiplier.
     # Default >1 makes SC5 more assertive while remaining soft.
     try:
-        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "4") or "4").strip())
+        sc5_weight_multiplier = int((os.getenv("ASP_SC5_WEIGHT_MULTIPLIER", "2") or "2").strip())
     except Exception:
-        sc5_weight_multiplier = 4
+        sc5_weight_multiplier = 2
     sc5_weight_multiplier = max(1, int(sc5_weight_multiplier))
     sc5_effective_penalty = int(sc5_penalty) * int(sc5_weight_multiplier)
 
     # Optional extra count-bias for SC5 violations (in penalty units).
     # Set to 0 to disable; default 1 slightly prioritizes reducing violation count.
     try:
-        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "4") or "4").strip())
+        sc5_count_bias = int((os.getenv("ASP_SC5_COUNT_BIAS", "1") or "1").strip())
     except Exception:
-        sc5_count_bias = 4
+        sc5_count_bias = 1
     sc5_count_bias = max(0, int(sc5_count_bias))
-
-    try:
-        sc1_weight_multiplier = int((os.getenv("ASP_SC1_WEIGHT_MULTIPLIER", "2") or "2").strip())
-    except Exception:
-        sc1_weight_multiplier = 2
-    sc1_weight_multiplier = max(1, int(sc1_weight_multiplier))
-    sc1_effective_penalty = int(sc1_penalty) * int(sc1_weight_multiplier)
-
-    try:
-        sc4_weight_multiplier = int((os.getenv("ASP_SC4_WEIGHT_MULTIPLIER", "3") or "3").strip())
-    except Exception:
-        sc4_weight_multiplier = 3
-    sc4_weight_multiplier = max(1, int(sc4_weight_multiplier))
-    sc4_effective_penalty = int(sc4_penalty) * int(sc4_weight_multiplier)
 
     # Strengthen SC6 with configurable weight multiplier and base-day costs.
     # Defaults prioritize reducing both excess teaching days and non-consecutive gaps.
     try:
-        sc6_weight_multiplier = int((os.getenv("ASP_SC6_WEIGHT_MULTIPLIER", "3") or "3").strip())
+        sc6_weight_multiplier = int((os.getenv("ASP_SC6_WEIGHT_MULTIPLIER", "2") or "2").strip())
     except Exception:
-        sc6_weight_multiplier = 3
+        sc6_weight_multiplier = 2
     sc6_weight_multiplier = max(1, int(sc6_weight_multiplier))
     sc6_effective_penalty = int(sc6_penalty) * int(sc6_weight_multiplier)
 
     try:
-        sc6_over4_base_days = int((os.getenv("ASP_SC6_OVER4_BASE_DAYS", "2") or "2").strip())
+        sc6_over4_base_days = int((os.getenv("ASP_SC6_OVER4_BASE_DAYS", "1") or "1").strip())
     except Exception:
-        sc6_over4_base_days = 2
+        sc6_over4_base_days = 1
     sc6_over4_base_days = max(0, int(sc6_over4_base_days))
 
     try:
-        sc6_gap_base_days = int((os.getenv("ASP_SC6_GAP_BASE_DAYS", "2") or "2").strip())
+        sc6_gap_base_days = int((os.getenv("ASP_SC6_GAP_BASE_DAYS", "1") or "1").strip())
     except Exception:
-        sc6_gap_base_days = 2
+        sc6_gap_base_days = 1
     sc6_gap_base_days = max(0, int(sc6_gap_base_days))
 
     # ------------------------------------------------------------------
@@ -1107,6 +960,20 @@ def run_asp_solver_from_db(
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None}
 
+    # In-memory professor overrides — maps offering_id -> professor_id.
+    # For offerings with professor_id=NULL, pick an eligible professor without
+    # modifying the database so that the ASP model can apply realistic professor
+    # constraints (forbidden / preferred / fixed timeslots).
+    _prof_overrides: dict[int, int] = {}
+    _prof_names: dict[int, str] = {}  # professor_id -> display name
+
+    _unassigned_offerings = [o for o in offerings if o.professor_id is None and not bool(getattr(o, "is_professor_locked", True))]
+    if _unassigned_offerings:
+        _all_profs_for_assign = db.query(models.Professor).all()
+        _prof_overrides, _prof_names = build_professor_override_map(offerings, _all_profs_for_assign, db)
+        for prof_id in _prof_overrides.values():
+            professor_ids.add(int(prof_id))
+
     professors_by_id: dict[int, models.Professor] = {}
     if apply_sc2 and professor_ids:
         try:
@@ -1187,7 +1054,6 @@ def run_asp_solver_from_db(
     lecture_type_labels: set[str] = {"lecture"}
 
     meeting_required_hours: dict[tuple[int, str], float] = {}
-    meeting_weekend_block_only: set[tuple[int, str]] = set()
 
     base_slot_hours = _compute_base_slot_hours()
 
@@ -1374,198 +1240,6 @@ def run_asp_solver_from_db(
         n = int((h / bs) + 0.999999)
         return [bs] * max(1, n)
 
-    lecture_pair_start_to_other_day: dict[str, str] = {
-        "Monday": "Wednesday",
-        "Tuesday": "Thursday",
-        "Friday": "Saturday",
-    }
-    lecture_pair_pattern_by_start_day: dict[str, str] = {
-        "Monday": "MW",
-        "Tuesday": "TTh",
-        "Friday": "FriSat",
-    }
-    lecture_timeslot_key_to_id: dict[tuple[str, dt_time, dt_time], int] = {
-        (str(t.day_of_week), t.start_time, t.end_time): int(t.timeslot_id) for t in timeslots
-    }
-    all_timeslot_ids: set[int] = {int(t.timeslot_id) for t in timeslots}
-    timeslot_by_id_pre: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
-    weekend_block_timeslot_ids: set[int] = {
-        int(t.timeslot_id)
-        for t in timeslots
-        if str(getattr(t, "day_of_week", "") or "") in {"Friday", "Saturday"}
-    }
-    adjacent_nexts_for_fallback: dict[int, list[int]] = {}
-    for _a_id, _b_id in adjacent_pairs:
-        adjacent_nexts_for_fallback.setdefault(int(_a_id), []).append(int(_b_id))
-    for _a_id in list(adjacent_nexts_for_fallback.keys()):
-        adjacent_nexts_for_fallback[_a_id] = sorted(set(adjacent_nexts_for_fallback[_a_id]))
-
-    def _is_sc4_hard_late_timeslot_for_fallback(ts: models.Timeslot | None, course: models.Course | None) -> bool:
-        if not sc4_is_hard or ts is None or course is None:
-            return False
-        try:
-            year_level = int(getattr(course, "year_level", 0) or 0)
-        except Exception:
-            year_level = 0
-        if year_level not in (1, 2):
-            return False
-        try:
-            start_minutes = _tmin(ts.start_time)
-            end_minutes = _tmin(ts.end_time)
-        except Exception:
-            return False
-        return bool(
-            start_minutes >= int(sc4_cutoff_minutes)
-            or end_minutes > int(sc4_cutoff_minutes)
-        )
-
-    def _duration_matches_for_fallback(ts_id: int, required_hours: float) -> bool:
-        try:
-            ts_duration = float(getattr(timeslot_by_id_pre.get(int(ts_id)), "duration_hours", base_slot_hours) or base_slot_hours)
-        except Exception:
-            ts_duration = float(base_slot_hours)
-        return abs(float(ts_duration) - float(required_hours)) <= 0.01
-
-    def _lecture_allowed_ts_ids_for_friday_block_fallback(
-        off: models.CourseOffering,
-        prof_id: int | None,
-        required_hours: float,
-    ) -> set[int]:
-        ts_rows = course_ts_map.get((off.course_id, "lecture"), [])
-        required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
-        allowed_ts_ids = set(required_ids) if required_ids else set(all_timeslot_ids)
-
-        if required_ids:
-            any_match = False
-            for ts_id in required_ids:
-                if _duration_matches_for_fallback(int(ts_id), required_hours):
-                    any_match = True
-                    break
-            if not any_match:
-                allowed_ts_ids = set(all_timeslot_ids)
-
-        fixed_allowed = fixed_map.get(int(prof_id)) if prof_id is not None else None
-        if fixed_allowed:
-            allowed_ts_ids = allowed_ts_ids.intersection({int(ts_id) for ts_id in fixed_allowed})
-
-        locked_timeslot_id = getattr(off, "locked_lecture_timeslot_id", None)
-        if locked_timeslot_id:
-            allowed_ts_ids = allowed_ts_ids.intersection({int(locked_timeslot_id)})
-
-        return {int(ts_id) for ts_id in allowed_ts_ids}
-
-    def _feasible_single_lecture_times_for_friday_block_fallback(
-        off: models.CourseOffering,
-        prof_id: int | None,
-        required_hours: float,
-    ) -> set[int]:
-        feasible_ids: set[int] = set()
-        allowed_ts_ids = _lecture_allowed_ts_ids_for_friday_block_fallback(off, prof_id, required_hours)
-        for ts_id in allowed_ts_ids:
-            ts_obj = timeslot_by_id_pre.get(int(ts_id))
-            if ts_obj is None:
-                continue
-            if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
-                continue
-            if _is_sc4_hard_late_timeslot_for_fallback(ts_obj, off.course):
-                continue
-            if not _duration_matches_for_fallback(int(ts_id), required_hours):
-                continue
-            feasible_ids.add(int(ts_id))
-        return feasible_ids
-
-    def _has_feasible_friday_three_hour_block_for_fallback(
-        off: models.CourseOffering,
-        prof_id: int | None,
-    ) -> bool:
-        allowed_ts_ids = _lecture_allowed_ts_ids_for_friday_block_fallback(off, prof_id, 3.0)
-        needs_double = _meeting_needs_double(3.0)
-        for ts_id in sorted(allowed_ts_ids):
-            ts_obj = timeslot_by_id_pre.get(int(ts_id))
-            if ts_obj is None or str(getattr(ts_obj, "day_of_week", "") or "") != "Friday":
-                continue
-            if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
-                continue
-            if _is_sc4_hard_late_timeslot_for_fallback(ts_obj, off.course):
-                continue
-            if not needs_double:
-                if _duration_matches_for_fallback(int(ts_id), 3.0):
-                    return True
-                continue
-            if not _duration_matches_for_fallback(int(ts_id), float(base_slot_hours)):
-                continue
-            for next_ts_id in adjacent_nexts_for_fallback.get(int(ts_id), []):
-                if int(next_ts_id) not in allowed_ts_ids:
-                    continue
-                next_ts = timeslot_by_id_pre.get(int(next_ts_id))
-                if next_ts is None or str(getattr(next_ts, "day_of_week", "") or "") != "Friday":
-                    continue
-                if prof_id is not None and (int(prof_id), int(next_ts_id)) in forbidden_set:
-                    continue
-                if _is_sc4_hard_late_timeslot_for_fallback(next_ts, off.course):
-                    continue
-                if _duration_matches_for_fallback(int(next_ts_id), float(base_slot_hours)):
-                    return True
-        return False
-
-    def _should_force_friday_block_fallback_for_lecture(off: models.CourseOffering, lecture_hours: float) -> bool:
-        if not asp_3h_fri_block_fallback:
-            return False
-        if asp_3h_policy not in {"split", "auto"}:
-            return False
-        if off.course is None:
-            return False
-        if not _near(float(lecture_hours), 3.0):
-            return False
-        try:
-            if float(getattr(off.course, "lab_hours", 0) or 0) > 0:
-                return False
-        except Exception:
-            return False
-        if not (_supports_duration(1.5) and _supports_duration(3.0)):
-            return False
-
-        prof_id = int(off.professor_id) if off.professor_id is not None else None
-        feasible_split_ids = _feasible_single_lecture_times_for_friday_block_fallback(off, prof_id, 1.5)
-        if not feasible_split_ids:
-            return False
-
-        has_weekday_pair = False
-        has_nonpreferred_frisat_pair = False
-        preferred_ids = preferred_map.get(int(prof_id), set()) if prof_id is not None else set()
-
-        for ts_id in sorted(feasible_split_ids):
-            ts_obj = timeslot_by_id_pre.get(int(ts_id))
-            if ts_obj is None:
-                continue
-            start_day = str(getattr(ts_obj, "day_of_week", "") or "")
-            other_day = lecture_pair_start_to_other_day.get(start_day)
-            if not other_day:
-                continue
-            partner_id = lecture_timeslot_key_to_id.get((other_day, ts_obj.start_time, ts_obj.end_time))
-            if partner_id is None or int(partner_id) not in feasible_split_ids:
-                continue
-            pattern = lecture_pair_pattern_by_start_day.get(start_day)
-            if pattern == "FriSat":
-                if int(partner_id) not in preferred_ids:
-                    has_nonpreferred_frisat_pair = True
-            elif pattern in {"MW", "TTh"}:
-                has_weekday_pair = True
-
-        if not has_nonpreferred_frisat_pair:
-            return False
-
-        # Stronger Friday-block policy: if a non-preferred Fri/Sat split is available
-        # and a Friday 3h block exists, default to the Friday block even when MW/TTh is
-        # also feasible. This keeps Saturday from surviving too easily.
-        if bool(asp_3h_fri_block_strict_over_frisat):
-            return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
-
-        if has_weekday_pair:
-            return False
-
-        return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
-
     for idx_off, off in enumerate(offerings):
         if (idx_off % 50) == 0 and _seconds_left() <= 0:
             return _fail_timeout("during preprocessing (facts)")
@@ -1574,9 +1248,10 @@ def run_asp_solver_from_db(
 
         # SC2 (Teaching load cap): provide per-offering units and per-professor caps.
         # This lets clingo avoid overloads where possible.
-        if apply_sc2 and off.professor_id is not None:
+        _eff_prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
+        if apply_sc2 and _eff_prof_id is not None:
             try:
-                pid = int(off.professor_id)
+                pid = int(_eff_prof_id)
             except Exception:
                 pid = None
 
@@ -1598,7 +1273,7 @@ def run_asp_solver_from_db(
                     facts.append(f"prof_cap({int(pid)},{int(sc2_cap_units)}).")
                     emitted_sc2_prof_caps.add(int(pid))
 
-        prof_key = int(off.professor_id) if off.professor_id is not None else (1_000_000 + int(off.offering_id))
+        prof_key = int(_eff_prof_id) if _eff_prof_id is not None else (1_000_000 + int(off.offering_id))
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
         # Align with LP solver behavior: if section_id is missing/blank, do NOT
@@ -1628,7 +1303,7 @@ def run_asp_solver_from_db(
         if apply_sc4:
             yl = int(course_year_level)
             if yl in (1, 2):
-                facts.append(f"sc4_target_year({int(off.offering_id)}).")
+                facts.append(f"first_year({int(off.offering_id)}).")
 
         # Mark 5-unit offerings (lecture-only) so we can enforce the requested
         # 1.5 + 1.5 + 2 day-pairing behavior in ASP.
@@ -1649,7 +1324,6 @@ def run_asp_solver_from_db(
             pay_units = int(getattr(off.course, "pay_units", 0) or 0)
         except Exception:
             pay_units = 0
-        force_weekend_block_fallback = False
         if pay_units == 6 and int(getattr(off.course, "lecture_hours", 0) or 0) == 3 and int(getattr(off.course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [float(getattr(off.course, "lecture_hours", 3) or 3)]
             facts.append(f"six_unit({int(off.offering_id)}).")
@@ -1658,19 +1332,13 @@ def run_asp_solver_from_db(
                 lecture_hours = float(lab_hours)
             else:
                 lecture_hours = _effective_lecture_hours(off.course)
-            if _should_force_friday_block_fallback_for_lecture(off, float(lecture_hours)):
-                lecture_parts = [3.0]
-                force_weekend_block_fallback = True
-            else:
-                lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
+            lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
         if lecture_parts:
             for i, dur_h in enumerate(lecture_parts, start=1):
                 mtype = f"lecture_{i}" if len(lecture_parts) > 1 else "lecture"
                 lecture_type_labels.add(mtype)
                 meeting_keys.append((off.offering_id, mtype))
                 meeting_required_hours[(int(off.offering_id), str(mtype))] = float(dur_h)
-                if force_weekend_block_fallback:
-                    meeting_weekend_block_only.add((int(off.offering_id), str(mtype)))
                 facts.append(f"meeting({off.offering_id},{mtype},{prof_key},{students},{section_key},0).")
 
                 # Provide required duration in minutes for the ASP rules (Clingo integers only).
@@ -1796,7 +1464,7 @@ def run_asp_solver_from_db(
             cust_et = int(room.custodian.work_end_time.hour) * 60 + int(room.custodian.work_end_time.minute)
         facts.append(f"room({room.room_id},{int(room.capacity or 0)},{1 if bool(room.is_lab) else 0},{has_cust},{cust_st},{cust_et}).")
 
-    # SC4: late timeslots for 1st/2nd-year offerings.
+    # SC4: late timeslots for first-year offerings.
     # A timeslot is considered "late" if it starts at/after the cutoff OR ends after the cutoff.
     # (We don't allow a slot that spills past 18:00, e.g., 16:30–18:30.)
     sc4_late_ts_ids: set[int] = set()
@@ -1889,12 +1557,12 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
-        is_sc4_target_year = False
+        is_first_year = False
         if apply_sc4:
             try:
-                is_sc4_target_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
-                is_sc4_target_year = False
+                is_first_year = False
 
         # CourseTimeslot semantics:
         # - is_required=1 -> hard restriction
@@ -1933,9 +1601,6 @@ def run_asp_solver_from_db(
             locked_ts = getattr(off, "locked_lab_timeslot_id", None)
         if locked_ts:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
-
-        if (int(off_id), str(mtype)) in meeting_weekend_block_only:
-            allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
 
         locked_room = None
         if base_m == "lecture":
@@ -1977,7 +1642,7 @@ def run_asp_solver_from_db(
 
         feasible_ts_ids = []
         for ts_id in allowed_ts_ids:
-            if sc4_is_hard and is_sc4_target_year and int(ts_id) in sc4_late_ts_ids:
+            if is_first_year and int(ts_id) in sc4_late_ts_ids:
                 continue
             if prof_id is not None and (prof_id, int(ts_id)) in forbidden_set:
                 continue
@@ -1995,7 +1660,7 @@ def run_asp_solver_from_db(
                         for t2 in adjacent_nexts.get(int(ts_id), []):
                             if int(t2) not in allowed_ts_ids:
                                 continue
-                            if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
+                            if is_first_year and int(t2) in sc4_late_ts_ids:
                                 continue
                             if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                                 continue
@@ -2035,7 +1700,7 @@ def run_asp_solver_from_db(
                             for t2 in adjacent_nexts.get(int(ts_id), []):
                                 if int(t2) not in allowed_ts_ids:
                                     continue
-                                if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
+                                if is_first_year and int(t2) in sc4_late_ts_ids:
                                     continue
                                 if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                                     continue
@@ -2102,12 +1767,12 @@ def run_asp_solver_from_db(
         students = int(getattr(off, "expected_student_count", 0) or 0)
         prof_id = off.professor_id
 
-        is_sc4_target_year = False
+        is_first_year = False
         if apply_sc4:
             try:
-                is_sc4_target_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
+                is_first_year = int(getattr(off.course, "year_level", 0) or 0) in (1, 2)
             except Exception:
-                is_sc4_target_year = False
+                is_first_year = False
 
         base_m = _base_mtype(mtype)
         ts_rows = course_ts_map.get((off.course_id, base_m), [])
@@ -2145,15 +1810,12 @@ def run_asp_solver_from_db(
         if locked_ts:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
 
-        if (int(off_id), str(mtype)) in meeting_weekend_block_only:
-            allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
-
         feasible_ts_ids: list[int] = []
         needs_double_lecture = False
         lab2_start_candidates: set[int] = set()
         allowed_ts_set = {int(t) for t in allowed_ts_ids}
         for ts_id in allowed_ts_ids:
-            if sc4_is_hard and is_sc4_target_year and int(ts_id) in sc4_late_ts_ids:
+            if is_first_year and int(ts_id) in sc4_late_ts_ids:
                 continue
             if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
                 continue
@@ -2169,7 +1831,7 @@ def run_asp_solver_from_db(
                         # Require at least one adjacent successor that is also a base-slot.
                         has_base_successor = False
                         for t2 in adjacent_nexts.get(int(ts_id), []):
-                            if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
+                            if is_first_year and int(t2) in sc4_late_ts_ids:
                                 continue
                             try:
                                 t2_dur = float(ts_duration_by_id.get(int(t2), float(base_slot_hours)))
@@ -2209,7 +1871,7 @@ def run_asp_solver_from_db(
                     for t2 in adjacent_nexts.get(int(ts_id), []):
                         if int(t2) not in allowed_ts_set:
                             continue
-                        if sc4_is_hard and is_sc4_target_year and int(t2) in sc4_late_ts_ids:
+                        if is_first_year and int(t2) in sc4_late_ts_ids:
                             continue
                         if prof_id is not None and (int(prof_id), int(t2)) in forbidden_set:
                             continue
@@ -2347,8 +2009,9 @@ def run_asp_solver_from_db(
             lab_count_by_off[int(oid)] = lab_count_by_off.get(int(oid), 0) + 1
             lab_type_labels.add(mt)
 
-    # Offerings eligible for strict 3h lecture + 3h lab day/time pairing.
-    # Keep this hard policy only for the exact 3+3 shape the user requested.
+    # Offerings eligible for strict lecture-lab day/time pairing.
+    # Keep this hard policy to the LP-aligned shape: exactly 1 lecture meeting and
+    # exactly 1 lab meeting with matching required duration.
     lect_lab_course_facts: list[str] = []
     for oid in set(list(lecture_count_by_off.keys()) + list(lab_count_by_off.keys())):
         lc = lecture_count_by_off.get(oid, 0)
@@ -2367,7 +2030,7 @@ def run_asp_solver_from_db(
         except Exception:
             continue
 
-        if _near(lect_req_h, 3.0, 1e-3) and _near(lab_req_h, 3.0, 1e-3):
+        if lect_req_h > 0 and lab_req_h > 0 and _near(lect_req_h, lab_req_h, 1e-3):
             lect_lab_course_facts.append(f"lect_lab_course({oid}).")
 
     # Lab-only 6-hour offerings split into two equal lab meetings must follow
@@ -2562,8 +2225,8 @@ def run_asp_solver_from_db(
             "lect_blk_et(O,M,ET) :- meeting(O,M,_,_,_,_), lecture_type(M), lect_slots(O,M,2), ET = #max { E,T : assign(O,M,T,_), ts(T,_,_,E,_) }.",
 
             # ------------------------------------------------------------
-            # Exact 3h lecture + 3h lab pairing
-            # (eligible single-lecture + single-lab 3+3 offerings) -> paired days + same time-block
+            # Generalized Lecture-Lab Pairing for Linked Courses
+            # (eligible single-lecture + single-lab offerings) -> paired days + same time-block
             # This is a domain policy and can make some datasets infeasible.
             # Toggle via ASP_ENFORCE_SINGLE_LECT_LAB_PAIRING (or auto-relax on UNSAT).
             # ------------------------------------------------------------
@@ -2779,31 +2442,6 @@ def run_asp_solver_from_db(
 
             "p_sess(P,D,TS,TE,K) :- meeting(O,M,P,_,_,_), sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
             "s_sess(S,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
-            'sect_day_idx("Monday",1).',
-            'sect_day_idx("Tuesday",2).',
-            'sect_day_idx("Wednesday",3).',
-            'sect_day_idx("Thursday",4).',
-            'sect_day_idx("Friday",5).',
-            'sect_day_idx("Saturday",6).',
-            'sect_day_idx("Sunday",7).',
-            "sect_day(S,D) :- s_sess(S,D,_,_,_).",
-            "sect_day_sessions(S,D,N) :- sect_day(S,D), N = #count { TS,TE,K : s_sess(S,D,TS,TE,K) }.",
-            "sect_meet_sess(S,O,M,D,TS,TE,K) :- meeting(O,M,_,_,S,_), S > 0, sess(O,M,TS,TE,K), ts(TS,D,_,_,_).",
-            "sect_day_minutes(S,D,TOT) :- sect_day(S,D), TOT = #sum { DUR,O,M : sect_meet_sess(S,O,M,D,_,_,_), sess_dur(O,M,DUR) }.",
-            "sect_min_start(S,D,MIN) :- sect_day(S,D), MIN = #min { ST,TS,TE,K : s_sess(S,D,TS,TE,K), ts(TS,D,ST,_,_) }.",
-            "sect_max_end(S,D,MAX) :- sect_day(S,D), MAX = #max { ET,TS,TE,K : s_sess(S,D,TS,TE,K), ts(TE,D,_,ET,_) }.",
-            "sect_day_didx(S,I) :- sect_day(S,D), sect_day_idx(D,I).",
-            "sect_before_day(S,I) :- sect_day_idx(D0,I), sect_day_didx(S,J), J < I.",
-            "sect_after_day(S,I) :- sect_day_idx(D0,I), sect_day_didx(S,J), J > I.",
-            "sect_gap_occ(S,D,T) :- s_sess(S,D,T,T,_).",
-            "sect_gap_occ(S,D,TS) :- s_sess(S,D,TS,TE,_), TS != TE.",
-            "sect_gap_occ(S,D,TE) :- s_sess(S,D,TS,TE,_), TS != TE.",
-            f"sect_gap_violation(S,D,T1,T2,T3,EX) :- triple(T1,T2,T3), ts(T1,D,_,_,_), ts(T2,D,_,_,DUR2), ts(T3,D,_,_,_), sect_gap_occ(S,D,T1), not sect_gap_occ(S,D,T2), sect_gap_occ(S,D,T3), DUR2 > {int(asp_section_max_gap_minutes)}, EX = DUR2 - {int(asp_section_max_gap_minutes)}.",
-            f"sect_span_violation(S,D,EX) :- sect_min_start(S,D,MIN), sect_max_end(S,D,MAX), MAX - MIN > {int(asp_section_day_span_target_minutes)}, EX = (MAX - MIN) - {int(asp_section_day_span_target_minutes)}.",
-            f"sect_day_overload(S,D,EX) :- sect_day_minutes(S,D,TOT), TOT > {int(asp_section_day_overload_target_minutes)}, EX = TOT - {int(asp_section_day_overload_target_minutes)}.",
-            "sect_week_gap(S,D,I) :- sect_day_idx(D,I), sect_before_day(S,I), sect_after_day(S,I), not sect_day(S,D).",
-            f"sect_fri_sat_shortfall(S,SHORT) :- sect_day(S,\"Saturday\"), sect_day_minutes(S,\"Friday\",F), F < {int(asp_section_friday_sat_min_util_minutes)}, SHORT = {int(asp_section_friday_sat_min_util_minutes)} - F.",
-            f"sect_fri_sat_shortfall(S,{int(asp_section_friday_sat_min_util_minutes)}) :- sect_day(S,\"Saturday\"), not sect_day_minutes(S,\"Friday\",_).",
 
             # ------------------------------------------------------------
             # SC6: Teaching Days Gap
@@ -2955,7 +2593,7 @@ def run_asp_solver_from_db(
                 else (
                     [
                         f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), pref(P,_), not pref(P,T). "
-                        f"[{int(sc1_effective_penalty)}@{int(sc_primary_priority)},O,M,T,P]"
+                        f"[{int(sc1_penalty)}@{int(sc_primary_priority)},O,M,T,P]"
                     ]
                     if apply_sc1 and (not sc1_is_hard) and int(sc1_penalty) > 0
                     else []
@@ -2976,8 +2614,8 @@ def run_asp_solver_from_db(
                 if apply_sc3 and sc3_is_hard
                 else (
                     [
-                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_low_priority)},R,T]",
-                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_low_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
                     ]
                     if apply_sc3 and (not sc3_is_hard) and int(sc3_penalty) > 0
                     else []
@@ -2991,21 +2629,35 @@ def run_asp_solver_from_db(
                 [
                     "prof_total(P,Total) :- prof_cap(P,_), Total = #sum {U,O : teaches(P,O,U)}.",
                     "sc2_over(P,Excess) :- prof_cap(P,Cap), prof_total(P,Total), Total > Cap, Excess = Total - Cap.",
-                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_low_priority)},P,Excess]",
+                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_primary_priority)},P,Excess]",
                 ]
                 if apply_sc2 and int(sc2_penalty) > 0
                 else []
             ),
 
-            # SC4: 1st/2nd-year late cutoff (>= cutoff time)
-            # Hard: forbid late timeslots for target-year offerings.
-            # Soft: penalize late timeslots for target-year offerings.
+            # SC4: first-year late cutoff (>= cutoff time)
+            # Hard: forbid late timeslots for first-year offerings.
+            # Soft: penalize late timeslots for first-year offerings.
             *(
-                [":- sc4_target_year(O), assign(O,_,T,_), late_ts(T)."]
+                [":- first_year(O), assign(O,_,T,_), late_ts(T)."]
                 if apply_sc4 and sc4_is_hard
-                else ([f":~ sc4_target_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_effective_penalty)}@{int(asp_sc4_priority)},O,T]"]
-                      if apply_sc4 and (not sc4_is_hard) and int(sc4_effective_penalty) > 0
+                else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
+                      if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
                       else [])
+            ),
+
+            # SC7: discourage Saturday classes for all year levels.
+            "sat_pref(P) :- pref(P,T), saturday_ts(T).",
+            "sc7_sat_used(O,M,P) :- meeting(O,M,P,_,_,_), assign(O,M,T,_), saturday_ts(T), not sat_pref(P).",
+            *(
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not sat_pref(P). [{int(sc7_effective_penalty)}@{int(sc7_priority)},O,M,T,P]"]
+                if apply_sc7 and int(sc7_effective_penalty) > 0
+                else []
+            ),
+            *(
+                [f":~ sc7_sat_used(O,M,P). [{int(sc7_count_bias) * int(sc7_effective_penalty)}@{int(sc7_priority)},O,M,P,count]"]
+                if apply_sc7 and int(sc7_effective_penalty) > 0 and int(sc7_count_bias) > 0
+                else []
             ),
 
             # Optional hard mode (per-attempt): disallow Friday/Saturday assignments.
@@ -3050,108 +2702,13 @@ def run_asp_solver_from_db(
                 else []
             ),
             *(
-                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_effective_penalty)}@{int(asp_sc7_priority)},O,M,T]"]
-                if int(asp_saturday_effective_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sess(O,M,TS,TE,_), meeting(O,M,P,_,_,_), ts(TS,\"Saturday\",ST,_,_), ST < {int(asp_saturday_window_start_minutes)}, not pref(P,TS). "
-                    f"[{int(asp_saturday_outside_window_penalty)}@{int(asp_sc7_priority)},O,M,TS,TE,sat_early]"
-                ]
-                if int(asp_saturday_outside_window_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sess(O,M,TS,TE,_), meeting(O,M,P,_,_,_), ts(TS,\"Saturday\",_,_,_), ts(TE,\"Saturday\",_,ET,_), ET > {int(asp_saturday_window_end_minutes)}, not pref(P,TS). "
-                    f"[{int(asp_saturday_outside_window_penalty)}@{int(asp_sc7_priority)},O,M,TS,TE,sat_late]"
-                ]
-                if int(asp_saturday_outside_window_penalty) > 0
+                [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), saturday_ts(T), not pref(P,T). [{int(asp_saturday_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
+                if (int(asp_saturday_class_penalty) > 0) and (not apply_sc7)
                 else []
             ),
             *(
                 [f":~ assign(O,M,T,_), meeting(O,M,P,_,_,_), night_ts(T), not pref(P,T). [{int(asp_night_class_penalty)}@{int(soft_time_priority)},O,M,T]"]
                 if int(asp_night_class_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sess(O,M,TS,TE,lab), ts(TS,_,ST,_,_), ST > {int(asp_lab_late_start_threshold_minutes)}. "
-                    f"[{int(asp_lab_late_start_penalty)}@{int(soft_time_priority)},O,M,TS,TE,lab_late_start]"
-                ]
-                if int(asp_lab_late_start_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sess(O,M,TS,TE,lab), ts(TE,_,_,ET,_), ET > {int(asp_lab_late_end_cutoff_minutes)}. "
-                    f"[{int(asp_lab_after_6pm_penalty)}@{int(soft_time_priority)},O,M,TS,TE,lab_late_end]"
-                ]
-                if int(asp_lab_after_6pm_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_gap_violation(S,D,T1,T2,T3,EX), W = ({int(asp_section_gap_base_minutes)} + EX) * {int(asp_section_gap_effective_penalty)}. "
-                    f"[W@{int(asp_section_priority)},S,D,T1,T2,T3,sect_gap]"
-                ]
-                if int(asp_section_gap_effective_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_gap_violation(S,D,T1,T2,T3,_). "
-                    f"[{int(asp_section_gap_count_bias) * int(asp_section_gap_effective_penalty)}@{int(asp_section_priority)},S,D,T1,T2,T3,sect_gap_count]"
-                ]
-                if int(asp_section_gap_effective_penalty) > 0 and int(asp_section_gap_count_bias) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ s_sess(S,D,TS,TE,_), ts(TE,D,_,ET,_), ET > {int(asp_section_late_end_cutoff_minutes)}, "
-                    f"LATE = ET - {int(asp_section_late_end_cutoff_minutes)}, "
-                    f"W = ({int(asp_section_late_end_base_minutes)} + LATE) * {int(asp_section_late_end_penalty)}. "
-                    f"[W@{int(asp_section_priority)},S,D,TS,TE,sect_late_end]"
-                ]
-                if int(asp_section_late_end_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_day_sessions(S,D,1). [{int(asp_section_singleton_day_penalty)}@{int(asp_section_priority)},S,D,sect_singleton]"
-                ]
-                if int(asp_section_singleton_day_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_span_violation(S,D,EX), W = ({int(asp_section_day_span_base_minutes)} + EX) * {int(asp_section_day_span_penalty)}. "
-                    f"[W@{int(asp_section_priority)},S,D,sect_span]"
-                ]
-                if int(asp_section_day_span_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_day_overload(S,D,EX), W = EX * {int(asp_section_day_overload_penalty)}. [W@{int(asp_section_priority)},S,D,EX,sect_overload]"
-                ]
-                if int(asp_section_day_overload_penalty) > 0 and int(asp_section_day_overload_target_minutes) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_week_gap(S,D,I). [{int(asp_section_week_gap_penalty)}@{int(asp_section_priority)},S,D,I,sect_week_gap]"
-                ]
-                if int(asp_section_week_gap_penalty) > 0
-                else []
-            ),
-            *(
-                [
-                    f":~ sect_fri_sat_shortfall(S,SHORT), W = SHORT * {int(asp_section_friday_sat_penalty)}. "
-                    f"[W@{int(asp_section_priority)},S,SHORT,sect_frisat]"
-                ]
-                if int(asp_section_friday_sat_penalty) > 0 and int(asp_section_friday_sat_min_util_minutes) > 0
                 else []
             ),
 
@@ -3444,17 +3001,27 @@ def run_asp_solver_from_db(
         "no",
     }
     try:
-        asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "120") or "120").strip())
+        asp_timeout_reserve_seconds = int((os.getenv("ASP_TIMEOUT_RESERVE_SECONDS", "45") or "45").strip())
     except Exception:
-        asp_timeout_reserve_seconds = 120
+        asp_timeout_reserve_seconds = 45
+    asp_timeout_reserve_seconds = max(0, min(int(time_limit_seconds), int(asp_timeout_reserve_seconds)))
+    asp_use_ignore_after_unknown = (os.getenv("ASP_USE_IGNORE_AFTER_UNKNOWN", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    asp_prioritize_feasibility = (os.getenv("ASP_PRIORITIZE_FEASIBILITY", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
     try:
-        requested_time_limit = max(1, int(time_limit_seconds))
+        asp_ignore_min_seconds_per_attempt = int(
+            (os.getenv("ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT", "90") or "90").strip()
+        )
     except Exception:
-        requested_time_limit = 60
-    # Keep fallback reserve proportional so short user-requested limits still leave
-    # most of the budget for the primary optimization attempt.
-    fallback_reserve_cap = min(60, max(0, requested_time_limit // 4))
-    asp_timeout_reserve_seconds = max(0, min(int(asp_timeout_reserve_seconds), int(fallback_reserve_cap)))
+        asp_ignore_min_seconds_per_attempt = 90
+    asp_ignore_min_seconds_per_attempt = max(1, int(asp_ignore_min_seconds_per_attempt))
 
     class _AspUserCancelled(Exception):
         pass
@@ -3613,7 +3180,11 @@ def run_asp_solver_from_db(
                     stderr_text = (stderr_text + "\n" if stderr_text else "") + timeout_marker
 
                 returncode = proc.returncode
-                if runner_timeout and returncode in (None, 0):
+                # Treat signal-interrupted clingo (exit code 11 / -11) as a timeout.
+                # clingo sends SIGINT to itself when reaching a time limit, producing
+                # exit code 11 and "INTERRUPTED by signal" on stderr.
+                signal_interrupted = "INTERRUPTED BY SIGNAL" in (stderr_text or "").upper()
+                if (runner_timeout or signal_interrupted) and returncode in (None, 0, 11, -11):
                     returncode = 124
 
                 return _subprocess.CompletedProcess(
@@ -3625,19 +3196,13 @@ def run_asp_solver_from_db(
             except Exception:
                 return _subprocess.CompletedProcess(args=cmd, returncode=proc.returncode, stdout="", stderr="")
 
-    # clingo exit codes: 10=SAT, 11=INTERRUPTED (--time-limit or signal), 20=UNSAT, 30=OPTIMUM
-    _CLINGO_INTERRUPTED = 11
-
     def _extract_attempt_probe(
         completed_proc: _subprocess.CompletedProcess,
     ) -> tuple[bool, str, str, str, dict[str, object], bool]:
         raw_stderr = completed_proc.stderr or ""
         run_timed_out = timeout_marker in raw_stderr
-        # Also treat clingo's own --time-limit exit (code 11) as a timeout.
-        if (not run_timed_out
-                and completed_proc.returncode == _CLINGO_INTERRUPTED
-                and "INTERRUPTED" in (raw_stderr or "").upper()):
-            run_timed_out = True
+        if (not run_timed_out) and completed_proc.returncode in (124, 11, -11):
+            run_timed_out = "INTERRUPTED" in raw_stderr.upper()
         clean_stderr = raw_stderr.replace(timeout_marker, "")
         out_text = (completed_proc.stdout or "").strip()
         result_text = ""
@@ -3650,12 +3215,7 @@ def run_asp_solver_from_db(
                 calls = data_probe.get("Call") or []
                 if calls and isinstance(calls[0], dict):
                     witnesses = calls[0].get("Witnesses") or []
-                    # Only consider witness usable if the last entry has a Value
-                    # list with actual atoms (CLI clingo can leave Witnesses
-                    # empty on interrupt even when Result=SATISFIABLE).
-                    if witnesses and isinstance(witnesses[-1], dict):
-                        vals = witnesses[-1].get("Value")
-                        has_witness = isinstance(vals, list) and len(vals) > 0
+                    has_witness = bool(witnesses)
         except Exception:
             data_probe = {}
             result_text = ""
@@ -3677,59 +3237,142 @@ def run_asp_solver_from_db(
     last_clingo_result = ""
     attempt_results: list[str] = []
     last_attempt_program: str = attempt_specs[0][1] if attempt_specs else ""
-    reserve_for_fallback = int(asp_timeout_reserve_seconds) if asp_feasible_fallback_on_timeout else 0
+    fallback_budget_target = int(asp_timeout_reserve_seconds)
+    if (asp_feasible_fallback_on_timeout or asp_use_ignore_after_unknown) and attempt_specs:
+        fallback_budget_target = max(
+            int(fallback_budget_target),
+            int(asp_ignore_min_seconds_per_attempt) * min(2, len(attempt_specs)),
+        )
+    reserve_for_fallback = 0
+    if asp_feasible_fallback_on_timeout or asp_use_ignore_after_unknown:
+        reserve_for_fallback = min(
+            max(0, int(time_limit_seconds) - 1),
+            max(1, int(float(time_limit_seconds) * 0.5)),
+            int(fallback_budget_target),
+        )
 
-    try:
-        for label, prog in attempt_specs:
-            attempt_used = label
-            last_attempt_program = prog
+    def _fallback_slice_seconds(start_index: int, *, cap_to_min_seconds: bool = True) -> int:
+        remaining_attempts = max(1, len(attempt_specs) - int(start_index))
+        remaining_now = max(1, int(_seconds_left()))
+        fair_share = max(1, remaining_now // remaining_attempts)
+        if cap_to_min_seconds:
+            # Keep the first feasible-fallback attempts bounded so one strict retry
+            # does not consume the whole reserve before relaxed variants are tried.
+            fair_share = min(int(asp_ignore_min_seconds_per_attempt), int(fair_share))
+        return max(1, int(fair_share))
+
+    def _run_feasible_fallback_chain(
+        start_index: int,
+        *,
+        reason: str,
+        cap_to_min_seconds: bool = True,
+    ) -> bool:
+        nonlocal completed
+        nonlocal last_stdout
+        nonlocal last_stderr
+        nonlocal last_returncode
+        nonlocal last_clingo_result
+        nonlocal attempt_used
+        nonlocal last_attempt_program
+
+        for fb_index in range(max(0, int(start_index)), len(attempt_specs)):
+            if _seconds_left() <= 1.0:
+                break
+
+            fb_label, fb_prog = attempt_specs[fb_index]
+            attempt_used = f"{fb_label}+feasible_fallback"
+            last_attempt_program = fb_prog
+
+            slice_seconds = _fallback_slice_seconds(
+                fb_index,
+                cap_to_min_seconds=cap_to_min_seconds,
+            )
+            reserve_seconds = max(0, int(_seconds_left()) - int(slice_seconds))
+
             completed = _run_clingo(
-                prog,
-                opt_mode="opt",
-                reserve_seconds=reserve_for_fallback,
+                fb_prog,
+                opt_mode="ignore",
+                reserve_seconds=reserve_seconds,
             )
             last_returncode = completed.returncode
-            run_timed_out, parsed_stderr, parsed_stdout, last_clingo_result, data_probe, has_witness = _extract_attempt_probe(completed)
-            last_stdout = parsed_stdout
-            last_stderr = parsed_stderr
+            run_timed_out_fb, parsed_stderr_fb, parsed_stdout_fb, last_clingo_result, data_probe_fb, has_witness_fb = (
+                _extract_attempt_probe(completed)
+            )
+            last_stdout = parsed_stdout_fb
+            last_stderr = parsed_stderr_fb
 
-            attempt_status = last_clingo_result or "unknown"
-            if run_timed_out:
-                attempt_status = f"{attempt_status}(timeout)"
-            attempt_results.append(f"{label}:{attempt_status}")
+            fb_status = last_clingo_result or "unknown"
+            if run_timed_out_fb:
+                fb_status = f"{fb_status}(timeout)"
+            attempt_results.append(f"feasible_fallback[{reason}]:{fb_label}:{fb_status}")
 
-            # If a model exists, keep this result and proceed with parsing below.
-            if has_witness:
+            if has_witness_fb:
+                return True
+
+            if (last_clingo_result or "").upper() == "UNSATISFIABLE":
+                continue
+
+            if run_timed_out_fb and _seconds_left() <= 1.0:
                 break
 
-            # Timeout without any witness is still a hard failure.
-            if run_timed_out:
-                # Fallback: spend remaining budget on a feasible-first run (ignoring optimization)
-                # so large instances can still return a valid schedule before the outer timeout.
-                if asp_feasible_fallback_on_timeout and _seconds_left() > 1.0:
-                    attempt_used = f"{label}+feasible_fallback"
-                    completed = _run_clingo(prog, opt_mode="ignore", reserve_seconds=0)
-                    last_returncode = completed.returncode
-                    run_timed_out_fb, parsed_stderr_fb, parsed_stdout_fb, last_clingo_result, data_probe, has_witness_fb = _extract_attempt_probe(completed)
-                    last_stdout = parsed_stdout_fb
-                    last_stderr = parsed_stderr_fb
+        return False
 
-                    fb_status = last_clingo_result or "unknown"
-                    if run_timed_out_fb:
-                        fb_status = f"{fb_status}(timeout)"
-                    attempt_results.append(f"feasible_fallback:{fb_status}")
+    try:
+        initial_feasible_found = False
+        if asp_prioritize_feasibility and attempt_specs and _seconds_left() > 1.0:
+            initial_feasible_found = _run_feasible_fallback_chain(
+                0,
+                reason="initial",
+                cap_to_min_seconds=False,
+            )
 
-                    if has_witness_fb:
+        if not initial_feasible_found:
+            for attempt_index, (label, prog) in enumerate(attempt_specs):
+                attempt_used = label
+                last_attempt_program = prog
+                completed = _run_clingo(
+                    prog,
+                    opt_mode="opt",
+                    reserve_seconds=reserve_for_fallback,
+                )
+                last_returncode = completed.returncode
+                run_timed_out, parsed_stderr, parsed_stdout, last_clingo_result, data_probe, has_witness = _extract_attempt_probe(completed)
+                last_stdout = parsed_stdout
+                last_stderr = parsed_stderr
+
+                attempt_status = last_clingo_result or "unknown"
+                if run_timed_out:
+                    attempt_status = f"{attempt_status}(timeout)"
+                attempt_results.append(f"{label}:{attempt_status}")
+
+                # If a model exists, keep this result and proceed with parsing below.
+                if has_witness:
+                    break
+
+                # Timeout without any witness is still a hard failure.
+                if run_timed_out:
+                    # Fallback: spend remaining budget on a feasible-first run (ignoring optimization)
+                    # so large instances can still return a valid schedule before the outer timeout.
+                    # Try the current attempt first, then proceed through the relaxed variants.
+                    if asp_feasible_fallback_on_timeout and _seconds_left() > 1.0:
+                        if _run_feasible_fallback_chain(attempt_index, reason="timeout"):
+                            break
+                        # No witness was found in any feasible-first fallback attempt.
+                        # Keep the last result for normal UNSAT/UNKNOWN reporting below.
                         break
 
-                    if run_timed_out_fb:
-                        raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
+                    raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
 
-                raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
+                if (not has_witness) and asp_use_ignore_after_unknown and (last_clingo_result or "").upper() not in {"", "UNSATISFIABLE"}:
+                    if _seconds_left() > 1.0:
+                        if _run_feasible_fallback_chain(attempt_index, reason="unknown"):
+                            break
+                        # Preserve the final fallback result for downstream parsing/error reporting.
+                        break
 
-            # If UNSAT, try next relaxation (if any). Otherwise stop here.
-            if (last_clingo_result or "").upper() != "UNSATISFIABLE":
-                break
+                # If UNSAT, try next relaxation (if any). Otherwise stop here.
+                if (last_clingo_result or "").upper() != "UNSATISFIABLE":
+                    break
     except _AspUserCancelled:
         # User cancelled the run; do not overwrite their status/message.
         try:
@@ -3771,7 +3414,7 @@ def run_asp_solver_from_db(
     data_to_parse = None
     nonzero_note = ""
 
-    if completed.returncode not in (0, None):
+    if completed.returncode not in (0, 10, 20, 30, None):
         # Best-effort: clingo sometimes emits JSON even with a non-zero code (notably when
         # interrupted by its own time-limit). If at least one model is present, we can still
         # parse and validate it.
@@ -3782,17 +3425,13 @@ def run_asp_solver_from_db(
                 if not isinstance(d, dict):
                     return False
                 calls = d.get("Call")
-                if isinstance(calls, list) and calls:
-                    first = calls[0]
-                    if isinstance(first, dict):
-                        witnesses = first.get("Witnesses")
-                        if isinstance(witnesses, list) and witnesses:
-                            last_w = witnesses[-1]
-                            if isinstance(last_w, dict):
-                                vals = last_w.get("Value")
-                                if isinstance(vals, list) and len(vals) > 0:
-                                    return True
-                return False
+                if not isinstance(calls, list) or not calls:
+                    return False
+                first = calls[0]
+                if not isinstance(first, dict):
+                    return False
+                witnesses = first.get("Witnesses")
+                return isinstance(witnesses, list) and len(witnesses) > 0
 
             def _fmt_num(v: object) -> str:
                 try:
@@ -3823,8 +3462,6 @@ def run_asp_solver_from_db(
                 time_obj = data_nonzero.get("Time") if isinstance(data_nonzero.get("Time"), dict) else {}
                 total = time_obj.get("Total")
                 solve = time_obj.get("Solve")
-                cpu = time_obj.get("CPU")
-                models_num = None
                 models_obj = data_nonzero.get("Models")
                 if isinstance(models_obj, dict):
                     models_num = models_obj.get("Number")
@@ -3867,17 +3504,14 @@ def run_asp_solver_from_db(
             pass
 
         if data_to_parse is None:
-            # If clingo exited with code 11 (INTERRUPTED), report as timeout rather
-            # than a cryptic crash so users understand they need a higher time limit.
-            if completed.returncode == _CLINGO_INTERRUPTED:
-                attempt_note = f"\nASP attempts: {' | '.join(attempt_results)}" if attempt_results else ""
+            # clingo may be signal-interrupted (code 11) with no model found.
+            # Report as a clear timeout failure rather than the cryptic "exited with code 11".
+            _stderr_upper = (stderr_preview or "").upper()
+            if "INTERRUPTED" in _stderr_upper or completed.returncode in (11, -11):
                 solver_run.status = "failed"
                 solver_run.error_message = (
-                    f"ASP solver (clingo) was interrupted by its own --time-limit "
-                    f"and produced no usable model.\n"
-                    f"Increase the time limit or switch to the LP solver for large instances."
-                    f"\nInput stats: {diag_stats}"
-                    f"{attempt_note}"
+                    "ASP solver (clingo) was interrupted (likely time-limit) with no model found. "
+                    "Try increasing the time limit."
                     + (f"\n{clingo_stats_summary}" if clingo_stats_summary else "")
                 )
                 db.commit()
@@ -4062,9 +3696,6 @@ def run_asp_solver_from_db(
                 locked_ts = getattr(off, "locked_lab_timeslot_id", None)
             if locked_ts:
                 allowed_ts_ids = allowed_ts_ids.intersection({int(locked_ts)})
-
-            if (int(off_id), str(mtype)) in meeting_weekend_block_only:
-                allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
 
             locked_room = None
             if base_m == "lecture":
@@ -4310,6 +3941,8 @@ def run_asp_solver_from_db(
     validator = ScheduleValidator(db)
     total_violations = 0
     total_penalty = 0
+    soft_total_violations = 0
+    soft_total_penalty = 0
 
     timeslot_by_id = {ts.timeslot_id: ts for ts in timeslots}
     room_by_id = {r.room_id: r for r in rooms}
@@ -4382,7 +4015,12 @@ def run_asp_solver_from_db(
             pattern = pair_pattern_by_days.get(frozenset(days))
 
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
 
         for idx, (ts_id, ts) in enumerate(entries_sorted, start=1):
             sched = models.GeneratedSchedule(
@@ -4405,7 +4043,12 @@ def run_asp_solver_from_db(
     for (off_id, mtype, room_id, day), entries in grouped_lab2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
         lab_inst = _meeting_instance(str(mtype))
         
         if len(entries_sorted) < 2:
@@ -4467,7 +4110,12 @@ def run_asp_solver_from_db(
     for (off_id, mtype, room_id, day), entries in grouped_lect2.items():
         entries_sorted = sorted(entries, key=lambda it: (it[1].start_time, it[1].end_time, it[0]))
         off_obj = offering_by_id.get(off_id)
-        snapshot = get_offering_snapshot(off_obj)
+        _ov_pid = _prof_overrides.get(int(off_id))
+        snapshot = get_offering_snapshot(
+            off_obj,
+            professor_id_override=_ov_pid,
+            professor_name_override=_prof_names.get(_ov_pid) if _ov_pid else None,
+        )
 
         if len(entries_sorted) < 2:
             # Should not happen for a real double-slot lecture, but keep a safe fallback.
@@ -4549,9 +4197,18 @@ def run_asp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft":
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
         for w in val.get("warnings", []):
             rule_code = w.get("rule_code") if isinstance(w, dict) else None
@@ -4561,9 +4218,18 @@ def run_asp_solver_from_db(
             rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
             if not rule:
                 continue
+            try:
+                if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                    continue
+            except Exception:
+                pass
             db.add(models.ScheduleViolation(schedule_id=sched.schedule_id, rule_id=rule.rule_id, violation_details=message))
             total_violations += 1
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft":
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
         db.commit()
 
@@ -4575,8 +4241,14 @@ def run_asp_solver_from_db(
         rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first()
         if not rule:
             continue
+        try:
+            if hasattr(rule, "enabled") and bool(getattr(rule, "enabled")) is False:
+                continue
+        except Exception:
+            pass
         db.add(models.ScheduleViolation(schedule_id=schedule_id, rule_id=rule.rule_id, violation_details=message))
         total_violations += 1
+        is_soft = str(getattr(rule, "constraint_type", "") or "").strip().lower() == "soft"
         if str(rule_code).strip().upper() == "SC2":
             try:
                 mult = int(rec.get("sc2_overflow_count") or 1)
@@ -4584,9 +4256,17 @@ def run_asp_solver_from_db(
                 mult = 1
             if mult <= 0:
                 mult = 1
-            total_penalty += int(rule.penalty_points or 0) * int(mult)
+            penalty_points = int(rule.penalty_points or 0) * int(mult)
+            total_penalty += penalty_points
+            if is_soft:
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
         else:
-            total_penalty += int(rule.penalty_points or 0)
+            penalty_points = int(rule.penalty_points or 0)
+            total_penalty += penalty_points
+            if is_soft:
+                soft_total_violations += 1
+                soft_total_penalty += penalty_points
 
     db.commit()
 
@@ -4603,8 +4283,10 @@ def run_asp_solver_from_db(
 
     duration = _time.time() - start
     solver_run.solver_time_seconds = round(duration, 2)
-    solver_run.total_violations = total_violations
-    solver_run.total_penalty_points = total_penalty
+    # Expose soft-only totals in run summaries. Hard violations are surfaced via
+    # run status/error and detailed violations endpoints.
+    solver_run.total_violations = soft_total_violations
+    solver_run.total_penalty_points = soft_total_penalty
 
     if hard_count > 0:
         hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)
@@ -4614,8 +4296,9 @@ def run_asp_solver_from_db(
             f"Invalid schedule: {hard_count} hard constraint violation(s) detected. Schedules were discarded."
             + ("\n" + hard_summary if hard_summary else "")
         )
-        solver_run.total_violations = total_violations
-        solver_run.total_penalty_points = total_penalty
+        # Failed runs should not display stale/partial soft totals on the list page.
+        solver_run.total_violations = 0
+        solver_run.total_penalty_points = 0
         db.commit()
         db.refresh(solver_run)
         return solver_run

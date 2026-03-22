@@ -32,6 +32,61 @@ const CHAIR_SCOPE_VALUE = '__chair_scope__'
 const DEFAULT_ACADEMIC_YEAR = 2025
 const DEFAULT_TIME_LIMIT_SECONDS = 600
 const RUN_HISTORY_LIMIT = 500
+const VIOLATION_SORT_OPTIONS = [
+  { value: 'rule', label: 'Rule' },
+  { value: 'course', label: 'Course' },
+  { value: 'day_time', label: 'Day & time' },
+  { value: 'points_desc', label: 'Highest points' },
+] as const
+
+type ViolationSortValue = (typeof VIOLATION_SORT_OPTIONS)[number]['value']
+
+const VIOLATION_DAY_ORDER: Record<string, number> = {
+  mon: 1,
+  monday: 1,
+  tue: 2,
+  tues: 2,
+  tuesday: 2,
+  wed: 3,
+  wednesday: 3,
+  thu: 4,
+  thur: 4,
+  thurs: 4,
+  thursday: 4,
+  fri: 5,
+  friday: 5,
+  sat: 6,
+  saturday: 6,
+  sun: 7,
+  sunday: 7,
+}
+
+const compareViolationText = (left: unknown, right: unknown) =>
+  String(left ?? '').localeCompare(String(right ?? ''), undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  })
+
+const getViolationDayOrder = (day: unknown): number => {
+  const normalized = String(day ?? '').trim().toLowerCase()
+  return VIOLATION_DAY_ORDER[normalized] ?? 999
+}
+
+const getViolationTimeOrder = (value: unknown): number => {
+  const text = String(value ?? '').trim()
+  const match = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
+  if (!match) return Number.MAX_SAFE_INTEGER
+
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  const seconds = Number(match[3] ?? 0)
+
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || !Number.isFinite(seconds)) {
+    return Number.MAX_SAFE_INTEGER
+  }
+
+  return (hours * 60 * 60) + (minutes * 60) + seconds
+}
 
 type RunScheduleRow = {
   schedule_id: number
@@ -123,6 +178,10 @@ export default function Scheduler() {
   const [penaltyProgramFilter, setPenaltyProgramFilter] = useState<string>('all')
   const [penaltyCourseSearch, setPenaltyCourseSearch] = useState<string>('')
   const [penaltyProgramByScheduleId, setPenaltyProgramByScheduleId] = useState<Record<number, string>>({})
+  const [violationSearch, setViolationSearch] = useState<string>('')
+  const [violationRuleFilter, setViolationRuleFilter] = useState<string>('all')
+  const [violationDayFilter, setViolationDayFilter] = useState<string>('all')
+  const [violationSort, setViolationSort] = useState<ViolationSortValue>('rule')
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -395,6 +454,12 @@ export default function Scheduler() {
     const selected = runs.find((r) => r.id === selectedRun)
     return selected?.status ?? (currentRun?.id === selectedRun ? currentRun.status : null)
   }, [currentRun, runs, selectedRun])
+
+  const canOpenSelectedRunInSchedules = useMemo(() => {
+    if (!selectedRun) return false
+    if ((runSchedules || []).length > 0) return true
+    return selectedRunStatus === 'completed'
+  }, [runSchedules, selectedRun, selectedRunStatus])
 
   useEffect(() => {
     // If preview was loaded while the run was still pending/running,
@@ -699,6 +764,15 @@ export default function Scheduler() {
     const runId = Number((violationsData as any)?.solver_run_id)
     if (!Number.isFinite(runId) || runId <= 0) return
     void loadPenaltyProgramMapForRun(runId)
+  }, [showViolationsModal, violationsModalMode, (violationsData as any)?.solver_run_id])
+
+  useEffect(() => {
+    if (!showViolationsModal) return
+    if (violationsModalMode !== 'violations') return
+    setViolationSearch('')
+    setViolationRuleFilter('all')
+    setViolationDayFilter('all')
+    setViolationSort('rule')
   }, [showViolationsModal, violationsModalMode, (violationsData as any)?.solver_run_id])
 
   const handleDeleteRun = async (runId: number) => {
@@ -1275,8 +1349,13 @@ export default function Scheduler() {
                 <button
                   type="button"
                   onClick={() => navigate(`/dashboard/schedules?runId=${selectedRun}`)}
-                  disabled={schedulesLoading}
+                  disabled={schedulesLoading || !canOpenSelectedRunInSchedules}
                   className="btn btn-view-schedule flex items-center gap-2"
+                  title={
+                    canOpenSelectedRunInSchedules
+                      ? 'Open this schedule in the full schedules page'
+                      : 'This run does not have a full schedule view yet'
+                  }
                 >
                   <Eye size={18} />
                   View Schedule
@@ -1613,13 +1692,215 @@ export default function Scheduler() {
                       return /^hc\d+$/i.test(String(ruleCode || '').trim())
                     }
 
-                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type, s.rule_code))
-                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type, s.rule_code))
-                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
-                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
+                    const normalizedSearch = violationSearch.trim().toLowerCase()
+                    const summaryByRule = new Map<string, any>(
+                      allSummary.map((s: any) => [String(s?.rule_code || '').trim(), s])
+                    )
+
+                    const ruleOptions: Array<{ rule_code: string; rule_name: string }> = Array.from(
+                      new Map<string, { rule_code: string; rule_name: string }>(
+                        allViolations
+                          .map((v: any) => {
+                            const ruleCode = String(v?.rule_code || '').trim()
+                            if (!ruleCode) return null
+                            return [
+                              ruleCode,
+                              {
+                                rule_code: ruleCode,
+                                rule_name: String(v?.rule_name || '').trim(),
+                              },
+                            ] as const
+                          })
+                          .filter(Boolean) as Array<readonly [string, { rule_code: string; rule_name: string }]>
+                      ).values()
+                    ).sort((a, b) => compareViolationText(a.rule_code, b.rule_code))
+
+                    const dayOptions: string[] = Array.from(
+                      new Set<string>(
+                        allViolations
+                          .map((v: any) => String(v?.day_of_week || '').trim())
+                          .filter(Boolean)
+                      )
+                    ).sort((a, b) => {
+                      const orderDelta = getViolationDayOrder(a) - getViolationDayOrder(b)
+                      if (orderDelta !== 0) return orderDelta
+                      return compareViolationText(a, b)
+                    })
+
+                    const filteredViolations = allViolations.filter((v: any) => {
+                      const ruleCode = String(v?.rule_code || '').trim()
+                      const ruleName = String(v?.rule_name || '').trim()
+                      const courseCode = String(v?.course_code || '').trim()
+                      const dayText = String(v?.day_of_week || '').trim()
+                      const details = String(v?.violation_details || '').trim()
+
+                      const matchSearch =
+                        !normalizedSearch ||
+                        [ruleCode, ruleName, courseCode, dayText, details].some((value) =>
+                          value.toLowerCase().includes(normalizedSearch)
+                        )
+
+                      const matchRule = violationRuleFilter === 'all' || ruleCode === violationRuleFilter
+                      const matchDay = violationDayFilter === 'all' || dayText === violationDayFilter
+
+                      return matchSearch && matchRule && matchDay
+                    })
+
+                    const sortedViolations = [...filteredViolations].sort((left: any, right: any) => {
+                      if (violationSort === 'course') {
+                        return (
+                          compareViolationText(left?.course_code, right?.course_code) ||
+                          compareViolationText(left?.rule_code, right?.rule_code) ||
+                          (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
+                          (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time))
+                        )
+                      }
+
+                      if (violationSort === 'day_time') {
+                        return (
+                          (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
+                          (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time)) ||
+                          compareViolationText(left?.course_code, right?.course_code) ||
+                          compareViolationText(left?.rule_code, right?.rule_code)
+                        )
+                      }
+
+                      if (violationSort === 'points_desc') {
+                        return (
+                          (Number(right?.penalty_points ?? 0) - Number(left?.penalty_points ?? 0)) ||
+                          compareViolationText(left?.rule_code, right?.rule_code) ||
+                          compareViolationText(left?.course_code, right?.course_code) ||
+                          (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
+                          (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time))
+                        )
+                      }
+
+                      return (
+                        compareViolationText(left?.rule_code, right?.rule_code) ||
+                        compareViolationText(left?.course_code, right?.course_code) ||
+                        (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
+                        (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time))
+                      )
+                    })
+
+                    const buildSummary = (items: any[]) =>
+                      Array.from(
+                        items.reduce((grouped: Map<string, any>, violation: any) => {
+                          const ruleCode = String(violation?.rule_code || '').trim() || 'Unknown'
+                          const existing = grouped.get(ruleCode)
+                          if (existing) {
+                            existing.count += 1
+                            return grouped
+                          }
+
+                          const summaryMatch = summaryByRule.get(ruleCode)
+                          grouped.set(ruleCode, {
+                            rule_code: ruleCode,
+                            rule_name: String(violation?.rule_name || summaryMatch?.rule_name || '').trim() || 'Unknown rule',
+                            constraint_type: violation?.constraint_type ?? summaryMatch?.constraint_type,
+                            penalty_points: Number(summaryMatch?.penalty_points ?? violation?.penalty_points ?? 0) || 0,
+                            count: 1,
+                          })
+                          return grouped
+                        }, new Map<string, any>()).values()
+                      ).sort((a: any, b: any) =>
+                        (Number(b?.count ?? 0) - Number(a?.count ?? 0)) ||
+                        compareViolationText(a?.rule_code, b?.rule_code)
+                      )
+
+                    const hardViolations = sortedViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
+                    const softViolations = sortedViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
+                    const hardSummary = buildSummary(hardViolations)
+                    const softSummary = buildSummary(softViolations)
+                    const hasActiveFilters =
+                      Boolean(normalizedSearch) ||
+                      violationRuleFilter !== 'all' ||
+                      violationDayFilter !== 'all' ||
+                      violationSort !== 'rule'
 
                     return (
                       <>
+                        <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                          <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-3">
+                            <input
+                              value={violationSearch}
+                              onChange={(e) => setViolationSearch(e.target.value)}
+                              placeholder="Search rule, course, details..."
+                              className="w-full lg:w-[260px] px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                              <div className="flex items-center gap-2">
+                                <label className="text-sm text-gray-700 whitespace-nowrap">Rule:</label>
+                                <select
+                                  value={violationRuleFilter}
+                                  onChange={(e) => setViolationRuleFilter(e.target.value)}
+                                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[170px]"
+                                >
+                                  <option value="all">All rules</option>
+                                  {ruleOptions.map((rule) => (
+                                    <option key={`violation-rule-${rule.rule_code}`} value={rule.rule_code}>
+                                      {rule.rule_code}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <label className="text-sm text-gray-700 whitespace-nowrap">Day:</label>
+                                <select
+                                  value={violationDayFilter}
+                                  onChange={(e) => setViolationDayFilter(e.target.value)}
+                                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[150px]"
+                                >
+                                  <option value="all">All days</option>
+                                  {dayOptions.map((day) => (
+                                    <option key={`violation-day-${day}`} value={day}>
+                                      {day}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <label className="text-sm text-gray-700 whitespace-nowrap">Sort:</label>
+                                <select
+                                  value={violationSort}
+                                  onChange={(e) => setViolationSort(e.target.value as ViolationSortValue)}
+                                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[170px]"
+                                >
+                                  {VIOLATION_SORT_OPTIONS.map((option) => (
+                                    <option key={`violation-sort-${option.value}`} value={option.value}>
+                                      {option.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 sm:justify-end">
+                            <div className="text-xs text-gray-500">
+                              {sortedViolations.length} of {allViolations.length} violation(s)
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setViolationSearch('')
+                                setViolationRuleFilter('all')
+                                setViolationDayFilter('all')
+                                setViolationSort('rule')
+                              }}
+                              disabled={!hasActiveFilters}
+                              className="px-3 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
+                            >
+                              Clear filters
+                            </button>
+                          </div>
+                        </div>
+
+                        {sortedViolations.length === 0 && (
+                          <div className="mb-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+                            No violations match the current filters.
+                          </div>
+                        )}
+
                         <div className="mb-6">
                           <div className="flex items-center justify-between mb-3">
                             <div className="flex items-center gap-2">
@@ -1659,8 +1940,13 @@ export default function Scheduler() {
                                 </thead>
                                 <tbody>
                                   {hardViolations.map((v: any, idx: number) => (
-                                    <tr key={`hard-${idx}`} className="border-t hover:bg-gray-50">
-                                      <td className="px-3 py-2 font-mono">{v.rule_code}</td>
+                                    <tr key={`hard-${String(v?.violation_id ?? idx)}`} className="border-t hover:bg-gray-50">
+                                      <td className="px-3 py-2">
+                                        <div className="font-mono">{v.rule_code}</div>
+                                        {String(v.rule_name || '').trim() && (
+                                          <div className="text-xs text-gray-500">{v.rule_name}</div>
+                                        )}
+                                      </td>
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
@@ -1719,8 +2005,13 @@ export default function Scheduler() {
                                 </thead>
                                 <tbody>
                                   {softViolations.map((v: any, idx: number) => (
-                                    <tr key={`soft-${idx}`} className="border-t hover:bg-gray-50">
-                                      <td className="px-3 py-2 font-mono">{v.rule_code}</td>
+                                    <tr key={`soft-${String(v?.violation_id ?? idx)}`} className="border-t hover:bg-gray-50">
+                                      <td className="px-3 py-2">
+                                        <div className="font-mono">{v.rule_code}</div>
+                                        {String(v.rule_name || '').trim() && (
+                                          <div className="text-xs text-gray-500">{v.rule_name}</div>
+                                        )}
+                                      </td>
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">

@@ -95,7 +95,6 @@ type SchedulesCachePayload = {
 }
 
 const ALL_SECTIONS_VALUE = '__all_sections__'
-const ALL_GENERATED_RUNS_VALUE = '__all_generated_runs__'
 const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
 const SCHEDULES_CACHE_TTL_MS = 60 * 1000
 const LOOKUP_PAGE_SIZE = 1000
@@ -202,10 +201,6 @@ export default function Schedules() {
 		setSelectedProgramId('')
 		setYearSectionFilters({})
 		setExpandedSchedule(null)
-		if (nextRunId === ALL_GENERATED_RUNS_VALUE) {
-			setExportScope('generated')
-			return
-		}
 		const runId = Number(nextRunId)
 		if (Number.isFinite(runId) && runId > 0) {
 			setExportScope(`run:${runId}`)
@@ -363,6 +358,30 @@ export default function Schedules() {
 		return ids
 	}, [rawSchedules])
 
+	const runIdFromUrl = useMemo(() => {
+		const raw = searchParams.get('runId')
+		if (!raw) return null
+		const n = Number(raw)
+		if (!Number.isFinite(n) || n <= 0) return null
+		return n
+	}, [searchParams])
+
+	const urlRequestedRun = useMemo(() => {
+		if (!runIdFromUrl) return null
+		const direct = solverRunsById[runIdFromUrl]
+		if (direct) return direct
+		if (runIdsWithSchedules.has(runIdFromUrl)) {
+			return {
+				id: runIdFromUrl,
+				academic_year: null,
+				semester: null,
+				solver_type: null,
+				status: 'completed',
+			}
+		}
+		return null
+	}, [runIdFromUrl, runIdsWithSchedules, solverRunsById])
+
 	const runOptions = useMemo(() => {
 		const runs = Object.values(solverRunsById || {}) as any[]
 		// Allow viewing runs that have schedules saved, even if their status isn't "completed".
@@ -373,9 +392,17 @@ export default function Schedules() {
 			if (!Number.isFinite(id) || id <= 0) return false
 			return String(r?.status) === 'completed' || runIdsWithSchedules.has(id)
 		})
-		eligible.sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0))
-		return eligible
-	}, [solverRunsById, runIdsWithSchedules])
+		const merged = urlRequestedRun ? [urlRequestedRun, ...eligible] : eligible
+		const deduped = Array.from(
+			new Map(
+				merged
+					.filter((run: any) => Number.isFinite(Number(run?.id)) && Number(run?.id) > 0)
+					.map((run: any) => [Number(run.id), run]),
+			).values(),
+		)
+		deduped.sort((a, b) => (b?.id ?? 0) - (a?.id ?? 0))
+		return deduped
+	}, [solverRunsById, runIdsWithSchedules, urlRequestedRun])
 
 	const latestRunnableRun = useMemo(() => {
 		return (runOptions || [])[0] || null
@@ -388,25 +415,16 @@ export default function Schedules() {
 		return ids.length > 0 ? new Set(ids.map((id) => String(id).toUpperCase())) : null
 	}, [chairMode, departmentsById, isAdminView])
 
-	const runIdFromUrl = useMemo(() => {
-		const raw = searchParams.get('runId')
-		if (!raw) return null
-		const n = Number(raw)
-		if (!Number.isFinite(n) || n <= 0) return null
-		return n
-	}, [searchParams])
-
 	useEffect(() => {
 		// If the user navigates here from Solver preview, prefer that runId.
-		// Only apply it once and only if it's a valid option in this page.
+		// Only apply it once and only if the run is visible or has schedules we can show.
 		if (selectedRunId) return
-		if (!runIdFromUrl) return
-		if (!runOptions || runOptions.length === 0) return
-		const exists = runOptions.some((r: any) => Number(r?.id) === runIdFromUrl)
-		if (!exists) return
-		setSelectedRunId(String(runIdFromUrl))
-		setExportScope(`run:${runIdFromUrl}`)
-	}, [runIdFromUrl, runOptions, selectedRunId])
+		if (!urlRequestedRun) return
+		const nextRunId = Number(urlRequestedRun?.id ?? runIdFromUrl)
+		if (!Number.isFinite(nextRunId) || nextRunId <= 0) return
+		setSelectedRunId(String(nextRunId))
+		setExportScope(`run:${nextRunId}`)
+	}, [runIdFromUrl, selectedRunId, urlRequestedRun])
 
 	const exportFilteredRawSchedules = useMemo(() => {
 		if (exportScope === 'all') return rawSchedules
@@ -502,27 +520,21 @@ export default function Schedules() {
 	}, [exportProfessorId, exportableProfessors])
 
 	useEffect(() => {
-		// Default admins to the cross-department generated-runs view.
+		// Default to the latest run that is viewable in this page.
 		if (selectedRunId) return
-		if (runIdFromUrl) return
-		if (isAdminView) {
-			setSelectedRunId(ALL_GENERATED_RUNS_VALUE)
-			setExportScope('generated')
-			return
-		}
-		// Default chairs to the latest run that is viewable in this page.
+		if (urlRequestedRun) return
 		if (!latestRunnableRun?.id) return
 		setSelectedRunId(String(latestRunnableRun.id))
 		setExportScope(`run:${latestRunnableRun.id}`)
-	}, [isAdminView, latestRunnableRun?.id, runIdFromUrl, selectedRunId])
+	}, [latestRunnableRun?.id, selectedRunId, urlRequestedRun])
+
+	const selectedRunMeta = useMemo(() => {
+		const runId = Number(selectedRunId)
+		if (!Number.isFinite(runId) || runId <= 0) return null
+		return solverRunsById[runId] || (runIdFromUrl === runId ? urlRequestedRun : null) || null
+	}, [runIdFromUrl, selectedRunId, solverRunsById, urlRequestedRun])
 
 	const filteredRawSchedules = useMemo(() => {
-		if (selectedRunId === ALL_GENERATED_RUNS_VALUE) {
-			return (rawSchedules || []).filter((s) => {
-				const runId = Number((s as any)?.solver_run_id)
-				return Number.isFinite(runId) && runId > 0
-			})
-		}
 		const runId = Number(selectedRunId)
 		if (!Number.isFinite(runId) || runId <= 0) return []
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
@@ -585,7 +597,7 @@ export default function Schedules() {
 				schedule_source: s.schedule_source,
 				solver_type: solverType,
 				solver_run_id: s.solver_run_id ?? null,
-				run_label: s.solver_run_id ? `Schedule #${s.solver_run_id}` : 'Manual',
+				run_label: s.solver_run_id ? String(s.solver_run_id) : 'Manual',
 				created_at: s.created_at,
 			}
 		})
@@ -620,6 +632,21 @@ export default function Schedules() {
 			day_of_week: formatDayPairing(b.days),
 		})).sort(compareScheduleRows)
 	}, [filteredRawSchedules, offeringsById, coursesById, professorsById, departmentsById, roomsById, custodiansById, solverRunsById])
+
+	const emptyStateMessage = useMemo(() => {
+		if (runOptions.length === 0) {
+			return 'No schedules are available yet. Generate one first on the Scheduler page.'
+		}
+		const runNumber = Number(selectedRunMeta?.id ?? selectedRunId)
+		const status = String(selectedRunMeta?.status || '').trim().toLowerCase()
+		if (Number.isFinite(runNumber) && (status === 'pending' || status === 'running')) {
+			return `Schedule #${runNumber} is still ${status}. The full schedule view will be available once the run finishes.`
+		}
+		if (Number.isFinite(runNumber) && status === 'failed') {
+			return `Schedule #${runNumber} does not have saved schedules to show. Check the Scheduler page for the run details.`
+		}
+		return 'No schedules found for the selected schedule.'
+	}, [runOptions.length, selectedRunId, selectedRunMeta])
 
 	const availablePrograms = useMemo(() => {
 		const byId = new Map<string, string>()
@@ -1160,8 +1187,7 @@ export default function Schedules() {
 		try {
 			setError('')
 			const runIdNum = Number(selectedRunId)
-			const isAllGeneratedRunsView = selectedRunId === ALL_GENERATED_RUNS_VALUE
-			if (!isAllGeneratedRunsView && (!Number.isFinite(runIdNum) || runIdNum <= 0)) {
+			if (!Number.isFinite(runIdNum) || runIdNum <= 0) {
 				setError('Select a schedule run first.')
 				return
 			}
@@ -1253,9 +1279,7 @@ export default function Schedules() {
 				|| 'program'
 
 			const target = await chooseSaveTarget({
-				suggestedName: isAllGeneratedRunsView
-					? `schedules_${filePart(programLabel)}_all-generated-runs.csv`
-					: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
+				suggestedName: `schedules_${filePart(programLabel)}_run-${runIdNum}.csv`,
 				types: [{ description: 'CSV', accept: { 'text/csv': ['.csv'] } }],
 			})
 			if (!target) return
@@ -1428,12 +1452,9 @@ export default function Schedules() {
 								onChange={(e) => handleRunChange(e.target.value)}
 								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
 							>
-								{isAdminView && (
-									<option value={ALL_GENERATED_RUNS_VALUE}>All Generated Runs</option>
-								)}
 								{runOptions.map((r: any) => (
 									<option key={r.id} value={String(r.id)}>
-										Schedule #{r.id} — {(r.solver_type || '').toUpperCase()} — SY {r.academic_year ? `${r.academic_year}-${r.academic_year + 1}` : '-'}
+										{r.id}
 									</option>
 								))}
 							</select>
@@ -1664,13 +1685,7 @@ export default function Schedules() {
 				<div className="card text-center py-12">
 					<div className="text-6xl mb-4">📭</div>
 					<h3 className="text-xl font-semibold text-gray-700 mb-2">No Schedules Found</h3>
-					<p className="text-gray-500">
-						{runOptions.length === 0
-							? 'No schedules are available yet. Generate one first on the Scheduler page.'
-							: selectedRunId === ALL_GENERATED_RUNS_VALUE
-								? 'No generated schedules are available across the current solver runs.'
-								: 'No schedules found for the selected schedule.'}
-					</p>
+					<p className="text-gray-500">{emptyStateMessage}</p>
 				</div>
 			) : (
 				grouped.map((dept) => {

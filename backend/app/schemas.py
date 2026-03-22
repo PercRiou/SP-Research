@@ -480,7 +480,6 @@ class CourseTimeslotCreate(CourseTimeslotBase):
     pass
 
 class CourseTimeslotUpdate(BaseModel):
-    timeslot_id: Optional[int] = None
     meeting_type: Optional[MeetingType] = None
     is_required: Optional[bool] = None
 

@@ -208,8 +208,6 @@ def _run_lp_solver_core(
     lp_3h_policy = (os.getenv("LP_3H_POLICY", "split") or "split").strip().lower()
     if lp_3h_policy not in {"split", "block", "auto"}:
         lp_3h_policy = "split"
-    lp_3h_fri_block_fallback = (os.getenv("LP_3H_FRI_BLOCK_FALLBACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    lp_3h_fri_block_strict_over_frisat = (os.getenv("LP_3H_FRI_BLOCK_STRICT_OVER_FRI_SAT", "0") or "0").strip().lower() in {"1", "true", "yes"}
 
     start = _time.time()
     # We keep a strict deadline for model building + solve (user-specified), but allow
@@ -463,11 +461,6 @@ def _run_lp_solver_core(
     # Day-pairing patterns: prefer MW / TTh / FriSat when possible.
     # Standalone meetings are still allowed on any day.
     timeslot_by_id: dict[int, models.Timeslot] = {int(t.timeslot_id): t for t in timeslots}
-    weekend_block_timeslot_ids: set[int] = {
-        int(t.timeslot_id)
-        for t in timeslots
-        if str(getattr(t, "day_of_week", "") or "") in {"Friday", "Saturday"}
-    }
     timeslot_key_to_id: dict[tuple[str, dt_time, dt_time], int] = {
         (str(t.day_of_week), t.start_time, t.end_time): int(t.timeslot_id) for t in timeslots
     }
@@ -485,10 +478,6 @@ def _run_lp_solver_core(
     # Preload restrictions/preferences
     course_ids = {o.course_id for o in offerings}
     professor_ids = {o.professor_id for o in offerings if o.professor_id is not None} | set(_prof_overrides.values())
-    professors_by_id: dict[int, models.Professor] = {}
-    if professor_ids:
-        professor_rows = db.query(models.Professor).filter(models.Professor.professor_id.in_(professor_ids)).all()
-        professors_by_id = {int(p.professor_id): p for p in professor_rows}
 
     course_timeslots = db.query(models.CourseTimeslot).filter(models.CourseTimeslot.course_id.in_(course_ids)).all()
     course_ts_map: dict[tuple[int, str], list[models.CourseTimeslot]] = {}
@@ -538,58 +527,8 @@ def _run_lp_solver_core(
     # Note: room primary-owner preference is intentionally not modeled here because the thesis soft constraints
     # list only SC1–SC3.
 
-    # SC2 (Teaching Load Cap): professor assignments are mostly fixed before the LP
-    # solve, so overload is treated as a lower-priority advisory soft term.
-    sc2_enabled = True
-    sc2_penalty_points = 15
-    try:
-        sc2_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC2").first()
-    except Exception:
-        sc2_rule = None
-    if sc2_rule is not None:
-        try:
-            if hasattr(sc2_rule, "enabled") and bool(getattr(sc2_rule, "enabled")) is False:
-                sc2_enabled = False
-            try:
-                sc2_pen = int(getattr(sc2_rule, "penalty_points", None) or 0)
-            except Exception:
-                sc2_pen = 0
-            if sc2_pen > 0:
-                sc2_penalty_points = sc2_pen
-        except Exception:
-            pass
-    apply_sc2 = bool(sc2_enabled and int(sc2_penalty_points) > 0)
-    try:
-        optimize_sc2 = apply_sc2 and ((os.getenv("LP_OPTIMIZE_SC2", "1") or "1").strip().lower() in {"1", "true", "yes"})
-    except Exception:
-        optimize_sc2 = bool(apply_sc2)
-    sc2_excess_units_by_professor: dict[int, int] = {}
-    if optimize_sc2:
-        professor_load_units: dict[int, int] = {}
-        for off in offerings:
-            prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
-            if prof_id is None:
-                continue
-
-            course = getattr(off, "course", None)
-            pay_units = getattr(course, "pay_units", None) if course is not None else None
-            if pay_units is None:
-                pay_units = getattr(course, "units", 0) if course is not None else 0
-            professor_load_units[int(prof_id)] = professor_load_units.get(int(prof_id), 0) + int(pay_units or 0)
-
-        for prof_id, total_units in professor_load_units.items():
-            prof = professors_by_id.get(int(prof_id))
-            try:
-                max_units = int(getattr(prof, "max_teaching_units", 27) or 27) if prof is not None else 27
-            except Exception:
-                max_units = 27
-            excess_units = max(0, int(total_units) - int(max_units))
-            if excess_units > 0:
-                sc2_excess_units_by_professor[int(prof_id)] = int(excess_units)
-
     # SC3 (Custodian Availability): penalize assignments outside custodian hours.
-    # Keep this SOFT (matches validator behavior) but at a lower priority tier than
-    # the main schedule-quality constraints.
+    # Keep this SOFT (matches validator behavior) but allow tuning via ViolationRule penalty_points.
     sc3_enabled = True
     sc3_is_hard = False  # kept for backward-compat; SC3 should remain soft in LP
     sc3_penalty_points = 10
@@ -612,8 +551,8 @@ def _run_lp_solver_core(
             pass
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
-    # Optimize SC3 in the final objective by default, but keep it out of the early
-    # count-minimization phases unless explicitly re-enabled via env.
+    # Optimize SC3 by default so custodian-availability violations are actively minimized.
+    # Set LP_OPTIMIZE_SC3=0 to disable optimization while keeping validator reporting.
     optimize_sc3 = False
     try:
         optimize_sc3 = apply_sc3 and ((os.getenv("LP_OPTIMIZE_SC3", "1") or "1").strip().lower() in {"1", "true", "yes"})
@@ -640,20 +579,14 @@ def _run_lp_solver_core(
         except Exception:
             pass
     apply_sc1 = bool(sc1_enabled and int(sc1_penalty_points) > 0)
-    try:
-        sc1_weight_multiplier = int((os.getenv("LP_SC1_WEIGHT_MULTIPLIER", "2") or "2").strip())
-    except Exception:
-        sc1_weight_multiplier = 2
-    sc1_weight_multiplier = max(1, int(sc1_weight_multiplier))
-    sc1_effective_penalty_points = int(sc1_penalty_points) * int(sc1_weight_multiplier)
 
     # Additional SC1 count-minimization weight multiplier.
     # SC1 is case-heavy on some datasets; this adds explicit pressure to reduce
     # professor non-preferred assignment cases.
     try:
-        SC1_COUNT_BASE_POINTS = int(os.getenv("LP_SC1_COUNT_BASE_POINTS", "14") or 14)
+        SC1_COUNT_BASE_POINTS = int(os.getenv("LP_SC1_COUNT_BASE_POINTS", "8") or 8)
     except Exception:
-        SC1_COUNT_BASE_POINTS = 14
+        SC1_COUNT_BASE_POINTS = 8
     if SC1_COUNT_BASE_POINTS < 0:
         SC1_COUNT_BASE_POINTS = 0
 
@@ -681,12 +614,6 @@ def _run_lp_solver_core(
             pass
 
     apply_sc6 = bool(sc6_enabled and int(sc6_penalty_points) > 0)
-    try:
-        sc6_weight_multiplier = int((os.getenv("LP_SC6_WEIGHT_MULTIPLIER", "3") or "3").strip())
-    except Exception:
-        sc6_weight_multiplier = 3
-    sc6_weight_multiplier = max(1, int(sc6_weight_multiplier))
-    sc6_effective_penalty_points = int(sc6_penalty_points) * int(sc6_weight_multiplier)
 
     # Optional department-focused boost for time-gap minimization (SC5/SC6).
     # Use this to strongly discourage gap-heavy schedules for selected departments
@@ -708,12 +635,12 @@ def _run_lp_solver_core(
     # Default semantics align with validator/ASP SC7: any Saturday class counts
     # unless the professor explicitly prefers Saturday. Set
     # LP_SC7_ONLY_AFTER_CUTOFF=1 to use legacy cutoff-only behavior.
-    # We also support a hard-first / relax-later mode for the first strict attempt.
+    # This is intentionally soft to avoid infeasibility.
     try:
-        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "18") or "18").strip())
+        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "3") or "3").strip())
         saturday_class_penalty = max(0, int(saturday_class_penalty))
     except Exception:
-        saturday_class_penalty = 18
+        saturday_class_penalty = 3
     try:
         raw_sat_cutoff = (os.getenv("LP_SATURDAY_MORNING_CUTOFF", "12:00") or "12:00").strip()
         hh, mm = raw_sat_cutoff.split(":", 1)
@@ -742,78 +669,25 @@ def _run_lp_solver_core(
 
     sc7_only_after_cutoff = (os.getenv("LP_SC7_ONLY_AFTER_CUTOFF", "0") or "0").strip().lower() in {"1", "true", "yes"}
     sc7_respect_sat_prof_pref = (os.getenv("LP_SC7_RESPECT_SATURDAY_PROF_PREFERENCE", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    sc7_hard_first_attempt = (os.getenv("LP_SC7_HARD_FIRST_ATTEMPT", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
-        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "48") or "48").strip())
+        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "8") or "8").strip())
         sc7_count_base_points = max(1, int(sc7_count_base_points))
     except Exception:
-        sc7_count_base_points = 48
-    try:
-        sc7_weight_multiplier = int((os.getenv("LP_SC7_WEIGHT_MULTIPLIER", "8") or "8").strip())
-    except Exception:
-        sc7_weight_multiplier = 8
-    sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
-    sc7_effective_penalty = int(saturday_class_penalty) * int(sc7_weight_multiplier)
+        sc7_count_base_points = 8
 
+    # ASP-aligned schedule aesthetics: discourage night classes globally when the
+    # assigned timeslot is outside professor preference.
     try:
-        raw_sat_window_start = (os.getenv("LP_SATURDAY_WINDOW_START", "08:00") or "08:00").strip()
-        sat_window_start_hh, sat_window_start_mm = raw_sat_window_start.split(":", 1)
-        saturday_window_start_minutes = max(0, (int(sat_window_start_hh) * 60) + int(sat_window_start_mm))
-    except Exception:
-        saturday_window_start_minutes = 8 * 60
-    try:
-        raw_sat_window_end = (os.getenv("LP_SATURDAY_WINDOW_END", "15:00") or "15:00").strip()
-        sat_window_end_hh, sat_window_end_mm = raw_sat_window_end.split(":", 1)
-        saturday_window_end_minutes = max(0, (int(sat_window_end_hh) * 60) + int(sat_window_end_mm))
-    except Exception:
-        saturday_window_end_minutes = 15 * 60
-    try:
-        saturday_outside_window_penalty = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_PENALTY", "320") or "320").strip())
-    except Exception:
-        saturday_outside_window_penalty = 320
-    saturday_outside_window_penalty = max(0, int(saturday_outside_window_penalty))
-    try:
-        saturday_outside_window_count_bonus = int((os.getenv("LP_SATURDAY_OUTSIDE_WINDOW_COUNT_BONUS", "240") or "240").strip())
-    except Exception:
-        saturday_outside_window_count_bonus = 240
-    saturday_outside_window_count_bonus = max(0, int(saturday_outside_window_count_bonus))
-
-    # Keep the general night-class pressure light by default and let first-year
-    # SC4 plus stronger lab timing penalties do most of the work.
-    try:
-        night_class_penalty = int((os.getenv("LP_NIGHT_CLASS_PENALTY", os.getenv("ASP_NIGHT_CLASS_PENALTY", "0")) or "0").strip())
+        night_class_penalty = int((os.getenv("LP_NIGHT_CLASS_PENALTY", os.getenv("ASP_NIGHT_CLASS_PENALTY", "4")) or "4").strip())
         night_class_penalty = max(0, int(night_class_penalty))
     except Exception:
-        night_class_penalty = 0
+        night_class_penalty = 4
     try:
         raw_night_cutoff = (os.getenv("LP_NIGHT_CLASS_CUTOFF", os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00")) or "18:00").strip()
         hh, mm = raw_night_cutoff.split(":", 1)
         night_cutoff_minutes = max(0, (int(hh) * 60) + int(mm))
     except Exception:
         night_cutoff_minutes = 18 * 60
-
-    try:
-        raw_lab_late_start = (os.getenv("LP_LAB_LATE_START_THRESHOLD", "15:00") or "15:00").strip()
-        lab_late_start_hh, lab_late_start_mm = raw_lab_late_start.split(":", 1)
-        lab_late_start_threshold_minutes = max(0, (int(lab_late_start_hh) * 60) + int(lab_late_start_mm))
-    except Exception:
-        lab_late_start_threshold_minutes = 15 * 60
-    try:
-        raw_lab_end_cutoff = (os.getenv("LP_LAB_LATE_END_CUTOFF", "18:00") or "18:00").strip()
-        lab_late_end_hh, lab_late_end_mm = raw_lab_end_cutoff.split(":", 1)
-        lab_late_end_cutoff_minutes = max(0, (int(lab_late_end_hh) * 60) + int(lab_late_end_mm))
-    except Exception:
-        lab_late_end_cutoff_minutes = 18 * 60
-    try:
-        lab_late_start_penalty = int((os.getenv("LP_LAB_LATE_START_PENALTY", "90") or "90").strip())
-    except Exception:
-        lab_late_start_penalty = 90
-    lab_late_start_penalty = max(0, int(lab_late_start_penalty))
-    try:
-        lab_after_6pm_penalty = int((os.getenv("LP_LAB_AFTER_6PM_PENALTY", "400") or "400").strip())
-    except Exception:
-        lab_after_6pm_penalty = 400
-    lab_after_6pm_penalty = max(0, int(lab_after_6pm_penalty))
 
     # Keep in sync with validator semantics: prefer <= 4 distinct teaching days.
     try:
@@ -847,33 +721,27 @@ def _run_lp_solver_core(
             pass
 
     apply_sc5 = bool(sc5_enabled and int(sc5_penalty_points) > 0)
-    try:
-        sc5_weight_multiplier = int((os.getenv("LP_SC5_WEIGHT_MULTIPLIER", "4") or "4").strip())
-    except Exception:
-        sc5_weight_multiplier = 4
-    sc5_weight_multiplier = max(1, int(sc5_weight_multiplier))
-    sc5_effective_penalty_points = int(sc5_penalty_points) * int(sc5_weight_multiplier)
 
     # Prefer to use the validator's env var name, but allow an LP-specific override.
     try:
-        SC5_MAX_GAP_MINUTES = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "60")) or "60").strip())
+        SC5_MAX_GAP_MINUTES = int((os.getenv("LP_SC5_MAX_GAP_MINUTES", os.getenv("SC5_MAX_GAP_MINUTES", "90")) or "90").strip())
         SC5_MAX_GAP_MINUTES = max(0, int(SC5_MAX_GAP_MINUTES))
     except Exception:
-        SC5_MAX_GAP_MINUTES = 60
+        SC5_MAX_GAP_MINUTES = 90
 
     # Objective shaping: add a fixed base cost per SC5 violation to reduce violation count,
     # plus a per-minute excess cost for larger-than-allowed gaps.
     try:
-        SC5_BASE_MINUTES = int(os.getenv("LP_SC5_BASE_MINUTES", "120") or 120)
+        SC5_BASE_MINUTES = int(os.getenv("LP_SC5_BASE_MINUTES", "60") or 60)
     except Exception:
-        SC5_BASE_MINUTES = 120
+        SC5_BASE_MINUTES = 60
     if SC5_BASE_MINUTES < 0:
         SC5_BASE_MINUTES = 0
 
     try:
-        SC5_COUNT_BASE_MINUTES = int(os.getenv("LP_SC5_COUNT_BASE_MINUTES", "180") or 180)
+        SC5_COUNT_BASE_MINUTES = int(os.getenv("LP_SC5_COUNT_BASE_MINUTES", "60") or 60)
     except Exception:
-        SC5_COUNT_BASE_MINUTES = 180
+        SC5_COUNT_BASE_MINUTES = 60
     if SC5_COUNT_BASE_MINUTES < 0:
         SC5_COUNT_BASE_MINUTES = 0
 
@@ -881,118 +749,30 @@ def _run_lp_solver_core(
     # SC6 violations are count-based (extra days + internal day-gaps), so this directly
     # increases pressure to reduce violation *cases*.
     try:
-        SC6_COUNT_BASE_POINTS = int(os.getenv("LP_SC6_COUNT_BASE_POINTS", "9") or 9)
+        SC6_COUNT_BASE_POINTS = int(os.getenv("LP_SC6_COUNT_BASE_POINTS", "5") or 5)
     except Exception:
-        SC6_COUNT_BASE_POINTS = 9
+        SC6_COUNT_BASE_POINTS = 5
     if SC6_COUNT_BASE_POINTS < 0:
         SC6_COUNT_BASE_POINTS = 0
 
-    # Section-side day utilization: keep student days compact, reduce long idle
-    # breaks, and avoid very late section end times while still staying below
-    # the strongest professor preference layers.
+    # Add a fixed base penalty for ANY SC3 violation to reduce violation *count*.
+    # This is expressed in "base minutes" and then multiplied by SC3 penalty points.
+    # Default 60 means any violation costs at least 60 * penalty_points.
     try:
-        section_gap_penalty_points = int((os.getenv("LP_SECTION_GAP_PENALTY", "6") or "6").strip())
+        SC3_BASE_MINUTES = int(os.getenv("LP_SC3_BASE_MINUTES", "60") or 60)
     except Exception:
-        section_gap_penalty_points = 6
-    section_gap_penalty_points = max(0, int(section_gap_penalty_points))
-    try:
-        section_gap_weight_multiplier = int((os.getenv("LP_SECTION_GAP_WEIGHT_MULTIPLIER", "3") or "3").strip())
-    except Exception:
-        section_gap_weight_multiplier = 3
-    section_gap_weight_multiplier = max(1, int(section_gap_weight_multiplier))
-    section_gap_effective_penalty_points = int(section_gap_penalty_points) * int(section_gap_weight_multiplier)
-    try:
-        SECTION_MAX_GAP_MINUTES = int((os.getenv("LP_SECTION_MAX_GAP_MINUTES", "45") or "45").strip())
-    except Exception:
-        SECTION_MAX_GAP_MINUTES = 45
-    SECTION_MAX_GAP_MINUTES = max(0, int(SECTION_MAX_GAP_MINUTES))
-    try:
-        SECTION_GAP_BASE_MINUTES = int((os.getenv("LP_SECTION_GAP_BASE_MINUTES", "60") or "60").strip())
-    except Exception:
-        SECTION_GAP_BASE_MINUTES = 60
-    SECTION_GAP_BASE_MINUTES = max(0, int(SECTION_GAP_BASE_MINUTES))
-    try:
-        SECTION_GAP_COUNT_BASE_MINUTES = int((os.getenv("LP_SECTION_GAP_COUNT_BASE_MINUTES", "90") or "90").strip())
-    except Exception:
-        SECTION_GAP_COUNT_BASE_MINUTES = 90
-    SECTION_GAP_COUNT_BASE_MINUTES = max(0, int(SECTION_GAP_COUNT_BASE_MINUTES))
-    try:
-        raw_section_late_end_cutoff = (os.getenv("LP_SECTION_LATE_END_CUTOFF", "18:00") or "18:00").strip()
-        section_late_end_hh, section_late_end_mm = raw_section_late_end_cutoff.split(":", 1)
-        section_late_end_cutoff_minutes = max(0, (int(section_late_end_hh) * 60) + int(section_late_end_mm))
-    except Exception:
-        section_late_end_cutoff_minutes = 18 * 60
-    try:
-        section_late_end_penalty_points = int((os.getenv("LP_SECTION_LATE_END_PENALTY", "3") or "3").strip())
-    except Exception:
-        section_late_end_penalty_points = 3
-    section_late_end_penalty_points = max(0, int(section_late_end_penalty_points))
-    try:
-        section_late_end_base_minutes = int((os.getenv("LP_SECTION_LATE_END_BASE_MINUTES", "45") or "45").strip())
-    except Exception:
-        section_late_end_base_minutes = 45
-    section_late_end_base_minutes = max(0, int(section_late_end_base_minutes))
-    try:
-        section_singleton_day_penalty_points = int((os.getenv("LP_SECTION_SINGLETON_DAY_PENALTY", "18") or "18").strip())
-    except Exception:
-        section_singleton_day_penalty_points = 18
-    section_singleton_day_penalty_points = max(0, int(section_singleton_day_penalty_points))
-    try:
-        SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES = int((os.getenv("LP_SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES", "180") or "180").strip())
-    except Exception:
-        SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES = 180
-    SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES = max(0, int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES))
-    try:
-        section_friday_sat_penalty_points = int((os.getenv("LP_SECTION_FRIDAY_SAT_PENALTY", "4") or "4").strip())
-    except Exception:
-        section_friday_sat_penalty_points = 4
-    section_friday_sat_penalty_points = max(0, int(section_friday_sat_penalty_points))
-    try:
-        SECTION_DAY_SPAN_TARGET_MINUTES = int((os.getenv("LP_SECTION_DAY_SPAN_TARGET_MINUTES", "360") or "360").strip())
-    except Exception:
-        SECTION_DAY_SPAN_TARGET_MINUTES = 360
-    SECTION_DAY_SPAN_TARGET_MINUTES = max(0, int(SECTION_DAY_SPAN_TARGET_MINUTES))
-    try:
-        section_day_span_penalty_points = int((os.getenv("LP_SECTION_DAY_SPAN_PENALTY", "3") or "3").strip())
-    except Exception:
-        section_day_span_penalty_points = 3
-    section_day_span_penalty_points = max(0, int(section_day_span_penalty_points))
-    try:
-        section_day_span_base_minutes = int((os.getenv("LP_SECTION_DAY_SPAN_BASE_MINUTES", "45") or "45").strip())
-    except Exception:
-        section_day_span_base_minutes = 45
-    section_day_span_base_minutes = max(0, int(section_day_span_base_minutes))
-    try:
-        SECTION_DAY_OVERLOAD_TARGET_MINUTES = int((os.getenv("LP_SECTION_DAY_OVERLOAD_TARGET_MINUTES", "360") or "360").strip())
-    except Exception:
-        SECTION_DAY_OVERLOAD_TARGET_MINUTES = 360
-    SECTION_DAY_OVERLOAD_TARGET_MINUTES = max(0, int(SECTION_DAY_OVERLOAD_TARGET_MINUTES))
-    try:
-        section_day_overload_penalty_points = int((os.getenv("LP_SECTION_DAY_OVERLOAD_PENALTY", "4") or "4").strip())
-    except Exception:
-        section_day_overload_penalty_points = 4
-    section_day_overload_penalty_points = max(0, int(section_day_overload_penalty_points))
-    try:
-        section_week_gap_penalty_points = int((os.getenv("LP_SECTION_WEEK_GAP_PENALTY", "18") or "18").strip())
-    except Exception:
-        section_week_gap_penalty_points = 18
-    section_week_gap_penalty_points = max(0, int(section_week_gap_penalty_points))
-
-    # SC3 stays in the lower-priority tier by default, so do not add an extra
-    # fixed base penalty unless a deployment explicitly opts in via env.
-    try:
-        SC3_BASE_MINUTES = int(os.getenv("LP_SC3_BASE_MINUTES", "0") or 0)
-    except Exception:
-        SC3_BASE_MINUTES = 0
+        SC3_BASE_MINUTES = 60
     if SC3_BASE_MINUTES < 0:
         SC3_BASE_MINUTES = 0
 
-    # Additional SC3 count-minimization term: disabled by default so SC3 remains
-    # a lower-priority soft preference unless a deployment explicitly boosts it.
+    # Additional SC3 count-minimization term: apply a fixed penalty (in minutes)
+    # ONCE per violating meeting assignment (x/y/z variable), not per violating timeslot.
+    # This helps reduce the *number* of SC3 violations while keeping SC3 soft.
+    # Multiplied by SC3 penalty_points so ViolationRule weighting is preserved.
     try:
-        SC3_COUNT_BASE_MINUTES = int(os.getenv("LP_SC3_COUNT_BASE_MINUTES", "0") or 0)
+        SC3_COUNT_BASE_MINUTES = int(os.getenv("LP_SC3_COUNT_BASE_MINUTES", "90") or 90)
     except Exception:
-        SC3_COUNT_BASE_MINUTES = 0
+        SC3_COUNT_BASE_MINUTES = 90
     if SC3_COUNT_BASE_MINUTES < 0:
         SC3_COUNT_BASE_MINUTES = 0
 
@@ -1366,222 +1146,6 @@ def _run_lp_solver_core(
         except Exception:
             return False
 
-    lecture_pair_start_to_other_day: dict[str, str] = {
-        "Monday": "Wednesday",
-        "Tuesday": "Thursday",
-        "Friday": "Saturday",
-    }
-    lecture_pair_pattern_by_start_day: dict[str, str] = {
-        "Monday": "MW",
-        "Tuesday": "TTh",
-        "Friday": "FriSat",
-    }
-    lecture_timeslot_key_to_id: dict[tuple[str, dt_time, dt_time], int] = {
-        (str(t.day_of_week), t.start_time, t.end_time): int(t.timeslot_id) for t in timeslots
-    }
-    all_timeslot_ids: set[int] = {int(t.timeslot_id) for t in timeslots}
-    adjacent_nexts_for_fallback: dict[int, list[int]] = {}
-    for _a_id, _b_id in _build_adjacent_timeslot_pairs(timeslots):
-        adjacent_nexts_for_fallback.setdefault(int(_a_id), []).append(int(_b_id))
-    for _a_id in list(adjacent_nexts_for_fallback.keys()):
-        adjacent_nexts_for_fallback[_a_id] = sorted(set(adjacent_nexts_for_fallback[_a_id]))
-
-    friday_block_fallback_sc4_cutoff_minutes = 18 * 60
-    try:
-        raw_sc4_cutoff = (os.getenv("LP_FIRST_YEAR_LATE_CUTOFF", "18:00") or "18:00").strip()
-        _hh, _mm = raw_sc4_cutoff.split(":", 1)
-        friday_block_fallback_sc4_cutoff_minutes = max(0, (int(_hh) * 60) + int(_mm))
-    except Exception:
-        friday_block_fallback_sc4_cutoff_minutes = 18 * 60
-    friday_block_fallback_sc4_hard = False
-    try:
-        _sc4_rule_pre = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC4").first()
-    except Exception:
-        _sc4_rule_pre = None
-    if _sc4_rule_pre is not None:
-        try:
-            _sc4_enabled_pre = bool(getattr(_sc4_rule_pre, "enabled", True))
-        except Exception:
-            _sc4_enabled_pre = True
-        try:
-            _sc4_constraint_type_pre = str(getattr(_sc4_rule_pre, "constraint_type", "soft") or "soft").strip().lower()
-        except Exception:
-            _sc4_constraint_type_pre = "soft"
-        friday_block_fallback_sc4_hard = bool(_sc4_enabled_pre and _sc4_constraint_type_pre == "hard")
-
-    def _is_sc4_hard_late_timeslot_for_fallback(ts: models.Timeslot | None, course: models.Course | None) -> bool:
-        if not friday_block_fallback_sc4_hard or ts is None or course is None:
-            return False
-        try:
-            year_level = int(getattr(course, "year_level", 0) or 0)
-        except Exception:
-            year_level = 0
-        if year_level not in (1, 2):
-            return False
-        try:
-            start_minutes = _tmin(ts.start_time)
-            end_minutes = _tmin(ts.end_time)
-        except Exception:
-            return False
-        return bool(
-            start_minutes >= int(friday_block_fallback_sc4_cutoff_minutes)
-            or end_minutes > int(friday_block_fallback_sc4_cutoff_minutes)
-        )
-
-    def _lecture_allowed_ts_ids_for_friday_block_fallback(
-        off: models.CourseOffering,
-        prof_id: int | None,
-        required_hours: float,
-    ) -> set[int]:
-        ts_rows = course_ts_map.get((off.course_id, "lecture"), [])
-        required_ids = {int(r.timeslot_id) for r in ts_rows if bool(r.is_required)}
-        allowed_ts_ids = set(required_ids) if required_ids else set(all_timeslot_ids)
-        needs_double = _meeting_needs_double(required_hours)
-
-        if needs_double and required_ids:
-            any_required_base_slot = False
-            for ts_id in required_ids:
-                ts_obj = timeslot_by_id.get(int(ts_id))
-                if ts_obj and _dur_matches(ts_obj, float(base_slot_hours)):
-                    any_required_base_slot = True
-                    break
-            if not any_required_base_slot:
-                allowed_ts_ids = set(all_timeslot_ids)
-        elif required_ids:
-            any_match = False
-            for ts_id in required_ids:
-                ts_obj = timeslot_by_id.get(int(ts_id))
-                if ts_obj and _dur_matches(ts_obj, required_hours):
-                    any_match = True
-                    break
-            if not any_match:
-                allowed_ts_ids = set(all_timeslot_ids)
-
-        fixed_allowed = fixed_map.get(int(prof_id)) if prof_id is not None else None
-        if fixed_allowed:
-            before_fixed = set(allowed_ts_ids)
-            allowed_ts_ids = allowed_ts_ids.intersection({int(ts_id) for ts_id in fixed_allowed})
-            if not allowed_ts_ids:
-                allowed_ts_ids = before_fixed
-
-        locked_timeslot_id = getattr(off, "locked_lecture_timeslot_id", None)
-        if locked_timeslot_id:
-            allowed_ts_ids = allowed_ts_ids.intersection({int(locked_timeslot_id)})
-
-        return {int(ts_id) for ts_id in allowed_ts_ids}
-
-    def _feasible_single_lecture_times_for_friday_block_fallback(
-        off: models.CourseOffering,
-        prof_id: int | None,
-        required_hours: float,
-    ) -> set[int]:
-        feasible_ids: set[int] = set()
-        allowed_ts_ids = _lecture_allowed_ts_ids_for_friday_block_fallback(off, prof_id, required_hours)
-        for ts_id in allowed_ts_ids:
-            ts_obj = timeslot_by_id.get(int(ts_id))
-            if ts_obj is None:
-                continue
-            if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
-                continue
-            if _is_sc4_hard_late_timeslot_for_fallback(ts_obj, off.course):
-                continue
-            if not _dur_matches(ts_obj, required_hours):
-                continue
-            feasible_ids.add(int(ts_id))
-        return feasible_ids
-
-    def _has_feasible_friday_three_hour_block_for_fallback(
-        off: models.CourseOffering,
-        prof_id: int | None,
-    ) -> bool:
-        allowed_ts_ids = _lecture_allowed_ts_ids_for_friday_block_fallback(off, prof_id, 3.0)
-        needs_double = _meeting_needs_double(3.0)
-        for ts_id in sorted(allowed_ts_ids):
-            ts_obj = timeslot_by_id.get(int(ts_id))
-            if ts_obj is None or str(getattr(ts_obj, "day_of_week", "") or "") != "Friday":
-                continue
-            if prof_id is not None and (int(prof_id), int(ts_id)) in forbidden_set:
-                continue
-            if _is_sc4_hard_late_timeslot_for_fallback(ts_obj, off.course):
-                continue
-            if not needs_double:
-                if _dur_matches(ts_obj, 3.0):
-                    return True
-                continue
-            if not _dur_matches(ts_obj, float(base_slot_hours)):
-                continue
-            for next_ts_id in adjacent_nexts_for_fallback.get(int(ts_id), []):
-                if int(next_ts_id) not in allowed_ts_ids:
-                    continue
-                next_ts = timeslot_by_id.get(int(next_ts_id))
-                if next_ts is None or str(getattr(next_ts, "day_of_week", "") or "") != "Friday":
-                    continue
-                if prof_id is not None and (int(prof_id), int(next_ts_id)) in forbidden_set:
-                    continue
-                if _is_sc4_hard_late_timeslot_for_fallback(next_ts, off.course):
-                    continue
-                if _dur_matches(next_ts, float(base_slot_hours)):
-                    return True
-        return False
-
-    def _should_force_friday_block_fallback_for_lecture(off: models.CourseOffering, lecture_hours: float) -> bool:
-        if not lp_3h_fri_block_fallback:
-            return False
-        if lp_3h_policy not in {"split", "auto"}:
-            return False
-        if off.course is None:
-            return False
-        if not _near(float(lecture_hours), 3.0):
-            return False
-        try:
-            if float(getattr(off.course, "lab_hours", 0) or 0) > 0:
-                return False
-        except Exception:
-            return False
-        if not (_supports_duration(1.5) and _supports_duration(3.0)):
-            return False
-
-        prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
-        feasible_split_ids = _feasible_single_lecture_times_for_friday_block_fallback(off, prof_id, 1.5)
-        if not feasible_split_ids:
-            return False
-
-        has_weekday_pair = False
-        has_nonpreferred_frisat_pair = False
-        preferred_ids = preferred_map.get(int(prof_id), set()) if prof_id is not None else set()
-
-        for ts_id in sorted(feasible_split_ids):
-            ts_obj = timeslot_by_id.get(int(ts_id))
-            if ts_obj is None:
-                continue
-            start_day = str(getattr(ts_obj, "day_of_week", "") or "")
-            other_day = lecture_pair_start_to_other_day.get(start_day)
-            if not other_day:
-                continue
-            partner_id = lecture_timeslot_key_to_id.get((other_day, ts_obj.start_time, ts_obj.end_time))
-            if partner_id is None or int(partner_id) not in feasible_split_ids:
-                continue
-            pattern = lecture_pair_pattern_by_start_day.get(start_day)
-            if pattern == "FriSat":
-                if int(partner_id) not in preferred_ids:
-                    has_nonpreferred_frisat_pair = True
-            elif pattern in {"MW", "TTh"}:
-                has_weekday_pair = True
-
-        if not has_nonpreferred_frisat_pair:
-            return False
-
-        # Stronger Friday-block policy: if a non-preferred Fri/Sat split is on the table
-        # and a Friday 3h block exists, default to the Friday block even when MW/TTh is
-        # also feasible. This specifically targets "Friday instead of Saturday" behavior.
-        if bool(lp_3h_fri_block_strict_over_frisat):
-            return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
-
-        if has_weekday_pair:
-            return False
-
-        return _has_feasible_friday_three_hour_block_for_fallback(off, prof_id)
-
     # Build candidate assignments per meeting component
     # meeting_key = (offering_id, meeting_type_label)
     # - meeting_type_label is "lecture_#" for multiple lecture slots, "lecture" for single-slot,
@@ -1592,7 +1156,6 @@ def _run_lp_solver_core(
     meeting_section: dict[tuple[int, str], str] = {}
     meeting_locked_room: dict[tuple[int, str], int | None] = {}
     meeting_locked_timeslot: dict[tuple[int, str], int | None] = {}
-    meeting_weekend_block_only: set[tuple[int, str]] = set()
 
     for off in offerings:
         course = off.course
@@ -1610,16 +1173,11 @@ def _run_lp_solver_core(
         except Exception:
             pay_units = 0
 
-        force_weekend_block_fallback = False
         if pay_units == 6 and int(getattr(course, "lecture_hours", 0) or 0) == 3 and int(getattr(course, "lab_hours", 0) or 0) == 3:
             lecture_parts = [float(getattr(course, "lecture_hours", 3) or 3)]
         else:
             lecture_hours = _effective_lecture_hours(course)
-            if _should_force_friday_block_fallback_for_lecture(off, float(lecture_hours)):
-                lecture_parts = [3.0]
-                force_weekend_block_fallback = True
-            else:
-                lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
+            lecture_parts = _split_lecture_hours_for_grid(float(lecture_hours))
         if lecture_parts:
             for i, dur_h in enumerate(lecture_parts, start=1):
                 mk = (off.offering_id, f"lecture_{i}" if len(lecture_parts) > 1 else "lecture")
@@ -1627,8 +1185,6 @@ def _run_lp_solver_core(
                 meeting_required_hours[mk] = float(dur_h)
                 meeting_professor[mk] = prof_id
                 meeting_section[mk] = section_id
-                if force_weekend_block_fallback:
-                    meeting_weekend_block_only.add(mk)
 
         lab_hours_val = float(getattr(course, "lab_hours", 0) or 0)
         if lab_hours_val > 0:
@@ -2197,11 +1753,6 @@ def _run_lp_solver_core(
         if locked_timeslot_id:
             allowed_ts_ids = allowed_ts_ids.intersection({int(locked_timeslot_id)})
 
-        if mk in meeting_weekend_block_only:
-            allowed_ts_ids = {int(ts_id) for ts_id in allowed_ts_ids if int(ts_id) in weekend_block_timeslot_ids}
-            required_ids = {int(ts_id) for ts_id in required_ids if int(ts_id) in weekend_block_timeslot_ids}
-            preferred_ids = {int(ts_id) for ts_id in preferred_ids if int(ts_id) in weekend_block_timeslot_ids}
-
         # Check for course-room restrictions
         # If course has assigned rooms for this meeting type, only those are allowed
         course_allowed_rooms: set[int] | None = None
@@ -2378,7 +1929,7 @@ def _run_lp_solver_core(
                 preferred = preferred_map.get(prof_id)
                 if apply_sc1 and preferred and ts.timeslot_id not in preferred:
                     k_sc1 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
-                    penalty_nonpreferred[k_sc1] = int(sc1_effective_penalty_points)
+                    penalty_nonpreferred[k_sc1] = int(sc1_penalty_points)
                     penalty_prof_nonpreferred[k_sc1] = 1
 
                 if optimize_sc3 and sc3_pen > 0:
@@ -2425,7 +1976,7 @@ def _run_lp_solver_core(
                     preferred = preferred_map.get(prof_id)
                     if apply_sc1 and preferred and ts.timeslot_id not in preferred:
                         k_sc1 = (off_id, meeting_type_label, room.room_id, ts.timeslot_id)
-                        penalty_nonpreferred[k_sc1] = int(sc1_effective_penalty_points)
+                        penalty_nonpreferred[k_sc1] = int(sc1_penalty_points)
                         penalty_prof_nonpreferred[k_sc1] = 1
 
                     if optimize_sc3 and sc3_pen > 0:
@@ -2743,11 +2294,13 @@ def _run_lp_solver_core(
 
     if bool(enforce_6unit_lect_lab_pairing):
         # ------------------------------------------------------------------
-        # 3h lecture + 3h lab pairing policy.
+        # Generalized Lecture-Lab Pairing Policy
+        # Replaces the old 6-unit-specific policy.
         #
-        # Rule: Only offerings with exactly 1 lecture meeting and 1 lab meeting,
-        # where both meetings are 3 hours, must be scheduled on paired days
-        # (MW / TTh / FriSat) and share the same start time.
+        # Rule: If a course has exactly 1 Lecture meeting and 1 Lab meeting,
+        # they must be scheduled on paired days (MW / TTh / FriSat) and
+        # share the same start time (implied "paired" slots).
+        # This prevents the solver from separating the components arbitrarily.
         # ------------------------------------------------------------------
         pair_other_day = {
             "Monday": "Wednesday",
@@ -2787,7 +2340,7 @@ def _run_lp_solver_core(
             if _tick_every("policy_constraints", _policy_counter, every=200):
                 return solver_run
             
-            # Identify exact 3h lecture + 3h lab courses.
+            # Identify single-lecture + single-lab courses
             lect_mks = [mk for mk in meeting_keys if int(mk[0]) == off.offering_id and _base_mtype(mk[1]) == "lecture"]
             lab_mks = [mk for mk in meeting_keys if int(mk[0]) == off.offering_id and _base_mtype(mk[1]) == "lab"]
             
@@ -2796,10 +2349,6 @@ def _run_lp_solver_core(
 
             mk_lect = lect_mks[0]
             mk_lab = lab_mks[0]
-            lect_req_h = float(meeting_required_hours.get(mk_lect, 0.0) or 0.0)
-            lab_req_h = float(meeting_required_hours.get(mk_lab, 0.0) or 0.0)
-            if not (_near(lect_req_h, 3.0) and _near(lab_req_h, 3.0)):
-                continue
             
             # Gather all variables (x and z) for lecture and lab
             # We care about the "Start Time" of the assignment.
@@ -3851,7 +3400,7 @@ def _run_lp_solver_core(
     #
     # Defaults:
     # - LP_FIRST_YEAR_LATE_CUTOFF=18:00
-    # - LP_FIRST_YEAR_LATE_PENALTY=80
+    # - LP_FIRST_YEAR_LATE_PENALTY=50
     #
     # Set LP_FIRST_YEAR_LATE_PENALTY=0 to disable the soft penalty.
     # ------------------------------------------------------------------
@@ -3863,9 +3412,9 @@ def _run_lp_solver_core(
         first_year_late_cutoff = dt_time(18, 0)
 
     try:
-        FIRST_YEAR_LATE_PENALTY = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "80") or 80)
+        FIRST_YEAR_LATE_PENALTY = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
     except Exception:
-        FIRST_YEAR_LATE_PENALTY = 80
+        FIRST_YEAR_LATE_PENALTY = 50
     if FIRST_YEAR_LATE_PENALTY < 0:
         FIRST_YEAR_LATE_PENALTY = 0
 
@@ -3878,40 +3427,35 @@ def _run_lp_solver_core(
     if int(SC4_LATE_MINUTES_STEP) <= 0:
         SC4_LATE_MINUTES_STEP = 60
 
-    # SC4 target: push late cases (1st/2nd year) as close to zero as possible
-    # while still allowing a penalized escape hatch when zero is infeasible.
+    # SC4 target: aggressively push late cases (1st/2nd year) down to a small cap.
+    # A slack can be used when the cap is infeasible; slack is heavily penalized.
     try:
-        sc4_case_target = int((os.getenv("LP_SC4_CASE_TARGET", "0") or "0").strip())
+        sc4_case_target = int((os.getenv("LP_SC4_CASE_TARGET", "10") or "10").strip())
         sc4_case_target = max(0, int(sc4_case_target))
     except Exception:
-        sc4_case_target = 0
+        sc4_case_target = 10
     sc4_enforce_case_target = (os.getenv("LP_SC4_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    sc4_allow_case_target_slack = (os.getenv("LP_SC4_ALLOW_CASE_TARGET_SLACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    sc4_allow_case_target_slack = (os.getenv("LP_SC4_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
     try:
-        default_sc4_case_target_penalty = max(int(RELAX_PENALTY) * 3, 3000)
-        sc4_case_target_penalty = int((os.getenv("LP_SC4_CASE_TARGET_PENALTY", str(default_sc4_case_target_penalty)) or str(default_sc4_case_target_penalty)).strip())
+        sc4_case_target_penalty = int((os.getenv("LP_SC4_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
         sc4_case_target_penalty = max(1, int(sc4_case_target_penalty))
     except Exception:
-        sc4_case_target_penalty = int(max(3000, int(RELAX_PENALTY) * 3))
+        sc4_case_target_penalty = int(max(1, int(RELAX_PENALTY)))
 
-    # SC7 target: push Saturday classes as close to zero as possible unless the
-    # selected professor preference exempts them.
+    # SC7 target: aggressively reduce Saturday classes (using current SC7 semantics:
+    # Saturday starts at/after LP_SATURDAY_MORNING_CUTOFF).
     try:
-        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "0") or "0").strip())
+        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "10") or "10").strip())
         sc7_case_target = max(0, int(sc7_case_target))
     except Exception:
-        sc7_case_target = 0
+        sc7_case_target = 10
     sc7_enforce_case_target = (os.getenv("LP_SC7_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
     try:
-        default_sc7_case_target_penalty = max(int(RELAX_PENALTY) * 5, 500000)
-        sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(default_sc7_case_target_penalty)) or str(default_sc7_case_target_penalty)).strip())
+        sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
         sc7_case_target_penalty = max(1, int(sc7_case_target_penalty))
     except Exception:
-        sc7_case_target_penalty = int(max(500000, int(RELAX_PENALTY) * 5))
-    effective_sc7_allow_case_target_slack = bool(sc7_allow_case_target_slack)
-    if bool(sc7_hard_first_attempt) and (not relax_hard_constraints):
-        effective_sc7_allow_case_target_slack = False
+        sc7_case_target_penalty = int(max(1, int(RELAX_PENALTY)))
 
     # Default to HARD: first-year students should not have classes starting from the cutoff onward.
     # Override with LP_FIRST_YEAR_LATE_HARD=0 or configure SC4 as soft/disabled in Violation Rules.
@@ -3991,26 +3535,20 @@ def _run_lp_solver_core(
 
     # Stronger SC4 soft pressure for first-year and second-year offerings.
     try:
-        sc4_first_year_soft_multiplier = int((os.getenv("LP_SC4_FIRST_YEAR_SOFT_MULTIPLIER", "4") or "4").strip())
+        sc4_first_year_soft_multiplier = int((os.getenv("LP_SC4_FIRST_YEAR_SOFT_MULTIPLIER", "3") or "3").strip())
         sc4_first_year_soft_multiplier = max(1, int(sc4_first_year_soft_multiplier))
     except Exception:
-        sc4_first_year_soft_multiplier = 4
+        sc4_first_year_soft_multiplier = 3
     try:
-        sc4_second_year_soft_multiplier = int((os.getenv("LP_SC4_SECOND_YEAR_SOFT_MULTIPLIER", "3") or "3").strip())
+        sc4_second_year_soft_multiplier = int((os.getenv("LP_SC4_SECOND_YEAR_SOFT_MULTIPLIER", "2") or "2").strip())
         sc4_second_year_soft_multiplier = max(1, int(sc4_second_year_soft_multiplier))
     except Exception:
-        sc4_second_year_soft_multiplier = 3
+        sc4_second_year_soft_multiplier = 2
     try:
-        sc4_count_base_points = int((os.getenv("LP_SC4_COUNT_BASE_POINTS", "16") or "16").strip())
+        sc4_count_base_points = int((os.getenv("LP_SC4_COUNT_BASE_POINTS", "10") or "10").strip())
         sc4_count_base_points = max(1, int(sc4_count_base_points))
     except Exception:
-        sc4_count_base_points = 16
-    try:
-        sc4_weight_multiplier = int((os.getenv("LP_SC4_WEIGHT_MULTIPLIER", "2") or "2").strip())
-    except Exception:
-        sc4_weight_multiplier = 2
-    sc4_weight_multiplier = max(1, int(sc4_weight_multiplier))
-    sc4_effective_penalty = int(FIRST_YEAR_LATE_PENALTY) * int(sc4_weight_multiplier)
+        sc4_count_base_points = 10
 
     sc4_target_off_ids: set[int] = set()
     sc4_hard_off_ids: set[int] = set()
@@ -4170,24 +3708,6 @@ def _run_lp_solver_core(
                 if prof_id is not None and int(prof_id) in sat_pref_prof_ids:
                     return False
             return True
-        except Exception:
-            return False
-
-    def _is_sc7_sat_outside_window_violation(ts_start: models.Timeslot | None, ts_end: models.Timeslot | None, offering_id: int | None = None) -> bool:
-        if ts_start is None:
-            return False
-        if not _is_sc7_sat_violation(ts_start, offering_id):
-            return False
-        try:
-            if str(getattr(ts_start, "day_of_week", "") or "") != "Saturday":
-                return False
-            end_ts = ts_end if ts_end is not None else ts_start
-            start_minutes = _tmin(ts_start.start_time)
-            end_minutes = _tmin(end_ts.end_time)
-            return bool(
-                start_minutes < int(saturday_window_start_minutes)
-                or end_minutes > int(saturday_window_end_minutes)
-            )
         except Exception:
             return False
 
@@ -4397,9 +3917,9 @@ def _run_lp_solver_core(
                         # Penalty in "minutes", then weighted by SC5 penalty points.
                         base = int(SC5_BASE_MINUTES) if int(SC5_BASE_MINUTES) > 0 else 0
                         _w = int(_gap_prof_weight(int(prof_id)))
-                        sc5_penalty_terms.append(int(sc5_effective_penalty_points) * int(base + int(excess)) * int(_w) * v)
+                        sc5_penalty_terms.append(int(sc5_penalty_points) * int(base + int(excess)) * int(_w) * v)
                         if int(SC5_COUNT_BASE_MINUTES) > 0:
-                            sc5_penalty_terms.append(int(sc5_effective_penalty_points) * int(SC5_COUNT_BASE_MINUTES) * int(_w) * v)
+                            sc5_penalty_terms.append(int(sc5_penalty_points) * int(SC5_COUNT_BASE_MINUTES) * int(_w) * v)
 
             if sc5_terms:
                 sc5_count_expr = lp.lpSum(sc5_terms)
@@ -4523,290 +4043,20 @@ def _run_lp_solver_core(
         for _pid, v in excess_days.items():
             _w = int(_gap_prof_weight(int(_pid)))
             sc6_count_terms.append(v)
-            sc6_penalty_terms.append(int(sc6_effective_penalty_points) * int(SC6_COUNT_BASE_POINTS) * int(_w) * v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * int(SC6_COUNT_BASE_POINTS) * int(_w) * v)
         for (_pid, _d), v in gap.items():
             _w = int(_gap_prof_weight(int(_pid)))
             sc6_count_terms.append(v)
-            sc6_penalty_terms.append(int(sc6_effective_penalty_points) * int(SC6_COUNT_BASE_POINTS) * int(_w) * v)
+            sc6_penalty_terms.append(int(sc6_penalty_points) * int(SC6_COUNT_BASE_POINTS) * int(_w) * v)
         if sc6_count_terms:
             sc6_count_expr = lp.lpSum(sc6_count_terms)
 
-    section_gap_penalty_terms: list = []
-    if int(section_gap_effective_penalty_points) > 0 and sections and triplets:
-        for sid in sorted(sections):
-            safe_sid = str(sid).replace("-", "_").replace(" ", "_")
-            for t1_id, t2_id, t3_id in triplets:
-                ts1 = timeslot_by_id.get(int(t1_id))
-                ts2 = timeslot_by_id.get(int(t2_id))
-                ts3 = timeslot_by_id.get(int(t3_id))
-                if ts1 is None or ts2 is None or ts3 is None:
-                    continue
-                day = str(getattr(ts1, "day_of_week", "") or "")
-                if not day:
-                    continue
-                if day != str(getattr(ts2, "day_of_week", "") or "") or day != str(getattr(ts3, "day_of_week", "") or ""):
-                    continue
-                gap2 = max(0, _tmin(ts2.end_time) - _tmin(ts2.start_time))
-                if gap2 <= int(SECTION_MAX_GAP_MINUTES):
-                    continue
-
-                vars1 = occ_by_section_base.get((str(sid), int(t1_id)), []) or []
-                vars3 = occ_by_section_base.get((str(sid), int(t3_id)), []) or []
-                if not vars1 or not vars3:
-                    continue
-
-                occ1 = lp.lpSum(_dedupe_vars(list(vars1)))
-                occ2 = lp.lpSum(_dedupe_vars(list(occ_by_section_base.get((str(sid), int(t2_id)), []) or [])))
-                occ3 = lp.lpSum(_dedupe_vars(list(vars3)))
-
-                safe_day = str(day).replace(" ", "_")
-                v = lp.LpVariable(
-                    f"sect_gap_{safe_sid}_{safe_day}_{int(t1_id)}_{int(t2_id)}_{int(t3_id)}",
-                    cat=lp.LpBinary,
-                )
-                model += v <= occ1
-                model += v <= occ3
-                model += v <= 1 - occ2
-                model += v >= occ1 + occ3 - occ2 - 1
-
-                excess = int(gap2) - int(SECTION_MAX_GAP_MINUTES)
-                section_gap_penalty_terms.append(
-                    int(section_gap_effective_penalty_points) * int(SECTION_GAP_BASE_MINUTES + int(excess)) * v
-                )
-                if int(SECTION_GAP_COUNT_BASE_MINUTES) > 0:
-                    section_gap_penalty_terms.append(
-                        int(section_gap_effective_penalty_points) * int(SECTION_GAP_COUNT_BASE_MINUTES) * v
-                    )
-
-    section_day_util_penalty_terms: list = []
-    section_day_has: dict[tuple[str, str], lp.LpVariable] = {}
-    section_day_minutes_expr: dict[tuple[str, str], object] = {}
-    if sections and blocks_by_section_day:
-        section_day_index: dict[str, int] = {
-            "Monday": 1,
-            "Tuesday": 2,
-            "Wednesday": 3,
-            "Thursday": 4,
-            "Friday": 5,
-            "Saturday": 6,
-            "Sunday": 7,
-        }
-        for (sid, day), blocks in sorted(blocks_by_section_day.items(), key=lambda item: (str(item[0][0]), str(item[0][1]))):
-            if not blocks:
-                continue
-            safe_sid = str(sid).replace("-", "_").replace(" ", "_")
-            safe_day = str(day).replace(" ", "_")
-            ordered_blocks = sorted(blocks.items(), key=lambda item: (item[0][0], item[0][1]))
-            block_use_entries: list[tuple[lp.LpVariable, dt_time, dt_time]] = []
-            for idx, ((st, et), vars_for_block) in enumerate(ordered_blocks):
-                vv = _dedupe_vars(list(vars_for_block) or [])
-                if not vv:
-                    continue
-                use_var = lp.LpVariable(
-                    f"sect_day_block_{safe_sid}_{safe_day}_{idx}_{_tname(st)}{_tname(et)}",
-                    cat=lp.LpBinary,
-                )
-                block_expr = lp.lpSum(vv)
-                model += use_var <= block_expr
-                model += block_expr <= use_var
-                block_use_entries.append((use_var, st, et))
-            if not block_use_entries:
-                continue
-
-            count_expr = lp.lpSum([use_var for use_var, _st, _et in block_use_entries])
-            minutes_expr = lp.lpSum([int(_block_minutes(st, et)) * use_var for use_var, st, et in block_use_entries])
-            day_has = lp.LpVariable(f"sect_day_has_{safe_sid}_{safe_day}", cat=lp.LpBinary)
-            day_multi = lp.LpVariable(f"sect_day_multi_{safe_sid}_{safe_day}", cat=lp.LpBinary)
-            block_count = int(len(block_use_entries))
-            model += count_expr <= int(block_count) * day_has
-            model += day_has <= count_expr
-            model += day_multi <= day_has
-            model += count_expr >= 2 * day_multi
-            model += count_expr - 1 <= int(block_count) * day_multi
-            section_day_has[(str(sid), str(day))] = day_has
-            section_day_minutes_expr[(str(sid), str(day))] = minutes_expr
-
-            if int(section_singleton_day_penalty_points) > 0:
-                section_day_util_penalty_terms.append(
-                    int(section_singleton_day_penalty_points) * (day_has - day_multi)
-                )
-
-            if int(section_day_overload_penalty_points) > 0 and int(SECTION_DAY_OVERLOAD_TARGET_MINUTES) > 0:
-                overload = lp.LpVariable(f"sect_day_overload_{safe_sid}_{safe_day}", lowBound=0, cat=lp.LpInteger)
-                model += overload >= minutes_expr - int(SECTION_DAY_OVERLOAD_TARGET_MINUTES) * day_has
-                section_day_util_penalty_terms.append(int(section_day_overload_penalty_points) * overload)
-
-            if int(section_day_span_penalty_points) > 0 and block_count > 0:
-                earliest_vars: list[lp.LpVariable] = []
-                latest_vars: list[lp.LpVariable] = []
-                for idx, (use_var, st, et) in enumerate(block_use_entries):
-                    earliest = lp.LpVariable(
-                        f"sect_day_earliest_{safe_sid}_{safe_day}_{idx}_{_tname(st)}{_tname(et)}",
-                        cat=lp.LpBinary,
-                    )
-                    latest = lp.LpVariable(
-                        f"sect_day_latest_{safe_sid}_{safe_day}_{idx}_{_tname(st)}{_tname(et)}",
-                        cat=lp.LpBinary,
-                    )
-                    prev_vars = [prev_use for prev_use, _pst, _pet in block_use_entries[:idx]]
-                    next_vars = [next_use for next_use, _nst, _net in block_use_entries[idx + 1 :]]
-                    model += earliest <= use_var
-                    if prev_vars:
-                        for prev_use in prev_vars:
-                            model += earliest <= 1 - prev_use
-                        model += earliest >= use_var - lp.lpSum(prev_vars)
-                    else:
-                        model += earliest == use_var
-                    model += latest <= use_var
-                    if next_vars:
-                        for next_use in next_vars:
-                            model += latest <= 1 - next_use
-                        model += latest >= use_var - lp.lpSum(next_vars)
-                    else:
-                        model += latest == use_var
-                    earliest_vars.append(earliest)
-                    latest_vars.append(latest)
-
-                model += lp.lpSum(earliest_vars) == day_has
-                model += lp.lpSum(latest_vars) == day_has
-
-                span_pair_terms: list = []
-                for i, (_use_i, st_i, _et_i) in enumerate(block_use_entries):
-                    for j, (_use_j, _st_j, et_j) in enumerate(block_use_entries):
-                        if j < i:
-                            continue
-                        pair_var = lp.LpVariable(
-                            f"sect_day_span_pair_{safe_sid}_{safe_day}_{i}_{j}",
-                            cat=lp.LpBinary,
-                        )
-                        model += pair_var <= earliest_vars[i]
-                        model += pair_var <= latest_vars[j]
-                        model += pair_var >= earliest_vars[i] + latest_vars[j] - 1
-                        span_minutes = max(0, _tmin(et_j) - _tmin(st_i))
-                        span_pair_terms.append(int(span_minutes) * pair_var)
-
-                if span_pair_terms:
-                    span_expr = lp.lpSum(span_pair_terms)
-                    span_excess = lp.LpVariable(f"sect_day_span_excess_{safe_sid}_{safe_day}", lowBound=0, cat=lp.LpInteger)
-                    model += span_excess >= span_expr - int(SECTION_DAY_SPAN_TARGET_MINUTES) * day_has
-                    max_span_minutes = max(
-                        0,
-                        max(_tmin(et) for _use, _st, et in block_use_entries) - min(_tmin(st) for _use, st, _et in block_use_entries),
-                    )
-                    max_span_excess = max(0, int(max_span_minutes) - int(SECTION_DAY_SPAN_TARGET_MINUTES))
-                    if max_span_excess > 0:
-                        span_wide = lp.LpVariable(f"sect_day_span_wide_{safe_sid}_{safe_day}", cat=lp.LpBinary)
-                        model += span_excess <= int(max_span_excess) * span_wide
-                        model += span_excess >= span_wide
-                        if int(section_day_span_base_minutes) > 0:
-                            section_day_util_penalty_terms.append(
-                                int(section_day_span_penalty_points) * int(section_day_span_base_minutes) * span_wide
-                            )
-                    section_day_util_penalty_terms.append(int(section_day_span_penalty_points) * span_excess)
-
-        if int(section_friday_sat_penalty_points) > 0 and int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES) > 0:
-            for sid in sorted(sections):
-                sat_has = section_day_has.get((str(sid), "Saturday"))
-                if sat_has is None:
-                    continue
-                friday_minutes_expr = section_day_minutes_expr.get((str(sid), "Friday"), 0)
-                safe_sid = str(sid).replace("-", "_").replace(" ", "_")
-                shortfall = lp.LpVariable(f"sect_frisat_shortfall_{safe_sid}", lowBound=0, cat=lp.LpInteger)
-                model += shortfall >= int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES) * sat_has - friday_minutes_expr
-                model += shortfall <= int(SECTION_FRIDAY_SAT_MIN_UTILIZATION_MINUTES) * sat_has
-                section_day_util_penalty_terms.append(int(section_friday_sat_penalty_points) * shortfall)
-
-        if int(section_week_gap_penalty_points) > 0:
-            ordered_days = sorted(section_day_index.items(), key=lambda item: int(item[1]))
-            for sid in sorted(sections):
-                safe_sid = str(sid).replace("-", "_").replace(" ", "_")
-                for day_name, day_idx in ordered_days:
-                    before_days = [name for name, idx in ordered_days if idx < int(day_idx)]
-                    after_days = [name for name, idx in ordered_days if idx > int(day_idx)]
-                    if not before_days or not after_days:
-                        continue
-
-                    before_terms = [section_day_has[(str(sid), name)] for name in before_days if (str(sid), name) in section_day_has]
-                    after_terms = [section_day_has[(str(sid), name)] for name in after_days if (str(sid), name) in section_day_has]
-                    if not before_terms or not after_terms:
-                        continue
-
-                    before_has = lp.LpVariable(f"sect_week_before_{safe_sid}_{int(day_idx)}", cat=lp.LpBinary)
-                    after_has = lp.LpVariable(f"sect_week_after_{safe_sid}_{int(day_idx)}", cat=lp.LpBinary)
-                    before_expr = lp.lpSum(before_terms)
-                    after_expr = lp.lpSum(after_terms)
-                    model += before_expr <= int(len(before_days)) * before_has
-                    model += before_has <= before_expr
-                    model += after_expr <= int(len(after_days)) * after_has
-                    model += after_has <= after_expr
-
-                    has_day_term = section_day_has.get((str(sid), str(day_name)), 0)
-                    gap_var = lp.LpVariable(f"sect_week_gap_{safe_sid}_{int(day_idx)}", cat=lp.LpBinary)
-                    model += gap_var <= before_has
-                    model += gap_var <= after_has
-                    if isinstance(has_day_term, (int, float)):
-                        model += gap_var <= 1 - int(has_day_term)
-                        model += gap_var >= before_has + after_has - int(has_day_term) - 1
-                    else:
-                        model += gap_var <= 1 - has_day_term
-                        model += gap_var >= before_has + after_has - has_day_term - 1
-                    section_day_util_penalty_terms.append(int(section_week_gap_penalty_points) * gap_var)
-
-    def _lab_timing_penalty_for_assignment(mtype: str, ts_start_id: int, ts_end_id: int) -> int:
-        if _base_mtype(str(mtype)) != "lab":
-            return 0
-        ts_start = timeslot_by_id.get(int(ts_start_id))
-        ts_end = timeslot_by_id.get(int(ts_end_id))
-        if ts_start is None:
-            return 0
-        if ts_end is None:
-            ts_end = ts_start
-        penalty = 0
-        try:
-            if _tmin(ts_start.start_time) > int(lab_late_start_threshold_minutes):
-                penalty += int(lab_late_start_penalty)
-        except Exception:
-            pass
-        try:
-            if _tmin(ts_end.end_time) > int(lab_late_end_cutoff_minutes):
-                penalty += int(lab_after_6pm_penalty)
-        except Exception:
-            pass
-        return int(penalty)
-
-    def _section_late_end_penalty_for_assignment(
-        section_id: str | None,
-        ts_start: models.Timeslot | None,
-        ts_end: models.Timeslot | None,
-    ) -> int:
-        if not section_id or int(section_late_end_penalty_points) <= 0 or ts_start is None:
-            return 0
-        try:
-            end_ts = ts_end if ts_end is not None else ts_start
-            late_minutes = _tmin(end_ts.end_time) - int(section_late_end_cutoff_minutes)
-            if late_minutes <= 0:
-                return 0
-            return int(section_late_end_penalty_points) * int(int(section_late_end_base_minutes) + int(late_minutes))
-        except Exception:
-            return 0
-
     soft_terms: list = []
-    section_late_end_terms: list = []
-    if section_gap_penalty_terms:
-        soft_terms.extend(section_gap_penalty_terms)
-    if section_day_util_penalty_terms:
-        soft_terms.extend(section_day_util_penalty_terms)
-    if optimize_sc2 and sc2_excess_units_by_professor:
-        # SC2 is data-driven in LP (professor assignments are already fixed/derived),
-        # so keep it as a low-priority advisory objective term only.
-        soft_terms.append(
-            sum(int(excess_units) * int(sc2_penalty_points) for excess_units in sc2_excess_units_by_professor.values())
-        )
     for key, var in x.items():
         off_id, mtype, room_id, ts_id = key
         soft_terms.append(int(penalty_nonpreferred.get(key, 0)) * var)
         if int(SC1_COUNT_BASE_POINTS) > 0 and int(penalty_prof_nonpreferred.get(key, 0)) > 0:
-            soft_terms.append(int(sc1_effective_penalty_points) * int(SC1_COUNT_BASE_POINTS) * var)
+            soft_terms.append(int(sc1_penalty_points) * int(SC1_COUNT_BASE_POINTS) * var)
         soft_terms.append(int(penalty_custodian.get(key, 0)) * var)
         if optimize_sc3 and int(SC3_COUNT_BASE_MINUTES) > 0 and int(penalty_custodian.get(key, 0)) > 0:
             soft_terms.append(int(SC3_COUNT_BASE_MINUTES) * int(sc3_penalty_points) * var)
@@ -4816,21 +4066,9 @@ def _run_lp_solver_core(
         if FIRST_YEAR_LATE_PENALTY > 0 and int(off_id) in sc4_target_off_ids and int(ts_id) in late_ts_ids:
             scale = int(sc4_late_scale_by_ts_id.get(int(ts_id), 1))
             yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
-            soft_terms.append(int(sc4_effective_penalty) * int(scale) * int(yr_mul) * var)
+            soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(scale) * int(yr_mul) * var)
         if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id)), int(off_id)):
-            soft_terms.append(int(sc7_effective_penalty) * var)
-        if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts_id)), timeslot_by_id.get(int(ts_id)), int(off_id)):
-            soft_terms.append(int(saturday_outside_window_penalty) * var)
-        lab_timing_penalty = _lab_timing_penalty_for_assignment(str(mtype), int(ts_id), int(ts_id))
-        if lab_timing_penalty > 0:
-            soft_terms.append(int(lab_timing_penalty) * var)
-        section_late_end_penalty = _section_late_end_penalty_for_assignment(
-            str(meeting_section.get((int(off_id), str(mtype))) or ""),
-            timeslot_by_id.get(int(ts_id)),
-            timeslot_by_id.get(int(ts_id)),
-        )
-        if section_late_end_penalty > 0:
-            section_late_end_terms.append(int(section_late_end_penalty) * var)
+            soft_terms.append(int(saturday_class_penalty) * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in y.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -4839,7 +4077,7 @@ def _run_lp_solver_core(
         if int(SC1_COUNT_BASE_POINTS) > 0:
             sc1_cnt = int(penalty_prof_nonpreferred.get(k1, 0) > 0) + int(penalty_prof_nonpreferred.get(k2, 0) > 0)
             if sc1_cnt > 0:
-                soft_terms.append(int(sc1_effective_penalty_points) * int(SC1_COUNT_BASE_POINTS) * int(sc1_cnt) * var)
+                soft_terms.append(int(sc1_penalty_points) * int(SC1_COUNT_BASE_POINTS) * int(sc1_cnt) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
         if optimize_sc3 and int(SC3_COUNT_BASE_MINUTES) > 0 and (
             int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0
@@ -4862,40 +4100,13 @@ def _run_lp_solver_core(
                 late_scale += int(sc4_late_scale_by_ts_id.get(int(ts2_id), 1))
             if late_scale > 0:
                 yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
-                soft_terms.append(int(sc4_effective_penalty) * int(late_scale) * int(yr_mul) * var)
+                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * int(yr_mul) * var)
         if int(saturday_class_penalty) > 0:
             ts1 = timeslot_by_id.get(int(ts1_id))
             ts2 = timeslot_by_id.get(int(ts2_id))
             sat_cnt = int(_is_sc7_sat_violation(ts1, int(off_id))) + int(_is_sc7_sat_violation(ts2, int(off_id)))
             if sat_cnt > 0:
-                soft_terms.append(int(sc7_effective_penalty) * sat_cnt * var)
-        sat_window_cnt = int(
-            _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts1_id)), int(off_id))
-        ) + int(
-            _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts2_id)), timeslot_by_id.get(int(ts2_id)), int(off_id))
-        )
-        if sat_window_cnt > 0:
-            soft_terms.append(int(saturday_outside_window_penalty) * int(sat_window_cnt) * var)
-        lab_timing_penalty = (
-            _lab_timing_penalty_for_assignment(str(mtype), int(ts1_id), int(ts1_id))
-            + _lab_timing_penalty_for_assignment(str(mtype), int(ts2_id), int(ts2_id))
-        )
-        if lab_timing_penalty > 0:
-            soft_terms.append(int(lab_timing_penalty) * var)
-        section_late_end_penalty = (
-            _section_late_end_penalty_for_assignment(
-                str(meeting_section.get((int(off_id), str(mtype))) or ""),
-                timeslot_by_id.get(int(ts1_id)),
-                timeslot_by_id.get(int(ts1_id)),
-            )
-            + _section_late_end_penalty_for_assignment(
-                str(meeting_section.get((int(off_id), str(mtype))) or ""),
-                timeslot_by_id.get(int(ts2_id)),
-                timeslot_by_id.get(int(ts2_id)),
-            )
-        )
-        if section_late_end_penalty > 0:
-            section_late_end_terms.append(int(section_late_end_penalty) * var)
+                soft_terms.append(int(saturday_class_penalty) * sat_cnt * var)
 
     for (off_id, mtype, room_id, ts1_id, ts2_id), var in z.items():
         k1 = (off_id, mtype, room_id, ts1_id)
@@ -4904,7 +4115,7 @@ def _run_lp_solver_core(
         if int(SC1_COUNT_BASE_POINTS) > 0:
             sc1_cnt = int(penalty_prof_nonpreferred.get(k1, 0) > 0) + int(penalty_prof_nonpreferred.get(k2, 0) > 0)
             if sc1_cnt > 0:
-                soft_terms.append(int(sc1_effective_penalty_points) * int(SC1_COUNT_BASE_POINTS) * int(sc1_cnt) * var)
+                soft_terms.append(int(sc1_penalty_points) * int(SC1_COUNT_BASE_POINTS) * int(sc1_cnt) * var)
         soft_terms.append(int(penalty_custodian.get(k1, 0) + penalty_custodian.get(k2, 0)) * var)
         if optimize_sc3 and int(SC3_COUNT_BASE_MINUTES) > 0 and (
             int(penalty_custodian.get(k1, 0)) > 0 or int(penalty_custodian.get(k2, 0)) > 0
@@ -4927,24 +4138,9 @@ def _run_lp_solver_core(
                 late_scale += int(sc4_late_scale_by_ts_id.get(int(ts2_id), 1))
             if late_scale > 0:
                 yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
-                soft_terms.append(int(sc4_effective_penalty) * int(late_scale) * int(yr_mul) * var)
+                soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * int(yr_mul) * var)
         if _is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(off_id)):
-            soft_terms.append(int(sc7_effective_penalty) * var)
-        if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts2_id)), int(off_id)):
-            soft_terms.append(int(saturday_outside_window_penalty) * var)
-        lab_timing_penalty = _lab_timing_penalty_for_assignment(str(mtype), int(ts1_id), int(ts2_id))
-        if lab_timing_penalty > 0:
-            soft_terms.append(int(lab_timing_penalty) * var)
-        section_late_end_penalty = _section_late_end_penalty_for_assignment(
-            str(meeting_section.get((int(off_id), str(mtype))) or ""),
-            timeslot_by_id.get(int(ts1_id)),
-            timeslot_by_id.get(int(ts2_id)),
-        )
-        if section_late_end_penalty > 0:
-            section_late_end_terms.append(int(section_late_end_penalty) * var)
-
-    if section_late_end_terms:
-        soft_terms.extend(section_late_end_terms)
+            soft_terms.append(int(saturday_class_penalty) * var)
 
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk
@@ -5075,27 +4271,16 @@ def _run_lp_solver_core(
             if _is_sc7_sat_violation(timeslot_by_id.get(int(ts_id)), int(_off_id)):
                 sc7_case_terms.append(var)
                 sc7_count_terms.append(int(sc7_count_base_points) * var)
-                if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts_id)), timeslot_by_id.get(int(ts_id)), int(_off_id)):
-                    sc7_count_terms.append(int(saturday_outside_window_count_bonus) * var)
         for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in y.items():
             sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(_off_id))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id)), int(_off_id)))
             if sat_cnt > 0:
                 sc7_case_terms.append(int(sat_cnt) * var)
                 sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
-            sat_window_cnt = int(
-                _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts1_id)), int(_off_id))
-            ) + int(
-                _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts2_id)), timeslot_by_id.get(int(ts2_id)), int(_off_id))
-            )
-            if sat_window_cnt > 0:
-                sc7_count_terms.append(int(saturday_outside_window_count_bonus) * int(sat_window_cnt) * var)
         for (_off_id, _mtype, _room_id, ts1_id, ts2_id), var in z.items():
             sat_cnt = int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(_off_id))) + int(_is_sc7_sat_violation(timeslot_by_id.get(int(ts2_id)), int(_off_id)))
             if sat_cnt > 0:
                 sc7_case_terms.append(int(sat_cnt) * var)
                 sc7_count_terms.append(int(sc7_count_base_points) * int(sat_cnt) * var)
-            if _is_sc7_sat_outside_window_violation(timeslot_by_id.get(int(ts1_id)), timeslot_by_id.get(int(ts2_id)), int(_off_id)):
-                sc7_count_terms.append(int(saturday_outside_window_count_bonus) * var)
 
         if sc7_case_terms:
             sc7_case_expr = lp.lpSum(sc7_case_terms)
@@ -5104,7 +4289,7 @@ def _run_lp_solver_core(
 
     # Optional explicit target cap for SC7 Saturday-avoidance cases.
     if bool(sc7_enforce_case_target) and sc7_case_expr is not None:
-        if bool(effective_sc7_allow_case_target_slack):
+        if bool(sc7_allow_case_target_slack):
             sc7_target_slack = lp.LpVariable("slack_sc7_case_target", lowBound=0)
             model += sc7_case_expr <= int(sc7_case_target) + sc7_target_slack
             relax_terms.append(int(sc7_case_target_penalty) * sc7_target_slack)
@@ -5236,19 +4421,10 @@ def _run_lp_solver_core(
                     threads = 1
             threads = max(1, int(threads))
 
-            # Gap-based early stop is disabled by default to avoid unexpectedly short runs
-            # in environments where LP_HIGHS_GAP_REL is set globally (e.g., VM .env drift).
-            # Enable explicitly with LP_HIGHS_ALLOW_EARLY_GAP_STOP=1.
-            allow_early_gap = _env_bool("LP_HIGHS_ALLOW_EARLY_GAP_STOP", False)
+            # Gap: allow early stop once we have a good solution.
+            # Set to 0/empty to disable (run until optimal or time limit).
             gap_rel = _env_float("LP_HIGHS_GAP_REL", None)
             if gap_rel is not None and float(gap_rel) <= 0:
-                gap_rel = None
-            if not allow_early_gap:
-                if gap_rel is not None:
-                    print(
-                        f"[LP solver] Ignoring LP_HIGHS_GAP_REL={gap_rel} because LP_HIGHS_ALLOW_EARLY_GAP_STOP is disabled.",
-                        file=sys.stderr,
-                    )
                 gap_rel = None
 
             highs_solver = lp.HiGHS(
@@ -5265,11 +4441,10 @@ def _run_lp_solver_core(
             return problem.solve(highs_solver)
 
         # Multi-phase soft-constraint count minimization:
-        # - Early phases: minimize selected high-priority soft-violation counts/objectives
-        #   (SC4/SC1/SC7, then section compactness, then professor SC6/SC5)
+        # - Early phases: minimize selected soft-violation counts (SC4/SC1/SC5/SC6/SC3)
         # - Final phase: optimize the original objective under those best-known count bounds.
         #
-        # Lower-priority SC2/SC3 stay in the final objective only.
+        # This keeps soft constraints feasible while strongly reducing violation *cases*.
         status: int
 
         try:
@@ -5283,9 +4458,9 @@ def _run_lp_solver_core(
             enable_sc5_two_phase = True
 
         try:
-            enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", False)
+            enable_sc3_two_phase = _env_bool_local("LP_SC3_TWO_PHASE", True)
         except Exception:
-            enable_sc3_two_phase = False
+            enable_sc3_two_phase = True
 
         try:
             enable_sc1_two_phase = _env_bool_local("LP_SC1_TWO_PHASE", True)
@@ -5302,17 +4477,8 @@ def _run_lp_solver_core(
         except Exception:
             enable_sc7_two_phase = True
 
-        try:
-            enable_section_compact_two_phase = _env_bool_local("LP_SECTION_COMPACT_TWO_PHASE", True)
-        except Exception:
-            enable_section_compact_two_phase = True
-
         relax_expr = lp.lpSum(relax_terms) if relax_terms else 0
         original_objective = model.objective
-        section_compact_expr = None
-        section_compact_terms = list(section_gap_penalty_terms) + list(section_day_util_penalty_terms) + list(section_late_end_terms)
-        if section_compact_terms:
-            section_compact_expr = lp.lpSum(section_compact_terms)
 
         def _set_objective(problem: lp.LpProblem, expr) -> None:
             try:
@@ -5344,46 +4510,19 @@ def _run_lp_solver_core(
                 sc3_count_expr = lp.lpSum(sc3_count_terms)
 
         phases: list[tuple[str, object]] = []
-        # Prioritize the high-priority quality terms first. SC3 can still join later
-        # if a deployment explicitly re-enables its two-phase pass.
-        if bool(enable_sc4_two_phase) and (sc4_case_expr is not None or sc4_count_expr is not None) and float(solve_budget) >= 8.0:
+        # Prioritize requested quality terms first: SC4 (night avoidance), SC6 (teaching-day gaps), SC3 (custodian).
+        if bool(enable_sc4_two_phase) and (sc4_case_expr is not None or sc4_count_expr is not None) and float(solve_budget) >= 10.0:
             phases.append(("SC4", sc4_case_expr if sc4_case_expr is not None else sc4_count_expr))
-        if bool(enable_sc7_two_phase) and (sc7_case_expr is not None or sc7_count_expr is not None) and float(solve_budget) >= 8.0:
+        if bool(enable_sc7_two_phase) and (sc7_case_expr is not None or sc7_count_expr is not None) and float(solve_budget) >= 10.0:
             phases.append(("SC7", sc7_case_expr if sc7_case_expr is not None else sc7_count_expr))
-        if bool(enable_sc1_two_phase) and bool(apply_sc1) and sc1_count_expr is not None and float(solve_budget) >= 12.0:
-            phases.append(("SC1", sc1_count_expr))
-        if bool(enable_section_compact_two_phase) and section_compact_expr is not None and float(solve_budget) >= 12.0:
-            phases.append(("SECTION", section_compact_expr))
-        if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 20.0:
+        if bool(enable_sc6_two_phase) and bool(apply_sc6) and sc6_count_expr is not None and float(solve_budget) >= 30.0:
             phases.append(("SC6", sc6_count_expr))
-        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 14.0:
-            phases.append(("SC5", sc5_count_expr))
         if sc3_count_expr is not None:
             phases.append(("SC3", sc3_count_expr))
-
-        try:
-            max_two_phase_steps = int(os.getenv("LP_MAX_TWO_PHASE_STEPS", "0") or "0")
-        except Exception:
-            max_two_phase_steps = 0
-        if int(max_two_phase_steps) <= 0:
-            if float(solve_budget) < 180.0:
-                max_two_phase_steps = 3
-            elif float(solve_budget) < 300.0:
-                max_two_phase_steps = 4
-            elif float(solve_budget) < 600.0:
-                max_two_phase_steps = 5
-            else:
-                max_two_phase_steps = 0
-        if int(max_two_phase_steps) > 0 and len(phases) > int(max_two_phase_steps):
-            kept = phases[: int(max_two_phase_steps)]
-            skipped = phases[int(max_two_phase_steps) :]
-            print(
-                "[LP solver] Limiting two-phase passes to "
-                f"{int(max_two_phase_steps)} for remaining solve budget={float(solve_budget):.1f}s; "
-                f"skipping {', '.join(name for name, _expr in skipped)}.",
-                file=sys.stderr,
-            )
-            phases = kept
+        if bool(enable_sc1_two_phase) and bool(apply_sc1) and sc1_count_expr is not None and float(solve_budget) >= 15.0:
+            phases.append(("SC1", sc1_count_expr))
+        if bool(enable_sc5_two_phase) and bool(apply_sc5) and sc5_count_expr is not None and float(solve_budget) >= 30.0:
+            phases.append(("SC5", sc5_count_expr))
 
         if phases:
             # Allocate time: keep most budget for the final objective optimization.
@@ -5396,12 +4535,11 @@ def _run_lp_solver_core(
                 # is not starved by early count-min phases.
                 weights = {
                     "SC4": 0.20,
-                    "SC7": 0.26,
-                    "SC1": 0.14,
-                    "SECTION": 0.18,
-                    "SC6": 0.14,
-                    "SC5": 0.16,
-                    "SC3": 0.09,
+                    "SC7": 0.18,
+                    "SC6": 0.12,
+                    "SC3": 0.14,
+                    "SC1": 0.10,
+                    "SC5": 0.08,
                 }
                 raw_secs = [max(3.0, float(solve_budget) * float(weights.get(name, 0.10))) for name, _expr in phases]
 
