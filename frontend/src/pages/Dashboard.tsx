@@ -5,8 +5,12 @@ import {
   professorAPI,
   roomAPI,
   courseAPI,
+  offeringAPI,
   schedulerAPI,
 } from '../api/endpoints'
+import { Department, Professor } from '../api/types'
+import { useUIStore } from '../store'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
 import {
   LayoutDashboard,
   Landmark,
@@ -19,49 +23,151 @@ import {
   History
 } from 'lucide-react'
 
+type DashboardStats = {
+  departments: number
+  professors: number
+  rooms: number
+  courses: number
+  runs: number
+}
+
+const EMPTY_STATS: DashboardStats = {
+  departments: 0,
+  professors: 0,
+  rooms: 0,
+  courses: 0,
+  runs: 0,
+}
+
+function normalizeList<T>(res: T[] | { items?: T[]; total?: number } | null | undefined): T[] {
+  if (Array.isArray(res)) return res
+  if (Array.isArray(res?.items)) return res.items
+  return []
+}
+
+function normalizeDepartmentId(value: unknown): string {
+  return String(value ?? '').trim().toUpperCase()
+}
+
 export default function Dashboard() {
-  const [stats, setStats] = useState({
-    departments: 0,
-    professors: 0,
-    rooms: 0,
-    courses: 0,
-    runs: 0,
-  })
+  const chairMode = useUIStore((state) => state.chairMode)
+  const authUser = useUIStore((state) => state.authUser)
+  const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS)
   const [isLoading, setIsLoading] = useState(true)
+  const isChairView = authUser?.role === 'chair' && chairMode !== 'all'
+  const scopeLabel = isChairView ? CHAIR_MODE_LABELS[chairMode] : 'All Programs'
 
   useEffect(() => {
-    loadStats()
-  }, [])
+    void loadStats()
+  }, [chairMode, authUser?.role, authUser?.department_group])
 
   const loadStats = async () => {
     try {
-      // Fetch larger samples to get accurate counts
-      // Backend returns arrays directly, so we count the items
-      const [deps, profs, rooms, courses, runs] = await Promise.all([
+      setIsLoading(true)
+
+      const [departmentsRes, professorsRes, runsRes] = await Promise.all([
         departmentAPI.list(0, 1000),
         professorAPI.list(0, 5000),
-        roomAPI.list(0, 1000),
-        courseAPI.list(0, 5000),
         schedulerAPI.listRuns(0, 500),
       ])
 
-      // Some APIs return { items: [], total: N } or just []
-      const getCount = (res: any): number => {
-        if (res?.total !== undefined) return res.total
-        if (Array.isArray(res)) return res.length
-        if (Array.isArray(res?.items)) return res.items.length
-        return 0
+      const departments = normalizeList<Department>(departmentsRes)
+      const professors = normalizeList<Professor>(professorsRes)
+      const runs = normalizeList(runsRes)
+
+      if (!isChairView) {
+        const [roomsRes, coursesRes] = await Promise.all([
+          roomAPI.list(0, 1000),
+          courseAPI.list(0, 5000),
+        ])
+
+        setStats({
+          departments: departments.length,
+          professors: professors.length,
+          rooms: normalizeList(roomsRes).length,
+          courses: normalizeList(coursesRes).length,
+          runs: runs.length,
+        })
+        return
+      }
+
+      const allowedDepartmentIds = new Set(
+        getChairModeDepartmentIdsFromDepartments(chairMode, departments).map((id) => normalizeDepartmentId(id))
+      )
+      const visibleDepartments = departments.filter((department) =>
+        allowedDepartmentIds.has(normalizeDepartmentId(department.id))
+      )
+
+      const scopedProfessors = professors.filter((professor) => {
+        const departmentIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+          ? professor.department_ids.map((id) => normalizeDepartmentId(id))
+          : [normalizeDepartmentId(professor.department_id)]
+        return departmentIds.some((id) => allowedDepartmentIds.has(id))
+      })
+
+      if (visibleDepartments.length === 0) {
+        setStats({
+          departments: 0,
+          professors: scopedProfessors.length,
+          rooms: 0,
+          courses: 0,
+          runs: runs.length,
+        })
+        return
+      }
+
+      const [roomRelations, courseRelations, scopedOfferings] = await Promise.all([
+        Promise.all(
+          visibleDepartments.map(async (department) => {
+            try {
+              return await departmentAPI.getRooms(String(department.id))
+            } catch {
+              return []
+            }
+          })
+        ),
+        Promise.all(
+          visibleDepartments.map(async (department) => {
+            try {
+              return await departmentAPI.getCourses(String(department.id))
+            } catch {
+              return []
+            }
+          })
+        ),
+        offeringAPI.list(0, 20000, { department_ids: visibleDepartments.map((department) => String(department.id)) }),
+      ])
+
+      const scopedRoomIds = new Set<number>()
+      for (const relationList of roomRelations) {
+        for (const room of normalizeList<any>(relationList)) {
+          const roomId = Number(room?.room_id ?? room?.id)
+          if (Number.isFinite(roomId)) scopedRoomIds.add(roomId)
+        }
+      }
+
+      const scopedCourseIds = new Set<number>()
+      for (const relationList of courseRelations) {
+        for (const course of normalizeList<any>(relationList)) {
+          const courseId = Number(course?.course_id ?? course?.id)
+          if (Number.isFinite(courseId)) scopedCourseIds.add(courseId)
+        }
+      }
+      for (const offering of normalizeList<any>(scopedOfferings)) {
+        const courseId = Number(offering?.course_id)
+        if (Number.isFinite(courseId)) scopedCourseIds.add(courseId)
       }
 
       setStats({
-        departments: getCount(deps),
-        professors: getCount(profs),
-        rooms: getCount(rooms),
-        courses: getCount(courses),
-        runs: getCount(runs),
+        departments: visibleDepartments.length,
+        professors: scopedProfessors.length,
+        rooms: scopedRoomIds.size,
+        courses: scopedCourseIds.size,
+        runs: runs.length,
       })
     } catch (error) {
       console.error('Failed to load stats', error)
+      setStats(EMPTY_STATS)
     } finally {
       setIsLoading(false)
     }
@@ -106,6 +212,9 @@ export default function Dashboard() {
             </span>
             <span>Dashboard</span>
           </h1>
+          <p className="mt-2 text-sm text-gray-600">
+            {isChairView ? `Showing ${scopeLabel} data only.` : 'Showing institution-wide data.'}
+          </p>
         </div>
         <div className="flex gap-3">
           <Link to="/dashboard/scheduler" className="btn btn-secondary flex items-center gap-2">
@@ -165,7 +274,9 @@ export default function Dashboard() {
                 {
                   step: 1,
                   title: 'Master Data Setup',
-                  desc: 'Review Programs, Professors, Rooms, and Courses.',
+                  desc: isChairView
+                    ? `Review ${scopeLabel} programs, professors, rooms, and courses.`
+                    : 'Review Programs, Professors, Rooms, and Courses.',
                   link: '/dashboard/departments',
                 },
                 {

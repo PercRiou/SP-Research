@@ -57,6 +57,19 @@ server {
         proxy_read_timeout 300s;
     }
 
+    location ~ ^/api/professors/[0-9]+/timeslots(?:/.*)?$ {
+        # Grid painting and quick actions can legitimately issue clustered writes.
+        # Keep these endpoints authenticated, but skip the generic write throttle
+        # so hosted interaction stays responsive.
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
     location /api/ {
         limit_req zone=api_write_limit burst=${API_WRITE_BURST} nodelay;
         proxy_pass http://backend:8000;
