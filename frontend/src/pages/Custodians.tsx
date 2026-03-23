@@ -3,13 +3,14 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatTime12 } from '../utils/timeFormat'
-import { custodianAPI, departmentAPI } from '../api/endpoints'
-import { Custodian, Department } from '../api/types'
+import { custodianAPI, departmentAPI, roomAPI } from '../api/endpoints'
+import { Custodian, Department, Room } from '../api/types'
 import { Shield } from 'lucide-react'
 
 export default function Custodians() {
   const [custodians, setCustodians] = useState<Custodian[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
+  const [rooms, setRooms] = useState<Room[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -38,13 +39,15 @@ export default function Custodians() {
       setIsLoading(true)
       setError('')
 
-      const [cust, deps] = await Promise.all([
+      const [cust, deps, roomList] = await Promise.all([
         custodianAPI.list(0, 500),
         departmentAPI.list(0, 500),
+        roomAPI.list(0, 2000),
       ])
 
       setCustodians(normalizeList(cust) as Custodian[])
       setDepartments(normalizeList(deps) as Department[])
+      setRooms(normalizeList(roomList) as Room[])
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load custodians'
       setError(message)
@@ -53,9 +56,20 @@ export default function Custodians() {
     }
   }
 
-  const departmentsById = useMemo(() => {
-    return Object.fromEntries((departments || []).map((d) => [d.id, d])) as Record<string, Department>
-  }, [departments])
+  const assignedRoomByCustodianId = useMemo(() => {
+    const map: Record<number, string> = {}
+    for (const room of rooms || []) {
+      const custodianId = room.custodian_id
+      if (!custodianId) continue
+      const roomLabel = room.room_code || room.room_name || `Room ${room.id}`
+      if (map[custodianId]) {
+        map[custodianId] = `${map[custodianId]}, ${roomLabel}`
+      } else {
+        map[custodianId] = roomLabel
+      }
+    }
+    return map
+  }, [rooms])
 
   const handleAdd = () => {
     setEditingId(null)
@@ -202,13 +216,10 @@ export default function Custodians() {
       render: (_v, row) => `${row.first_name} ${row.last_name}`.trim(),
     },
     {
-      header: 'Program',
-      key: 'department_id',
-      render: (v) => {
-        const dep = v ? departmentsById[String(v)] : null
-        return dep ? dep.department_code : v ? String(v) : '-'
-      },
-      width: '140px',
+      header: 'Assigned Room',
+      key: 'id',
+      render: (_v, row) => assignedRoomByCustodianId[row.id] || '-',
+      width: '180px',
     },
     { header: 'Work Start', key: 'work_start_time', width: '120px', render: (v) => formatTime12(v) },
     { header: 'Work End', key: 'work_end_time', width: '120px', render: (v) => formatTime12(v) },
