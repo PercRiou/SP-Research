@@ -3,13 +3,12 @@ import DataTable, { Column } from '../components/DataTable'
 import FormModal, { FormField } from '../components/FormModal'
 import BulkEditModal from '../components/BulkEditModal'
 import { formatTime12 } from '../utils/timeFormat'
-import { custodianAPI, departmentAPI, roomAPI } from '../api/endpoints'
-import { Custodian, Department, Room } from '../api/types'
+import { custodianAPI, roomAPI } from '../api/endpoints'
+import { Custodian, Room } from '../api/types'
 import { Shield } from 'lucide-react'
 
 export default function Custodians() {
   const [custodians, setCustodians] = useState<Custodian[]>([])
-  const [departments, setDepartments] = useState<Department[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -39,14 +38,12 @@ export default function Custodians() {
       setIsLoading(true)
       setError('')
 
-      const [cust, deps, roomList] = await Promise.all([
+      const [cust, roomList] = await Promise.all([
         custodianAPI.list(0, 500),
-        departmentAPI.list(0, 500),
         roomAPI.list(0, 2000),
       ])
 
       setCustodians(normalizeList(cust) as Custodian[])
-      setDepartments(normalizeList(deps) as Department[])
       setRooms(normalizeList(roomList) as Room[])
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load custodians'
@@ -71,6 +68,9 @@ export default function Custodians() {
     return map
   }, [rooms])
 
+  const getAssignedRoomsDisplay = (custodianId?: number | null) =>
+    custodianId ? (assignedRoomByCustodianId[custodianId] || 'No assigned rooms yet. Manage assignments from the Rooms page.') : 'No assigned rooms yet. Manage assignments from the Rooms page.'
+
   const handleAdd = () => {
     setEditingId(null)
     setFormValues({
@@ -78,6 +78,7 @@ export default function Custodians() {
       first_name: '',
       last_name: '',
       department_id: '',
+      assigned_rooms_display: getAssignedRoomsDisplay(null),
       work_start_time: '08:00:00',
       work_end_time: '17:00:00',
       max_daily_hours: 8,
@@ -94,6 +95,7 @@ export default function Custodians() {
       first_name: c.first_name,
       last_name: c.last_name,
       department_id: c.department_id || '',
+      assigned_rooms_display: getAssignedRoomsDisplay(c.id),
       work_start_time: c.work_start_time,
       work_end_time: c.work_end_time,
       max_daily_hours: c.max_daily_hours,
@@ -182,7 +184,7 @@ export default function Custodians() {
           employee_id: r.employee_id,
           first_name: r.first_name,
           last_name: r.last_name,
-          department_id: r.department_id || null,
+          department_id: custodians.find((c) => c.id === Number(r.id))?.department_id || null,
           work_start_time: r.work_start_time,
           work_end_time: r.work_end_time,
           max_daily_hours: Number(r.max_daily_hours),
@@ -216,22 +218,17 @@ export default function Custodians() {
       render: (_v, row) => `${row.first_name} ${row.last_name}`.trim(),
     },
     {
-      header: 'Assigned Room',
+      header: 'Assigned Rooms',
       key: 'id',
       render: (_v, row) => assignedRoomByCustodianId[row.id] || '-',
       width: '180px',
     },
     { header: 'Work Start', key: 'work_start_time', width: '120px', render: (v) => formatTime12(v) },
     { header: 'Work End', key: 'work_end_time', width: '120px', render: (v) => formatTime12(v) },
-    { header: 'Max Daily Hours', key: 'max_daily_hours', width: '170px' },
+    { header: 'Max Daily Hours', key: 'max_daily_hours', width: '130px' },
   ]
 
-  const departmentOptions = (departments || []).map((d) => ({
-    value: d.id,
-    label: `${d.department_code} - ${d.department_name}`,
-  }))
-
-  const fields: FormField[] = [
+  const formFields: FormField[] = [
     // Employee ID
     { name: 'employee_id', label: 'Employee ID', type: 'text', required: true, colSpan: 2 },
 
@@ -239,8 +236,15 @@ export default function Custodians() {
     { name: 'first_name', label: 'First Name', type: 'text', required: true },
     { name: 'last_name', label: 'Last Name', type: 'text', required: true },
 
-    // Program
-    { name: 'department_id', label: 'Program', type: 'select', options: departmentOptions, colSpan: 2 },
+    // Assigned Rooms
+    {
+      name: 'assigned_rooms_display',
+      label: 'Assigned Rooms',
+      type: 'textarea',
+      disabled: true,
+      colSpan: 2,
+      title: 'Assigned rooms are managed from the Rooms page.',
+    },
 
     // Work Start | Work End
     { name: 'work_start_time', label: 'Work Start Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
@@ -253,19 +257,43 @@ export default function Custodians() {
     { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
   ]
 
+  const bulkFields: FormField[] = [
+    { name: 'employee_id', label: 'Employee ID', type: 'text', required: true, colSpan: 2 },
+    { name: 'first_name', label: 'First Name', type: 'text', required: true },
+    { name: 'last_name', label: 'Last Name', type: 'text', required: true },
+    { name: 'work_start_time', label: 'Work Start Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
+    { name: 'work_end_time', label: 'Work End Time', type: 'time', placeholder: 'HH:MM AM/PM', required: true },
+    { name: 'max_daily_hours', label: 'Max Daily Hours', type: 'number', required: true, colSpan: 2 },
+    { name: 'notes', label: 'Notes', type: 'textarea', colSpan: 2 },
+  ]
+
   return (
     <div className="space-y-6">
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg">{error}</div>
       )}
 
-      <DataTable
-        title={(
-          <span className="inline-flex items-center gap-3">
+      <div className="card">
+        <div className="flex items-start justify-between gap-3 mb-1">
+          <h2 className="text-2xl font-bold flex items-center gap-2">
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700">
               <Shield size={20} />
             </span>
-            <span>Custodians</span>
+            <span>Custodian Timeslots</span>
+          </h2>
+        </div>
+        <div className="text-sm text-gray-600">
+          Manage custodian work hours here. Assigned rooms are shown for reference and are still managed from the Rooms page.
+        </div>
+      </div>
+
+      <DataTable
+        title={(
+          <span className="inline-flex items-center gap-2 text-xl font-semibold text-gray-700">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700">
+              <Shield size={18} />
+            </span>
+            <span>Custodian List</span>
           </span>
         )}
         data={custodians}
@@ -275,6 +303,8 @@ export default function Custodians() {
         onDelete={handleDelete}
         rowActionsIconOnly
         nowrapHeaders
+        fitToScreen
+        actionsColumnWidth="88px"
         onBulkEdit={openBulkEdit}
         onBulkDelete={handleBulkDelete}
         isLoading={isLoading}
@@ -283,7 +313,7 @@ export default function Custodians() {
       <FormModal
         title={editingId ? 'Edit Custodian' : 'Add Custodian'}
         isOpen={showModal}
-        fields={fields}
+        fields={formFields}
         values={formValues}
         onClose={() => setShowModal(false)}
         onSubmit={handleSubmit}
@@ -298,7 +328,7 @@ export default function Custodians() {
       <BulkEditModal
         title={bulkIds.length > 0 ? `Edit All Custodians (${bulkIds.length})` : 'Edit All Custodians'}
         isOpen={bulkShowModal}
-        fields={fields}
+        fields={bulkFields}
         rows={custodians.filter((c) => bulkIds.includes(c.id)) as any}
         onClose={() => setBulkShowModal(false)}
         onSubmit={handleBulkSubmit as any}

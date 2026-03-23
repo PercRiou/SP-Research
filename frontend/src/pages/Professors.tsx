@@ -22,6 +22,7 @@ function getProfessorCodePrefixForDepartment(departmentId: string): string {
   if (dep === 'ECE' || dep === 'CPE') return 'ECPEPRF'
   if (dep === 'CE' || dep === 'ARCH') return 'CEAPRF'
   if (dep === 'BIO') return 'EBPRF'
+  if (dep === 'ENVI') return 'ENVPRF'
   if (dep === 'MATH') return 'MPRF'
   return ''
 }
