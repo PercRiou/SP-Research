@@ -662,13 +662,13 @@ export default function Scheduler() {
         : scope?.department_id && selectedDepartment?.department_code
         ? `${selectedDepartment.department_code} draft`
         : 'all departments'
-      const newRun = await schedulerAPI.triggerRun(
-        academicYear,
-        semester,
-        solverType,
-        safeTimeLimitSeconds,
-        scope,
-      )
+        const newRun = await schedulerAPI.triggerRun(
+          academicYear,
+          semester,
+          solverType,
+          safeTimeLimitSeconds,
+          scope,
+        )
       const normalizedRunId = Number((newRun as any)?.id)
       if (newRun) {
         addRun(newRun)

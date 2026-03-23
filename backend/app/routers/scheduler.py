@@ -811,6 +811,7 @@ def trigger_solver_run(
         year: int,
         sem: int,
         stype: str,
+        *,
         asp_seed: int | None,
         asp_freq: float | None,
         lp_seed: int | None,
@@ -1015,11 +1016,11 @@ def trigger_solver_run(
             academic_year,
             semester,
             solver_type,
-            asp_seed_int,
-            asp_freq_float,
-            lp_seed_int,
-            lp_eps_float,
-            bool(relax_hard_constraints),
+            asp_seed=asp_seed_int,
+            asp_freq=asp_freq_float,
+            lp_seed=lp_seed_int,
+            lp_eps=lp_eps_float,
+            lp_relax=bool(relax_hard_constraints),
         )
         db.refresh(solver_run)
         return _serialize_solver_run(solver_run)

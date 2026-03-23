@@ -30,6 +30,26 @@ from .shared import (
 )
 
 
+def _normalize_asp_mode(asp_mode: str | None) -> str:
+    return str(asp_mode or "").strip().lower()
+
+
+def _resolve_asp_prioritize_feasibility(default_value: bool, asp_mode: str | None) -> bool:
+    normalized = _normalize_asp_mode(asp_mode)
+    if normalized == "quick":
+        return True
+    if normalized == "full":
+        return False
+    return bool(default_value)
+
+
+def _resolve_asp_warm_start_feasible(default_value: bool, asp_mode: str | None) -> bool:
+    normalized = _normalize_asp_mode(asp_mode)
+    if normalized in {"quick", "full"}:
+        return True
+    return bool(default_value)
+
+
 def run_asp_solver_from_db(
     db: Session,
     *,
@@ -39,6 +59,7 @@ def run_asp_solver_from_db(
     time_limit_seconds: int = 60,
     asp_random_seed: int | None = None,
     asp_rand_freq: float | None = None,
+    asp_mode: str | None = None,
 ) -> models.SolverRun:
     import time as _time
     import shutil as _shutil
@@ -1036,8 +1057,62 @@ def run_asp_solver_from_db(
             lab_hours = 0
         return lecture_hours <= 0 and lab_hours > 0
 
+    def _times_overlap(start_a, end_a, start_b, end_b) -> bool:
+        return start_a < end_b and start_b < end_a
+
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
-    forbidden_set = {(pt.professor_id, pt.timeslot_id) for pt in prof_ts if pt.constraint_type == "forbidden"}
+    referenced_prof_ts_ids = {int(pt.timeslot_id) for pt in prof_ts if getattr(pt, "timeslot_id", None) is not None}
+    prof_constraint_ts_by_id: dict[int, models.Timeslot] = {}
+    if referenced_prof_ts_ids:
+        prof_constraint_ts_by_id = {
+            int(ts.timeslot_id): ts
+            for ts in (
+                db.query(models.Timeslot)
+                .filter(models.Timeslot.timeslot_id.in_(referenced_prof_ts_ids))
+                .all()
+            )
+        }
+
+    available_timeslots_by_day: dict[str, list[models.Timeslot]] = {}
+    for ts in timeslots:
+        available_timeslots_by_day.setdefault(str(ts.day_of_week), []).append(ts)
+
+    # Expand forbidden rows to all overlapping available slots so mixed-duration
+    # grids cannot slip through by choosing a different timeslot_id for the same
+    # blocked interval.
+    forbidden_set: set[tuple[int, int]] = set()
+    for pt in prof_ts:
+        if pt.constraint_type != "forbidden":
+            continue
+        try:
+            prof_id = int(pt.professor_id)
+            blocked_ts_id = int(pt.timeslot_id)
+        except Exception:
+            continue
+
+        blocked_ts = prof_constraint_ts_by_id.get(blocked_ts_id)
+        if blocked_ts is None:
+            forbidden_set.add((prof_id, blocked_ts_id))
+            continue
+
+        matched_any = False
+        for candidate_ts in available_timeslots_by_day.get(str(blocked_ts.day_of_week), []):
+            try:
+                overlaps = _times_overlap(
+                    candidate_ts.start_time,
+                    candidate_ts.end_time,
+                    blocked_ts.start_time,
+                    blocked_ts.end_time,
+                )
+            except Exception:
+                overlaps = False
+            if not overlaps:
+                continue
+            forbidden_set.add((prof_id, int(candidate_ts.timeslot_id)))
+            matched_any = True
+
+        if not matched_any:
+            forbidden_set.add((prof_id, blocked_ts_id))
     fixed_map: dict[int, set[int]] = {}
     preferred_map: dict[int, set[int]] = {}
     for pt in prof_ts:
@@ -1555,7 +1630,7 @@ def run_asp_solver_from_db(
             continue
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
-        prof_id = off.professor_id
+        prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
 
         is_first_year = False
         if apply_sc4:
@@ -1765,7 +1840,7 @@ def run_asp_solver_from_db(
             continue
 
         students = int(getattr(off, "expected_student_count", 0) or 0)
-        prof_id = off.professor_id
+        prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
 
         is_first_year = False
         if apply_sc4:
@@ -2214,6 +2289,7 @@ def run_asp_solver_from_db(
             "assign(O,M,T,R) :- lab_type(M), choose_room(O,M,R), choose_lab_single(O,M,T).",
             "assign(O,M,T1,R) :- lab_type(M), choose_room(O,M,R), choose_lab2_time(O,M,T1,T2).",
             "assign(O,M,T2,R) :- lab_type(M), choose_room(O,M,R), choose_lab2_time(O,M,T1,T2).",
+            ":- assign(O,M,T,_), meeting(O,M,P,_,_,_), forbidden(P,T).",
             # Aggregate each lecture meeting to a single time-block [start, end].
             # Split into two paths to avoid expensive #min/#max aggregates for
             # the common case (single-slot and paired-day lectures).
@@ -3015,6 +3091,14 @@ def run_asp_solver_from_db(
         "false",
         "no",
     }
+    asp_prioritize_feasibility = _resolve_asp_prioritize_feasibility(
+        asp_prioritize_feasibility,
+        asp_mode,
+    )
+    asp_warm_start_feasible = _resolve_asp_warm_start_feasible(
+        asp_prioritize_feasibility,
+        asp_mode,
+    )
     try:
         asp_ignore_min_seconds_per_attempt = int(
             (os.getenv("ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT", "90") or "90").strip()
@@ -3237,6 +3321,10 @@ def run_asp_solver_from_db(
     last_clingo_result = ""
     attempt_results: list[str] = []
     last_attempt_program: str = attempt_specs[0][1] if attempt_specs else ""
+    completed_has_witness = False
+    cached_feasible_result: _subprocess.CompletedProcess | None = None
+    cached_feasible_attempt_used = ""
+    cached_feasible_program = ""
     fallback_budget_target = int(asp_timeout_reserve_seconds)
     if (asp_feasible_fallback_on_timeout or asp_use_ignore_after_unknown) and attempt_specs:
         fallback_budget_target = max(
@@ -3274,6 +3362,10 @@ def run_asp_solver_from_db(
         nonlocal last_clingo_result
         nonlocal attempt_used
         nonlocal last_attempt_program
+        nonlocal completed_has_witness
+        nonlocal cached_feasible_result
+        nonlocal cached_feasible_attempt_used
+        nonlocal cached_feasible_program
 
         for fb_index in range(max(0, int(start_index)), len(attempt_specs)):
             if _seconds_left() <= 1.0:
@@ -3300,6 +3392,7 @@ def run_asp_solver_from_db(
             )
             last_stdout = parsed_stdout_fb
             last_stderr = parsed_stderr_fb
+            completed_has_witness = bool(has_witness_fb)
 
             fb_status = last_clingo_result or "unknown"
             if run_timed_out_fb:
@@ -3307,6 +3400,14 @@ def run_asp_solver_from_db(
             attempt_results.append(f"feasible_fallback[{reason}]:{fb_label}:{fb_status}")
 
             if has_witness_fb:
+                cached_feasible_result = _subprocess.CompletedProcess(
+                    args=completed.args,
+                    returncode=completed.returncode,
+                    stdout=completed.stdout,
+                    stderr=completed.stderr,
+                )
+                cached_feasible_attempt_used = attempt_used
+                cached_feasible_program = last_attempt_program
                 return True
 
             if (last_clingo_result or "").upper() == "UNSATISFIABLE":
@@ -3319,26 +3420,30 @@ def run_asp_solver_from_db(
 
     try:
         initial_feasible_found = False
-        if asp_prioritize_feasibility and attempt_specs and _seconds_left() > 1.0:
+        if asp_warm_start_feasible and attempt_specs and _seconds_left() > 1.0:
             initial_feasible_found = _run_feasible_fallback_chain(
                 0,
                 reason="initial",
-                cap_to_min_seconds=False,
+                cap_to_min_seconds=not asp_prioritize_feasibility,
             )
 
-        if not initial_feasible_found:
+        if not (asp_prioritize_feasibility and initial_feasible_found):
             for attempt_index, (label, prog) in enumerate(attempt_specs):
+                if cached_feasible_result is not None and _seconds_left() <= 1.0:
+                    break
                 attempt_used = label
                 last_attempt_program = prog
+                opt_reserve_seconds = 0 if cached_feasible_result is not None else reserve_for_fallback
                 completed = _run_clingo(
                     prog,
                     opt_mode="opt",
-                    reserve_seconds=reserve_for_fallback,
+                    reserve_seconds=opt_reserve_seconds,
                 )
                 last_returncode = completed.returncode
                 run_timed_out, parsed_stderr, parsed_stdout, last_clingo_result, data_probe, has_witness = _extract_attempt_probe(completed)
                 last_stdout = parsed_stdout
                 last_stderr = parsed_stderr
+                completed_has_witness = bool(has_witness)
 
                 attempt_status = last_clingo_result or "unknown"
                 if run_timed_out:
@@ -3347,6 +3452,14 @@ def run_asp_solver_from_db(
 
                 # If a model exists, keep this result and proceed with parsing below.
                 if has_witness:
+                    cached_feasible_result = _subprocess.CompletedProcess(
+                        args=completed.args,
+                        returncode=completed.returncode,
+                        stdout=completed.stdout,
+                        stderr=completed.stderr,
+                    )
+                    cached_feasible_attempt_used = attempt_used
+                    cached_feasible_program = last_attempt_program
                     break
 
                 # Timeout without any witness is still a hard failure.
@@ -3359,6 +3472,8 @@ def run_asp_solver_from_db(
                             break
                         # No witness was found in any feasible-first fallback attempt.
                         # Keep the last result for normal UNSAT/UNKNOWN reporting below.
+                        break
+                    if cached_feasible_result is not None:
                         break
 
                     raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
@@ -3401,6 +3516,12 @@ def run_asp_solver_from_db(
         db.commit()
         db.refresh(solver_run)
         return solver_run
+
+    if (not completed_has_witness) and cached_feasible_result is not None:
+        completed = cached_feasible_result
+        attempt_used = cached_feasible_attempt_used or attempt_used
+        last_attempt_program = cached_feasible_program or last_attempt_program
+        completed_has_witness = True
 
     assert completed is not None
 
@@ -3661,7 +3782,7 @@ def run_asp_solver_from_db(
                 continue
 
             students = int(getattr(off, "expected_student_count", 0) or 0)
-            prof_id = off.professor_id
+            prof_id = _prof_overrides.get(int(off.offering_id), off.professor_id)
             base_m = _base_mtype(mtype)
 
             ts_rows = course_ts_map.get((off.course_id, base_m), [])
