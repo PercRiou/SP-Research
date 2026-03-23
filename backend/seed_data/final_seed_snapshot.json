@@ -67329,286 +67329,6 @@
       "professor_employee_id": "ECPEPRF01",
       "timeslot": {
         "day_of_week": "Friday",
-        "start_time": "09:00:00",
-        "end_time": "10:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:00:00",
-        "end_time": "10:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:00:00",
-        "end_time": "11:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:00:00",
-        "end_time": "12:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:00:00",
-        "end_time": "13:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:30:00",
-        "end_time": "10:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:30:00",
-        "end_time": "11:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:30:00",
-        "end_time": "11:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:30:00",
-        "end_time": "12:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "09:30:00",
-        "end_time": "13:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:00:00",
-        "end_time": "11:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:00:00",
-        "end_time": "12:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:00:00",
-        "end_time": "13:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:00:00",
-        "end_time": "14:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:30:00",
-        "end_time": "11:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:30:00",
-        "end_time": "12:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:30:00",
-        "end_time": "12:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:30:00",
-        "end_time": "13:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "10:30:00",
-        "end_time": "14:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:00:00",
-        "end_time": "12:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:00:00",
-        "end_time": "12:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:00:00",
-        "end_time": "13:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:00:00",
-        "end_time": "14:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:00:00",
-        "end_time": "15:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:30:00",
-        "end_time": "12:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:30:00",
-        "end_time": "13:00:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:30:00",
-        "end_time": "13:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
-        "start_time": "11:30:00",
-        "end_time": "14:30:00"
-      },
-      "constraint_type": "forbidden",
-      "notes": "Leadership morning block (09:00-12:00)"
-    },
-    {
-      "professor_employee_id": "ECPEPRF01",
-      "timeslot": {
-        "day_of_week": "Friday",
         "start_time": "13:00:00",
         "end_time": "14:00:00"
       },
@@ -109624,6 +109344,3816 @@
       },
       "constraint_type": "preferred",
       "notes": null
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "20:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:30:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF02",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF04",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "20:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:30:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF06",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "20:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:30:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF07",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "20:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:30:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF10",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF11",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "20:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:30:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF12",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "20:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "19:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:30:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "20:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "19:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "18:00:00",
+        "end_time": "21:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "14:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "09:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:30:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "12:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:30:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:30:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "10:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "09:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "10:00:00",
+        "end_time": "12:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "13:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "13:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "07:30:00",
+        "end_time": "10:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "08:00:00",
+        "end_time": "11:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "11:00:00",
+        "end_time": "14:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
+    },
+    {
+      "professor_employee_id": "ECPEPRF13",
+      "timeslot": {
+        "day_of_week": "Saturday",
+        "start_time": "12:00:00",
+        "end_time": "15:00:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Blocked Fri/Sat for ECE/CPE final seed (except preferred day)."
     }
   ],
   "courses": [
