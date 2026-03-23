@@ -156,7 +156,7 @@ export default function Layout() {
             <NavItem to="/dashboard/offerings" icon={FileText} label="Course Offerings" />
             <NavItem to="/dashboard/timeslots" icon={Clock} label="Timeslots" />
 
-            <NavHeader label="Constraints & Scoring" />
+            <NavHeader label="Preferences" />
             <NavItem to="/dashboard/custodians" icon={Shield} label="Custodian Timeslots" />
             <NavItem to="/dashboard/professor-timeslots" icon={Users} label="Professor Timeslots" />
             <NavItem to="/dashboard/course-timeslots" icon={BookOpen} label="Course Timeslots" />
