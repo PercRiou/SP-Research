@@ -139,6 +139,12 @@ export default function DataTable<T extends { id: string | number }>({
 
   const selectedCount = selectedIds.size
   const selectAllRef = useRef<HTMLInputElement | null>(null)
+  const bulkActionHint = useMemo(() => {
+    if (onBulkEdit && onBulkDelete) return 'Select rows to edit all/delete all'
+    if (onBulkDelete) return 'Select rows to delete all'
+    if (onBulkEdit) return 'Select rows to edit all'
+    return 'Select rows'
+  }, [onBulkDelete, onBulkEdit])
 
   useEffect(() => {
     if (!selectionEnabled) return
@@ -253,7 +259,7 @@ export default function DataTable<T extends { id: string | number }>({
           }
         >
           <div className={fitToScreen ? 'min-w-0 text-sm text-gray-600' : 'text-sm text-gray-600'}>
-            {selectedCount > 0 ? `${selectedCount} selected` : 'Select rows to edit all/delete all'}
+            {selectedCount > 0 ? `${selectedCount} selected` : bulkActionHint}
           </div>
           <div
             className={

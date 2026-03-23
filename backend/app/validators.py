@@ -565,6 +565,7 @@ class ScheduleValidator:
         """
         rows = (
             self.db.query(ProfessorTimeslot)
+            .join(Timeslot, Timeslot.timeslot_id == ProfessorTimeslot.timeslot_id)
             .filter(ProfessorTimeslot.professor_id == professor_id)
             .all()
         )
@@ -574,8 +575,23 @@ class ScheduleValidator:
 
         forbidden_ids = {r.timeslot_id for r in rows if r.constraint_type == "forbidden"}
         fixed_ids = {r.timeslot_id for r in rows if r.constraint_type == "fixed"}
+        scheduled_ts = self.db.query(Timeslot).filter(Timeslot.timeslot_id == timeslot_id).first()
+        has_forbidden_overlap = bool(timeslot_id in forbidden_ids)
+        if scheduled_ts is not None:
+            has_forbidden_overlap = any(
+                r.constraint_type == "forbidden"
+                and getattr(r, "timeslot", None) is not None
+                and str(getattr(r.timeslot, "day_of_week", "")) == str(scheduled_ts.day_of_week)
+                and self._times_overlap(
+                    scheduled_ts.start_time,
+                    scheduled_ts.end_time,
+                    r.timeslot.start_time,
+                    r.timeslot.end_time,
+                )
+                for r in rows
+            )
 
-        if timeslot_id in forbidden_ids:
+        if has_forbidden_overlap:
             prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
             p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
             return False, f"Professor {p_name} has forbidden timeslot", "HC13"

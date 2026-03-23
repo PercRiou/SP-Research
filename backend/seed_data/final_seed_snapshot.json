@@ -337,6 +337,14 @@
     },
     {
       "day_of_week": "Monday",
+      "start_time": "08:00:00",
+      "end_time": "11:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Canonical; added 08:00-11:00 support; respects 16:30-18:00 blackout"
+    },
+    {
+      "day_of_week": "Monday",
       "start_time": "09:00:00",
       "end_time": "12:00:00",
       "duration_hours": 3.0,
@@ -657,6 +665,14 @@
     },
     {
       "day_of_week": "Tuesday",
+      "start_time": "08:00:00",
+      "end_time": "11:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Canonical; added 08:00-11:00 support"
+    },
+    {
+      "day_of_week": "Tuesday",
       "start_time": "09:00:00",
       "end_time": "12:00:00",
       "duration_hours": 3.0,
@@ -958,6 +974,14 @@
       "duration_hours": 3.0,
       "is_blocked": false,
       "notes": "Canonical; respects 16:30-18:00 blackout"
+    },
+    {
+      "day_of_week": "Wednesday",
+      "start_time": "08:00:00",
+      "end_time": "11:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Canonical; added 08:00-11:00 support; respects 16:30-18:00 blackout"
     },
     {
       "day_of_week": "Wednesday",
@@ -1281,6 +1305,14 @@
     },
     {
       "day_of_week": "Thursday",
+      "start_time": "08:00:00",
+      "end_time": "11:00:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Canonical; added 08:00-11:00 support"
+    },
+    {
+      "day_of_week": "Thursday",
       "start_time": "09:00:00",
       "end_time": "12:00:00",
       "duration_hours": 3.0,
@@ -1337,59 +1369,59 @@
     },
     {
       "day_of_week": "Friday",
-      "start_time": "08:00:00",
-      "end_time": "09:00:00",
+      "start_time": "07:30:00",
+      "end_time": "08:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "09:00:00",
-      "end_time": "10:00:00",
+      "start_time": "08:30:00",
+      "end_time": "09:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "10:00:00",
-      "end_time": "11:00:00",
+      "start_time": "09:30:00",
+      "end_time": "10:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "11:00:00",
-      "end_time": "12:00:00",
+      "start_time": "10:30:00",
+      "end_time": "11:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "12:00:00",
-      "end_time": "13:00:00",
+      "start_time": "11:30:00",
+      "end_time": "12:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "13:00:00",
-      "end_time": "14:00:00",
+      "start_time": "12:30:00",
+      "end_time": "13:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "14:00:00",
-      "end_time": "15:00:00",
+      "start_time": "13:30:00",
+      "end_time": "14:30:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1397,7 +1429,7 @@
       "end_time": "19:00:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1405,7 +1437,7 @@
       "end_time": "20:00:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1413,39 +1445,47 @@
       "end_time": "21:00:00",
       "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "08:00:00",
-      "end_time": "09:30:00",
+      "start_time": "07:30:00",
+      "end_time": "09:00:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "09:30:00",
-      "end_time": "11:00:00",
+      "start_time": "09:00:00",
+      "end_time": "10:30:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "11:00:00",
-      "end_time": "12:30:00",
+      "start_time": "10:30:00",
+      "end_time": "12:00:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "12:30:00",
-      "end_time": "14:00:00",
+      "start_time": "12:00:00",
+      "end_time": "13:30:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
+    },
+    {
+      "day_of_week": "Friday",
+      "start_time": "13:30:00",
+      "end_time": "15:00:00",
+      "duration_hours": 1.5,
+      "is_blocked": false,
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1453,7 +1493,7 @@
       "end_time": "19:30:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1461,55 +1501,55 @@
       "end_time": "21:00:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "08:00:00",
-      "end_time": "10:00:00",
+      "start_time": "07:30:00",
+      "end_time": "09:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "09:00:00",
-      "end_time": "11:00:00",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "10:00:00",
-      "end_time": "12:00:00",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "11:00:00",
-      "end_time": "13:00:00",
+      "start_time": "10:30:00",
+      "end_time": "12:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "12:00:00",
-      "end_time": "14:00:00",
+      "start_time": "11:30:00",
+      "end_time": "13:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "13:00:00",
-      "end_time": "15:00:00",
+      "start_time": "12:30:00",
+      "end_time": "14:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1517,7 +1557,7 @@
       "end_time": "20:00:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1525,7 +1565,7 @@
       "end_time": "21:00:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday starts aligned to 08:00; respects 15:00-18:00 blackout"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1533,7 +1573,7 @@
       "end_time": "10:30:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday includes early long block 07:30-10:30"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
@@ -1541,287 +1581,183 @@
       "end_time": "11:00:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Friday long blocks aligned to 08:00 and 11:00"
+      "notes": "Canonical; added 08:00-11:00 support; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Friday",
-      "start_time": "11:00:00",
-      "end_time": "14:00:00",
-      "duration_hours": 3.0,
-      "is_blocked": false,
-      "notes": "Canonical; Friday long blocks aligned to 08:00 and 11:00"
-    },
-    {
-      "day_of_week": "Friday",
-      "start_time": "18:00:00",
-      "end_time": "21:00:00",
-      "duration_hours": 3.0,
-      "is_blocked": false,
-      "notes": "Canonical; Friday long blocks aligned to 08:00 and 11:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "08:00:00",
-      "end_time": "09:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
       "start_time": "09:00:00",
-      "end_time": "10:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "10:00:00",
-      "end_time": "11:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "11:00:00",
       "end_time": "12:00:00",
-      "duration_hours": 1.0,
+      "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
-      "day_of_week": "Saturday",
+      "day_of_week": "Friday",
+      "start_time": "10:30:00",
+      "end_time": "13:30:00",
+      "duration_hours": 3.0,
+      "is_blocked": false,
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
+    },
+    {
+      "day_of_week": "Friday",
       "start_time": "12:00:00",
-      "end_time": "13:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "13:00:00",
-      "end_time": "14:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "14:00:00",
       "end_time": "15:00:00",
-      "duration_hours": 1.0,
+      "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
-      "day_of_week": "Saturday",
-      "start_time": "15:00:00",
-      "end_time": "16:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "16:00:00",
-      "end_time": "17:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "17:00:00",
-      "end_time": "18:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
+      "day_of_week": "Friday",
       "start_time": "18:00:00",
-      "end_time": "19:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "19:00:00",
-      "end_time": "20:00:00",
-      "duration_hours": 1.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "20:00:00",
       "end_time": "21:00:00",
-      "duration_hours": 1.0,
+      "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-18:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "08:00:00",
-      "end_time": "09:30:00",
-      "duration_hours": 1.5,
+      "start_time": "07:30:00",
+      "end_time": "08:30:00",
+      "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "08:30:00",
+      "end_time": "09:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
       "start_time": "09:30:00",
-      "end_time": "11:00:00",
-      "duration_hours": 1.5,
+      "end_time": "10:30:00",
+      "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "11:00:00",
-      "end_time": "12:30:00",
-      "duration_hours": 1.5,
+      "start_time": "10:30:00",
+      "end_time": "11:30:00",
+      "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
+    },
+    {
+      "day_of_week": "Saturday",
+      "start_time": "11:30:00",
+      "end_time": "12:30:00",
+      "duration_hours": 1.0,
+      "is_blocked": false,
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
       "start_time": "12:30:00",
-      "end_time": "14:00:00",
-      "duration_hours": 1.5,
+      "end_time": "13:30:00",
+      "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "14:00:00",
-      "end_time": "15:30:00",
-      "duration_hours": 1.5,
+      "start_time": "13:30:00",
+      "end_time": "14:30:00",
+      "duration_hours": 1.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "15:30:00",
-      "end_time": "17:00:00",
+      "start_time": "07:30:00",
+      "end_time": "09:00:00",
       "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "17:00:00",
-      "end_time": "18:30:00",
-      "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "18:30:00",
-      "end_time": "20:00:00",
-      "duration_hours": 1.5,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "08:00:00",
-      "end_time": "10:00:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
       "start_time": "09:00:00",
-      "end_time": "11:00:00",
-      "duration_hours": 2.0,
+      "end_time": "10:30:00",
+      "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "10:00:00",
+      "start_time": "10:30:00",
       "end_time": "12:00:00",
-      "duration_hours": 2.0,
+      "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
-    },
-    {
-      "day_of_week": "Saturday",
-      "start_time": "11:00:00",
-      "end_time": "13:00:00",
-      "duration_hours": 2.0,
-      "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
       "start_time": "12:00:00",
-      "end_time": "14:00:00",
-      "duration_hours": 2.0,
+      "end_time": "13:30:00",
+      "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "13:00:00",
+      "start_time": "13:30:00",
       "end_time": "15:00:00",
-      "duration_hours": 2.0,
+      "duration_hours": 1.5,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "14:00:00",
-      "end_time": "16:00:00",
+      "start_time": "07:30:00",
+      "end_time": "09:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "15:00:00",
-      "end_time": "17:00:00",
+      "start_time": "08:30:00",
+      "end_time": "10:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "16:00:00",
-      "end_time": "18:00:00",
+      "start_time": "09:30:00",
+      "end_time": "11:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "17:00:00",
-      "end_time": "19:00:00",
+      "start_time": "10:30:00",
+      "end_time": "12:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "18:00:00",
-      "end_time": "20:00:00",
+      "start_time": "11:30:00",
+      "end_time": "13:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "19:00:00",
-      "end_time": "21:00:00",
+      "start_time": "12:30:00",
+      "end_time": "14:30:00",
       "duration_hours": 2.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday starts aligned to 08:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
@@ -1829,7 +1765,7 @@
       "end_time": "10:30:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday includes early long block 07:30-10:30"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
@@ -1837,31 +1773,31 @@
       "end_time": "11:00:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+      "notes": "Canonical; added 08:00-11:00 support; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "11:00:00",
-      "end_time": "14:00:00",
+      "start_time": "09:00:00",
+      "end_time": "12:00:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "14:00:00",
-      "end_time": "17:00:00",
+      "start_time": "10:30:00",
+      "end_time": "13:30:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     },
     {
       "day_of_week": "Saturday",
-      "start_time": "17:00:00",
-      "end_time": "20:00:00",
+      "start_time": "12:00:00",
+      "end_time": "15:00:00",
       "duration_hours": 3.0,
       "is_blocked": false,
-      "notes": "Canonical; Saturday long blocks aligned to 08:00 and 11:00"
+      "notes": "Canonical; aligned to 07:30 cadence; respects 15:00-21:00 blackout"
     }
   ],
   "custodians": [
@@ -109744,6 +109680,36 @@
       },
       "constraint_type": "preferred",
       "notes": null
+    },
+    {
+      "professor_employee_id": "ECPEPRF09",
+      "timeslot": {
+        "day_of_week": "Monday",
+        "start_time": "08:00:00",
+        "end_time": "08:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Seed overlap check: partial block inside the morning 07:30 cadence."
+    },
+    {
+      "professor_employee_id": "ECPEPRF01",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "08:00:00",
+        "end_time": "08:30:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Seed overlap check: partial block inside the morning 07:30 cadence."
+    },
+    {
+      "professor_employee_id": "ECPEPRF03",
+      "timeslot": {
+        "day_of_week": "Friday",
+        "start_time": "09:15:00",
+        "end_time": "09:45:00"
+      },
+      "constraint_type": "forbidden",
+      "notes": "Seed overlap check: partial block overlapping canonical Friday options."
     }
   ],
   "courses": [

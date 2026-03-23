@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   departmentAPI,
   professorAPI,
   roomAPI,
   courseAPI,
+  offeringAPI,
   schedulerAPI,
 } from '../api/endpoints'
+import { Department, Professor } from '../api/types'
+import { useUIStore } from '../store'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
 import {
   LayoutDashboard,
   Landmark,
@@ -18,115 +22,152 @@ import {
   ArrowRight,
   History
 } from 'lucide-react'
-import { useUIStore } from '../store'
-import { CHAIR_MODE_LABELS, getChairModeDepartmentIdsFromDepartments } from '../utils/chairMode'
+
+type DashboardStats = {
+  departments: number
+  professors: number
+  rooms: number
+  courses: number
+  runs: number
+}
+
+const EMPTY_STATS: DashboardStats = {
+  departments: 0,
+  professors: 0,
+  rooms: 0,
+  courses: 0,
+  runs: 0,
+}
+
+function normalizeList<T>(res: T[] | { items?: T[]; total?: number } | null | undefined): T[] {
+  if (Array.isArray(res)) return res
+  if (Array.isArray(res?.items)) return res.items
+  return []
+}
+
+function normalizeDepartmentId(value: unknown): string {
+  return String(value ?? '').trim().toUpperCase()
+}
 
 export default function Dashboard() {
   const chairMode = useUIStore((state) => state.chairMode)
   const authUser = useUIStore((state) => state.authUser)
-  const [stats, setStats] = useState({
-    departments: 0,
-    professors: 0,
-    rooms: 0,
-    courses: 0,
-    runs: 0,
-  })
+  const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS)
   const [isLoading, setIsLoading] = useState(true)
+  const isChairView = authUser?.role === 'chair' && chairMode !== 'all'
+  const scopeLabel = isChairView ? CHAIR_MODE_LABELS[chairMode] : 'All Programs'
 
   useEffect(() => {
     void loadStats()
-  }, [chairMode])
-
-  const scopeLabel = useMemo(() => {
-    return chairMode === 'all' ? 'All Programs' : CHAIR_MODE_LABELS[chairMode]
-  }, [chairMode])
+  }, [chairMode, authUser?.role, authUser?.department_group])
 
   const loadStats = async () => {
     try {
-      const [deps, profs, courses, runs] = await Promise.all([
+      setIsLoading(true)
+
+      const [departmentsRes, professorsRes, runsRes] = await Promise.all([
         departmentAPI.list(0, 1000),
         professorAPI.list(0, 5000),
-        courseAPI.list(0, 5000),
         schedulerAPI.listRuns(0, 500),
       ])
 
-      const departmentList = Array.isArray(deps) ? deps : (deps?.items || [])
-      const professorList = Array.isArray(profs) ? profs : (profs?.items || [])
-      const courseList = Array.isArray(courses) ? courses : (courses?.items || [])
-      const runList = Array.isArray(runs) ? runs : (runs?.items || [])
+      const departments = normalizeList<Department>(departmentsRes)
+      const professors = normalizeList<Professor>(professorsRes)
+      const runs = normalizeList(runsRes)
 
-      const allowedDepartmentIds = new Set(
-        getChairModeDepartmentIdsFromDepartments(chairMode, departmentList).map((id) => String(id))
-      )
-
-      if (chairMode === 'all') {
-        const [rooms] = await Promise.all([
+      if (!isChairView) {
+        const [roomsRes, coursesRes] = await Promise.all([
           roomAPI.list(0, 1000),
+          courseAPI.list(0, 5000),
         ])
-        const roomList = Array.isArray(rooms) ? rooms : (rooms?.items || [])
+
         setStats({
-          departments: departmentList.length,
-          professors: professorList.length,
-          rooms: roomList.length,
-          courses: courseList.length,
-          runs: runList.length,
+          departments: departments.length,
+          professors: professors.length,
+          rooms: normalizeList(roomsRes).length,
+          courses: normalizeList(coursesRes).length,
+          runs: runs.length,
         })
         return
       }
 
-      const scopedDepartments = departmentList.filter((department: any) => allowedDepartmentIds.has(String(department.id)))
-      const scopedProfessorCount = professorList.filter((professor: any) => {
-        const ids = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
-          ? professor.department_ids.map((id: any) => String(id))
-          : [String(professor.department_id || '')]
-        return ids.some((id: string) => allowedDepartmentIds.has(id))
-      }).length
+      const allowedDepartmentIds = new Set(
+        getChairModeDepartmentIdsFromDepartments(chairMode, departments).map((id) => normalizeDepartmentId(id))
+      )
+      const visibleDepartments = departments.filter((department) =>
+        allowedDepartmentIds.has(normalizeDepartmentId(department.id))
+      )
 
-      const [departmentCourses, departmentRooms] = await Promise.all([
-        Promise.all(scopedDepartments.map((department: any) => departmentAPI.getCourses(String(department.id)).catch(() => []))),
-        Promise.all(scopedDepartments.map((department: any) => departmentAPI.getRooms(String(department.id)).catch(() => []))),
+      const scopedProfessors = professors.filter((professor) => {
+        const departmentIds = Array.isArray(professor.department_ids) && professor.department_ids.length > 0
+          ? professor.department_ids.map((id) => normalizeDepartmentId(id))
+          : [normalizeDepartmentId(professor.department_id)]
+        return departmentIds.some((id) => allowedDepartmentIds.has(id))
+      })
+
+      if (visibleDepartments.length === 0) {
+        setStats({
+          departments: 0,
+          professors: scopedProfessors.length,
+          rooms: 0,
+          courses: 0,
+          runs: runs.length,
+        })
+        return
+      }
+
+      const [roomRelations, courseRelations, scopedOfferings] = await Promise.all([
+        Promise.all(
+          visibleDepartments.map(async (department) => {
+            try {
+              return await departmentAPI.getRooms(String(department.id))
+            } catch {
+              return []
+            }
+          })
+        ),
+        Promise.all(
+          visibleDepartments.map(async (department) => {
+            try {
+              return await departmentAPI.getCourses(String(department.id))
+            } catch {
+              return []
+            }
+          })
+        ),
+        offeringAPI.list(0, 20000, { department_ids: visibleDepartments.map((department) => String(department.id)) }),
       ])
 
-      const courseIds = new Set<number>()
-      for (const result of departmentCourses) {
-        const items = Array.isArray(result) ? result : (result?.items || [])
-        for (const course of items) {
-          const id = Number(course?.course_id ?? course?.id)
-          if (Number.isFinite(id)) courseIds.add(id)
+      const scopedRoomIds = new Set<number>()
+      for (const relationList of roomRelations) {
+        for (const room of normalizeList<any>(relationList)) {
+          const roomId = Number(room?.room_id ?? room?.id)
+          if (Number.isFinite(roomId)) scopedRoomIds.add(roomId)
         }
       }
 
-      const roomIds = new Set<number>()
-      for (const result of departmentRooms) {
-        const items = Array.isArray(result) ? result : (result?.items || [])
-        for (const room of items) {
-          const id = Number(room?.room_id ?? room?.id)
-          if (Number.isFinite(id)) roomIds.add(id)
+      const scopedCourseIds = new Set<number>()
+      for (const relationList of courseRelations) {
+        for (const course of normalizeList<any>(relationList)) {
+          const courseId = Number(course?.course_id ?? course?.id)
+          if (Number.isFinite(courseId)) scopedCourseIds.add(courseId)
         }
       }
-
-      const scopedRunCount = runList.filter((run: any) => {
-        const runDepartmentIds = Array.isArray(run?.department_ids) && run.department_ids.length > 0
-          ? run.department_ids.map((id: any) => String(id))
-          : (run?.department_id ? [String(run.department_id)] : [])
-
-        // Global/all-department runs are still relevant to the chair dashboard.
-        if (runDepartmentIds.length === 0) return true
-        return runDepartmentIds.some((id: string) => allowedDepartmentIds.has(id))
-      }).length
+      for (const offering of normalizeList<any>(scopedOfferings)) {
+        const courseId = Number(offering?.course_id)
+        if (Number.isFinite(courseId)) scopedCourseIds.add(courseId)
+      }
 
       setStats({
-        departments: scopedDepartments.length,
-        professors: scopedProfessorCount,
-        rooms: roomIds.size,
-        courses: courseIds.size || courseList.filter((course: any) => {
-          const departmentId = String((course as any).department_id || '')
-          return departmentId ? allowedDepartmentIds.has(departmentId) : false
-        }).length,
-        runs: scopedRunCount,
+        departments: visibleDepartments.length,
+        professors: scopedProfessors.length,
+        rooms: scopedRoomIds.size,
+        courses: scopedCourseIds.size,
+        runs: runs.length,
       })
     } catch (error) {
       console.error('Failed to load stats', error)
+      setStats(EMPTY_STATS)
     } finally {
       setIsLoading(false)
     }
@@ -172,9 +213,7 @@ export default function Dashboard() {
             <span>Dashboard</span>
           </h1>
           <p className="mt-2 text-sm text-gray-600">
-            {chairMode === 'all'
-              ? 'System-wide overview for scheduling and master data.'
-              : `Scoped automatically to ${scopeLabel} for ${authUser?.display_name || 'the logged-in chairperson'}.`}
+            {isChairView ? `Showing ${scopeLabel} data only.` : 'Showing institution-wide data.'}
           </p>
         </div>
         <div className="flex gap-3">
@@ -192,28 +231,28 @@ export default function Dashboard() {
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
-          title={chairMode === 'all' ? 'Programs' : 'Your Programs'}
+          title="Programs"
           value={stats.departments}
           icon={Landmark}
           colorClass="text-blue-600"
           link="/dashboard/departments"
         />
         <StatCard
-          title={chairMode === 'all' ? 'Professors' : 'Your Professors'}
+          title="Professors"
           value={stats.professors}
           icon={Users}
           colorClass="text-purple-600"
           link="/dashboard/professors"
         />
         <StatCard
-          title={chairMode === 'all' ? 'Rooms' : 'Your Rooms'}
+          title="Rooms"
           value={stats.rooms}
           icon={Building2}
           colorClass="text-orange-600"
           link="/dashboard/rooms"
         />
         <StatCard
-          title={chairMode === 'all' ? 'Courses' : 'Your Courses'}
+          title="Courses"
           value={stats.courses}
           icon={BookOpen}
           colorClass="text-green-600"
@@ -228,11 +267,6 @@ export default function Dashboard() {
             <Calendar size={18} className="text-blue-700" />
             Scheduling Workflow
           </h2>
-          {chairMode !== 'all' && (
-            <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-              This workflow is already filtered to {scopeLabel}, so the dashboard follows the logged-in chair automatically.
-            </div>
-          )}
           <div className="relative">
             <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gray-100"></div>
             <div className="space-y-8 relative">
@@ -240,17 +274,15 @@ export default function Dashboard() {
                 {
                   step: 1,
                   title: 'Master Data Setup',
-                  desc: chairMode === 'all'
-                    ? 'Review Programs, Professors, Rooms, and Courses.'
-                    : `Review the programs, professors, rooms, and courses under ${scopeLabel}.`,
+                  desc: isChairView
+                    ? `Review ${scopeLabel} programs, professors, rooms, and courses.`
+                    : 'Review Programs, Professors, Rooms, and Courses.',
                   link: '/dashboard/departments',
                 },
                 {
                   step: 2,
                   title: 'Course Offerings',
-                  desc: chairMode === 'all'
-                    ? 'Add course offerings per year level for the semester.'
-                    : `Add offerings for the programs under ${scopeLabel}.`,
+                  desc: 'Add course offerings per year level for the semester.',
                   link: '/dashboard/offerings',
                 },
                 {
@@ -298,10 +330,6 @@ export default function Dashboard() {
           <div className="card bg-gradient-to-br from-gray-900 to-gray-800 text-white border-0">
             <h3 className="font-bold text-lg mb-4">System Status</h3>
             <div className="space-y-4">
-              <div className="flex justify-between items-center border-b border-gray-700 pb-3">
-                <span className="text-gray-400">Scope</span>
-                <span className="text-sm font-medium text-white">{scopeLabel}</span>
-              </div>
               <div className="flex justify-between items-center border-b border-gray-700 pb-3">
               <span className="text-gray-400">Schedules</span>
                 <span className="font-mono font-bold text-xl">{stats.runs}</span>

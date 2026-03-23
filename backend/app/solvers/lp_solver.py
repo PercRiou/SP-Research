@@ -514,8 +514,62 @@ def _run_lp_solver_core(
         code = str(getattr(offering.course, "course_code", "") or "").strip().upper()
         return bool(code and code in allow_nonlab_course_codes)
 
+    def _times_overlap_prof_constraint(start_a: dt_time, end_a: dt_time, start_b: dt_time, end_b: dt_time) -> bool:
+        return start_a < end_b and start_b < end_a
+
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
-    forbidden_set = {(pt.professor_id, pt.timeslot_id) for pt in prof_ts if pt.constraint_type == "forbidden"}
+    referenced_prof_ts_ids = {int(pt.timeslot_id) for pt in prof_ts if getattr(pt, "timeslot_id", None) is not None}
+    prof_constraint_ts_by_id: dict[int, models.Timeslot] = {}
+    if referenced_prof_ts_ids:
+        prof_constraint_ts_by_id = {
+            int(ts.timeslot_id): ts
+            for ts in (
+                db.query(models.Timeslot)
+                .filter(models.Timeslot.timeslot_id.in_(referenced_prof_ts_ids))
+                .all()
+            )
+        }
+
+    available_timeslots_by_day: dict[str, list[models.Timeslot]] = {}
+    for ts in timeslots:
+        available_timeslots_by_day.setdefault(str(ts.day_of_week), []).append(ts)
+
+    # Expand forbidden rows to every overlapping available slot so mixed-duration
+    # grids cannot bypass professor unavailability by switching to another slot id
+    # that covers the same blocked interval.
+    forbidden_set: set[tuple[int, int]] = set()
+    for pt in prof_ts:
+        if pt.constraint_type != "forbidden":
+            continue
+        try:
+            prof_id = int(pt.professor_id)
+            blocked_ts_id = int(pt.timeslot_id)
+        except Exception:
+            continue
+
+        blocked_ts = prof_constraint_ts_by_id.get(blocked_ts_id)
+        if blocked_ts is None:
+            forbidden_set.add((prof_id, blocked_ts_id))
+            continue
+
+        matched_any = False
+        for candidate_ts in available_timeslots_by_day.get(str(blocked_ts.day_of_week), []):
+            try:
+                overlaps = _times_overlap_prof_constraint(
+                    candidate_ts.start_time,
+                    candidate_ts.end_time,
+                    blocked_ts.start_time,
+                    blocked_ts.end_time,
+                )
+            except Exception:
+                overlaps = False
+            if not overlaps:
+                continue
+            forbidden_set.add((prof_id, int(candidate_ts.timeslot_id)))
+            matched_any = True
+
+        if not matched_any:
+            forbidden_set.add((prof_id, blocked_ts_id))
     fixed_map: dict[int, set[int]] = {}
     preferred_map: dict[int, set[int]] = {}
     for pt in prof_ts:
@@ -4421,19 +4475,10 @@ def _run_lp_solver_core(
                     threads = 1
             threads = max(1, int(threads))
 
-            # Gap-based early stop is disabled by default to avoid unexpectedly short runs
-            # in environments where LP_HIGHS_GAP_REL is set globally (e.g., VM .env drift).
-            # Enable explicitly with LP_HIGHS_ALLOW_EARLY_GAP_STOP=1.
-            allow_early_gap = _env_bool("LP_HIGHS_ALLOW_EARLY_GAP_STOP", False)
+            # Gap: allow early stop once we have a good solution.
+            # Set to 0/empty to disable (run until optimal or time limit).
             gap_rel = _env_float("LP_HIGHS_GAP_REL", None)
             if gap_rel is not None and float(gap_rel) <= 0:
-                gap_rel = None
-            if not allow_early_gap:
-                if gap_rel is not None:
-                    print(
-                        f"[LP solver] Ignoring LP_HIGHS_GAP_REL={gap_rel} because LP_HIGHS_ALLOW_EARLY_GAP_STOP is disabled.",
-                        file=sys.stderr,
-                    )
                 gap_rel = None
 
             highs_solver = lp.HiGHS(

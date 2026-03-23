@@ -3,7 +3,6 @@ Professors API endpoints
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy import or_
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 
@@ -241,27 +240,19 @@ def update_professor(professor_id: int, professor: schemas.ProfessorUpdate,
             final_primary_department_id,
         )
     
-    # Validate teaching unit bounds after applying partial update semantics.
-    next_min = int(update_data.get("min_teaching_units", db_professor.min_teaching_units))
-    next_max = int(update_data.get("max_teaching_units", db_professor.max_teaching_units))
-    if next_min > next_max:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="min_teaching_units cannot exceed max_teaching_units"
-        )
+    # Validate teaching units if both are being updated
+    if "min_teaching_units" in update_data and "max_teaching_units" in update_data:
+        if update_data["min_teaching_units"] > update_data["max_teaching_units"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="min_teaching_units cannot exceed max_teaching_units"
+            )
     
     for field, value in update_data.items():
         setattr(db_professor, field, value)
     
     db.add(db_professor)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Professor update conflicted with existing data. Please refresh and retry.",
-        )
+    db.commit()
     db.refresh(db_professor)
     
     return db_professor
@@ -402,6 +393,86 @@ def add_professor_timeslot(professor_id: int, timeslot: schemas.ProfessorTimeslo
     
     return db_timeslot
 
+@router.put("/{professor_id}/timeslots", response_model=List[schemas.ProfessorTimeslotResponse])
+def bulk_sync_professor_timeslots(
+    professor_id: int,
+    payload: schemas.ProfessorTimeslotBulkRequest,
+    db: Session = Depends(get_db),
+):
+    """Bulk create / update / delete professor-timeslot constraints in one transaction."""
+    professor = db.query(models.Professor).filter(
+        models.Professor.professor_id == professor_id
+    ).first()
+
+    if not professor:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Professor with id {professor_id} not found",
+        )
+
+    desired_by_timeslot_id: dict[int, schemas.ConstraintType | None] = {}
+    seen_timeslot_ids: set[int] = set()
+    referenced_timeslot_ids: set[int] = set()
+
+    for item in payload.items:
+        timeslot_id = int(item.timeslot_id)
+        if timeslot_id in seen_timeslot_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Duplicate bulk item for timeslot_id={timeslot_id}",
+            )
+        seen_timeslot_ids.add(timeslot_id)
+        desired_by_timeslot_id[timeslot_id] = item.constraint_type
+        if item.constraint_type is not None:
+            referenced_timeslot_ids.add(timeslot_id)
+
+    if referenced_timeslot_ids:
+        existing_timeslot_ids = {
+            int(timeslot_id)
+            for (timeslot_id,) in db.query(models.Timeslot.timeslot_id).filter(
+                models.Timeslot.timeslot_id.in_(referenced_timeslot_ids)
+            ).all()
+        }
+        missing_timeslot_ids = sorted(referenced_timeslot_ids.difference(existing_timeslot_ids))
+        if missing_timeslot_ids:
+            missing_label = ", ".join(str(x) for x in missing_timeslot_ids)
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Timeslot(s) not found: {missing_label}",
+            )
+
+    current_rows = db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id
+    ).all()
+    existing_by_timeslot_id = {int(row.timeslot_id): row for row in current_rows}
+
+    for timeslot_id, desired_type in desired_by_timeslot_id.items():
+        existing = existing_by_timeslot_id.get(timeslot_id)
+
+        if desired_type is None:
+            if existing is not None:
+                db.delete(existing)
+            continue
+
+        if existing is not None:
+            existing.constraint_type = desired_type
+            db.add(existing)
+            continue
+
+        db.add(
+            models.ProfessorTimeslot(
+                professor_id=professor_id,
+                timeslot_id=timeslot_id,
+                constraint_type=desired_type,
+            )
+        )
+
+    db.commit()
+
+    return db.query(models.ProfessorTimeslot).filter(
+        models.ProfessorTimeslot.professor_id == professor_id
+    ).order_by(models.ProfessorTimeslot.timeslot_id.asc()).all()
+
 @router.delete("/{professor_id}/timeslots/{timeslot_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_professor_timeslot(professor_id: int, timeslot_id: int, db: Session = Depends(get_db)):
     """Remove a timeslot constraint for a professor"""
@@ -446,73 +517,3 @@ def update_professor_timeslot(professor_id: int, timeslot_id: int,
     db.refresh(prof_timeslot)
     
     return prof_timeslot
-
-
-@router.put("/{professor_id}/timeslots", response_model=List[schemas.ProfessorTimeslotResponse])
-def bulk_sync_professor_timeslots(
-    professor_id: int,
-    payload: schemas.ProfessorTimeslotBulkRequest,
-    db: Session = Depends(get_db),
-):
-    """Bulk create / update / delete timeslot constraints for a professor.
-
-    Each item in *payload.items* declares the desired state for one timeslot.
-    - constraint_type present  -> upsert the constraint
-    - constraint_type is null  -> delete the constraint if it exists
-
-    Returns the full list of constraints after applying all changes.
-    """
-    professor = db.query(models.Professor).filter(
-        models.Professor.professor_id == professor_id,
-    ).first()
-    if not professor:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Professor with id {professor_id} not found",
-        )
-
-    # Fetch current constraints keyed by timeslot_id.
-    existing_map: dict[int, models.ProfessorTimeslot] = {
-        row.timeslot_id: row
-        for row in db.query(models.ProfessorTimeslot).filter(
-            models.ProfessorTimeslot.professor_id == professor_id,
-        ).all()
-    }
-
-    for item in payload.items:
-        current = existing_map.get(item.timeslot_id)
-
-        if item.constraint_type is None:
-            # Delete.
-            if current:
-                db.delete(current)
-                del existing_map[item.timeslot_id]
-            continue
-
-        if current:
-            # Update only if changed.
-            if current.constraint_type != item.constraint_type:
-                current.constraint_type = item.constraint_type
-                db.add(current)
-        else:
-            # Verify the timeslot exists before creating.
-            ts = db.query(models.Timeslot).filter(
-                models.Timeslot.timeslot_id == item.timeslot_id,
-            ).first()
-            if not ts:
-                continue  # Skip unknown timeslots silently.
-            new_row = models.ProfessorTimeslot(
-                professor_id=professor_id,
-                timeslot_id=item.timeslot_id,
-                constraint_type=item.constraint_type,
-            )
-            db.add(new_row)
-            existing_map[item.timeslot_id] = new_row
-
-    db.commit()
-
-    # Return authoritative state.
-    rows = db.query(models.ProfessorTimeslot).filter(
-        models.ProfessorTimeslot.professor_id == professor_id,
-    ).all()
-    return rows

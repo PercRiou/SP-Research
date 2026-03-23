@@ -569,6 +569,150 @@ def add_course_timeslot(course_id: int, timeslot: schemas.CourseTimeslotCreate,
     return db_timeslot
 
 
+@router.put("/{course_id}/timeslots/bulk", response_model=List[schemas.CourseTimeslotResponse])
+def bulk_sync_course_timeslots(
+    course_id: int,
+    payload: schemas.CourseTimeslotBulkRequest,
+    db: Session = Depends(get_db),
+):
+    """Bulk create / update / delete course-timeslot requirements in one transaction."""
+    course = db.query(models.Course).filter(models.Course.course_id == course_id).first()
+    if not course:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course with id {course_id} not found",
+        )
+
+    current_rows = db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id,
+    ).all()
+    existing_by_id = {int(row.course_timeslot_id): row for row in current_rows}
+
+    seen_item_ids: set[int] = set()
+    missing_row_ids: list[int] = []
+    referenced_timeslot_ids: set[int] = set()
+    desired_state_by_id: dict[int, dict] = {}
+
+    for item in payload.items:
+        row_id = int(item.course_timeslot_id)
+        if row_id in seen_item_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Duplicate bulk item for course_timeslot_id={row_id}",
+            )
+        seen_item_ids.add(row_id)
+
+        current = existing_by_id.get(row_id)
+        if current is None:
+            missing_row_ids.append(row_id)
+            continue
+
+        if bool(item.delete):
+            desired_state_by_id[row_id] = {"delete": True}
+            continue
+
+        next_timeslot_id = int(item.timeslot_id if item.timeslot_id is not None else current.timeslot_id)
+        next_meeting_type = str(item.meeting_type or current.meeting_type)
+        next_required = bool(item.is_required) if item.is_required is not None else bool(current.is_required)
+
+        referenced_timeslot_ids.add(next_timeslot_id)
+        desired_state_by_id[row_id] = {
+            "delete": False,
+            "timeslot_id": next_timeslot_id,
+            "meeting_type": next_meeting_type,
+            "is_required": next_required,
+            "key_changed": (
+                int(current.timeslot_id) != next_timeslot_id
+                or str(current.meeting_type) != next_meeting_type
+            ),
+        }
+
+    if missing_row_ids:
+        missing_label = ", ".join(str(x) for x in sorted(set(missing_row_ids)))
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Course timeslot row(s) not found: {missing_label}",
+        )
+
+    if referenced_timeslot_ids:
+        existing_timeslot_ids = {
+            int(row.timeslot_id)
+            for row in db.query(models.Timeslot.timeslot_id).filter(
+                models.Timeslot.timeslot_id.in_(referenced_timeslot_ids)
+            ).all()
+        }
+        missing_timeslot_ids = sorted(referenced_timeslot_ids - existing_timeslot_ids)
+        if missing_timeslot_ids:
+            missing_label = ", ".join(str(x) for x in missing_timeslot_ids)
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Timeslot(s) not found: {missing_label}",
+            )
+
+    final_keys: set[tuple[int, str]] = set()
+    for row in current_rows:
+        row_id = int(row.course_timeslot_id)
+        desired = desired_state_by_id.get(row_id)
+        if desired and bool(desired.get("delete")):
+            continue
+
+        if desired:
+            key = (int(desired["timeslot_id"]), str(desired["meeting_type"]))
+        else:
+            key = (int(row.timeslot_id), str(row.meeting_type))
+
+        if key in final_keys:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bulk update would create duplicate timeslot requirements for this course.",
+            )
+        final_keys.add(key)
+
+    rows_to_delete: list[models.CourseTimeslot] = []
+    for row_id, desired in desired_state_by_id.items():
+        current = existing_by_id[row_id]
+        if bool(desired.get("delete")) or bool(desired.get("key_changed")):
+            rows_to_delete.append(current)
+
+    for row in rows_to_delete:
+        db.delete(row)
+
+    if rows_to_delete:
+        db.flush()
+
+    for row_id, desired in desired_state_by_id.items():
+        if bool(desired.get("delete")):
+            continue
+
+        current = existing_by_id[row_id]
+        if bool(desired.get("key_changed")):
+            db.add(
+                models.CourseTimeslot(
+                    course_id=course_id,
+                    timeslot_id=int(desired["timeslot_id"]),
+                    meeting_type=str(desired["meeting_type"]),
+                    is_required=bool(desired["is_required"]),
+                )
+            )
+            continue
+
+        current.is_required = bool(desired["is_required"])
+        db.add(current)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bulk course timeslot update conflicted with existing data.",
+        )
+
+    return db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id,
+    ).order_by(models.CourseTimeslot.course_timeslot_id.asc()).all()
+
+
 @router.put("/{course_id}/timeslots/{timeslot_id}/{meeting_type}", response_model=schemas.CourseTimeslotResponse)
 def update_course_timeslot(
     course_id: int,
@@ -579,7 +723,8 @@ def update_course_timeslot(
 ):
     """Update timeslot requirement details for a course.
 
-    Note: identity is (course_id, timeslot_id, meeting_type). This endpoint mainly supports toggling is_required.
+    Identity lookup still uses (course_id, timeslot_id, meeting_type), but the row may
+    be moved to a different timeslot / meeting_type as part of the update.
     """
     course_timeslot = db.query(models.CourseTimeslot).filter(
         models.CourseTimeslot.course_id == course_id,
@@ -594,13 +739,33 @@ def update_course_timeslot(
         )
 
     update_data = payload.dict(exclude_unset=True)
-    # meeting_type changes would require changing the composite key; disallow here.
-    if "meeting_type" in update_data and update_data["meeting_type"] and update_data["meeting_type"] != meeting_type:
+    next_timeslot_id = int(update_data.get("timeslot_id", course_timeslot.timeslot_id) or course_timeslot.timeslot_id)
+    next_meeting_type = str(update_data.get("meeting_type") or course_timeslot.meeting_type)
+
+    if next_timeslot_id != int(course_timeslot.timeslot_id):
+        ts = db.query(models.Timeslot).filter(
+            models.Timeslot.timeslot_id == next_timeslot_id,
+        ).first()
+        if not ts:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Timeslot with id {next_timeslot_id} not found",
+            )
+
+    duplicate = db.query(models.CourseTimeslot).filter(
+        models.CourseTimeslot.course_id == course_id,
+        models.CourseTimeslot.timeslot_id == next_timeslot_id,
+        models.CourseTimeslot.meeting_type == next_meeting_type,
+        models.CourseTimeslot.course_timeslot_id != course_timeslot.course_timeslot_id,
+    ).first()
+    if duplicate:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Changing meeting_type is not supported; delete and recreate the row instead.",
+            detail="Timeslot requirement already exists",
         )
 
+    course_timeslot.timeslot_id = next_timeslot_id
+    course_timeslot.meeting_type = next_meeting_type
     if "is_required" in update_data:
         course_timeslot.is_required = bool(update_data["is_required"])
 

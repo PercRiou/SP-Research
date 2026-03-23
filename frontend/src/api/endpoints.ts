@@ -681,6 +681,26 @@ export const courseAPI = {
       created_at: data.created_at,
     }
   },
+  bulkSyncTimeslotRequirements: async (
+    courseId: number,
+    items: Array<{
+      course_timeslot_id: number
+      timeslot_id?: number
+      meeting_type?: string
+      is_required?: boolean
+      delete?: boolean
+    }>
+  ) => {
+    const { data } = await axiosInstance.put(`/courses/${courseId}/timeslots/bulk`, { items })
+    return (data || []).map((r: any) => ({
+      id: r.course_timeslot_id,
+      course_id: r.course_id,
+      timeslot_id: r.timeslot_id,
+      meeting_type: r.meeting_type,
+      is_required: r.is_required,
+      created_at: r.created_at,
+    }))
+  },
   updateTimeslotRequirement: async (courseId: number, timeslotId: number, meetingType: string, payload: any) => {
     const { data } = await axiosInstance.put(`/courses/${courseId}/timeslots/${timeslotId}/${meetingType}`, payload)
     return {
