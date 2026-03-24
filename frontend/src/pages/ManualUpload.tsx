@@ -131,6 +131,9 @@ type SkippedConstraint = {
 	reason: string
 }
 
+type ViolationSeverityFilter = 'all' | 'hard' | 'soft'
+type ViolationSortOption = 'penalty-desc' | 'rule-asc' | 'course-asc' | 'day-time-asc'
+
 const formatGapField = (value: string) => value.replace(/_/g, ' ').trim()
 
 const parseSummaryCount = (text: string, label: string) => {
@@ -243,6 +246,50 @@ const timeRangeLabel = (violation: ViolationItem) => {
 	const label = formatTimeRange12(violation.violation_start_time ?? violation.start_time, violation.violation_end_time ?? violation.end_time)
 	return label || '-'
 }
+
+const daySortRank = (value?: string | null) => {
+	const normalized = String(value || '').trim().toLowerCase()
+	const ranks: Record<string, number> = {
+		m: 1,
+		mon: 1,
+		monday: 1,
+		t: 2,
+		tue: 2,
+		tuesday: 2,
+		w: 3,
+		wed: 3,
+		wednesday: 3,
+		th: 4,
+		thu: 4,
+		thursday: 4,
+		f: 5,
+		fri: 5,
+		friday: 5,
+		s: 6,
+		sat: 6,
+		saturday: 6,
+		su: 7,
+		sun: 7,
+		sunday: 7,
+	}
+	return ranks[normalized] ?? 99
+}
+
+const violationSearchText = (violation: ViolationItem) => (
+	[
+		String(violation.rule_code || ''),
+		String(violation.rule_name || ''),
+		String(violation.constraint_type || ''),
+		offeringLabel(violation),
+		roomLabel(violation),
+		String(violation.day_of_week || ''),
+		timeRangeLabel(violation),
+		detailsText(violation),
+		String(violation.course_name || ''),
+	]
+		.join(' ')
+		.toLowerCase()
+)
 const skippedConstraintCodesLabel = (items?: SkippedConstraint[] | null) => {
 	const codes = (items || []).map((item) => String(item.rule_code || '').trim()).filter(Boolean)
 	return codes.length ? codes.join(', ') : 'None'
@@ -290,11 +337,21 @@ export default function ManualUpload() {
 	const [isDeletingBatch, setIsDeletingBatch] = useState(false)
 	const [showCompletenessModal, setShowCompletenessModal] = useState(false)
 	const [completenessLoading, setCompletenessLoading] = useState(false)
+	const [completenessError, setCompletenessError] = useState<string | null>(null)
+	const [activeCompletenessUploadId, setActiveCompletenessUploadId] = useState<number | null>(null)
 	const [completenessData, setCompletenessData] = useState<CompletenessPayload | null>(null)
 	const [showViolationsModal, setShowViolationsModal] = useState(false)
 	const [violationsLoading, setViolationsLoading] = useState(false)
+	const [violationsError, setViolationsError] = useState<string | null>(null)
+	const [activeViolationsUploadId, setActiveViolationsUploadId] = useState<number | null>(null)
 	const [violationsData, setViolationsData] = useState<ViolationsPayload | null>(null)
+	const [violationSearchQuery, setViolationSearchQuery] = useState('')
+	const [violationSeverityFilter, setViolationSeverityFilter] = useState<ViolationSeverityFilter>('all')
+	const [violationRuleFilter, setViolationRuleFilter] = useState('all')
+	const [violationSort, setViolationSort] = useState<ViolationSortOption>('penalty-desc')
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
+	const completenessRequestIdRef = useRef(0)
+	const violationsRequestIdRef = useRef(0)
 
 	const { addNotification, sidebarOpen } = useUIStore()
 
@@ -329,6 +386,13 @@ export default function ManualUpload() {
 			document.removeEventListener('visibilitychange', handleVisibilityChange)
 		}
 	}, [])
+
+	useEffect(() => {
+		setViolationSearchQuery('')
+		setViolationSeverityFilter('all')
+		setViolationRuleFilter('all')
+		setViolationSort('penalty-desc')
+	}, [violationsData?.upload_id])
 
 	const loadUploads = async (options?: { showLoading?: boolean }) => {
 		if (options?.showLoading) {
@@ -422,29 +486,65 @@ export default function ManualUpload() {
 	}
 
 	const openCompleteness = async (uploadId: number) => {
+		const requestId = ++completenessRequestIdRef.current
+		setActiveCompletenessUploadId(uploadId)
+		setCompletenessError(null)
+		setCompletenessData(null)
+		setShowCompletenessModal(true)
 		try {
 			setCompletenessLoading(true)
 			const data = await uploadAPI.getUploadCompleteness(uploadId)
+			if (requestId !== completenessRequestIdRef.current) return
 			setCompletenessData(data)
-			setShowCompletenessModal(true)
 		} catch (err: any) {
-			addNotification?.('error', err?.response?.data?.detail || 'Failed to load validation report')
+			if (requestId !== completenessRequestIdRef.current) return
+			const message = err?.response?.data?.detail || 'Failed to load validation report'
+			setCompletenessError(message)
+			addNotification?.('error', message)
 		} finally {
-			setCompletenessLoading(false)
+			if (requestId === completenessRequestIdRef.current) {
+				setCompletenessLoading(false)
+			}
 		}
 	}
 
 	const openViolations = async (uploadId: number) => {
+		const requestId = ++violationsRequestIdRef.current
+		setActiveViolationsUploadId(uploadId)
+		setViolationsError(null)
+		setViolationsData(null)
+		setShowViolationsModal(true)
 		try {
 			setViolationsLoading(true)
 			const data = await uploadAPI.getUploadViolations(uploadId)
+			if (requestId !== violationsRequestIdRef.current) return
 			setViolationsData(data)
-			setShowViolationsModal(true)
 		} catch (err: any) {
-			addNotification?.('error', err?.response?.data?.detail || 'Failed to load violations')
+			if (requestId !== violationsRequestIdRef.current) return
+			const message = err?.response?.data?.detail || 'Failed to load violations'
+			setViolationsError(message)
+			addNotification?.('error', message)
 		} finally {
-			setViolationsLoading(false)
+			if (requestId === violationsRequestIdRef.current) {
+				setViolationsLoading(false)
+			}
 		}
+	}
+
+	const closeCompletenessModal = () => {
+		completenessRequestIdRef.current += 1
+		setShowCompletenessModal(false)
+		setCompletenessLoading(false)
+		setCompletenessError(null)
+		setActiveCompletenessUploadId(null)
+	}
+
+	const closeViolationsModal = () => {
+		violationsRequestIdRef.current += 1
+		setShowViolationsModal(false)
+		setViolationsLoading(false)
+		setViolationsError(null)
+		setActiveViolationsUploadId(null)
 	}
 
 	const toggleSelectedUpload = (uploadId: number) => {
@@ -513,6 +613,129 @@ export default function ManualUpload() {
 		if (!completenessData) return null
 		return summarizeUploadGaps(completenessData)
 	}, [completenessData])
+
+	const violationRuleOptions = useMemo(() => {
+		const summary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
+		const violations = Array.isArray(violationsData?.violations) ? violationsData.violations : []
+		const options = new Map<string, { code: string; label: string }>()
+
+		for (const item of summary) {
+			const code = String(item.rule_code || '').trim().toUpperCase()
+			if (!code) continue
+			const label = String(item.rule_name || code).trim() || code
+			options.set(code, { code, label })
+		}
+
+		for (const item of violations) {
+			const code = String(item.rule_code || '').trim().toUpperCase()
+			if (!code || options.has(code)) continue
+			const label = String(item.rule_name || code).trim() || code
+			options.set(code, { code, label })
+		}
+
+		return Array.from(options.values()).sort((left, right) => left.code.localeCompare(right.code))
+	}, [violationsData])
+
+	const violationView = useMemo(() => {
+		const allViolations = Array.isArray(violationsData?.violations) ? violationsData.violations : []
+		const allSummary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
+		const summaryMeta = new Map<string, { rule_name?: string | null; constraint_type?: string | null }>()
+
+		for (const item of allSummary) {
+			const code = String(item.rule_code || '').trim().toUpperCase()
+			if (!code) continue
+			summaryMeta.set(code, {
+				rule_name: item.rule_name,
+				constraint_type: item.constraint_type,
+			})
+		}
+
+		const normalizedQuery = violationSearchQuery.trim().toLowerCase()
+		const filtered = allViolations.filter((violation) => {
+			const ruleCode = String(violation.rule_code || '').trim().toUpperCase()
+			const severity = isHardViolation(violation.constraint_type, violation.rule_code) ? 'hard' : 'soft'
+
+			if (violationSeverityFilter !== 'all' && severity !== violationSeverityFilter) {
+				return false
+			}
+
+			if (violationRuleFilter !== 'all' && ruleCode !== violationRuleFilter) {
+				return false
+			}
+
+			if (normalizedQuery && !violationSearchText(violation).includes(normalizedQuery)) {
+				return false
+			}
+
+			return true
+		})
+
+		const sorted = [...filtered].sort((left, right) => {
+			const leftCode = String(left.rule_code || '').trim().toUpperCase()
+			const rightCode = String(right.rule_code || '').trim().toUpperCase()
+			const leftPenalty = Number(left.penalty_points ?? 0)
+			const rightPenalty = Number(right.penalty_points ?? 0)
+			const leftCourse = offeringLabel(left)
+			const rightCourse = offeringLabel(right)
+			const leftDay = daySortRank(left.day_of_week)
+			const rightDay = daySortRank(right.day_of_week)
+			const leftStart = String(left.violation_start_time || left.start_time || '')
+			const rightStart = String(right.violation_start_time || right.start_time || '')
+
+			if (violationSort === 'rule-asc') {
+				return leftCode.localeCompare(rightCode) || leftCourse.localeCompare(rightCourse) || leftDay - rightDay || leftStart.localeCompare(rightStart)
+			}
+
+			if (violationSort === 'course-asc') {
+				return leftCourse.localeCompare(rightCourse) || leftCode.localeCompare(rightCode) || leftDay - rightDay || leftStart.localeCompare(rightStart)
+			}
+
+			if (violationSort === 'day-time-asc') {
+				return leftDay - rightDay || leftStart.localeCompare(rightStart) || leftCode.localeCompare(rightCode) || leftCourse.localeCompare(rightCourse)
+			}
+
+			return rightPenalty - leftPenalty || leftCode.localeCompare(rightCode) || leftCourse.localeCompare(rightCourse) || leftDay - rightDay || leftStart.localeCompare(rightStart)
+		})
+
+		const hardViolations = sorted.filter((violation) => isHardViolation(violation.constraint_type, violation.rule_code))
+		const softViolations = sorted.filter((violation) => !isHardViolation(violation.constraint_type, violation.rule_code))
+
+		const buildSummary = (items: ViolationItem[]): ViolationSummaryItem[] => {
+			const counts = new Map<string, ViolationSummaryItem>()
+			for (const item of items) {
+				const code = String(item.rule_code || '').trim().toUpperCase()
+				if (!code) continue
+
+				const existing = counts.get(code)
+				if (existing) {
+					existing.count = Number(existing.count ?? 0) + 1
+					continue
+				}
+
+				const meta = summaryMeta.get(code)
+				counts.set(code, {
+					rule_code: code,
+					rule_name: item.rule_name || meta?.rule_name || code,
+					constraint_type: item.constraint_type || meta?.constraint_type || (code.startsWith('HC') ? 'hard' : 'soft'),
+					count: 1,
+				})
+			}
+
+			return Array.from(counts.values()).sort((left, right) => (
+				Number(right.count ?? 0) - Number(left.count ?? 0)
+				|| String(left.rule_code || '').localeCompare(String(right.rule_code || ''))
+			))
+		}
+
+		return {
+			totalCount: allViolations.length,
+			filteredCount: sorted.length,
+			hardViolations,
+			softViolations,
+			hardSummary: buildSummary(hardViolations),
+			softSummary: buildSummary(softViolations),
+		}
+	}, [violationsData, violationRuleFilter, violationSearchQuery, violationSeverityFilter, violationSort])
 
 	const renderViolationSection = (
 		title: string,
@@ -846,7 +1069,7 @@ export default function ManualUpload() {
 							<div className="flex max-h-[85vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
 							<div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
 							<div>
-									<h3 className="text-lg font-semibold text-slate-900">Validation Report for Upload #{completenessData?.upload_id}</h3>
+									<h3 className="text-lg font-semibold text-slate-900">Validation Report for Upload #{completenessData?.upload_id ?? activeCompletenessUploadId ?? '-'}</h3>
 								<p className="mt-1 text-sm text-slate-500">{completenessData?.filename}</p>
 							</div>
 						</div>
@@ -866,6 +1089,11 @@ export default function ManualUpload() {
 						<div className="flex-1 overflow-y-auto p-5">
 							{completenessLoading ? (
 								<div className="py-8 text-center text-gray-500">Loading report...</div>
+							) : completenessError ? (
+								<div className="mx-auto max-w-3xl rounded-xl border border-red-200 bg-red-50 px-4 py-5 text-center text-sm text-red-700">
+									<div className="font-semibold text-red-800">Validation report could not be loaded.</div>
+									<div className="mt-2">{completenessError}</div>
+								</div>
 							) : !(completenessData?.raw_rows || []).length ? (
 								<div className="space-y-3 py-8 text-center">
 									<div className="text-gray-500">No row-level validation records were found for this upload.</div>
@@ -926,7 +1154,7 @@ export default function ManualUpload() {
 
 						<div className="flex justify-end border-t border-slate-200 p-4">
 							<button
-								onClick={() => setShowCompletenessModal(false)}
+								onClick={closeCompletenessModal}
 								className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors"
 							>
 								Close
@@ -946,7 +1174,7 @@ export default function ManualUpload() {
 							<div className="flex max-h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
 						<div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
 							<div>
-								<h3 className="text-lg font-semibold text-slate-900">Violations for Upload #{violationsData?.upload_id}</h3>
+								<h3 className="text-lg font-semibold text-slate-900">Violations for Upload #{violationsData?.upload_id ?? activeViolationsUploadId ?? '-'}</h3>
 								<p className="mt-1 text-sm text-slate-500">Complete uploads expose hard and soft constraints together with their scoring metrics.</p>
 							</div>
 						</div>
@@ -954,6 +1182,11 @@ export default function ManualUpload() {
 						<div className="flex-1 overflow-y-auto p-5">
 							{violationsLoading ? (
 								<div className="py-8 text-center text-gray-500">Loading details...</div>
+							) : violationsError ? (
+								<div className="mx-auto max-w-3xl rounded-xl border border-red-200 bg-red-50 px-4 py-5 text-center text-sm text-red-700">
+									<div className="font-semibold text-red-800">Violation details could not be loaded.</div>
+									<div className="mt-2">{violationsError}</div>
+								</div>
 							) : (
 								<>
 									{violationsData?.metrics ? (
@@ -989,51 +1222,135 @@ export default function ManualUpload() {
 											</div>
 											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
 												<p className="text-gray-600 text-sm font-medium mb-2">Constraint Satisfaction Rate</p>
-												<p className="text-2xl font-bold text-green-600">{Number(violationsData.metrics.csr ?? 0).toFixed(2)}%</p>
+												<p
+													className={
+														`text-2xl font-bold ` +
+														(Number(violationsData.metrics.hard_violation_count ?? 0) > 0
+															? 'text-red-600'
+															: Number(violationsData.metrics.csr ?? 0) >= 95
+																? 'text-green-600'
+																: Number(violationsData.metrics.csr ?? 0) >= 80
+																	? 'text-yellow-600'
+																	: 'text-red-600')
+													}
+												>
+													{Number(violationsData.metrics.csr ?? 0).toFixed(2)}%
+												</p>
 											</div>
+										</div>
+									) : null}
+
+									{Array.isArray(violationsData?.violations) && violationsData.violations.length > 0 ? (
+										<div className="rounded-xl border border-slate-200 bg-white p-4">
+											<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_12rem_14rem_14rem_auto]">
+												<label className="block">
+													<span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Search</span>
+													<input
+														type="text"
+														value={violationSearchQuery}
+														onChange={(event) => setViolationSearchQuery(event.target.value)}
+														placeholder="Search rule, course, room, day, or details"
+														className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+													/>
+												</label>
+												<label className="block">
+													<span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Severity</span>
+													<select
+														value={violationSeverityFilter}
+														onChange={(event) => setViolationSeverityFilter(event.target.value as ViolationSeverityFilter)}
+														className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+													>
+														<option value="all">All</option>
+														<option value="hard">Hard only</option>
+														<option value="soft">Soft only</option>
+													</select>
+												</label>
+												<label className="block">
+													<span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Rule</span>
+													<select
+														value={violationRuleFilter}
+														onChange={(event) => setViolationRuleFilter(event.target.value)}
+														className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+													>
+														<option value="all">All rules</option>
+														{violationRuleOptions.map((option) => (
+															<option key={option.code} value={option.code}>
+																{option.code} - {option.label}
+															</option>
+														))}
+													</select>
+												</label>
+												<label className="block">
+													<span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Sort</span>
+													<select
+														value={violationSort}
+														onChange={(event) => setViolationSort(event.target.value as ViolationSortOption)}
+														className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+													>
+														<option value="penalty-desc">Penalty high to low</option>
+														<option value="rule-asc">Rule code A-Z</option>
+														<option value="course-asc">Course offering A-Z</option>
+														<option value="day-time-asc">Day and time</option>
+													</select>
+												</label>
+												<div className="flex items-end">
+													<button
+														type="button"
+														onClick={() => {
+															setViolationSearchQuery('')
+															setViolationSeverityFilter('all')
+															setViolationRuleFilter('all')
+															setViolationSort('penalty-desc')
+														}}
+														className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-800"
+													>
+														Reset
+													</button>
+												</div>
+											</div>
+											<p className="mt-3 text-sm text-slate-500">
+												Showing {violationView.filteredCount.toLocaleString()} of {violationView.totalCount.toLocaleString()} violation(s).
+											</p>
 										</div>
 									) : null}
 
 									{renderSkippedConstraints(violationsData?.skipped_constraints)}
 
 									{(() => {
-										const allViolations = Array.isArray(violationsData?.violations) ? violationsData.violations : []
-										if (!allViolations.length) {
+										if (!violationView.totalCount) {
 											return <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">No violations found for this upload.</div>
 										}
 
-										const allSummary = Array.isArray(violationsData?.summary) ? violationsData.summary : []
-										const hardSummary = allSummary.filter((summary) => isHardViolation(summary.constraint_type, summary.rule_code))
-										const softSummary = allSummary.filter((summary) => !isHardViolation(summary.constraint_type, summary.rule_code))
-										const hardViolations = allViolations.filter((violation) => isHardViolation(violation.constraint_type, violation.rule_code))
-										const softViolations = allViolations.filter((violation) => !isHardViolation(violation.constraint_type, violation.rule_code))
+										if (!violationView.filteredCount) {
+											return <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">No violations match the current filters.</div>
+										}
 
 										return (
 											<div className="space-y-5">
-												{renderViolationSection(
+												{violationSeverityFilter !== 'soft' && violationView.hardViolations.length > 0 ? renderViolationSection(
 													'Hard Constraints',
 													'Blocking conflicts that directly violate hard scheduling rules.',
-													hardSummary,
-													hardViolations,
+													violationView.hardSummary,
+													violationView.hardViolations,
 													{
 														container: 'border-red-200 bg-red-50/60',
 														badge: 'bg-red-100 text-red-700',
 														summaryCard: 'border-red-200 bg-white',
 														title: 'text-red-700',
 													}
-												)}
-												{renderViolationSection(
+												) : null}
+												{violationSeverityFilter !== 'hard' && violationView.softViolations.length > 0 ? renderViolationSection(
 													'Soft Constraints',
 													'Preference-level issues that reduce the overall schedule score.',
-													softSummary,
-													softViolations,
+													violationView.softSummary,
+													violationView.softViolations,
 													{
 														container: 'border-amber-200 bg-amber-50/60',
 														badge: 'bg-amber-100 text-amber-800',
 														summaryCard: 'border-amber-200 bg-white',
 														title: 'text-amber-800',
 													}
-												)}
+												) : null}
 											</div>
 										)
 									})()}
@@ -1043,7 +1360,7 @@ export default function ManualUpload() {
 
 						<div className="flex justify-end border-t border-slate-200 p-4">
 							<button
-								onClick={() => setShowViolationsModal(false)}
+								onClick={closeViolationsModal}
 								className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-200 rounded-lg transition-colors"
 							>
 								Close

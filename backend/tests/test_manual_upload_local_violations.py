@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models
 from app.database import Base
-from app.routers.manual_upload import _cell_text, _compute_upload_local_report, _expand_day_value, _get_cached_upload_violation_counts, _get_upload_counts_with_local_fallback, _query_upload_row_offerings, get_upload_violations, upload_manual_schedule
+from app.routers.manual_upload import _cell_text, _compute_upload_local_report, _expand_day_value, _get_cached_upload_violation_counts, _get_upload_counts_with_local_fallback, _parse_time_value, _query_upload_row_offerings, get_upload_completeness, get_upload_violations, list_uploads, upload_manual_schedule
 from app.validators import ScheduleValidator
 
 
@@ -124,6 +124,13 @@ def test_expand_day_value_accepts_common_paired_day_variants():
     assert _expand_day_value('T/Th') == ['Tuesday', 'Thursday']
     assert _expand_day_value('Tue/Thu') == ['Tuesday', 'Thursday']
     assert _expand_day_value('Fri/Sat') == ['Friday', 'Saturday']
+    assert _expand_day_value('*MON') == ['Monday']
+    assert _expand_day_value('*T/Th') == ['Tuesday', 'Thursday']
+
+
+def test_parse_time_value_strips_leading_asterisks():
+    assert _parse_time_value('*07:30AM') == time(7, 30)
+    assert _parse_time_value('*01:00PM') == time(13, 0)
 
 
 def test_upload_local_report_detects_hc17_for_matched_rows_in_local_mode():
@@ -212,6 +219,104 @@ def test_upload_local_report_detects_hc17_for_unmatched_lecture_days_using_solve
         session.close()
 
 
+def test_get_upload_violations_uses_canonical_penalty_for_missing_hc17_rule():
+    session = _build_session()
+    try:
+        upload = _seed_base_entities(session)
+        upload.error_summary = 'Missing data rows: 0/2 (0.00%).\nData difference rows: 0/2 (0.00%).\nManual interval-check rows: 0/2 (0.00%).'
+
+        session.add_all([
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code='MISSING101',
+                section='Z',
+                subject_title='Unknown Lecture',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day=day,
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='20',
+                row_index=index,
+                is_valid=True,
+            )
+            for index, day in enumerate(['M', 'T'], start=1)
+        ])
+        session.commit()
+
+        payload = get_upload_violations(upload.upload_id, session)
+
+        hc17_rows = [violation for violation in payload['violations'] if violation['rule_code'] == 'HC17']
+        assert len(hc17_rows) == 2
+        assert all(int(row['penalty_points']) == 30 for row in hc17_rows)
+        assert int(payload['hard_violation_count']) == 2
+        assert int(payload['soft_violation_count']) == 0
+        assert int(payload['total_penalty_points']) == 60
+        assert int(payload['metrics']['total_penalty_points']) == 60
+    finally:
+        session.close()
+
+
+def test_list_uploads_recomputes_stale_penalty_points_for_hard_rule_scores():
+    session = _build_session()
+    try:
+        upload = _seed_base_entities(session)
+        upload.total_penalty_points = 0
+        upload.total_violations = 0
+        upload.error_summary = (
+            'Missing data rows: 0/2 (0.00%).\n'
+            'Data difference rows: 0/2 (0.00%).\n'
+            'Manual interval-check rows: 0/2 (0.00%).\n'
+            'Hard violations: 2.\n'
+            'Soft violations: 0.\n'
+            'Total violations: 2.'
+        )
+
+        session.add_all([
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code='MISSING101',
+                section='Z',
+                subject_title='Unknown Lecture',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day=day,
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='20',
+                row_index=index,
+                is_valid=True,
+            )
+            for index, day in enumerate(['M', 'T'], start=1)
+        ])
+        session.commit()
+
+        payload = list_uploads(
+            academic_year=None,
+            semester=None,
+            validation_status=None,
+            skip=0,
+            limit=100,
+            db=session,
+        )
+        item = next(entry for entry in payload if int(entry['upload_id']) == int(upload.upload_id))
+
+        assert int(item['hard_violation_count']) == 2
+        assert int(item['soft_violation_count']) == 0
+        assert int(item['total_violations']) == 2
+        assert int(item['total_penalty_points']) == 60
+    finally:
+        session.close()
+
+
 def test_validate_schedule_entry_keeps_hc6_for_default_validation_mode():
     session = _build_session()
     try:
@@ -263,6 +368,409 @@ def test_validate_schedule_entry_skips_hc6_for_manual_upload_validation_mode():
         )
 
         assert all(v['rule_code'] != 'HC6' for v in result['violations'])
+    finally:
+        session.close()
+
+
+def test_upload_local_report_counts_sc1_per_unpreferred_covered_slot_for_manual_interval():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC1', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Monday', time(9, 0), time(10, 30))
+        upload = _seed_base_entities(session)
+
+        professor = session.query(models.Professor).filter(models.Professor.employee_id == 'P001').first()
+        assert professor is not None
+
+        session.add(models.ProfessorTimeslot(
+            professor_id=professor.professor_id,
+            timeslot_id=1,
+            constraint_type='preferred',
+        ))
+        session.commit()
+
+        row = models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='10:30',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+        )
+
+        report = _compute_upload_local_report(upload, [row], session)
+
+        sc1_violations = [violation for violation in report['violations'] if violation['rule_code'] == 'SC1']
+        assert len(sc1_violations) == 1
+        assert int(report['soft_count']) == 1
+        assert int(report['total_penalty_points']) == 10
+    finally:
+        session.close()
+
+
+def test_validate_schedule_entry_manual_upload_sc1_matches_automated_for_covered_interval():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Monday', time(9, 0), time(10, 30))
+        upload = _seed_base_entities(session)
+        _ = upload
+
+        professor = session.query(models.Professor).filter(models.Professor.employee_id == 'P001').first()
+        offering = session.query(models.CourseOffering).filter(models.CourseOffering.section_id == 'A').first()
+        room = session.query(models.Room).filter(models.Room.room_code == 'R101').first()
+        assert professor is not None
+        assert offering is not None
+        assert room is not None
+
+        session.add(models.ProfessorTimeslot(
+            professor_id=professor.professor_id,
+            timeslot_id=1,
+            constraint_type='preferred',
+        ))
+        session.commit()
+
+        validator = ScheduleValidator(session)
+
+        automated = validator.validate_schedule_entry(
+            offering.offering_id,
+            room.room_id,
+            'Monday',
+            time(7, 30),
+            time(10, 30),
+            meeting_type='lecture',
+            timeslot_id=1,
+        )
+        manual = validator.validate_schedule_entry(
+            offering.offering_id,
+            room.room_id,
+            'Monday',
+            time(7, 30),
+            time(10, 30),
+            meeting_type='lecture',
+            validation_mode='manual_upload',
+        )
+
+        automated_sc1 = [warning for warning in automated['warnings'] if warning['rule_code'] == 'SC1']
+        manual_sc1 = [warning for warning in manual['warnings'] if warning['rule_code'] == 'SC1']
+
+        assert len(automated_sc1) == 1
+        assert len(manual_sc1) == len(automated_sc1)
+        assert manual_sc1[0]['message'] == automated_sc1[0]['message']
+    finally:
+        session.close()
+
+
+def test_upload_local_report_sc3_matches_automated_for_custodian_hours():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC3', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        upload = _seed_base_entities(session)
+        _ = upload
+
+        room = session.query(models.Room).filter(models.Room.room_code == 'R101').first()
+        offering = session.query(models.CourseOffering).filter(models.CourseOffering.section_id == 'A').first()
+        assert room is not None
+        assert offering is not None
+
+        custodian = models.Custodian(
+            employee_id='C001',
+            first_name='Casey',
+            last_name='Custodian',
+            department_id='CPE',
+            work_start_time=time(8, 0),
+            work_end_time=time(17, 0),
+            max_daily_hours=8,
+        )
+        session.add(custodian)
+        session.flush()
+        room.custodian_id = custodian.custodian_id
+        offering.lecture_pattern = 'M'
+        session.commit()
+
+        row = models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+        )
+
+        report = _compute_upload_local_report(upload, [row], session)
+        validator = ScheduleValidator(session)
+        automated = validator.validate_schedule_entry(
+            offering.offering_id,
+            room.room_id,
+            'Monday',
+            time(7, 30),
+            time(9, 0),
+            meeting_type='lecture',
+            timeslot_id=1,
+        )
+
+        report_sc3 = [violation for violation in report['violations'] if violation['rule_code'] == 'SC3']
+        automated_sc3 = [warning for warning in automated['warnings'] if warning['rule_code'] == 'SC3']
+
+        assert len(report_sc3) == 1
+        assert len(report_sc3) == len(automated_sc3)
+        assert report_sc3[0]['violation_details'] == automated_sc3[0]['message']
+    finally:
+        session.close()
+
+
+def test_upload_local_report_sc4_matches_automated_when_rule_disabled():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC4', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(18, 0), time(19, 30))
+        upload = _seed_base_entities(session)
+        _ = upload
+
+        sc4_rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == 'SC4').first()
+        offering = session.query(models.CourseOffering).filter(models.CourseOffering.section_id == 'A').first()
+        room = session.query(models.Room).filter(models.Room.room_code == 'R101').first()
+        assert sc4_rule is not None
+        assert offering is not None
+        assert room is not None
+
+        sc4_rule.enabled = False
+        offering.lecture_pattern = 'M'
+        session.commit()
+
+        row = models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='18:00',
+            time_to='19:30',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+        )
+
+        report = _compute_upload_local_report(upload, [row], session)
+        validator = ScheduleValidator(session)
+        automated = validator.validate_schedule_entry(
+            offering.offering_id,
+            room.room_id,
+            'Monday',
+            time(18, 0),
+            time(19, 30),
+            meeting_type='lecture',
+            timeslot_id=1,
+        )
+
+        report_sc4 = [violation for violation in report['violations'] if violation['rule_code'] == 'SC4']
+        automated_sc4 = [
+            rec for rec in automated['violations'] + automated['warnings']
+            if rec['rule_code'] == 'SC4'
+        ]
+
+        assert report_sc4 == []
+        assert automated_sc4 == []
+    finally:
+        session.close()
+
+
+def test_upload_local_report_sc2_matches_automated_teaching_load_logic():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC2', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Tuesday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 3, 'Wednesday', time(7, 30), time(9, 0))
+        upload = _seed_base_entities(session)
+
+        professor = session.query(models.Professor).filter(models.Professor.employee_id == 'P001').first()
+        room = session.query(models.Room).filter(models.Room.room_code == 'R101').first()
+        base_offering = session.query(models.CourseOffering).filter(models.CourseOffering.section_id == 'A').first()
+        assert professor is not None
+        assert room is not None
+        assert base_offering is not None
+
+        professor.max_teaching_units = 3
+        base_offering.lecture_pattern = 'M'
+
+        extra_specs = [
+            ('CPE102', 'Course 2', 'B', 'T', 'Tuesday'),
+            ('CPE103', 'Course 3', 'C', 'W', 'Wednesday'),
+        ]
+        extra_offerings = []
+        for code, title, section_id, pattern, _day_name in extra_specs:
+            course = models.Course(
+                course_code=code,
+                course_name=title,
+                year_level=2,
+                is_lab=False,
+                units=3,
+                pay_units=3,
+                lecture_hours=3,
+                lab_hours=0,
+            )
+            session.add(course)
+            session.flush()
+
+            offering = models.CourseOffering(
+                course_id=course.course_id,
+                professor_id=professor.professor_id,
+                is_professor_locked=True,
+                department_id='CPE',
+                academic_year=2025,
+                semester=1,
+                section_id=section_id,
+                lecture_pattern=pattern,
+            )
+            session.add(offering)
+            session.flush()
+            extra_offerings.append(offering)
+
+            session.add(models.CourseOfferingProfessor(
+                offering_id=offering.offering_id,
+                professor_id=professor.professor_id,
+            ))
+
+        session.flush()
+
+        schedules = [
+            models.GeneratedSchedule(
+                offering_id=base_offering.offering_id,
+                room_id=room.room_id,
+                day_of_week='Monday',
+                start_time=time(7, 30),
+                end_time=time(9, 0),
+                timeslot_id=1,
+                meeting_type='lecture',
+                schedule_source='manual',
+                upload_id=upload.upload_id,
+            ),
+            models.GeneratedSchedule(
+                offering_id=extra_offerings[0].offering_id,
+                room_id=room.room_id,
+                day_of_week='Tuesday',
+                start_time=time(7, 30),
+                end_time=time(9, 0),
+                timeslot_id=2,
+                meeting_type='lecture',
+                schedule_source='manual',
+                upload_id=upload.upload_id,
+            ),
+            models.GeneratedSchedule(
+                offering_id=extra_offerings[1].offering_id,
+                room_id=room.room_id,
+                day_of_week='Wednesday',
+                start_time=time(7, 30),
+                end_time=time(9, 0),
+                timeslot_id=3,
+                meeting_type='lecture',
+                schedule_source='manual',
+                upload_id=upload.upload_id,
+            ),
+        ]
+        session.add_all(schedules)
+        session.commit()
+
+        raw_rows = [
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code='CPE101',
+                section='A',
+                subject_title='Intro to CPE',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day='M',
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=1,
+                is_valid=True,
+            ),
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code='CPE102',
+                section='B',
+                subject_title='Course 2',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day='T',
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=2,
+                is_valid=True,
+            ),
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code='CPE103',
+                section='C',
+                subject_title='Course 3',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day='W',
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=3,
+                is_valid=True,
+            ),
+        ]
+
+        validator = ScheduleValidator(session)
+        automated_sc2 = [
+            violation for violation in validator.validate_upload_constraints(upload.upload_id, include_sc2=True)
+            if violation['rule_code'] == 'SC2'
+        ]
+        report = _compute_upload_local_report(upload, raw_rows, session)
+        report_sc2 = [violation for violation in report['violations'] if violation['rule_code'] == 'SC2']
+
+        assert len(automated_sc2) == 1
+        assert len(report_sc2) == 1
+        assert int(automated_sc2[0]['sc2_total_units']) == 9
+        assert int(report_sc2[0]['sc2_total_units']) == int(automated_sc2[0]['sc2_total_units'])
+        assert int(automated_sc2[0]['sc2_cap_units']) == 3
+        assert int(report_sc2[0]['sc2_cap_units']) == int(automated_sc2[0]['sc2_cap_units'])
+        assert int(automated_sc2[0]['sc2_overflow_count']) == 2
+        assert int(report_sc2[0]['sc2_overflow_count']) == int(automated_sc2[0]['sc2_overflow_count'])
+        assert int(report['total_penalty_points']) == 20
     finally:
         session.close()
 
@@ -339,6 +847,43 @@ def test_upload_local_report_detects_sc4_for_first_year_late_class_without_offer
 
         sc4_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'SC4']
         assert any('First-year course MISSING101 is scheduled' in message for message in sc4_messages)
+    finally:
+        session.close()
+
+
+def test_upload_local_report_keeps_room_independent_checks_when_room_is_missing():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC4', 'soft')
+        upload = _seed_base_entities(session)
+
+        row = models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            program='Computer Engineering',
+            subject_code='MISSING101',
+            section='Z',
+            subject_title='Unknown Lecture',
+            room='MISSINGROOM',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='18:00',
+            time_to='19:30',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='20',
+            year_level='1',
+            row_index=1,
+            is_valid=False,
+            validation_status='fail',
+            status_message="Row 1: Room 'MISSINGROOM' not found",
+        )
+
+        report = _compute_upload_local_report(upload, [row], session)
+
+        sc4_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'SC4']
+        assert any('First-year course MISSING101 is scheduled' in message for message in sc4_messages)
+        assert int(report['entries_evaluated']) == 1
     finally:
         session.close()
 
@@ -751,6 +1296,166 @@ def test_get_upload_violations_returns_manual_metrics_and_excludes_skipped_rules
         session.close()
 
 
+def test_get_upload_violations_sets_csr_to_zero_when_hard_violation_exists():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'HC4', 'hard')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        upload = _seed_base_entities(session)
+        upload.error_summary = 'Missing data rows: 0/1 (0.00%).'
+
+        session.add(models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='50',
+            row_index=1,
+            is_valid=True,
+        ))
+        session.commit()
+
+        payload = get_upload_violations(upload.upload_id, session)
+
+        assert payload['hard_violation_count'] == 1
+        assert payload['metrics']['total_penalty_points'] == 10
+        assert payload['metrics']['csr'] == 0.0
+    finally:
+        session.close()
+
+
+def test_get_upload_completeness_uses_cached_counts_without_recomputing_local_report(monkeypatch):
+    session = _build_session()
+    try:
+        upload = _seed_base_entities(session)
+        upload.error_summary = '\n'.join([
+            'Missing data rows: 0/1 (0.00%).',
+            'Data difference rows: 0/1 (0.00%).',
+            'Manual interval-check rows: 0/1 (0.00%).',
+            'Hard violations: 2.',
+            'Soft violations: 3.',
+            'Total violations: 5.',
+        ])
+        upload.total_violations = 5
+        upload.total_penalty_points = 70
+        session.add(models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+            validation_status='pass',
+        ))
+        session.commit()
+
+        def _fail_compute(*args, **kwargs):
+            raise AssertionError('local report should not be recomputed')
+
+        monkeypatch.setattr('app.routers.manual_upload._compute_upload_local_report', _fail_compute)
+
+        payload = get_upload_completeness(upload.upload_id, session)
+
+        assert payload['hard_violation_count'] == 2
+        assert payload['soft_violation_count'] == 3
+        assert payload['total_violations'] == 5
+        assert payload['total_penalty_points'] == 70
+        assert len(payload['raw_rows']) == 1
+    finally:
+        session.close()
+
+
+def test_get_upload_violations_uses_persisted_report_when_totals_match(monkeypatch):
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC1', 'soft')
+        upload = _seed_base_entities(session)
+        upload.error_summary = '\n'.join([
+            'Missing data rows: 0/1 (0.00%).',
+            'Data difference rows: 0/1 (0.00%).',
+            'Manual interval-check rows: 0/1 (0.00%).',
+            'Hard violations: 0.',
+            'Soft violations: 1.',
+            'Total violations: 1.',
+        ])
+        upload.total_violations = 1
+        upload.total_penalty_points = 10
+
+        session.add(models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+            validation_status='pass',
+        ))
+        session.flush()
+
+        schedule = models.GeneratedSchedule(
+            offering_id=session.query(models.CourseOffering).first().offering_id,
+            room_id=session.query(models.Room).first().room_id,
+            day_of_week='Monday',
+            start_time=time(7, 30),
+            end_time=time(9, 0),
+            timeslot_id=None,
+            meeting_type='lecture',
+            schedule_source='manual',
+            upload_id=upload.upload_id,
+        )
+        session.add(schedule)
+        session.flush()
+
+        rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == 'SC1').first()
+        session.add(models.ScheduleViolation(
+            schedule_id=schedule.schedule_id,
+            rule_id=rule.rule_id,
+            violation_details='Professor preferred timeslot mismatch',
+        ))
+        session.commit()
+
+        def _fail_compute(*args, **kwargs):
+            raise AssertionError('local report should not be recomputed when persisted rows already match upload totals')
+
+        monkeypatch.setattr('app.routers.manual_upload._compute_upload_local_report', _fail_compute)
+
+        payload = get_upload_violations(upload.upload_id, session)
+
+        assert payload['soft_violation_count'] == 1
+        assert payload['hard_violation_count'] == 0
+        assert payload['total_penalty_points'] == 10
+        assert len(payload['violations']) == 1
+        assert payload['violations'][0]['rule_code'] == 'SC1'
+    finally:
+        session.close()
+
+
 def test_upload_summary_counts_only_matching_related_data_differences():
     session = _build_session()
     try:
@@ -799,6 +1504,88 @@ def test_upload_summary_counts_only_matching_related_data_differences():
         assert 'Unknown Program' in (program_error_row.status_message or '')
         assert "Row 3: Teacher 'Missing, Person' was not found in the current DB snapshot" in upload.error_summary
         assert 'Row 5: No offering found for course MISSING101, section Z, program Computer Engineering, AY 2025, semester 1' in upload.error_summary
+    finally:
+        session.close()
+
+
+def test_upload_manual_schedule_strips_leading_asterisks_from_day_time_and_room():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_base_entities(session)
+        session.commit()
+
+        csv_payload = '\n'.join([
+            'Program,Year Level,SUBJ_CODE,SECTION,SUBJECT_TITLE,PAY_UNITS,LEC,LAB,DAY,TIMEFROM,TIMETO,ROOM,TEACHER,NO_OF_ENLISTED',
+            'Computer Engineering,2,CPE101,A,Intro to CPE,3,3,0,*M,*07:30AM,*09:00AM,*R101,"Teacher, Alpha",30',
+        ])
+        upload_file = UploadFile(
+            file=io.BytesIO(csv_payload.encode('utf-8')),
+            filename='manual.csv',
+        )
+
+        upload = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        raw_row = session.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == upload.upload_id,
+            models.ManualScheduleRawRow.row_index == 1,
+        ).first()
+
+        assert upload.validation_status == 'validated'
+        assert 'Data difference rows: 0/1 (0.00%).' in (upload.error_summary or '')
+        assert raw_row is not None
+        assert raw_row.validation_status == 'pass'
+        assert raw_row.day == 'M'
+        assert raw_row.time_from == '07:30AM'
+        assert raw_row.time_to == '09:00AM'
+        assert raw_row.room == 'R101'
+    finally:
+        session.close()
+
+
+def test_upload_manual_schedule_marks_room_not_found_rows_as_reconstructed_when_local_checks_run():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(18, 0), time(19, 30))
+        _seed_rule(session, 'SC4', 'soft')
+        _seed_base_entities(session)
+        session.commit()
+
+        csv_payload = '\n'.join([
+            'Program,Year Level,SUBJ_CODE,SECTION,SUBJECT_TITLE,PAY_UNITS,LEC,LAB,DAY,TIMEFROM,TIMETO,ROOM,TEACHER,NO_OF_ENLISTED',
+            'Computer Engineering,1,MISSING101,Z,Unknown Lecture,3,3,0,M,06:00PM,07:30PM,MISSINGROOM,"Teacher, Alpha",30',
+        ])
+        upload_file = UploadFile(
+            file=io.BytesIO(csv_payload.encode('utf-8')),
+            filename='manual.csv',
+        )
+
+        upload = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        raw_row = session.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == upload.upload_id,
+            models.ManualScheduleRawRow.row_index == 1,
+        ).first()
+
+        assert raw_row is not None
+        assert raw_row.validation_status == 'reconstructed'
+        assert "Room 'MISSINGROOM' not found" in (raw_row.status_message or '')
+        assert 'room-independent rules' in (raw_row.status_message or '')
+        assert 'Data difference rows: 1/1 (100.00%).' in (upload.error_summary or '')
     finally:
         session.close()
 

@@ -153,7 +153,13 @@ export default function SolverProgress({ run }: Props) {
           <div className="bg-white rounded-lg p-4 border border-gray-200 flex flex-col">
             <p className="text-gray-600 text-sm font-medium mb-2">Constraint Satisfaction</p>
             <p className={`text-2xl font-bold ${
-              (stats?.compliance_percentage ?? 0) >= 95 ? 'text-green-600' : 'text-yellow-600'
+              (stats?.hard_violations ?? 0) > 0
+                ? 'text-red-600'
+                : (stats?.compliance_percentage ?? 0) >= 95
+                  ? 'text-green-600'
+                  : (stats?.compliance_percentage ?? 0) >= 80
+                    ? 'text-yellow-600'
+                    : 'text-red-600'
             }`}>
               {loadingStats ? 'Loading...' : `${(stats?.compliance_percentage ?? 0).toFixed(1)}%`}
             </p>

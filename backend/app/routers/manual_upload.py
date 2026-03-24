@@ -18,6 +18,159 @@ from app.database import get_db
 from app import models, schemas
 from app.validators import ScheduleValidator
 from app.solvers.shared import _build_consecutive_triplets, get_offering_snapshot, lecture_day_patterns_for_count
+from app.utils.scoring import compute_constraint_satisfaction_rate
+from ensure_violation_rules import REQUIRED_RULES
+
+
+def _normalize_rule_code(value: object) -> str:
+    return str(value or '').strip().upper()
+
+
+def _normalize_constraint_type(value: object, fallback: str = 'hard') -> str:
+    normalized = str(value or '').strip().lower()
+    if normalized in {'hard', 'soft'}:
+        return normalized
+    return str(fallback or 'hard').strip().lower() or 'hard'
+
+
+def _build_rule_meta(
+    *,
+    rule_code: object,
+    rule_name: object = None,
+    constraint_type: object = None,
+    penalty_points: object = None,
+    enabled: object = True,
+) -> dict[str, object] | None:
+    code = _normalize_rule_code(rule_code)
+    if not code:
+        return None
+    fallback_type = 'soft' if code.startswith('SC') else 'hard'
+    if code == 'CR2':
+        fallback_type = 'soft'
+    return {
+        'rule_code': code,
+        'rule_name': str(rule_name or code).strip() or code,
+        'constraint_type': _normalize_constraint_type(constraint_type, fallback=fallback_type),
+        'penalty_points': int(penalty_points or 0),
+        'enabled': bool(True if enabled is None else enabled),
+    }
+
+
+_CANONICAL_RULE_META_BY_CODE: dict[str, dict[str, object]] = {}
+for _required_rule in REQUIRED_RULES:
+    _meta = _build_rule_meta(
+        rule_code=_required_rule.get('rule_code'),
+        rule_name=_required_rule.get('rule_name'),
+        constraint_type=_required_rule.get('constraint_type'),
+        penalty_points=_required_rule.get('penalty_points'),
+        enabled=_required_rule.get('enabled', True),
+    )
+    if _meta is not None:
+        _CANONICAL_RULE_META_BY_CODE[str(_meta['rule_code'])] = _meta
+
+_CANONICAL_DEFAULT_META_BY_TYPE: dict[str, dict[str, object]] = {}
+for _constraint_type in ('hard', 'soft'):
+    _CANONICAL_DEFAULT_META_BY_TYPE[_constraint_type] = next(
+        (
+            dict(meta)
+            for meta in _CANONICAL_RULE_META_BY_CODE.values()
+            if str(meta.get('constraint_type') or '') == _constraint_type
+        ),
+        {
+            'rule_code': '',
+            'rule_name': _constraint_type,
+            'constraint_type': _constraint_type,
+            'penalty_points': 0,
+            'enabled': True,
+        },
+    )
+
+_UPLOAD_LOCAL_REPORT_CACHE: dict[int, dict] = {}
+
+
+def _infer_constraint_type(rule_code: object, fallback: str = 'hard') -> str:
+    code = _normalize_rule_code(rule_code)
+    canonical = _CANONICAL_RULE_META_BY_CODE.get(code)
+    if canonical is not None:
+        return str(canonical.get('constraint_type') or fallback)
+    if code.startswith('HC') or code == 'CR1':
+        return 'hard'
+    if code.startswith('SC') or code == 'CR2':
+        return 'soft'
+    return _normalize_constraint_type(fallback, fallback='hard')
+
+
+def _rule_meta_from_model(rule: models.ViolationRule, *, fallback_code: object = None) -> dict[str, object] | None:
+    return _build_rule_meta(
+        rule_code=getattr(rule, 'rule_code', None) or fallback_code,
+        rule_name=getattr(rule, 'rule_name', None) or fallback_code,
+        constraint_type=getattr(rule, 'constraint_type', None),
+        penalty_points=getattr(rule, 'penalty_points', 0),
+        enabled=getattr(rule, 'enabled', True),
+    )
+
+
+def _get_default_rule_meta(
+    session,
+    constraint_type: str,
+    *,
+    default_cache: dict[str, dict[str, object]] | None = None,
+) -> dict[str, object]:
+    normalized_type = _normalize_constraint_type(constraint_type, fallback='hard')
+    if default_cache is not None and normalized_type in default_cache:
+        return dict(default_cache[normalized_type])
+
+    rule = (
+        session.query(models.ViolationRule)
+        .filter(models.ViolationRule.constraint_type == normalized_type)
+        .order_by(models.ViolationRule.rule_id.asc())
+        .first()
+    )
+    if rule is not None:
+        meta = _rule_meta_from_model(rule)
+        if meta is not None:
+            if default_cache is not None:
+                default_cache[normalized_type] = dict(meta)
+            return dict(meta)
+
+    meta = dict(_CANONICAL_DEFAULT_META_BY_TYPE.get(normalized_type) or {
+        'rule_code': '',
+        'rule_name': normalized_type,
+        'constraint_type': normalized_type,
+        'penalty_points': 0,
+        'enabled': True,
+    })
+    if default_cache is not None:
+        default_cache[normalized_type] = dict(meta)
+    return meta
+
+
+def _resolve_violation_rule_meta(
+    session,
+    rule_code: object,
+    *,
+    constraint_type_hint: str | None = None,
+    default_cache: dict[str, dict[str, object]] | None = None,
+) -> dict[str, object]:
+    code = _normalize_rule_code(rule_code)
+    if code:
+        rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == code).first()
+        if rule is not None:
+            meta = _rule_meta_from_model(rule, fallback_code=code)
+            if meta is not None:
+                return meta
+
+        canonical = _CANONICAL_RULE_META_BY_CODE.get(code)
+        if canonical is not None:
+            return dict(canonical)
+
+    resolved_type = _infer_constraint_type(code, fallback=constraint_type_hint or 'hard')
+    meta = _get_default_rule_meta(session, resolved_type, default_cache=default_cache)
+    if code:
+        meta['rule_code'] = code
+        meta['rule_name'] = code
+        meta['constraint_type'] = resolved_type
+    return meta
 
 
 def _build_course_id_to_code(db: Session) -> dict[int, str]:
@@ -193,9 +346,21 @@ def _serialize_upload_with_metrics(
     hard_count: int,
     soft_count: int,
     raw_rows: Optional[list[models.ManualScheduleRawRow]] = None,
+    total_violations_override: int | None = None,
+    total_penalty_points_override: int | None = None,
 ) -> dict:
     evaluation_mode, completeness_score, total_raw_rows = _resolve_upload_evaluation_fields(upload, raw_rows=raw_rows)
     similarity_score = _resolve_upload_similarity_score(upload)
+    total_violations = int(
+        total_violations_override
+        if total_violations_override is not None
+        else (getattr(upload, 'total_violations', 0) or 0)
+    )
+    total_penalty_points = int(
+        total_penalty_points_override
+        if total_penalty_points_override is not None
+        else (getattr(upload, 'total_penalty_points', 0) or 0)
+    )
     return {
         'upload_id': upload.upload_id,
         'filename': upload.filename,
@@ -208,8 +373,8 @@ def _serialize_upload_with_metrics(
         'similarity_score': similarity_score,
         'total_raw_rows': total_raw_rows,
         'total_entries': upload.total_entries,
-        'total_violations': upload.total_violations,
-        'total_penalty_points': upload.total_penalty_points,
+        'total_violations': total_violations,
+        'total_penalty_points': total_penalty_points,
         'hard_violation_count': int(hard_count),
         'soft_violation_count': int(soft_count),
         'validation_status': upload.validation_status,
@@ -229,6 +394,63 @@ def _get_cached_upload_violation_counts(
     if hard_match is None or soft_match is None:
         return (None, None)
     return (int(hard_match.group(1)), int(soft_match.group(1)))
+
+
+def _get_cached_upload_local_report(upload_id: int | None) -> dict | None:
+    try:
+        key = int(upload_id or 0)
+    except Exception:
+        return None
+    if key <= 0:
+        return None
+    cached = _UPLOAD_LOCAL_REPORT_CACHE.get(key)
+    return cached if isinstance(cached, dict) else None
+
+
+def _store_upload_local_report(upload_id: int | None, report: dict | None) -> None:
+    try:
+        key = int(upload_id or 0)
+    except Exception:
+        return
+    if key <= 0 or not isinstance(report, dict):
+        return
+    _UPLOAD_LOCAL_REPORT_CACHE[key] = report
+
+
+def _invalidate_upload_local_report_cache(upload_id: int | None) -> None:
+    try:
+        key = int(upload_id or 0)
+    except Exception:
+        return
+    if key <= 0:
+        return
+    _UPLOAD_LOCAL_REPORT_CACHE.pop(key, None)
+
+
+def _get_or_build_upload_local_report(
+    upload: models.ManualScheduleUpload,
+    session,
+    raw_rows: Optional[list[models.ManualScheduleRawRow]] = None,
+    *,
+    refresh: bool = False,
+) -> dict:
+    if not refresh:
+        cached = _get_cached_upload_local_report(getattr(upload, 'upload_id', None))
+        if cached is not None:
+            return cached
+
+    rows = raw_rows
+    if rows is None:
+        rows = (
+            session.query(models.ManualScheduleRawRow)
+            .filter(models.ManualScheduleRawRow.upload_id == upload.upload_id)
+            .order_by(models.ManualScheduleRawRow.row_index)
+            .all()
+        )
+
+    report = _compute_upload_local_report(upload, rows, session)
+    _store_upload_local_report(getattr(upload, 'upload_id', None), report)
+    return report
 
 
 def _check_name_based_professor_overlaps(
@@ -421,12 +643,19 @@ def _compute_upload_local_report(
     academic_year = int(getattr(upload, 'academic_year', 0) or 0)
     semester = int(getattr(upload, 'semester', 0) or 0)
     all_violations: list[dict] = []
+    rule_details_cache: dict[str, dict[str, object]] = {}
     rule_cache: dict[str, tuple[str, int]] = {}
+    default_rule_cache: dict[str, dict[str, object]] = {}
     local_entries: list[dict[str, object]] = []
-    teacher_pay_units: dict[str, dict[str, object]] = {}
+    room_cache: dict[str, Optional[models.Room]] = {}
+    professor_cache: dict[str, Optional[models.Professor]] = {}
+    professor_by_id_cache: dict[int, Optional[models.Professor]] = {}
+    offering_cache: dict[tuple[str, str, int, int, str], tuple[list[models.CourseOffering], bool, Optional[models.Department], Optional[str]]] = {}
+    timeslot_cache: dict[tuple[str, time, time], Optional[models.Timeslot]] = {}
+    sc2_buckets: dict[str, dict[str, object]] = {}
 
     def _parse_optional_int(raw: object) -> Optional[int]:
-        text = str(raw or '').strip()
+        text = _cell_text(raw)
         if not text:
             return None
         try:
@@ -434,33 +663,168 @@ def _compute_upload_local_report(
         except Exception:
             return None
 
+    def _rule_details(rule_code: str, *, constraint_type_hint: Optional[str] = None) -> dict[str, object]:
+        key = str(rule_code or '').strip().upper()
+        if key in rule_details_cache:
+            return dict(rule_details_cache[key])
+        resolved = _resolve_violation_rule_meta(
+            session,
+            key,
+            constraint_type_hint=constraint_type_hint,
+            default_cache=default_rule_cache,
+        )
+        rule_details_cache[key] = dict(resolved)
+        return dict(resolved)
+
     def _rule_meta(rule_code: str) -> tuple[str, int]:
         key = str(rule_code or '').strip().upper()
         if key in rule_cache:
             return rule_cache[key]
-        rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == key).first()
-        if rule is None:
-            meta = ('hard', 0)
-        else:
-            meta = (str(getattr(rule, 'constraint_type', 'hard') or 'hard').strip().lower(), int(getattr(rule, 'penalty_points', 0) or 0))
+        resolved = _rule_details(key)
+        meta = (
+            str(resolved.get('constraint_type') or 'hard').strip().lower() or 'hard',
+            int(resolved.get('penalty_points', 0) or 0),
+        )
         rule_cache[key] = meta
         return meta
 
-    def _append_violation(rule_code: str, message: str, *, row_index: Optional[int] = None, constraint_type: Optional[str] = None) -> None:
+    def _resolve_room_cached(room_code: str) -> Optional[models.Room]:
+        key = str(room_code or '').strip()
+        if key not in room_cache:
+            room_cache[key] = _resolve_room(session, key)
+        return room_cache.get(key)
+
+    def _resolve_professor_cached(teacher_name: str) -> Optional[models.Professor]:
+        key = str(teacher_name or '').strip()
+        if key not in professor_cache:
+            professor_cache[key] = _resolve_professor_by_teacher_name(session, key) if key else None
+        return professor_cache.get(key)
+
+    def _get_professor_by_id_cached(professor_id: Optional[int]) -> Optional[models.Professor]:
+        if professor_id is None:
+            return None
+        key = int(professor_id)
+        if key not in professor_by_id_cache:
+            professor_by_id_cache[key] = session.query(models.Professor).filter(models.Professor.professor_id == key).first()
+        return professor_by_id_cache.get(key)
+
+    def _query_offerings_cached(course_code: str, section_id: str, program_value: str) -> tuple[list[models.CourseOffering], bool, Optional[models.Department], Optional[str]]:
+        key = (
+            str(course_code or '').strip(),
+            str(section_id or '').strip(),
+            int(academic_year),
+            int(semester),
+            str(program_value or '').strip(),
+        )
+        if key not in offering_cache:
+            offering_cache[key] = _query_upload_row_offerings(
+                session,
+                key[0],
+                key[1],
+                academic_year,
+                semester,
+                program_value,
+                allow_fallback=False,
+            )
+        return offering_cache[key]
+
+    def _resolve_timeslot_cached(day_value: str, start_time: time, end_time: time) -> Optional[models.Timeslot]:
+        key = (str(day_value), start_time, end_time)
+        if key not in timeslot_cache:
+            timeslot_cache[key] = session.query(models.Timeslot).filter(
+                models.Timeslot.day_of_week == day_value,
+                models.Timeslot.start_time == start_time,
+                models.Timeslot.end_time == end_time,
+            ).first()
+        return timeslot_cache.get(key)
+
+    def _append_violation(
+        rule_code: str,
+        message: str,
+        *,
+        row_index: Optional[int] = None,
+        constraint_type: Optional[str] = None,
+        penalty_multiplier: Optional[int] = None,
+        penalty_points_override: Optional[int] = None,
+        extra_fields: Optional[dict[str, object]] = None,
+    ) -> None:
         rule_key = str(rule_code or '').strip().upper()
         resolved_type, _ = _rule_meta(rule_key)
-        all_violations.append({
+        payload = {
             'rule_code': rule_key,
             'violation_details': str(message or ''),
             'constraint_type': (constraint_type or resolved_type),
             'row_index': row_index,
-        })
+        }
+        if penalty_multiplier is not None:
+            payload['penalty_multiplier'] = int(penalty_multiplier)
+        if penalty_points_override is not None:
+            payload['penalty_points_override'] = int(penalty_points_override)
+        if extra_fields:
+            payload.update(extra_fields)
+        all_violations.append(payload)
 
     def _append_validation_result(result: tuple[bool, str, str | None], *, row_index: Optional[int] = None, as_warning: bool = False) -> None:
         valid, msg, code = result
         if valid or not code:
             return
         _append_violation(str(code), str(msg), row_index=row_index, constraint_type='soft' if as_warning else None)
+
+    def _record_sc2_candidate(
+        *,
+        teacher_name: str,
+        row_index: int,
+        row_pay_units: Optional[int],
+        offering: Optional[models.CourseOffering],
+        active_prof_id: Optional[int],
+        section_group: str,
+        course_code: str,
+        meeting_type: str,
+    ) -> None:
+        if row_pay_units is None or not teacher_name:
+            return
+
+        group_key = f"NAME:{_normalize_text(teacher_name)}"
+        display_name = str(teacher_name or '').strip() or 'Unknown'
+        max_units = 27
+        if active_prof_id is not None:
+            group_key = f"PROF:{int(active_prof_id)}"
+            prof = _get_professor_by_id_cached(int(active_prof_id))
+            if prof is not None:
+                lname = str(getattr(prof, 'last_name', '') or '').strip()
+                fname = str(getattr(prof, 'first_name', '') or '').strip()
+                display_name = f"{lname}, {fname}".strip(', ').strip() or display_name
+                try:
+                    max_units = int(getattr(prof, 'max_teaching_units', 27) or 27)
+                except Exception:
+                    max_units = 27
+
+        unit_key = (
+            f"OFF:{int(offering.offering_id)}"
+            if offering is not None and getattr(offering, 'offering_id', None) is not None
+            else f"CSV:{group_key}:{section_group}:{str(course_code or '').strip()}:{str(meeting_type or '').strip()}"
+        )
+
+        bucket = sc2_buckets.get(group_key)
+        if bucket is None:
+            bucket = {
+                'display_name': display_name,
+                'max_units': int(max_units),
+                'row_index': int(row_index or 0),
+                'units_by_key': {},
+            }
+            sc2_buckets[group_key] = bucket
+        else:
+            bucket['display_name'] = str(bucket.get('display_name') or display_name).strip() or display_name
+            try:
+                bucket['max_units'] = int(bucket.get('max_units', max_units) or max_units)
+            except Exception:
+                bucket['max_units'] = int(max_units)
+            if int(row_index or 0) > 0 and (int(bucket.get('row_index', 0) or 0) <= 0 or int(row_index) < int(bucket.get('row_index', 0) or 0)):
+                bucket['row_index'] = int(row_index)
+
+        units_by_key = bucket.setdefault('units_by_key', {})
+        units_by_key[unit_key] = max(int(units_by_key.get(unit_key, 0) or 0), int(row_pay_units))
 
     def _late_cutoff() -> time:
         cutoff_str = (os.getenv('LP_FIRST_YEAR_LATE_CUTOFF', '18:00') or '18:00').strip()
@@ -471,6 +835,43 @@ def _compute_upload_local_report(
             return time(18, 0)
 
     late_cutoff = _late_cutoff()
+
+    def _append_sc4_if_needed(
+        *,
+        offering: Optional[models.CourseOffering],
+        year_level: Optional[int],
+        course_code: str,
+        start_time: time,
+        end_time: time,
+        row_index: int,
+    ) -> None:
+        sc4_rule = _rule_details('SC4', constraint_type_hint='soft')
+        if bool(sc4_rule.get('enabled', True)) is False:
+            return
+
+        if offering is not None and getattr(offering, 'offering_id', None) is not None:
+            valid, msg, code = validator.check_first_year_late_rule(int(offering.offering_id), start_time, end_time)
+            if not valid and code:
+                _append_violation(
+                    str(code),
+                    str(msg),
+                    row_index=row_index,
+                    constraint_type=str(sc4_rule.get('constraint_type') or 'soft').strip().lower() or 'soft',
+                )
+            return
+
+        if year_level not in (1, 2):
+            return
+        if start_time < late_cutoff and end_time <= late_cutoff:
+            return
+
+        year_label = 'First-year' if int(year_level) == 1 else 'Second-year'
+        _append_violation(
+            'SC4',
+            f"{year_label} course {course_code or 'Unknown'} is scheduled {start_time}–{end_time} (cutoff {late_cutoff})",
+            row_index=row_index,
+            constraint_type=str(sc4_rule.get('constraint_type') or 'soft').strip().lower() or 'soft',
+        )
 
     for raw_row in raw_rows:
         try:
@@ -497,36 +898,18 @@ def _compute_upload_local_report(
         if mtype not in ('lecture', 'lab'):
             continue
 
-        room = _resolve_room(session, room_code)
-        if room is None:
-            continue
+        room = _resolve_room_cached(room_code)
 
         row_pay_units = _parse_pay_units_value(getattr(raw_row, 'pay_units', None))
         if row_pay_units is None:
             row_pay_units = _derive_pay_units_from_lec_lab(getattr(raw_row, 'lec_units', None), getattr(raw_row, 'lab_units', None))
 
-        if row_pay_units is not None and teacher_name:
-            teacher_key = _normalize_text(teacher_name)
-            bucket = teacher_pay_units.get(teacher_key)
-            if bucket is None:
-                bucket = {'display_name': teacher_name, 'total_units': 0}
-                teacher_pay_units[teacher_key] = bucket
-            bucket['total_units'] = int(bucket.get('total_units', 0) or 0) + int(row_pay_units)
-
-        offerings, _, _, _ = _query_upload_row_offerings(
-            session,
-            course_code,
-            section_id,
-            academic_year,
-            semester,
-            program_value,
-            allow_fallback=False,
-        )
+        offerings, _, _, _ = _query_offerings_cached(course_code, section_id, program_value)
 
         uploaded_teacher_professor: Optional[models.Professor] = None
         teacher_is_unresolved = False
         if teacher_name:
-            uploaded_teacher_professor = _resolve_professor_by_teacher_name(session, teacher_name)
+            uploaded_teacher_professor = _resolve_professor_cached(teacher_name)
             if uploaded_teacher_professor and offerings:
                 teacher_matches = [
                     o for o in offerings
@@ -554,13 +937,19 @@ def _compute_upload_local_report(
 
         section_group = f"{_normalize_text(program_value) or 'NOPROGRAM'}::{section_id}"
         section_display = f"{program_value} {section_id}".strip() if program_value else section_id
+        _record_sc2_candidate(
+            teacher_name=teacher_name,
+            row_index=row_index,
+            row_pay_units=row_pay_units,
+            offering=offering,
+            active_prof_id=active_prof_id,
+            section_group=section_group,
+            course_code=course_code,
+            meeting_type=mtype,
+        )
 
         for day_value in days:
-            timeslot = session.query(models.Timeslot).filter(
-                models.Timeslot.day_of_week == day_value,
-                models.Timeslot.start_time == start_time,
-                models.Timeslot.end_time == end_time,
-            ).first()
+            timeslot = _resolve_timeslot_cached(day_value, start_time, end_time)
             timeslot_id = int(timeslot.timeslot_id) if timeslot is not None else None
             covered_ids: list[int] = []
             if timeslot_id is not None:
@@ -577,7 +966,7 @@ def _compute_upload_local_report(
                 'section_group': section_group,
                 'section_display': section_display,
                 'room': room,
-                'room_id': int(room.room_id),
+                'room_id': int(room.room_id) if room is not None and getattr(room, 'room_id', None) is not None else None,
                 'teacher_name': teacher_name,
                 'teacher_key': _normalize_text(teacher_name) if teacher_name else '',
                 'teacher_gap_key': f"PROF:{int(active_prof_id)}" if active_prof_id is not None else (_normalize_text(teacher_name) if teacher_name else ''),
@@ -593,15 +982,16 @@ def _compute_upload_local_report(
             }
             local_entries.append(entry)
 
-            if no_of_enlisted is not None and int(no_of_enlisted) > int(getattr(room, 'capacity', 0) or 0):
-                room_name = str(getattr(room, 'room_name', '') or getattr(room, 'room_code', '') or room_code)
-                _append_violation('HC4', f"Expected {int(no_of_enlisted)} students for course {course_code or 'Unknown'}, room {room_name} capacity is {int(getattr(room, 'capacity', 0) or 0)}", row_index=row_index)
+            if room is not None:
+                if no_of_enlisted is not None and int(no_of_enlisted) > int(getattr(room, 'capacity', 0) or 0):
+                    room_name = str(getattr(room, 'room_name', '') or getattr(room, 'room_code', '') or room_code)
+                    _append_violation('HC4', f"Expected {int(no_of_enlisted)} students for course {course_code or 'Unknown'}, room {room_name} capacity is {int(getattr(room, 'capacity', 0) or 0)}", row_index=row_index)
 
-            room_type_ok = validator.check_room_type(int(room.room_id), mtype, offering_id=int(offering.offering_id) if offering is not None else None)
-            if not room_type_ok[0] and offering is None and mtype == 'lab':
-                if str(course_code or '').strip().upper() in validator._lab_room_exception_course_codes():
-                    room_type_ok = (True, 'OK', None)
-            _append_validation_result(room_type_ok, row_index=row_index)
+                room_type_ok = validator.check_room_type(int(room.room_id), mtype, offering_id=int(offering.offering_id) if offering is not None else None)
+                if not room_type_ok[0] and offering is None and mtype == 'lab':
+                    if str(course_code or '').strip().upper() in validator._lab_room_exception_course_codes():
+                        room_type_ok = (True, 'OK', None)
+                _append_validation_result(room_type_ok, row_index=row_index)
 
             if timeslot_id is not None:
                 for tid in covered_ids:
@@ -610,11 +1000,17 @@ def _compute_upload_local_report(
             else:
                 _append_validation_result(validator.check_activity_period_manual(str(day_value), start_time, end_time), row_index=row_index)
 
-            _append_validation_result(validator.check_custodian_availability(int(room.room_id), start_time, end_time), row_index=row_index, as_warning=True)
+            if room is not None and getattr(room, 'room_id', None) is not None:
+                _append_validation_result(validator.check_custodian_availability(int(room.room_id), start_time, end_time), row_index=row_index, as_warning=True)
 
-            if year_level in (1, 2) and (start_time >= late_cutoff or end_time > late_cutoff):
-                year_label = 'First-year' if int(year_level) == 1 else 'Second-year'
-                _append_violation('SC4', f"{year_label} course {course_code or 'Unknown'} is scheduled {start_time}–{end_time} (cutoff {late_cutoff})", row_index=row_index)
+            _append_sc4_if_needed(
+                offering=offering,
+                year_level=year_level,
+                course_code=course_code,
+                start_time=start_time,
+                end_time=end_time,
+                row_index=row_index,
+            )
 
             if str(day_value) == 'Saturday':
                 _append_violation('SC7', f"Course {course_code or 'Unknown'} is scheduled on Saturday", row_index=row_index, constraint_type='soft')
@@ -636,19 +1032,30 @@ def _compute_upload_local_report(
                         ),
                         row_index=row_index,
                     )
-                    _append_validation_result(
-                        validator.check_professor_preference_manual(
-                            int(active_prof_id),
-                            str(day_value),
-                            start_time,
-                            end_time,
-                            covered_ids=covered_ids,
-                        ),
-                        row_index=row_index,
-                        as_warning=True,
-                    )
+                    if covered_ids:
+                        for tid in covered_ids:
+                            _append_validation_result(
+                                validator.check_professor_preference(int(active_prof_id), int(tid)),
+                                row_index=row_index,
+                                as_warning=True,
+                            )
+                    else:
+                        _append_validation_result(
+                            validator.check_professor_preference_manual(
+                                int(active_prof_id),
+                                str(day_value),
+                                start_time,
+                                end_time,
+                                covered_ids=covered_ids,
+                            ),
+                            row_index=row_index,
+                            as_warning=True,
+                        )
 
             if offering is None:
+                continue
+
+            if room is None or getattr(room, 'room_id', None) is None:
                 continue
 
             if timeslot_id is not None:
@@ -741,7 +1148,9 @@ def _compute_upload_local_report(
     by_local_hc17_group: dict[tuple[str, str, str, str], list[dict[str, object]]] = defaultdict(list)
 
     for entry in local_entries:
-        by_room_day[(int(entry['room_id']), str(entry['day_of_week']))].append(entry)
+        room_id = entry.get('room_id')
+        if room_id is not None:
+            by_room_day[(int(room_id), str(entry['day_of_week']))].append(entry)
         teacher_key = str(entry.get('teacher_key', '') or '')
         if teacher_key:
             by_teacher_day[(teacher_key, str(entry['day_of_week']))].append(entry)
@@ -1002,17 +1411,37 @@ def _compute_upload_local_report(
                 msg = f"Section {section_label} has two consecutive 3-hour classes on {day_value}"
                 _append_for_entries('HC20', msg, [a, b])
 
-    for payload in teacher_pay_units.values():
-        total_units = int(payload.get('total_units', 0) or 0)
-        if total_units <= 27:
+    for payload in sc2_buckets.values():
+        units_by_key = {
+            str(key): int(value or 0)
+            for key, value in dict(payload.get('units_by_key') or {}).items()
+        }
+        total_units = sum(units_by_key.values())
+        max_units = int(payload.get('max_units', 27) or 27)
+        if total_units <= max_units:
             continue
+
+        overflow_count = 0
+        running_units = 0
+        for unit_key in sorted(units_by_key.keys()):
+            running_units += int(units_by_key.get(unit_key, 0) or 0)
+            if running_units > int(max_units):
+                overflow_count += 1
+        if overflow_count <= 0:
+            overflow_count = 1
+
         display_name = str(payload.get('display_name') or 'Unknown').strip() or 'Unknown'
-        first_entry = next((entry for entry in local_entries if str(entry.get('teacher_name') or '').strip() == display_name), None)
         _append_violation(
             'SC2',
-            f"{display_name} total teaching pay units {total_units} exceeds 27 (from upload PAY_UNITS)",
-            row_index=int(first_entry.get('row_index', 0) or 0) if first_entry else None,
+            f"{display_name} total teaching pay units {total_units} exceeds {max_units}",
+            row_index=int(payload.get('row_index', 0) or 0) or None,
             constraint_type='soft',
+            penalty_multiplier=int(overflow_count),
+            extra_fields={
+                'sc2_overflow_count': int(overflow_count),
+                'sc2_total_units': int(total_units),
+                'sc2_cap_units': int(max_units),
+            },
         )
 
     hard_count = sum(1 for v in all_violations if str(v.get('constraint_type', 'hard')).strip().lower() == 'hard')
@@ -1020,7 +1449,12 @@ def _compute_upload_local_report(
     total_penalty_points = 0
     for violation in all_violations:
         _, penalty = _rule_meta(str(violation.get('rule_code', '') or ''))
-        total_penalty_points += int(penalty)
+        penalty_override = violation.get('penalty_points_override', None)
+        if penalty_override is not None:
+            total_penalty_points += int(penalty_override or 0)
+            continue
+        multiplier = int(violation.get('penalty_multiplier', 1) or 1)
+        total_penalty_points += int(penalty) * max(1, multiplier)
 
     return {
         'violations': all_violations,
@@ -1045,14 +1479,7 @@ def _get_upload_counts_with_local_fallback(
         if cached != (None, None):
             return (cached[0], cached[1], None)
 
-    raw_rows = (
-        session.query(models.ManualScheduleRawRow)
-        .filter(models.ManualScheduleRawRow.upload_id == upload.upload_id)
-        .order_by(models.ManualScheduleRawRow.row_index)
-        .all()
-    )
-
-    report = _compute_upload_local_report(upload, raw_rows, session)
+    report = _get_or_build_upload_local_report(upload, session, refresh=force_local_report)
     return (report['hard_count'], report['soft_count'], report)
 
 
@@ -1109,14 +1536,17 @@ def _get_manual_upload_metric_rule_penalty_sum(session) -> int:
 
     total = 0
     for rule in rules:
-        rule_code = str(getattr(rule, 'rule_code', '') or '').strip().upper()
+        meta = _rule_meta_from_model(rule)
+        if meta is None:
+            continue
+        rule_code = str(meta.get('rule_code') or '').strip().upper()
         if not rule_code or rule_code in skipped_rule_codes:
             continue
-        if not (rule_code.startswith('HC') or rule_code.startswith('SC') or rule_code.startswith('CR')):
+        if str(meta.get('constraint_type') or '').strip().lower() not in {'hard', 'soft'}:
             continue
-        if getattr(rule, 'enabled', True) is False:
+        if bool(meta.get('enabled', True)) is False:
             continue
-        total += int(getattr(rule, 'penalty_points', 0) or 0)
+        total += int(meta.get('penalty_points', 0) or 0)
 
     return int(total)
 
@@ -1133,13 +1563,12 @@ def _build_manual_upload_metrics(
     soft_count = int(report.get('soft_count', 0) or 0)
     total_penalty_points = int(report.get('total_penalty_points', 0) or 0)
     max_penalty_points = int(schedule_count * _get_manual_upload_metric_rule_penalty_sum(session))
-
-    if schedule_count <= 0:
-        csr = 0.0
-    elif max_penalty_points <= 0:
-        csr = 100.0
-    else:
-        csr = max(0.0, min(100.0, (max_penalty_points - float(total_penalty_points)) / float(max_penalty_points) * 100.0))
+    csr = compute_constraint_satisfaction_rate(
+        evaluated_count=schedule_count,
+        hard_violation_count=hard_count,
+        total_penalty_points=total_penalty_points,
+        max_penalty_points=max_penalty_points,
+    )
 
     return {
         'schedule_count': schedule_count,
@@ -1153,6 +1582,179 @@ def _build_manual_upload_metrics(
         'similarity_score': similarity_score,
         'evaluation_mode': evaluation_mode,
         'has_hard_violations': hard_count > 0,
+    }
+
+
+def _build_persisted_upload_violation_report(upload_id: int, session) -> dict:
+    schedules = (
+        session.query(models.GeneratedSchedule)
+        .filter(models.GeneratedSchedule.upload_id == upload_id)
+        .all()
+    )
+    if not schedules:
+        return {
+            'violations': [],
+            'hard_count': 0,
+            'soft_count': 0,
+            'total_penalty_points': 0,
+            'entries_evaluated': 0,
+        }
+
+    schedule_ids = [
+        int(getattr(schedule, 'schedule_id', 0) or 0)
+        for schedule in schedules
+        if int(getattr(schedule, 'schedule_id', 0) or 0) > 0
+    ]
+    if not schedule_ids:
+        return {
+            'violations': [],
+            'hard_count': 0,
+            'soft_count': 0,
+            'total_penalty_points': 0,
+            'entries_evaluated': len(schedules),
+        }
+
+    persisted_rows = (
+        session.query(models.ScheduleViolation, models.ViolationRule, models.GeneratedSchedule)
+        .join(models.ViolationRule, models.ScheduleViolation.rule_id == models.ViolationRule.rule_id)
+        .join(models.GeneratedSchedule, models.ScheduleViolation.schedule_id == models.GeneratedSchedule.schedule_id)
+        .filter(models.ScheduleViolation.schedule_id.in_(schedule_ids))
+        .order_by(models.ScheduleViolation.violation_id.asc())
+        .all()
+    )
+    if not persisted_rows:
+        return {
+            'violations': [],
+            'hard_count': 0,
+            'soft_count': 0,
+            'total_penalty_points': 0,
+            'entries_evaluated': len(schedules),
+        }
+
+    sc2_by_prof_off_ids: dict[int, set[int]] = {}
+    for schedule in schedules:
+        offering = getattr(schedule, 'offering', None)
+        if offering is None or getattr(offering, 'offering_id', None) is None:
+            continue
+        prof_id = getattr(schedule, 'professor_id_snapshot', None)
+        if prof_id is None:
+            prof_id = getattr(offering, 'professor_id', None)
+        if prof_id is None:
+            continue
+        sc2_by_prof_off_ids.setdefault(int(prof_id), set()).add(int(offering.offering_id))
+
+    sc2_prof_totals: dict[int, int] = {}
+    sc2_prof_caps: dict[int, int] = {}
+    sc2_prof_names: dict[int, str] = {}
+    sc2_prof_overflow_counts: dict[int, int] = {}
+    sc2_units_by_off_id: dict[int, int] = {}
+
+    if sc2_by_prof_off_ids:
+        offering_ids = sorted({off_id for off_ids in sc2_by_prof_off_ids.values() for off_id in off_ids})
+        offerings = (
+            session.query(models.CourseOffering)
+            .filter(models.CourseOffering.offering_id.in_(offering_ids))
+            .all()
+        )
+        offerings_by_id = {int(off.offering_id): off for off in offerings if getattr(off, 'offering_id', None) is not None}
+
+        prof_ids = sorted(sc2_by_prof_off_ids.keys())
+        professors = (
+            session.query(models.Professor)
+            .filter(models.Professor.professor_id.in_(prof_ids))
+            .all()
+        )
+        professors_by_id = {int(prof.professor_id): prof for prof in professors if getattr(prof, 'professor_id', None) is not None}
+
+        for prof_id, off_ids in sc2_by_prof_off_ids.items():
+            total_units = 0
+            for off_id in off_ids:
+                offering = offerings_by_id.get(int(off_id))
+                course = getattr(offering, 'course', None) if offering is not None else None
+                pay_units = getattr(course, 'pay_units', None) if course is not None else None
+                if pay_units is None:
+                    pay_units = getattr(course, 'units', 0) if course is not None else 0
+                units = int(pay_units or 0)
+                total_units += units
+                sc2_units_by_off_id[int(off_id)] = units
+
+            prof = professors_by_id.get(int(prof_id))
+            lname = str(getattr(prof, 'last_name', '') or '').strip() if prof is not None else ''
+            fname = str(getattr(prof, 'first_name', '') or '').strip() if prof is not None else ''
+            name = f"{lname}, {fname}".strip(', ').strip() or lname or fname or 'Unknown'
+            try:
+                cap = int(getattr(prof, 'max_teaching_units', 27) or 27) if prof is not None else 27
+            except Exception:
+                cap = 27
+
+            sc2_prof_totals[int(prof_id)] = int(total_units)
+            sc2_prof_caps[int(prof_id)] = int(cap)
+            sc2_prof_names[int(prof_id)] = name
+
+        for prof_id, off_ids in sc2_by_prof_off_ids.items():
+            cap = int(sc2_prof_caps.get(int(prof_id), 27) or 27)
+            running_units = 0
+            overflow_count = 0
+            for off_id in sorted({int(value) for value in (off_ids or set())}):
+                running_units += int(sc2_units_by_off_id.get(int(off_id), 0) or 0)
+                if running_units > cap:
+                    overflow_count += 1
+            if int(sc2_prof_totals.get(int(prof_id), 0) or 0) > cap and overflow_count <= 0:
+                overflow_count = 1
+            sc2_prof_overflow_counts[int(prof_id)] = int(overflow_count)
+
+    violations: list[dict[str, object]] = []
+    hard_count = 0
+    soft_count = 0
+    total_penalty_points = 0
+
+    for schedule_violation, rule, schedule in persisted_rows:
+        rule_code = str(getattr(rule, 'rule_code', '') or '').strip().upper()
+        constraint_type = str(getattr(rule, 'constraint_type', 'hard') or 'hard').strip().lower() or 'hard'
+        violation_details = str(getattr(schedule_violation, 'violation_details', '') or '')
+        penalty_points = int(getattr(rule, 'penalty_points', 0) or 0)
+        extra_fields: dict[str, object] = {}
+
+        if rule_code == 'SC2':
+            offering = getattr(schedule, 'offering', None)
+            prof_id = getattr(schedule, 'professor_id_snapshot', None)
+            if prof_id is None and offering is not None:
+                prof_id = getattr(offering, 'professor_id', None)
+            if prof_id is not None:
+                prof_key = int(prof_id)
+                total_units = int(sc2_prof_totals.get(prof_key, 0) or 0)
+                cap_units = int(sc2_prof_caps.get(prof_key, 27) or 27)
+                overflow_count = int(sc2_prof_overflow_counts.get(prof_key, 1) or 1)
+                name = str(sc2_prof_names.get(prof_key) or 'Unknown')
+                violation_details = f"{name} total teaching pay units {total_units} exceeds {cap_units}"
+                penalty_points *= max(1, overflow_count)
+                extra_fields.update({
+                    'sc2_overflow_count': int(overflow_count),
+                    'sc2_total_units': int(total_units),
+                    'sc2_cap_units': int(cap_units),
+                })
+
+        if constraint_type == 'hard':
+            hard_count += 1
+        else:
+            soft_count += 1
+        total_penalty_points += int(penalty_points)
+
+        violations.append({
+            'rule_code': rule_code,
+            'violation_details': violation_details,
+            'constraint_type': constraint_type,
+            'row_index': None,
+            'penalty_points_override': int(penalty_points),
+            **extra_fields,
+        })
+
+    return {
+        'violations': violations,
+        'hard_count': int(hard_count),
+        'soft_count': int(soft_count),
+        'total_penalty_points': int(total_penalty_points),
+        'entries_evaluated': len(schedules),
     }
 
 
@@ -1322,7 +1924,7 @@ def _normalize_teacher_name(value: object) -> str:
 def _parse_time_value(raw: object):
     from datetime import time as time_type
 
-    text = str(raw or '').strip().upper().replace(' ', '')
+    text = _cell_text(raw).upper().replace(' ', '')
     if not text:
         raise ValueError('Empty time value')
 
@@ -1348,7 +1950,7 @@ def _parse_time_value(raw: object):
 
 
 def _expand_day_value(raw: object) -> List[str]:
-    text = str(raw or '').strip().upper().replace(' ', '')
+    text = _cell_text(raw).upper().replace(' ', '')
     if not text:
         return []
 
@@ -1477,7 +2079,7 @@ def _infer_meeting_type(lec_value: object, lab_value: object, start_time, end_ti
 
 
 def _parse_pay_units_value(raw: object) -> Optional[int]:
-    text = str(raw or '').strip()
+    text = _cell_text(raw)
     if not text:
         return None
     try:
@@ -1491,7 +2093,7 @@ def _parse_pay_units_value(raw: object) -> Optional[int]:
 
 def _derive_pay_units_from_lec_lab(lec_value: object, lab_value: object) -> Optional[int]:
     def _to_num(v: object) -> float:
-        text = str(v or '').strip()
+        text = _cell_text(v)
         if not text:
             return 0.0
         try:
@@ -1614,7 +2216,7 @@ def _resolve_room(
 
 
 def _normalize_section_value(section_value: object) -> str:
-    text = str(section_value or '').strip().upper()
+    text = _cell_text(section_value).upper()
     if not text:
         return ''
     # Common registrar forms: GO11Am, GE21Af -> GO11, GE21
@@ -1815,6 +2417,7 @@ async def upload_manual_schedule(
     db.add(upload)
     db.commit()
     db.refresh(upload)
+    _invalidate_upload_local_report_cache(upload.upload_id)
 
     if missing_data_rows:
         total_rows = int(len(prepared_rows) or 0)
@@ -2035,6 +2638,10 @@ async def upload_manual_schedule(
                 )
                 if not room:
                     record_row_difference(f"Row {idx + 1}: Room '{room_code}' not found", count_as_data_difference=True)
+                    row_notes.append(
+                        'CSV-first local validation was used for room-independent rules. '
+                        'Room-dependent rules were skipped for this row.'
+                    )
                     continue
 
                 offerings, used_fallback_offering, resolved_department, program_error = query_offerings_cached(
@@ -2230,10 +2837,15 @@ async def upload_manual_schedule(
                 continue
             finally:
                 raw_row.generated_schedule_id = generated_schedule_id
+                room_only_partial = (
+                    bool(row_messages)
+                    and all("Room '" in str(message) and "not found" in str(message) for message in row_messages)
+                    and any('room-independent rules' in str(note) for note in row_notes)
+                )
                 if row_messages:
-                    raw_row.is_valid = False
-                    raw_row.validation_status = 'fail'
-                    raw_row.status_message = '\n'.join(dict.fromkeys(row_messages))
+                    raw_row.is_valid = bool(room_only_partial)
+                    raw_row.validation_status = 'reconstructed' if room_only_partial else 'fail'
+                    raw_row.status_message = '\n'.join(dict.fromkeys(row_messages + row_notes))
                 elif row_notes:
                     raw_row.is_valid = True
                     raw_row.validation_status = 'reconstructed'
@@ -2362,6 +2974,7 @@ async def upload_manual_schedule(
             models.ManualScheduleRawRow.upload_id == upload.upload_id
         ).order_by(models.ManualScheduleRawRow.row_index.asc(), models.ManualScheduleRawRow.raw_row_id.asc()).all()
         local_report = _compute_upload_local_report(upload, upload_raw_rows, db)
+        _store_upload_local_report(upload.upload_id, local_report)
         hard_count = int(local_report.get('hard_count', 0) or 0)
         soft_count = int(local_report.get('soft_count', 0) or 0)
         total_violations = hard_count + soft_count
@@ -2449,11 +3062,19 @@ def list_uploads(
 
     payload = []
     for u in uploads:
-        hard_count, soft_count, _ = _get_upload_counts_with_local_fallback(u, db)
+        hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(u, db, force_local_report=False)
         payload.append(_serialize_upload_with_metrics(
             u,
             int(hard_count or 0),
             int(soft_count or 0),
+            total_violations_override=(
+                int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
+                if local_report is not None else None
+            ),
+            total_penalty_points_override=(
+                int(local_report.get('total_penalty_points', 0) or 0)
+                if local_report is not None else None
+            ),
         ))
 
     return payload
@@ -2471,9 +3092,21 @@ def get_upload(upload_id: int, db: Session = Depends(get_db)):
             detail=f"Upload with id {upload_id} not found"
         )
     
-    hard_count, soft_count, _ = _get_upload_counts_with_local_fallback(upload, db)
+    hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(upload, db, force_local_report=False)
 
-    return _serialize_upload_with_metrics(upload, hard_count, soft_count)
+    return _serialize_upload_with_metrics(
+        upload,
+        hard_count,
+        soft_count,
+        total_violations_override=(
+            int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
+            if local_report is not None else None
+        ),
+        total_penalty_points_override=(
+            int(local_report.get('total_penalty_points', 0) or 0)
+            if local_report is not None else None
+        ),
+    )
 
 
 @router.get("/uploads/{upload_id}/completeness", response_model=schemas.ManualScheduleUploadCompletenessResponse)
@@ -2493,9 +3126,22 @@ def get_upload_completeness(upload_id: int, db: Session = Depends(get_db)):
         models.ManualScheduleRawRow.upload_id == upload_id
     ).order_by(models.ManualScheduleRawRow.row_index.asc(), models.ManualScheduleRawRow.raw_row_id.asc()).all()
 
-    hard_count, soft_count, _ = _get_upload_counts_with_local_fallback(upload, db)
+    hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(upload, db, force_local_report=False)
 
-    payload = _serialize_upload_with_metrics(upload, hard_count, soft_count, raw_rows=raw_rows)
+    payload = _serialize_upload_with_metrics(
+        upload,
+        hard_count,
+        soft_count,
+        raw_rows=raw_rows,
+        total_violations_override=(
+            int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
+            if local_report is not None else None
+        ),
+        total_penalty_points_override=(
+            int(local_report.get('total_penalty_points', 0) or 0)
+            if local_report is not None else None
+        ),
+    )
     payload['raw_rows'] = raw_rows
     return payload
 
@@ -2537,19 +3183,54 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
         if int(getattr(row, 'row_index', 0) or 0) > 0
     }
 
-    _, _, local_report = _get_upload_counts_with_local_fallback(upload, db, force_local_report=True)
-    report = local_report or {'violations': [], 'total_penalty_points': 0}
+    cached_local_report = _get_cached_upload_local_report(upload.upload_id)
+    if cached_local_report is not None:
+        report = cached_local_report
+    else:
+        persisted_report = _build_persisted_upload_violation_report(upload_id, db)
+        cached_counts = _get_cached_upload_violation_counts(upload)
+        cached_total = int(sum(cached_counts)) if cached_counts != (None, None) else 0
+        expected_total = int(getattr(upload, 'total_violations', 0) or 0) or cached_total
+        expected_penalty = int(getattr(upload, 'total_penalty_points', 0) or 0)
+        persisted_total = int(len(list(persisted_report.get('violations', []) or [])))
+        persisted_penalty = int(persisted_report.get('total_penalty_points', 0) or 0)
+        persisted_is_sufficient = (
+            persisted_total > 0
+            and persisted_total >= expected_total
+            and (expected_penalty <= 0 or persisted_penalty >= expected_penalty)
+        )
+
+        if persisted_is_sufficient or (expected_total <= 0 and expected_penalty <= 0):
+            report = persisted_report
+        else:
+            report = _get_or_build_upload_local_report(upload, db, raw_rows=raw_rows)
+
     metrics = _build_manual_upload_metrics(upload, report, db)
 
     summary_by_rule: dict[str, dict] = {}
     all_violations: list[dict] = []
+    default_rule_cache: dict[str, dict[str, object]] = {}
 
     for index, violation in enumerate(report.get('violations', []), start=1):
         rule_code = str(violation.get('rule_code') or '').strip() or None
-        rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == rule_code).first() if rule_code else None
-        rule_name = getattr(rule, 'rule_name', rule_code)
-        constraint_type = str(violation.get('constraint_type') or getattr(rule, 'constraint_type', 'hard') or 'hard').strip().lower()
-        penalty = int(getattr(rule, 'penalty_points', 0) or 0) if rule is not None else 0
+        resolved_rule = _resolve_violation_rule_meta(
+            db,
+            rule_code,
+            constraint_type_hint=str(violation.get('constraint_type') or '') or None,
+            default_cache=default_rule_cache,
+        )
+        rule_name = str(resolved_rule.get('rule_name') or rule_code or '').strip() or rule_code
+        constraint_type = str(
+            violation.get('constraint_type')
+            or resolved_rule.get('constraint_type')
+            or 'hard'
+        ).strip().lower() or 'hard'
+        penalty_override = violation.get('penalty_points_override', None)
+        if penalty_override is not None:
+            penalty = int(penalty_override or 0)
+        else:
+            penalty = int(resolved_rule.get('penalty_points', 0) or 0)
+            penalty *= max(1, int(violation.get('penalty_multiplier', 1) or 1))
         row_index = int(violation.get('row_index', 0) or 0)
         raw_row = row_by_index.get(row_index)
         course_code = str(getattr(raw_row, 'subject_code', '') or '').strip() or None
@@ -2632,5 +3313,6 @@ def delete_upload(upload_id: int, db: Session = Depends(get_db)):
     # Delete will cascade to schedules and violations
     db.delete(upload)
     db.commit()
+    _invalidate_upload_local_report_cache(upload_id)
     
     return None
