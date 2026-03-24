@@ -20,6 +20,7 @@ from app.database import get_db
 from app.database import SessionLocal
 from app import models, schemas
 from app.auth import get_current_user, get_allowed_department_ids, ensure_department_access
+from app.utils.scoring import compute_constraint_satisfaction_rate
 from app.validators import ScheduleValidator
 
 # Solver implementations live in app.solvers.* (router keeps thin wrappers).
@@ -1712,19 +1713,18 @@ def get_solver_run_statistics(
         if len(violations) == 0:
             schedules_with_no_violations += 1
     
-    # CSR (Constraint Satisfaction Rate) based on point-metric system.
-    # max_penalty_points is modeled as: schedule_count * sum(penalty_points for all rules)
-    # CSR = (max_penalty - total_penalty) / max_penalty * 100
+    # CSR (Constraint Satisfaction Rate) keeps the point metric but scales it
+    # down based on hard-violation density.
     rules = db.query(models.ViolationRule).all()
     thesis_rules = [r for r in rules if isinstance(r.rule_code, str) and (r.rule_code.startswith("HC") or r.rule_code.startswith("SC"))]
     sum_rule_penalties = sum(int(r.penalty_points or 0) for r in thesis_rules)
     max_penalty_points = len(schedules) * sum_rule_penalties
-    if len(schedules) == 0:
-        csr = 0.0
-    elif max_penalty_points <= 0:
-        csr = 100.0
-    else:
-        csr = max(0.0, min(100.0, (max_penalty_points - float(run.total_penalty_points or 0)) / max_penalty_points * 100.0))
+    csr = compute_constraint_satisfaction_rate(
+        evaluated_count=len(schedules),
+        hard_violation_count=hard_violations,
+        total_penalty_points=int(run.total_penalty_points or 0),
+        max_penalty_points=max_penalty_points,
+    )
 
     return {
         "solver_run_id": solver_run_id,
@@ -2311,12 +2311,17 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
         respected_hc_codes = [c for c in enabled_codes_hc if c not in violated_set]
         respected_sc_codes = [c for c in enabled_codes_sc if c not in violated_set]
 
-        # Compute per-schedule compliance percentage using the same point-metric spirit as CSR.
-        # If max points is 0 (e.g., rules not configured), avoid division by zero.
-        if int(max_penalty_points_per_schedule) > 0:
-            compliance_pct = (float(max_penalty_points_per_schedule - total_penalty_points) / float(max_penalty_points_per_schedule)) * 100.0
-        else:
-            compliance_pct = 100.0 if int(total_penalty_points) <= 0 else 0.0
+        hard_violations_for_schedule = sum(
+            1
+            for item in violated_items
+            if str(item.get("constraint_type") or "").strip().lower() == "hard"
+        )
+        compliance_pct = compute_constraint_satisfaction_rate(
+            evaluated_count=1,
+            hard_violation_count=hard_violations_for_schedule,
+            total_penalty_points=total_penalty_points,
+            max_penalty_points=int(max_penalty_points_per_schedule),
+        )
 
         off = getattr(s, "offering", None)
         course = getattr(off, "course", None) if off is not None else None

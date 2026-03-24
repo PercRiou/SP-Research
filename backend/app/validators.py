@@ -1291,15 +1291,21 @@ class ScheduleValidator:
                         results["violations"].append({"rule_code": code, "message": msg})
                         results["is_valid"] = False
 
-                    valid, msg, code = self.check_professor_preference_manual(
-                        active_prof_id,
-                        str(day_of_week),
-                        start_time,
-                        end_time,
-                        covered_ids=manual_covered_ids,
-                    )
-                    if not valid:
-                        results["warnings"].append({"rule_code": code, "message": msg})
+                    if manual_covered_ids:
+                        for tid in manual_covered_ids:
+                            valid, msg, code = self.check_professor_preference(active_prof_id, int(tid))
+                            if not valid:
+                                results["warnings"].append({"rule_code": code, "message": msg})
+                    else:
+                        valid, msg, code = self.check_professor_preference_manual(
+                            active_prof_id,
+                            str(day_of_week),
+                            start_time,
+                            end_time,
+                            covered_ids=manual_covered_ids,
+                        )
+                        if not valid:
+                            results["warnings"].append({"rule_code": code, "message": msg})
 
             # Course timeslot requirement check
             if meeting_type:

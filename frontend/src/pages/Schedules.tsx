@@ -95,6 +95,7 @@ type SchedulesCachePayload = {
 }
 
 const ALL_SECTIONS_VALUE = '__all_sections__'
+const ALL_INSTRUCTORS_VALUE = '__all_instructors__'
 const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
 const SCHEDULES_CACHE_TTL_MS = 60 * 1000
 const LOOKUP_PAGE_SIZE = 1000
@@ -460,7 +461,7 @@ export default function Schedules() {
 			return deptIds.some((id: any) => allowedDepartmentIds.has(String(id).toUpperCase()))
 		}
 
-		const byKey = new Map<string, { id: number; label: string }>()
+		const byKey = new Map<string, { id: string; label: string }>()
 		for (const pAny of Object.values(professorsById || {}) as any[]) {
 			if (!pAny) continue
 			if (!inChairScope(pAny)) continue
@@ -472,12 +473,13 @@ export default function Schedules() {
 			const baseLabel = pAny?.professor_name || `PROF#${id}`
 			const label = employeeId ? `${baseLabel} (${employeeId})` : baseLabel
 			const existing = byKey.get(key)
-			if (!existing || id < existing.id) {
-				byKey.set(key, { id, label })
+			if (!existing || id < Number(existing.id)) {
+				byKey.set(key, { id: String(id), label })
 			}
 		}
 
-		return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label))
+		const professors = Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label))
+		return [{ id: ALL_INSTRUCTORS_VALUE, label: 'All Instructors' }, ...professors]
 	}, [allowedDepartmentIds, professorsById])
 
 	const filteredExportableProfessors = useMemo(() => {
@@ -1358,8 +1360,9 @@ export default function Schedules() {
 		try {
 			setError('')
 			addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
+			const exportAllInstructors = exportProfessorId === ALL_INSTRUCTORS_VALUE
 			const profIdNum = Number(exportProfessorId)
-			if (!Number.isFinite(profIdNum) || profIdNum <= 0) {
+			if (!exportAllInstructors && (!Number.isFinite(profIdNum) || profIdNum <= 0)) {
 				setError('Select an instructor to export.')
 				return
 			}
@@ -1392,17 +1395,23 @@ export default function Schedules() {
 				label = `run-${runId}`
 			}
 
+			const suggestedName = exportAllInstructors
+				? `instructor_schedule_all_${label}.xlsx`
+				: `instructor_schedule_prof-${profIdNum}_${label}.xlsx`
+
 			const target = await chooseSaveTarget({
-				suggestedName: `instructor_schedule_prof-${profIdNum}_${label}.xlsx`,
+				suggestedName,
 				types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
 			})
 			if (!target) return
 
 			setIsLoading(true)
 
-			const { blob } = await scheduleAPI.exportInstructorExcel(profIdNum, params)
+			const { blob } = exportAllInstructors
+				? await scheduleAPI.exportExcel(params)
+				: await scheduleAPI.exportInstructorExcel(profIdNum, params)
 			await saveBlobToTarget(blob, target)
-			addNotification('success', 'Instructor schedule downloaded')
+			addNotification('success', exportAllInstructors ? 'All instructor schedules downloaded' : 'Instructor schedule downloaded')
 		} catch (err: any) {
 			const message = err?.response?.data?.detail || 'Failed to download instructor schedule'
 			setError(message)
@@ -1530,142 +1539,162 @@ export default function Schedules() {
 						<h3 className="text-xl font-bold">Export / Download</h3>
 					</div>
 
-					<div className="flex flex-wrap items-center gap-3">
-						{/* Export scope dropdown + button */}
-						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700 whitespace-nowrap">Export:</label>
-							<select
-								value={exportScope}
-								onChange={(e) => setExportScope(e.target.value)}
-								className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[180px]"
-							>
-								<option value="run:latest">Latest Schedule</option>
-								{runOptions.map((r: any) => (
-									<option key={`exp-${r.id}`} value={`run:${r.id}`}>
-										Schedule #{r.id}
-									</option>
-								))}
-								<option value="generated">Generated (All)</option>
-								<option value="all">All Schedules</option>
-							</select>
-							<button
-								type="button"
-								onClick={() => void downloadExcel()}
-								disabled={isLoading}
-								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-								aria-label="Download ALL SCHEDULES Excel"
-								title="Download ALL SCHEDULES Excel"
-							>
-								<Download size={18} />
-							</button>
-						</div>
-
-						{/* Instructor export */}
-						<div className="flex items-center gap-2">
-							<label className="text-sm text-gray-700 whitespace-nowrap">Instructor:</label>
-							<div ref={exportProfessorRef} className="relative">
+					<div className="grid gap-3 lg:grid-cols-3">
+						{/* Export scope */}
+						<section className="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+							<div className="mb-2 text-sm font-semibold text-blue-900">Export Scope</div>
+							<div className="flex flex-col gap-2">
+								<label className="text-xs font-medium text-blue-800">Choose schedule source</label>
+								<select
+									value={exportScope}
+									onChange={(e) => setExportScope(e.target.value)}
+									className="w-full px-3 py-2 border border-blue-200 rounded-lg text-sm bg-white"
+								>
+									<option value="run:latest">Latest Schedule</option>
+									{runOptions.map((r: any) => (
+										<option key={`exp-${r.id}`} value={`run:${r.id}`}>
+											Schedule #{r.id}
+										</option>
+									))}
+									<option value="generated">Generated (All)</option>
+									<option value="all">All Schedules</option>
+								</select>
 								<button
 									type="button"
-									onClick={() => setExportProfessorOpen((v) => !v)}
-									onKeyDown={(e) => {
-										if (e.key === 'Escape') {
-											setExportProfessorOpen(false)
-											setExportProfessorQuery('')
-										}
-								}}
-									className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[280px] flex items-center justify-between gap-2 bg-white"
-									aria-haspopup="listbox"
-									aria-expanded={exportProfessorOpen}
-									role="combobox"
-									aria-label="Select instructor"
-									title={exportProfessorSelectedLabel || 'Select instructor…'}
+									onClick={() => void downloadExcel()}
+									disabled={isLoading}
+									className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+									title="Download Excel"
 								>
-									<span className={`truncate ${exportProfessorSelectedLabel ? 'text-gray-900' : 'text-gray-500'}`}>
-										{exportProfessorSelectedLabel || 'Select instructor…'}
-									</span>
-									<ChevronDown size={16} className="text-gray-400" aria-hidden="true" />
+									<Download size={16} />
+									<span>Download Excel</span>
 								</button>
+								<p className="text-xs text-blue-800/80">Exports based on selected scope.</p>
+							</div>
+						</section>
 
-								{exportProfessorOpen && (
-									<div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden">
-										<div className="p-2 border-b border-gray-100 bg-gray-50">
-											<div className="relative">
-												<Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-												<input
-													ref={exportProfessorInputRef}
-													type="text"
-													value={exportProfessorQuery}
-													onChange={(e) => setExportProfessorQuery(e.target.value)}
-													placeholder="Search instructors..."
-													className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-													onKeyDown={(e) => {
-														if (e.key === 'Escape') {
-															setExportProfessorOpen(false)
-															setExportProfessorQuery('')
-														}
-													}}
-												/>
-											</div>
-										</div>
+						{/* Instructor export */}
+						<section className="rounded-xl border border-sky-100 bg-sky-50/40 p-3">
+							<div className="mb-2 text-sm font-semibold text-sky-900">Instructor Export</div>
+							<div className="flex flex-col gap-2">
+								<label className="text-xs font-medium text-sky-800">Select instructor</label>
+								<div ref={exportProfessorRef} className="relative">
+									<button
+										type="button"
+										onClick={() => setExportProfessorOpen((v) => !v)}
+										onKeyDown={(e) => {
+											if (e.key === 'Escape') {
+												setExportProfessorOpen(false)
+												setExportProfessorQuery('')
+											}
+										}}
+										className="w-full px-3 py-2 border border-sky-200 rounded-lg text-sm flex items-center justify-between gap-2 bg-white"
+										aria-haspopup="listbox"
+										aria-expanded={exportProfessorOpen}
+										role="combobox"
+										aria-label="Select instructor"
+										title={exportProfessorSelectedLabel || 'Select instructor…'}
+									>
+										<span className={`truncate ${exportProfessorSelectedLabel ? 'text-gray-900' : 'text-gray-500'}`}>
+											{exportProfessorSelectedLabel || 'Select instructor…'}
+										</span>
+										<ChevronDown size={16} className="text-gray-400" aria-hidden="true" />
+									</button>
 
-										<div className="max-h-64 overflow-y-auto">
-											{filteredExportableProfessors.length === 0 ? (
-												<div className="px-3 py-3 text-sm text-gray-500">No instructors found.</div>
-											) : (
-												filteredExportableProfessors.map((p) => {
-													const selected = String(p.id) === String(exportProfessorId)
-													return (
-														<button
-															type="button"
-															key={`prof-exp-${p.id}`}
-															onClick={() => {
-																setExportProfessorId(String(p.id))
+									{exportProfessorOpen && (
+										<div className="absolute z-50 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden">
+											<div className="p-2 border-b border-gray-100 bg-gray-50">
+												<div className="relative">
+													<Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+													<input
+														ref={exportProfessorInputRef}
+														type="text"
+														value={exportProfessorQuery}
+														onChange={(e) => setExportProfessorQuery(e.target.value)}
+														placeholder="Search instructors..."
+														className="w-full pl-8 pr-3 py-2 border border-gray-200 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+														onKeyDown={(e) => {
+															if (e.key === 'Escape') {
 																setExportProfessorOpen(false)
 																setExportProfessorQuery('')
-															}}
-															className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50 ${selected ? 'bg-blue-50 text-blue-700' : 'text-gray-800'}`}
-															role="option"
-															aria-selected={selected}
-															title={p.label}
-														>
-															<span className="block truncate">{p.label}</span>
-														</button>
-													)
-												})
-											)}
+															}
+														}}
+													/>
+												</div>
+											</div>
+
+											<div className="max-h-64 overflow-y-auto">
+												{filteredExportableProfessors.length === 0 ? (
+													<div className="px-3 py-3 text-sm text-gray-500">No instructors found.</div>
+												) : (
+													filteredExportableProfessors.map((p) => {
+														const selected = String(p.id) === String(exportProfessorId)
+														return (
+															<button
+																type="button"
+																key={`prof-exp-${p.id}`}
+																onClick={() => {
+																	setExportProfessorId(String(p.id))
+																	setExportProfessorOpen(false)
+																	setExportProfessorQuery('')
+																}}
+																className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50 ${selected ? 'bg-blue-50 text-blue-700' : 'text-gray-800'}`}
+																role="option"
+																aria-selected={selected}
+																title={p.label}
+															>
+																<span className="block truncate">{p.label}</span>
+															</button>
+														)
+													})
+												)}
+											</div>
 										</div>
-									</div>
-								)}
+									)}
+								</div>
+								<button
+									type="button"
+									onClick={() => void downloadInstructorExcel()}
+									disabled={isLoading || !exportProfessorId}
+									className="inline-flex items-center justify-center gap-2 rounded-lg border border-sky-200 bg-white px-3 py-2 text-sm font-medium text-sky-700 transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50"
+									title="Download Instructor Excel"
+								>
+									<Download size={16} />
+									<span>Download Instructor</span>
+								</button>
+								<p className="text-xs text-sky-800/80">
+									{!exportProfessorId
+										? 'Select an instructor to enable download.'
+										: exportProfessorId === ALL_INSTRUCTORS_VALUE
+											? 'Downloads one workbook containing all instructors for the selected scope.'
+											: 'Uses selected instructor and export scope.'}
+								</p>
 							</div>
-							<button
-								type="button"
-								onClick={() => void downloadInstructorExcel()}
-								disabled={isLoading || !exportProfessorId}
-								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-								aria-label="Download Instructor Excel"
-								title="Download Instructor Excel"
-							>
-								<Download size={18} />
-							</button>
-						</div>
+						</section>
 
 						{/* Program export */}
-						<div className="flex items-center gap-2">
-							<span className="text-sm text-gray-700 whitespace-nowrap">Program:</span>
-							<span className="text-sm text-gray-600 min-w-[220px] truncate" title={selectedProgramLabel || 'Select a program above'}>
-								{selectedProgramLabel || 'Select a program above'}
-							</span>
-							<button
-								type="button"
-								onClick={() => void downloadSelectedProgramCsv()}
-								disabled={isLoading || !selectedProgramId}
-								className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-								aria-label="Download Program CSV"
-								title={selectedProgramLabel ? `Download Program CSV (${selectedProgramLabel})` : 'Download Program CSV'}
-							>
-								<Download size={18} />
-							</button>
-						</div>
+						<section className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+							<div className="mb-2 text-sm font-semibold text-indigo-900">Program Export</div>
+							<div className="flex flex-col gap-2">
+								<div className="text-xs font-medium text-indigo-800">Selected program</div>
+								<div className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm text-gray-700 truncate" title={selectedProgramLabel || 'Select a program above'}>
+									{selectedProgramLabel || 'Select a program above'}
+								</div>
+								<button
+									type="button"
+									onClick={() => void downloadSelectedProgramCsv()}
+									disabled={isLoading || !selectedProgramId}
+									className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-indigo-700 transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+									title={selectedProgramLabel ? `Download Program CSV (${selectedProgramLabel})` : 'Download Program CSV'}
+								>
+									<Download size={16} />
+									<span>Download Program CSV</span>
+								</button>
+								<p className="text-xs text-indigo-800/80">
+									{selectedProgramId ? 'Exports only the selected program schedule rows.' : 'Pick a program above to enable CSV export.'}
+								</p>
+							</div>
+						</section>
 					</div>
 				</div>
 			</div>
