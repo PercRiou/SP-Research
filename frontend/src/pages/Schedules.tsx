@@ -49,6 +49,7 @@ type ScheduleRow = {
 	pay_units: number | null
 	section: string
 	professor: string
+	professor_id_label: string
 	room: string
 	custodian: string
 	day_of_week: string
@@ -133,6 +134,17 @@ const writeSchedulesCache = (cacheKey: string, payload: SchedulesCachePayload) =
 
 const normalizeSectionLabel = (value: unknown) => String(value || '').trim().toUpperCase()
 
+const formatOrdinalYearLabel = (yearLevel: number | null) => {
+	if (!Number.isFinite(yearLevel) || yearLevel == null || yearLevel <= 0) return 'N/A Year'
+	const mod100 = yearLevel % 100
+	if (mod100 >= 11 && mod100 <= 13) return `${yearLevel}th Year`
+	const mod10 = yearLevel % 10
+	if (mod10 === 1) return `${yearLevel}st Year`
+	if (mod10 === 2) return `${yearLevel}nd Year`
+	if (mod10 === 3) return `${yearLevel}rd Year`
+	return `${yearLevel}th Year`
+}
+
 const inferYearLevel = (course: any, section: unknown, courseCode: unknown): number | null => {
 	const direct = Number(course?.year_level)
 	if (Number.isFinite(direct) && direct > 0) return direct
@@ -187,6 +199,7 @@ export default function Schedules() {
 	const [selectedRunId, setSelectedRunId] = useState<string>('')
 	const [selectedProgramId, setSelectedProgramId] = useState<string>('')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
+	const [showProfessorIds, setShowProfessorIds] = useState(false)
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 	const [exportProfessorQuery, setExportProfessorQuery] = useState<string>('')
@@ -542,6 +555,10 @@ export default function Schedules() {
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
 	}, [rawSchedules, selectedRunId])
 
+	const professorDisplayLabel = showProfessorIds ? 'Professor ID' : 'Professor'
+	const getProfessorDisplay = (row: Pick<ScheduleRow, 'professor' | 'professor_id_label'>) =>
+		showProfessorIds ? row.professor_id_label : row.professor
+
 	const schedules: ScheduleRow[] = useMemo(() => {
 		const expanded = (filteredRawSchedules || []).map((s: any) => {
 			const offering = offeringsById[s.offering_id]
@@ -563,7 +580,9 @@ export default function Schedules() {
 			const units = (course as any)?.units ?? null
 			const payUnits = (course as any)?.pay_units ?? units
 			const section = normalizeSectionLabel(s.section_id_snapshot || offering?.section_id || '')
+			const professorId = Number(s.professor_id_snapshot ?? offering?.professor_id)
 			const profName = s.professor_name_snapshot || professor?.professor_name || `PROF#${offering?.professor_id ?? s.professor_id_snapshot ?? '?'}`
+			const professorIdLabel = Number.isFinite(professorId) && professorId > 0 ? `PROF#${professorId}` : 'PROF#?'
 			const roomCode = room?.room_code ?? `ROOM#${s.room_id}`
 			const custodianName = custodian
 				? `${custodian.first_name ?? ''} ${custodian.last_name ?? ''}`.trim() || `CUST#${room?.custodian_id}`
@@ -590,6 +609,7 @@ export default function Schedules() {
 				pay_units: payUnits != null ? Number(payUnits) : null,
 				section,
 				professor: profName,
+				professor_id_label: professorIdLabel,
 				room: roomCode,
 				custodian: custodianName,
 				day_of_week: s.day_of_week,
@@ -978,15 +998,16 @@ export default function Schedules() {
 												const showProfessorOwnLine = !compactMode && height >= 78
 												const isLab = String(ev.item.meeting_type || '').toLowerCase() === 'lab'
 												const accentClass = isLab ? 'border-l-gray-500' : 'border-l-gray-800'
-													const timeLabel = formatTimeRange12(ev.item.start_time, ev.item.end_time, '-')
+												const timeLabel = formatTimeRange12(ev.item.start_time, ev.item.end_time, '-')
+												const professorDisplay = getProfessorDisplay(ev.item)
 												const roomAndType = `${ev.item.room} • ${compactMeetingType(ev.item.meeting_type)}`
-												const compactLine = ev.item.professor ? `${roomAndType} • ${ev.item.professor}` : roomAndType
+												const compactLine = professorDisplay ? `${roomAndType} • ${professorDisplay}` : roomAndType
 												const cardTitle = [
 													ev.item.course_code,
 													ev.item.section ? `Section ${ev.item.section}` : '',
 													timeLabel,
 													roomAndType,
-													ev.item.professor,
+													`${professorDisplayLabel}: ${professorDisplay}`,
 												].filter(Boolean).join('\n')
 												return (
 													<div
@@ -1035,13 +1056,13 @@ export default function Schedules() {
 															</div>
 														)}
 														{showProfessorOwnLine ? (
-																	<div className="text-xs md:text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={ev.item.professor}>
-																{ev.item.professor}
+																	<div className="text-xs md:text-[11px] text-gray-600 whitespace-normal break-words leading-tight" title={professorDisplay}>
+																{professorDisplay}
 															</div>
 														) : null}
-														</div>
 													</div>
-												)
+												</div>
+											)
 											})
 										)}
 									</div>
@@ -1061,7 +1082,7 @@ export default function Schedules() {
 		{ header: 'Pay Units', key: 'pay_units', width: '90px', render: (v) => (v != null ? String(v) : '-') },
 		{ header: 'Section', key: 'section', width: '80px', render: (v) => (v ? String(v) : '-') },
 		{ header: 'Expected', key: 'expected_students', width: '90px', render: (v) => (v != null ? String(v) : '-') },
-		{ header: 'Professor', key: 'professor', width: '160px' },
+		{ header: professorDisplayLabel, key: 'professor', width: '160px', render: (_, row) => getProfessorDisplay(row) },
 		{ header: 'Room', key: 'room', width: '80px' },
 		{ header: 'Custodian', key: 'custodian', width: '160px' },
 		{ header: 'Day(s)', key: 'day_of_week', width: '100px' },
@@ -1434,10 +1455,10 @@ export default function Schedules() {
 					</div>
 
 					{/* Controls – wrap nicely */}
-					<div className="flex flex-wrap items-center gap-3">
-						{/* View toggle */}
-						<div className="inline-flex rounded-lg border border-gray-300 overflow-hidden">
-							<button
+						<div className="flex flex-wrap items-center gap-3">
+							{/* View toggle */}
+							<div className="inline-flex rounded-lg border border-gray-300 overflow-hidden">
+								<button
 								type="button"
 								onClick={() => setViewMode('table')}
 								className={`px-3 py-2 text-sm ${viewMode === 'table' ? 'bg-gray-100 font-semibold' : 'bg-white'}`}
@@ -1449,9 +1470,23 @@ export default function Schedules() {
 								onClick={() => setViewMode('calendar')}
 								className={`px-3 py-2 text-sm border-l border-gray-300 ${viewMode === 'calendar' ? 'bg-gray-100 font-semibold' : 'bg-white'}`}
 							>
-								Calendar
+									Calendar
+								</button>
+							</div>
+
+							<button
+								type="button"
+								onClick={() => setShowProfessorIds((prev) => !prev)}
+								aria-pressed={showProfessorIds}
+								className={`inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium transition ${
+									showProfessorIds
+										? 'border-amber-300 bg-amber-50 text-amber-800'
+										: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+								}`}
+								title="Toggle professor names and professor IDs in the schedule view"
+							>
+								{showProfessorIds ? 'Privacy View: IDs' : 'Privacy View: Names'}
 							</button>
-						</div>
 
 						{/* Run picker */}
 						<div className="flex items-center gap-2">
@@ -1766,7 +1801,7 @@ export default function Schedules() {
 														{yrExpanded ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
 														<GraduationCap size={18} className="text-purple-600" />
 														<span className="font-semibold text-gray-700">
-															Year {yr.year_level ?? 'N/A'}
+															{formatOrdinalYearLabel(yr.year_level)}
 														</span>
 														<span className="text-sm text-gray-500">({yr.offering_count} offerings • {yrItems} schedules)</span>
 													</div>
@@ -1846,7 +1881,7 @@ export default function Schedules() {
 							<div><span className="font-semibold text-gray-900">Time:</span> {formatTimeRange12(expandedSchedule.start_time, expandedSchedule.end_time)}</div>
 							<div><span className="font-semibold text-gray-900">Type:</span> {expandedSchedule.meeting_type}</div>
 							<div><span className="font-semibold text-gray-900">Room:</span> {expandedSchedule.room}</div>
-							<div><span className="font-semibold text-gray-900">Professor:</span> {expandedSchedule.professor}</div>
+							<div><span className="font-semibold text-gray-900">{professorDisplayLabel}:</span> {getProfessorDisplay(expandedSchedule)}</div>
 							<div><span className="font-semibold text-gray-900">Department:</span> {expandedSchedule.department}</div>
 							<div><span className="font-semibold text-gray-900">Academic Year:</span> {expandedSchedule.academic_year_pair}</div>
 							<div><span className="font-semibold text-gray-900">Semester:</span> {expandedSchedule.semester ?? '-'}</div>
