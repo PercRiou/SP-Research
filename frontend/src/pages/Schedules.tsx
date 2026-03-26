@@ -49,7 +49,7 @@ type ScheduleRow = {
 	pay_units: number | null
 	section: string
 	professor: string
-	professor_id_label: string
+	professor_code_label: string
 	room: string
 	custodian: string
 	day_of_week: string
@@ -199,7 +199,7 @@ export default function Schedules() {
 	const [selectedRunId, setSelectedRunId] = useState<string>('')
 	const [selectedProgramId, setSelectedProgramId] = useState<string>('')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
-	const [showProfessorIds, setShowProfessorIds] = useState(false)
+	const [showProfessorCodes, setShowProfessorCodes] = useState(false)
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 	const [exportProfessorQuery, setExportProfessorQuery] = useState<string>('')
@@ -555,15 +555,18 @@ export default function Schedules() {
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
 	}, [rawSchedules, selectedRunId])
 
-	const professorDisplayLabel = showProfessorIds ? 'Professor ID' : 'Professor'
-	const getProfessorDisplay = (row: Pick<ScheduleRow, 'professor' | 'professor_id_label'>) =>
-		showProfessorIds ? row.professor_id_label : row.professor
+	const professorDisplayLabel = showProfessorCodes ? 'Professor Code' : 'Professor'
+	const getProfessorDisplay = (row: Pick<ScheduleRow, 'professor' | 'professor_code_label'>) =>
+		showProfessorCodes ? row.professor_code_label : row.professor
 
 	const schedules: ScheduleRow[] = useMemo(() => {
 		const expanded = (filteredRawSchedules || []).map((s: any) => {
 			const offering = offeringsById[s.offering_id]
 			const course = offering ? coursesById[offering.course_id] : null
-			const professor = offering ? professorsById[offering.professor_id] : null
+			const professorId = Number(s.professor_id_snapshot ?? offering?.professor_id)
+			const professor = Number.isFinite(professorId) && professorId > 0
+				? professorsById[professorId]
+				: (offering ? professorsById[offering.professor_id] : null)
 			const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
 			const room = roomsById[s.room_id]
 			const custodian = room?.custodian_id ? custodiansById[room.custodian_id] : null
@@ -580,9 +583,8 @@ export default function Schedules() {
 			const units = (course as any)?.units ?? null
 			const payUnits = (course as any)?.pay_units ?? units
 			const section = normalizeSectionLabel(s.section_id_snapshot || offering?.section_id || '')
-			const professorId = Number(s.professor_id_snapshot ?? offering?.professor_id)
 			const profName = s.professor_name_snapshot || professor?.professor_name || `PROF#${offering?.professor_id ?? s.professor_id_snapshot ?? '?'}`
-			const professorIdLabel = Number.isFinite(professorId) && professorId > 0 ? `PROF#${professorId}` : 'PROF#?'
+			const professorCodeLabel = String(professor?.employee_id || '').trim() || (Number.isFinite(professorId) && professorId > 0 ? `PROF#${professorId}` : 'PROF#?')
 			const roomCode = room?.room_code ?? `ROOM#${s.room_id}`
 			const custodianName = custodian
 				? `${custodian.first_name ?? ''} ${custodian.last_name ?? ''}`.trim() || `CUST#${room?.custodian_id}`
@@ -609,7 +611,7 @@ export default function Schedules() {
 				pay_units: payUnits != null ? Number(payUnits) : null,
 				section,
 				professor: profName,
-				professor_id_label: professorIdLabel,
+				professor_code_label: professorCodeLabel,
 				room: roomCode,
 				custodian: custodianName,
 				day_of_week: s.day_of_week,
@@ -1474,19 +1476,19 @@ export default function Schedules() {
 								</button>
 							</div>
 
-							<button
-								type="button"
-								onClick={() => setShowProfessorIds((prev) => !prev)}
-								aria-pressed={showProfessorIds}
-								className={`inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium transition ${
-									showProfessorIds
-										? 'border-amber-300 bg-amber-50 text-amber-800'
-										: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-								}`}
-								title="Toggle professor names and professor IDs in the schedule view"
-							>
-								{showProfessorIds ? 'Privacy View: IDs' : 'Privacy View: Names'}
-							</button>
+						<button
+							type="button"
+							onClick={() => setShowProfessorCodes((prev) => !prev)}
+							aria-pressed={showProfessorCodes}
+							className={`inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium transition ${
+								showProfessorCodes
+									? 'border-amber-300 bg-amber-50 text-amber-800'
+									: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+							}`}
+							title="Toggle professor names and professor codes in the schedule view"
+						>
+							{showProfessorCodes ? 'Privacy View: Codes' : 'Privacy View: Names'}
+						</button>
 
 						{/* Run picker */}
 						<div className="flex items-center gap-2">
