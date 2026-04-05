@@ -9,11 +9,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models
 from app.database import Base
-from app.routers.manual_upload import _cell_text, _compute_upload_local_report, _expand_day_value, _get_cached_upload_violation_counts, _get_upload_counts_with_local_fallback, _parse_time_value, _query_upload_row_offerings, get_upload_completeness, get_upload_violations, list_uploads, upload_manual_schedule
+from app.routers import manual_upload as manual_upload_router
+from app.routers.manual_upload import _build_manual_upload_metrics, _cell_text, _compute_upload_local_report, _expand_day_value, _get_cached_upload_violation_counts, _get_upload_counts_with_local_fallback, _parse_time_value, _query_upload_row_offerings, get_upload_completeness, get_upload_violations, list_uploads, upload_manual_schedule
 from app.validators import ScheduleValidator
 
 
 def _build_session():
+    manual_upload_router._UPLOAD_LOCAL_REPORT_CACHE.clear()
+
     seen_index_names: set[str] = set()
     for table in Base.metadata.tables.values():
         for index in table.indexes:
@@ -254,6 +257,7 @@ def test_get_upload_violations_uses_canonical_penalty_for_missing_hc17_rule():
         assert len(hc17_rows) == 2
         assert all(int(row['penalty_points']) == 30 for row in hc17_rows)
         assert int(payload['hard_violation_count']) == 2
+        assert int(payload['hard_affected_entry_count']) == 2
         assert int(payload['soft_violation_count']) == 0
         assert int(payload['total_penalty_points']) == 60
         assert int(payload['metrics']['total_penalty_points']) == 60
@@ -310,9 +314,100 @@ def test_list_uploads_recomputes_stale_penalty_points_for_hard_rule_scores():
         item = next(entry for entry in payload if int(entry['upload_id']) == int(upload.upload_id))
 
         assert int(item['hard_violation_count']) == 2
+        assert int(item['hard_affected_entry_count']) == 2
         assert int(item['soft_violation_count']) == 0
         assert int(item['total_violations']) == 2
         assert int(item['total_penalty_points']) == 60
+    finally:
+        session.close()
+
+
+def test_list_uploads_prefers_persisted_report_when_stored_summary_is_stale(monkeypatch):
+    session = _build_session()
+    try:
+        _seed_rule(session, 'HC4', 'hard')
+        _seed_rule(session, 'SC1', 'soft')
+        upload = _seed_base_entities(session)
+        upload.total_penalty_points = 10
+        upload.total_violations = 1
+        upload.error_summary = (
+            'Missing data rows: 0/1 (0.00%).\n'
+            'Data difference rows: 0/1 (0.00%).\n'
+            'Manual interval-check rows: 0/1 (0.00%).\n'
+            'Hard violations: 0.\n'
+            'Soft violations: 1.\n'
+            'Total violations: 1.'
+        )
+
+        session.add(models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+            validation_status='pass',
+        ))
+        session.flush()
+
+        schedule = models.GeneratedSchedule(
+            offering_id=session.query(models.CourseOffering).first().offering_id,
+            room_id=session.query(models.Room).first().room_id,
+            day_of_week='Monday',
+            start_time=time(7, 30),
+            end_time=time(9, 0),
+            timeslot_id=None,
+            meeting_type='lecture',
+            schedule_source='manual',
+            upload_id=upload.upload_id,
+        )
+        session.add(schedule)
+        session.flush()
+
+        hard_rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == 'HC4').first()
+        soft_rule = session.query(models.ViolationRule).filter(models.ViolationRule.rule_code == 'SC1').first()
+        session.add_all([
+            models.ScheduleViolation(
+                schedule_id=schedule.schedule_id,
+                rule_id=hard_rule.rule_id,
+                violation_details='Locked room mismatch',
+            ),
+            models.ScheduleViolation(
+                schedule_id=schedule.schedule_id,
+                rule_id=soft_rule.rule_id,
+                violation_details='Professor preferred timeslot mismatch',
+            ),
+        ])
+        session.commit()
+
+        def _fail_compute(*args, **kwargs):
+            raise AssertionError('local report should not be recomputed when persisted violations are sufficient')
+
+        monkeypatch.setattr('app.routers.manual_upload._compute_upload_local_report', _fail_compute)
+
+        payload = list_uploads(
+            academic_year=None,
+            semester=None,
+            validation_status=None,
+            skip=0,
+            limit=100,
+            db=session,
+        )
+        item = next(entry for entry in payload if int(entry['upload_id']) == int(upload.upload_id))
+
+        assert int(item['hard_violation_count']) == 1
+        assert int(item['soft_violation_count']) == 1
+        assert int(item['total_violations']) == 2
+        assert int(item['total_penalty_points']) == 20
     finally:
         session.close()
 
@@ -1296,6 +1391,107 @@ def test_get_upload_violations_returns_manual_metrics_and_excludes_skipped_rules
         session.close()
 
 
+def test_build_manual_upload_metrics_scales_csr_by_distinct_hard_affected_entries():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'HC4', 'hard')
+        _seed_rule(session, 'HC17', 'hard')
+        upload = _seed_base_entities(session)
+
+        metrics = _build_manual_upload_metrics(upload, {
+            'violations': [
+                {'rule_code': 'HC4', 'constraint_type': 'hard', 'schedule_id': 101},
+                {'rule_code': 'HC17', 'constraint_type': 'hard', 'schedule_id': 101},
+            ],
+            'hard_count': 2,
+            'soft_count': 0,
+            'total_penalty_points': 20,
+            'entries_evaluated': 2,
+        }, session)
+
+        assert metrics['hard_violation_count'] == 2
+        assert metrics['hard_affected_entry_count'] == 1
+        assert metrics['schedule_count'] == 2
+        assert metrics['total_penalty_points'] == 20
+        assert metrics['max_penalty_points'] == 40
+        assert metrics['points'] == 20
+        assert metrics['csr'] == 25.0
+    finally:
+        session.close()
+
+
+def test_build_manual_upload_metrics_uses_raw_row_basis_for_multi_day_entries():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'HC4', 'hard')
+        _seed_rule(session, 'SC1', 'soft')
+        upload = _seed_base_entities(session)
+
+        raw_row = models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='MW',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+            validation_status='pass',
+        )
+
+        metrics = _build_manual_upload_metrics(upload, {
+            'violations': [
+                {
+                    'rule_code': 'HC4',
+                    'constraint_type': 'hard',
+                    'schedule_id': 101,
+                    'course_code': 'CPE101',
+                    'section_id': 'A',
+                    'room_code': 'R101',
+                    'teacher_name': 'Teacher, Alpha',
+                    'day_of_week': 'Monday',
+                    'start_time': '07:30',
+                    'end_time': '09:00',
+                    'meeting_type': 'lecture',
+                },
+                {
+                    'rule_code': 'SC1',
+                    'constraint_type': 'soft',
+                    'schedule_id': 102,
+                    'course_code': 'CPE101',
+                    'section_id': 'A',
+                    'room_code': 'R101',
+                    'teacher_name': 'Teacher, Alpha',
+                    'day_of_week': 'Wednesday',
+                    'start_time': '07:30',
+                    'end_time': '09:00',
+                    'meeting_type': 'lecture',
+                },
+            ],
+            'hard_count': 1,
+            'soft_count': 1,
+            'total_penalty_points': 10,
+            'entries_evaluated': 2,
+        }, session, raw_rows=[raw_row])
+
+        assert metrics['hard_violation_count'] == 1
+        assert metrics['hard_affected_entry_count'] == 1
+        assert metrics['soft_violation_count'] == 1
+        assert metrics['schedule_count'] == 1
+        assert metrics['max_penalty_points'] == 20
+        assert metrics['points'] == 10
+        assert metrics['csr'] == 0.0
+    finally:
+        session.close()
+
+
 def test_get_upload_violations_sets_csr_to_zero_when_hard_violation_exists():
     session = _build_session()
     try:
@@ -1374,6 +1570,7 @@ def test_get_upload_completeness_uses_cached_counts_without_recomputing_local_re
         payload = get_upload_completeness(upload.upload_id, session)
 
         assert payload['hard_violation_count'] == 2
+        assert payload['hard_affected_entry_count'] == 2
         assert payload['soft_violation_count'] == 3
         assert payload['total_violations'] == 5
         assert payload['total_penalty_points'] == 70

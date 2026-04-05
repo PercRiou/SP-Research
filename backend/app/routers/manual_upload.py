@@ -341,16 +341,36 @@ def _resolve_upload_similarity_score(upload: models.ManualScheduleUpload) -> flo
         return None
 
 
+def _resolve_upload_hard_affected_entry_count(
+    *,
+    hard_count: int,
+    report: dict | None = None,
+    raw_rows: Optional[list[models.ManualScheduleRawRow]] = None,
+) -> int:
+    if report is None:
+        return max(0, int(hard_count or 0))
+    try:
+        return max(0, int(_count_hard_affected_rows_from_report(report, raw_rows)))
+    except Exception:
+        return max(0, int(hard_count or 0))
+
+
 def _serialize_upload_with_metrics(
     upload: models.ManualScheduleUpload,
     hard_count: int,
     soft_count: int,
     raw_rows: Optional[list[models.ManualScheduleRawRow]] = None,
+    local_report: dict | None = None,
     total_violations_override: int | None = None,
     total_penalty_points_override: int | None = None,
 ) -> dict:
     evaluation_mode, completeness_score, total_raw_rows = _resolve_upload_evaluation_fields(upload, raw_rows=raw_rows)
     similarity_score = _resolve_upload_similarity_score(upload)
+    hard_affected_entry_count = _resolve_upload_hard_affected_entry_count(
+        hard_count=hard_count,
+        report=local_report,
+        raw_rows=raw_rows,
+    )
     total_violations = int(
         total_violations_override
         if total_violations_override is not None
@@ -376,6 +396,7 @@ def _serialize_upload_with_metrics(
         'total_violations': total_violations,
         'total_penalty_points': total_penalty_points,
         'hard_violation_count': int(hard_count),
+        'hard_affected_entry_count': int(hard_affected_entry_count),
         'soft_violation_count': int(soft_count),
         'validation_status': upload.validation_status,
         'error_summary': upload.error_summary,
@@ -394,6 +415,42 @@ def _get_cached_upload_violation_counts(
     if hard_match is None or soft_match is None:
         return (None, None)
     return (int(hard_match.group(1)), int(soft_match.group(1)))
+
+
+def _get_upload_summary_expectations(
+    upload: models.ManualScheduleUpload,
+) -> tuple[tuple[int | None, int | None], int, int, int, int]:
+    cached_counts = _get_cached_upload_violation_counts(upload)
+    cached_total = int(sum(cached_counts)) if cached_counts != (None, None) else 0
+    stored_total = int(getattr(upload, 'total_violations', 0) or 0)
+    expected_total = stored_total or cached_total
+    stored_penalty = int(getattr(upload, 'total_penalty_points', 0) or 0)
+    return (cached_counts, cached_total, stored_total, expected_total, stored_penalty)
+
+
+def _get_sufficient_persisted_upload_report(
+    upload: models.ManualScheduleUpload,
+    session,
+) -> dict | None:
+    try:
+        upload_id = int(getattr(upload, 'upload_id', 0) or 0)
+    except Exception:
+        return None
+    if upload_id <= 0:
+        return None
+
+    persisted_report = _build_persisted_upload_violation_report(upload_id, session)
+    _, _, _, expected_total, expected_penalty = _get_upload_summary_expectations(upload)
+    persisted_total = int(len(list(persisted_report.get('violations', []) or [])))
+    persisted_penalty = int(persisted_report.get('total_penalty_points', 0) or 0)
+    persisted_is_sufficient = (
+        persisted_total > 0
+        and persisted_total >= expected_total
+        and (expected_penalty <= 0 or persisted_penalty >= expected_penalty)
+    )
+    if persisted_total > 0 and (persisted_is_sufficient or (expected_total <= 0 and expected_penalty <= 0)):
+        return persisted_report
+    return None
 
 
 def _get_cached_upload_local_report(upload_id: int | None) -> dict | None:
@@ -1475,9 +1532,28 @@ def _get_upload_counts_with_local_fallback(
     Returns ``(hard_count, soft_count, local_report_or_none)``.
     """
     if not force_local_report:
-        cached = _get_cached_upload_violation_counts(upload)
-        if cached != (None, None):
-            return (cached[0], cached[1], None)
+        cached_local_report = _get_cached_upload_local_report(getattr(upload, 'upload_id', None))
+        if cached_local_report is not None:
+            return (
+                int(cached_local_report.get('hard_count', 0) or 0),
+                int(cached_local_report.get('soft_count', 0) or 0),
+                cached_local_report,
+            )
+
+        persisted_report = _get_sufficient_persisted_upload_report(upload, session)
+        if persisted_report is not None:
+            return (
+                int(persisted_report.get('hard_count', 0) or 0),
+                int(persisted_report.get('soft_count', 0) or 0),
+                persisted_report,
+            )
+
+        cached_counts, cached_total, stored_total, _, stored_penalty = _get_upload_summary_expectations(upload)
+        if cached_counts != (None, None):
+            # Keep the fast cached path when totals are already complete, but
+            # rebuild if counts exist without usable total/penalty fields.
+            if cached_total <= 0 or (stored_total > 0 and stored_penalty > 0):
+                return (cached_counts[0], cached_counts[1], None)
 
     report = _get_or_build_upload_local_report(upload, session, refresh=force_local_report)
     return (report['hard_count'], report['soft_count'], report)
@@ -1551,32 +1627,235 @@ def _get_manual_upload_metric_rule_penalty_sum(session) -> int:
     return int(total)
 
 
+def _count_hard_affected_entries(report: dict) -> int:
+    affected_entries: set[tuple[str, int]] = set()
+    anonymous_hard_violations = 0
+
+    for violation in list(report.get('violations', []) or []):
+        if str(violation.get('constraint_type') or 'hard').strip().lower() != 'hard':
+            continue
+
+        identity: tuple[str, int] | None = None
+        for field_name in ('row_index', 'schedule_id', 'generated_schedule_id', 'entry_id'):
+            try:
+                field_value = int(violation.get(field_name, 0) or 0)
+            except Exception:
+                field_value = 0
+            if field_value > 0:
+                identity = (field_name, field_value)
+                break
+
+        if identity is None:
+            anonymous_hard_violations += 1
+            continue
+
+        affected_entries.add(identity)
+
+    return len(affected_entries) + anonymous_hard_violations
+
+
+def _count_processable_upload_raw_rows(
+    raw_rows: Optional[list[models.ManualScheduleRawRow]],
+) -> int:
+    if not raw_rows:
+        return 0
+
+    processable = 0
+    for raw_row in raw_rows:
+        status = str(getattr(raw_row, 'validation_status', '') or '').strip().lower()
+        if status in {'pass', 'reconstructed'}:
+            processable += 1
+            continue
+        if not status and bool(getattr(raw_row, 'is_valid', False)):
+            processable += 1
+    return int(processable)
+
+
+def _normalized_time_label(value: object) -> str:
+    parsed = None
+    if isinstance(value, time):
+        parsed = value
+    else:
+        parsed = _parse_time_value(value)
+    if parsed is not None:
+        return parsed.strftime('%H:%M')
+    return _normalize_text(value)
+
+
+def _build_upload_row_match_keys(
+    *,
+    course_code: object,
+    section_id: object,
+    day_of_week: object,
+    start_time: object,
+    end_time: object,
+    meeting_type: object,
+    room_code: object = None,
+    teacher_name: object = None,
+) -> list[tuple[str, ...]]:
+    course_key = _normalize_text(course_code)
+    section_key = _normalize_text(_normalize_section_value(section_id) or section_id)
+    day_key = _normalize_text(day_of_week)
+    start_key = _normalized_time_label(start_time)
+    end_key = _normalized_time_label(end_time)
+    meeting_key = _normalize_text(meeting_type)
+    room_key = _normalize_text(room_code)
+    teacher_key = _normalize_text(_normalize_teacher_name(teacher_name))
+
+    base = (course_key, section_key, day_key, start_key, end_key, meeting_key)
+    return [
+        base + (room_key, teacher_key),
+        base + (room_key,),
+        base + (teacher_key,),
+        base,
+    ]
+
+
+def _build_upload_schedule_row_index_lookup(
+    raw_rows: Optional[list[models.ManualScheduleRawRow]],
+) -> tuple[dict[int, int], dict[tuple[str, ...], int]]:
+    if not raw_rows:
+        return ({}, {})
+
+    by_generated_schedule_id: dict[int, int] = {}
+    composite_candidates: dict[tuple[str, ...], set[int]] = {}
+
+    for raw_row in raw_rows:
+        try:
+            row_index = int(getattr(raw_row, 'row_index', 0) or 0)
+        except Exception:
+            row_index = 0
+        if row_index <= 0:
+            continue
+
+        try:
+            generated_schedule_id = int(getattr(raw_row, 'generated_schedule_id', 0) or 0)
+        except Exception:
+            generated_schedule_id = 0
+        if generated_schedule_id > 0 and generated_schedule_id not in by_generated_schedule_id:
+            by_generated_schedule_id[generated_schedule_id] = row_index
+
+        days = _expand_day_value(getattr(raw_row, 'day', ''))
+        start_time = _parse_time_value(getattr(raw_row, 'time_from', None))
+        end_time = _parse_time_value(getattr(raw_row, 'time_to', None))
+        meeting_type = _infer_meeting_type(
+            getattr(raw_row, 'lec_units', None),
+            getattr(raw_row, 'lab_units', None),
+            start_time,
+            end_time,
+        )
+        if not days or start_time is None or end_time is None or meeting_type not in {'lecture', 'lab'}:
+            continue
+
+        for day_value in days:
+            for key in _build_upload_row_match_keys(
+                course_code=getattr(raw_row, 'subject_code', None),
+                section_id=getattr(raw_row, 'section', None),
+                day_of_week=day_value,
+                start_time=start_time,
+                end_time=end_time,
+                meeting_type=meeting_type,
+                room_code=getattr(raw_row, 'room', None),
+                teacher_name=getattr(raw_row, 'teacher', None),
+            ):
+                composite_candidates.setdefault(key, set()).add(row_index)
+
+    resolved_composite = {
+        key: next(iter(row_indexes))
+        for key, row_indexes in composite_candidates.items()
+        if len(row_indexes) == 1
+    }
+    return (by_generated_schedule_id, resolved_composite)
+
+
+def _count_hard_affected_rows_from_report(
+    report: dict,
+    raw_rows: Optional[list[models.ManualScheduleRawRow]],
+) -> int:
+    if not raw_rows:
+        return _count_hard_affected_entries(report)
+
+    schedule_row_lookup, composite_lookup = _build_upload_schedule_row_index_lookup(raw_rows)
+    affected_row_indexes: set[int] = set()
+    anonymous_hard_violations = 0
+
+    for violation in list(report.get('violations', []) or []):
+        if str(violation.get('constraint_type') or 'hard').strip().lower() != 'hard':
+            continue
+
+        try:
+            explicit_row_index = int(violation.get('row_index', 0) or 0)
+        except Exception:
+            explicit_row_index = 0
+        if explicit_row_index > 0:
+            affected_row_indexes.add(explicit_row_index)
+            continue
+
+        try:
+            schedule_id = int(violation.get('schedule_id', 0) or 0)
+        except Exception:
+            schedule_id = 0
+        mapped_row_index = schedule_row_lookup.get(schedule_id)
+        if mapped_row_index is None:
+            for key in _build_upload_row_match_keys(
+                course_code=violation.get('course_code', None),
+                section_id=violation.get('section_id', None),
+                day_of_week=violation.get('day_of_week', None),
+                start_time=violation.get('start_time', None),
+                end_time=violation.get('end_time', None),
+                meeting_type=violation.get('meeting_type', None),
+                room_code=violation.get('room_code', None),
+                teacher_name=(
+                    violation.get('teacher_name', None)
+                    or violation.get('professor_name', None)
+                ),
+            ):
+                mapped_row_index = composite_lookup.get(key)
+                if mapped_row_index is not None:
+                    break
+
+        if mapped_row_index is not None:
+            affected_row_indexes.add(int(mapped_row_index))
+        else:
+            anonymous_hard_violations += 1
+
+    return len(affected_row_indexes) + anonymous_hard_violations
+
+
 def _build_manual_upload_metrics(
     upload: models.ManualScheduleUpload,
     report: dict,
     session,
+    raw_rows: Optional[list[models.ManualScheduleRawRow]] = None,
 ) -> dict:
     evaluation_mode, completeness_score, _ = _resolve_upload_evaluation_fields(upload)
     similarity_score = _resolve_upload_similarity_score(upload)
     schedule_count = int(report.get('entries_evaluated', 0) or 0)
+    raw_row_count = _count_processable_upload_raw_rows(raw_rows)
+    evaluated_count = int(raw_row_count or schedule_count)
     hard_count = int(report.get('hard_count', 0) or 0)
     soft_count = int(report.get('soft_count', 0) or 0)
+    hard_affected_entries = min(
+        evaluated_count,
+        max(0, _count_hard_affected_rows_from_report(report, raw_rows)),
+    )
     total_penalty_points = int(report.get('total_penalty_points', 0) or 0)
-    max_penalty_points = int(schedule_count * _get_manual_upload_metric_rule_penalty_sum(session))
+    max_penalty_points = int(evaluated_count * _get_manual_upload_metric_rule_penalty_sum(session))
     csr = compute_constraint_satisfaction_rate(
-        evaluated_count=schedule_count,
-        hard_violation_count=hard_count,
+        evaluated_count=evaluated_count,
+        hard_violation_count=hard_affected_entries,
         total_penalty_points=total_penalty_points,
         max_penalty_points=max_penalty_points,
     )
 
     return {
-        'schedule_count': schedule_count,
+        'schedule_count': evaluated_count,
         'total_penalty_points': total_penalty_points,
         'max_penalty_points': max_penalty_points,
         'points': max(0, int(max_penalty_points - total_penalty_points)),
         'csr': float(csr),
         'hard_violation_count': hard_count,
+        'hard_affected_entry_count': int(hard_affected_entries),
         'soft_violation_count': soft_count,
         'completeness_score': float(completeness_score),
         'similarity_score': similarity_score,
@@ -1714,9 +1993,35 @@ def _build_persisted_upload_violation_report(upload_id: int, session) -> dict:
         violation_details = str(getattr(schedule_violation, 'violation_details', '') or '')
         penalty_points = int(getattr(rule, 'penalty_points', 0) or 0)
         extra_fields: dict[str, object] = {}
+        offering = getattr(schedule, 'offering', None)
+        room = getattr(schedule, 'room', None)
+
+        course_code = str(
+            getattr(schedule, 'course_code_snapshot', None)
+            or (getattr(getattr(offering, 'course', None), 'course_code', None) if offering is not None else None)
+            or ''
+        ).strip() or None
+        section_id = str(
+            getattr(schedule, 'section_id_snapshot', None)
+            or (getattr(offering, 'section_id', None) if offering is not None else None)
+            or ''
+        ).strip() or None
+        room_code = str(getattr(room, 'room_code', '') or '').strip() or None
+        teacher_name = str(getattr(schedule, 'professor_name_snapshot', '') or '').strip() or None
+        day_of_week = str(getattr(schedule, 'day_of_week', '') or '').strip() or None
+        start_label = (
+            schedule.start_time.strftime('%H:%M')
+            if getattr(schedule, 'start_time', None) is not None
+            else None
+        )
+        end_label = (
+            schedule.end_time.strftime('%H:%M')
+            if getattr(schedule, 'end_time', None) is not None
+            else None
+        )
+        meeting_type = str(getattr(schedule, 'meeting_type', '') or '').strip().lower() or None
 
         if rule_code == 'SC2':
-            offering = getattr(schedule, 'offering', None)
             prof_id = getattr(schedule, 'professor_id_snapshot', None)
             if prof_id is None and offering is not None:
                 prof_id = getattr(offering, 'professor_id', None)
@@ -1741,11 +2046,20 @@ def _build_persisted_upload_violation_report(upload_id: int, session) -> dict:
         total_penalty_points += int(penalty_points)
 
         violations.append({
+            'schedule_id': int(getattr(schedule, 'schedule_id', 0) or 0) or None,
             'rule_code': rule_code,
             'violation_details': violation_details,
             'constraint_type': constraint_type,
             'row_index': None,
             'penalty_points_override': int(penalty_points),
+            'course_code': course_code,
+            'section_id': section_id,
+            'room_code': room_code,
+            'teacher_name': teacher_name,
+            'day_of_week': day_of_week,
+            'start_time': start_label,
+            'end_time': end_label,
+            'meeting_type': meeting_type,
             **extra_fields,
         })
 
@@ -3063,10 +3377,20 @@ def list_uploads(
     payload = []
     for u in uploads:
         hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(u, db, force_local_report=False)
+        raw_rows = None
+        serialization_report = local_report
+        if int(hard_count or 0) > 0:
+            raw_rows = db.query(models.ManualScheduleRawRow).filter(
+                models.ManualScheduleRawRow.upload_id == u.upload_id
+            ).order_by(models.ManualScheduleRawRow.row_index.asc(), models.ManualScheduleRawRow.raw_row_id.asc()).all()
+            if serialization_report is None:
+                serialization_report = _get_or_build_upload_local_report(u, db, raw_rows=raw_rows)
         payload.append(_serialize_upload_with_metrics(
             u,
             int(hard_count or 0),
             int(soft_count or 0),
+            raw_rows=raw_rows,
+            local_report=serialization_report,
             total_violations_override=(
                 int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
                 if local_report is not None else None
@@ -3093,11 +3417,21 @@ def get_upload(upload_id: int, db: Session = Depends(get_db)):
         )
     
     hard_count, soft_count, local_report = _get_upload_counts_with_local_fallback(upload, db, force_local_report=False)
+    raw_rows = None
+    serialization_report = local_report
+    if int(hard_count or 0) > 0:
+        raw_rows = db.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == upload.upload_id
+        ).order_by(models.ManualScheduleRawRow.row_index.asc(), models.ManualScheduleRawRow.raw_row_id.asc()).all()
+        if serialization_report is None:
+            serialization_report = _get_or_build_upload_local_report(upload, db, raw_rows=raw_rows)
 
     return _serialize_upload_with_metrics(
         upload,
         hard_count,
         soft_count,
+        raw_rows=raw_rows,
+        local_report=serialization_report,
         total_violations_override=(
             int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
             if local_report is not None else None
@@ -3133,6 +3467,7 @@ def get_upload_completeness(upload_id: int, db: Session = Depends(get_db)):
         hard_count,
         soft_count,
         raw_rows=raw_rows,
+        local_report=local_report,
         total_violations_override=(
             int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
             if local_report is not None else None
@@ -3187,25 +3522,13 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
     if cached_local_report is not None:
         report = cached_local_report
     else:
-        persisted_report = _build_persisted_upload_violation_report(upload_id, db)
-        cached_counts = _get_cached_upload_violation_counts(upload)
-        cached_total = int(sum(cached_counts)) if cached_counts != (None, None) else 0
-        expected_total = int(getattr(upload, 'total_violations', 0) or 0) or cached_total
-        expected_penalty = int(getattr(upload, 'total_penalty_points', 0) or 0)
-        persisted_total = int(len(list(persisted_report.get('violations', []) or [])))
-        persisted_penalty = int(persisted_report.get('total_penalty_points', 0) or 0)
-        persisted_is_sufficient = (
-            persisted_total > 0
-            and persisted_total >= expected_total
-            and (expected_penalty <= 0 or persisted_penalty >= expected_penalty)
-        )
-
-        if persisted_is_sufficient or (expected_total <= 0 and expected_penalty <= 0):
+        persisted_report = _get_sufficient_persisted_upload_report(upload, db)
+        if persisted_report is not None:
             report = persisted_report
         else:
             report = _get_or_build_upload_local_report(upload, db, raw_rows=raw_rows)
 
-    metrics = _build_manual_upload_metrics(upload, report, db)
+    metrics = _build_manual_upload_metrics(upload, report, db, raw_rows=raw_rows)
 
     summary_by_rule: dict[str, dict] = {}
     all_violations: list[dict] = []
@@ -3290,6 +3613,7 @@ def get_upload_violations(upload_id: int, db: Session = Depends(get_db)):
         'total_penalty_points': int(report.get('total_penalty_points', 0) or 0),
         'similarity_score': metrics.get('similarity_score'),
         'hard_violation_count': int(report.get('hard_count', 0) or 0),
+        'hard_affected_entry_count': int(metrics.get('hard_affected_entry_count', 0) or 0),
         'soft_violation_count': int(report.get('soft_count', 0) or 0),
         'metrics': metrics,
         'skipped_constraints': _get_manual_upload_skipped_constraints(),
