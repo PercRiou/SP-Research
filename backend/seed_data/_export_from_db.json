@@ -6089,6 +6089,14 @@
       "description": "Back-to-back classes are allowed; this rule is kept for compatibility and is not penalized by default."
     },
     {
+      "rule_code": "HC20",
+      "rule_name": "No Two Consecutive 3-Hour Classes",
+      "constraint_type": "hard",
+      "enabled": true,
+      "penalty_points": 35,
+      "description": "A section must not have two back-to-back 3-hour classes on the same day."
+    },
+    {
       "rule_code": "HC2",
       "rule_name": "No Professor Overlap",
       "constraint_type": "hard",

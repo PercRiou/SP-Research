@@ -3220,8 +3220,9 @@ def _run_lp_solver_core(
 
                 lab_layout_terms.append((-int(reward)) * pat_var)
 
-    # HC20: For sections, two 3-hour meetings on the same day must have at least
-    # a 90-minute break between them (gap < 90 is disallowed/penalized).
+    # HC20: For sections, two 3-hour meetings must not be back-to-back.
+    # Keep this aligned with the validator/manual-upload semantics of
+    # "consecutive 3-hour classes".
     for (sid, day), blocks in blocks_by_section_day.items():
         if not blocks:
             continue
@@ -3236,8 +3237,7 @@ def _run_lp_solver_core(
                 # Only check forward-in-time pair once per day.
                 if (int(st2.hour) * 60 + int(st2.minute)) <= (int(st1.hour) * 60 + int(st1.minute)):
                     continue
-                gap_minutes = (int(st2.hour) * 60 + int(st2.minute)) - (int(et1.hour) * 60 + int(et1.minute))
-                if gap_minutes < 0 or gap_minutes >= 90:
+                if st2 != et1:
                     continue
                 vv = _dedupe_vars(list(v1) + list(v2))
                 if not vv:

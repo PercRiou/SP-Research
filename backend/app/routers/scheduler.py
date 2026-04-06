@@ -666,7 +666,13 @@ def trigger_solver_run(
         department_id = normalized_department_ids[0]
         normalized_department_ids = None
 
-    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    effective_current_user = current_user if isinstance(current_user, models.User) else None
+
+    allowed_department_ids = (
+        get_allowed_department_ids(db, effective_current_user)
+        if effective_current_user is not None
+        else None
+    )
     if allowed_department_ids is not None:
         requested = set([department_id] if department_id else (normalized_department_ids or []))
         if not requested:
@@ -742,7 +748,7 @@ def trigger_solver_run(
         department_id=department_id,
         department_scope_json=json.dumps(normalized_department_ids) if normalized_department_ids else None,
         solver_type=solver_type,
-        triggered_by_user_id=current_user.user_id,
+        triggered_by_user_id=(effective_current_user.user_id if effective_current_user is not None else None),
         status="pending"
     )
     db.add(solver_run)

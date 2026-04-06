@@ -6,6 +6,49 @@ import { violationAPI } from '../api/endpoints'
 import { ViolationRule } from '../api/types'
 import { AlertTriangle, SlidersHorizontal } from 'lucide-react'
 
+const CANONICAL_HC20_NAME = 'No Two Consecutive 3-Hour Classes'
+const CANONICAL_HC20_DESCRIPTION = 'A section must not have two back-to-back 3-hour classes on the same day.'
+const HC20_ALIAS_DISPLAY_CODE = 'HC19 / HC20'
+
+function normalizeRuleForDisplay(rule: ViolationRule): ViolationRule {
+  const code = String(rule.rule_code || '').trim().toUpperCase()
+  if (code !== 'HC19' && code !== 'HC20') {
+    return { ...rule, rule_code: code || rule.rule_code }
+  }
+
+  const constraintType: 'hard' | 'soft' =
+    String(rule.constraint_type || '').trim().toLowerCase() === 'soft' ? 'soft' : 'hard'
+
+  return {
+    ...rule,
+    rule_code: HC20_ALIAS_DISPLAY_CODE,
+    rule_name: CANONICAL_HC20_NAME,
+    constraint_type: constraintType,
+    description: CANONICAL_HC20_DESCRIPTION,
+  }
+}
+
+function collapseLegacyRuleAliases(rules: ViolationRule[]): ViolationRule[] {
+  const deduped = new Map<string, ViolationRule>()
+
+  for (const rawRule of rules) {
+    const rawCode = String(rawRule.rule_code || '').trim().toUpperCase()
+    if (!/^(HC|SC)\d+$/.test(rawCode)) {
+      continue
+    }
+
+    const normalizedRule = normalizeRuleForDisplay(rawRule)
+    const canonicalCode = rawCode === 'HC19' ? 'HC20' : rawCode
+    const existing = deduped.get(canonicalCode)
+
+    if (!existing || rawCode === canonicalCode) {
+      deduped.set(canonicalCode, normalizedRule)
+    }
+  }
+
+  return Array.from(deduped.values())
+}
+
 export default function ViolationRules() {
   const [rules, setRules] = useState<ViolationRule[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -101,13 +144,9 @@ export default function ViolationRules() {
       }
       // The backend seeds both thesis-aligned rules (HC*/SC*) and legacy rules (HR*/SR*).
       // To avoid showing near-duplicate definitions in the UI, only display HC/SC by default.
-      // HC19 is deprecated and should not appear in the Violation Rules page.
-      setRules(
-        allRules.filter((r) => {
-          const code = String(r.rule_code || '').trim().toUpperCase()
-          return /^(HC|SC)\d+$/.test(code) && code !== 'HC19'
-        })
-      )
+      // HC19 and HC20 are displayed as one combined rule so users can see both codes
+      // without duplicating the underlying configuration.
+      setRules(collapseLegacyRuleAliases(allRules))
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load violation rules'
       setError(message)

@@ -80,6 +80,22 @@ def run_asp_solver_from_db(
         except Exception:
             return None
 
+    def _get_rule_alias(*codes: str) -> models.ViolationRule | None:
+        for code in codes:
+            rule = _get_rule(code)
+            if rule is not None:
+                return rule
+        return None
+
+    def _get_env_with_legacy_alias(primary: str, legacy: str, default: str = "") -> str:
+        primary_value = str(os.getenv(primary, "") or "").strip()
+        if primary_value:
+            return primary_value
+        legacy_value = str(os.getenv(legacy, "") or "").strip()
+        if legacy_value:
+            return legacy_value
+        return str(default or "").strip()
+
     def _rule_cfg(code: str, *, default_enabled: bool, default_penalty: int) -> tuple[bool, bool, int]:
         """Return (enabled, is_hard, penalty_points)."""
         rule = _get_rule(code)
@@ -607,45 +623,45 @@ def run_asp_solver_from_db(
         hc18_soft_penalty = 800
 
     # ------------------------------------------------------------------
-    # HC19: Avoid 6 consecutive hours for a section (3h + 3h back-to-back).
+    # HC20: No Two Consecutive 3-Hour Classes.
+    # Legacy HC19 env vars / rule rows are still accepted as compatibility aliases.
     # This targets student schedules: forbid/penalize two consecutive sessions
-    # that each span 180 minutes, regardless of meeting type (lecture/lab).
+    # for the same section that each span 180 minutes, regardless of meeting
+    # type (lecture/lab).
     #
     # Default behavior: SOFT (penalize) to avoid infeasibility.
-    # - Set ASP_HC19_ENABLED=0 to disable.
-    # - Set ASP_HC19_HARD=1 to enforce as a hard constraint.
-    # - Set ASP_HC19_SOFT_PENALTY to adjust the penalty (default 600).
-    # If a ViolationRule row exists with rule_code="HC19", its enabled/type/penalty
-    # are used unless overridden by env vars.
+    # - Set ASP_HC20_ENABLED=0 to disable.
+    # - Set ASP_HC20_HARD=1 to enforce as a hard constraint.
+    # - Set ASP_HC20_SOFT_PENALTY to adjust the penalty (default 600).
+    # If a ViolationRule row exists with rule_code="HC20", its enabled/type/penalty
+    # are used unless overridden by env vars. Legacy HC19 rule rows are accepted
+    # as a fallback for backward compatibility.
     # ------------------------------------------------------------------
-    hc19_enabled = os.getenv("ASP_HC19_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
-    _hc19_env_hard = os.getenv("ASP_HC19_HARD", "").strip().lower()
-    if _hc19_env_hard:
-        hc19_is_hard = _hc19_env_hard in {"1", "true", "yes"}
-        hc19_rule = None
+    hc20_enabled = _get_env_with_legacy_alias("ASP_HC20_ENABLED", "ASP_HC19_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+    _hc20_env_hard = _get_env_with_legacy_alias("ASP_HC20_HARD", "ASP_HC19_HARD", "").strip().lower()
+    if _hc20_env_hard:
+        hc20_is_hard = _hc20_env_hard in {"1", "true", "yes"}
+        hc20_rule = None
     else:
-        try:
-            hc19_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC19").first()
-        except Exception:
-            hc19_rule = None
-        hc19_is_hard = bool(_rule_is_hard(hc19_rule) is True)
+        hc20_rule = _get_rule_alias("HC20", "HC19")
+        hc20_is_hard = bool(_rule_is_hard(hc20_rule) is True)
 
-    if hc19_rule is not None:
+    if hc20_rule is not None:
         try:
-            if hasattr(hc19_rule, "enabled") and bool(getattr(hc19_rule, "enabled")) is False:
-                hc19_enabled = False
+            if hasattr(hc20_rule, "enabled") and bool(getattr(hc20_rule, "enabled")) is False:
+                hc20_enabled = False
         except Exception:
             pass
 
     try:
-        _hc19_env_pen = os.getenv("ASP_HC19_SOFT_PENALTY", "").strip()
-        if _hc19_env_pen:
-            hc19_soft_penalty = int(_hc19_env_pen)
+        _hc20_env_pen = _get_env_with_legacy_alias("ASP_HC20_SOFT_PENALTY", "ASP_HC19_SOFT_PENALTY", "").strip()
+        if _hc20_env_pen:
+            hc20_soft_penalty = int(_hc20_env_pen)
         else:
-            db_pen = _rule_penalty(hc19_rule)
-            hc19_soft_penalty = int(db_pen) if isinstance(db_pen, int) and db_pen > 0 else int(os.getenv("LP_HC19_SOFT_PENALTY", "600") or 600)
+            db_pen = _rule_penalty(hc20_rule)
+            hc20_soft_penalty = int(db_pen) if isinstance(db_pen, int) and db_pen > 0 else int(_get_env_with_legacy_alias("LP_HC20_SOFT_PENALTY", "LP_HC19_SOFT_PENALTY", "600") or 600)
     except Exception:
-        hc19_soft_penalty = 600
+        hc20_soft_penalty = 600
 
     # Wall-clock cap for the entire run (including preprocessing before invoking clingo).
     # This prevents "time limit exceeded" cases where clingo respects --time-limit but
@@ -1602,7 +1618,7 @@ def run_asp_solver_from_db(
     for a in list(adjacent_nexts.keys()):
         adjacent_nexts[a] = sorted(set(adjacent_nexts[a]))
 
-    # Precompute 4-long consecutive chains (quadruples) for HC19 (6-hour consecutive runs).
+    # Precompute 4-long consecutive chains (quadruples) for HC20 (6-hour consecutive runs).
     # This is more robust than the session-based check because long runs can be formed
     # by multiple shorter meetings back-to-back.
     quads: list[tuple[int, int, int, int]] = []
@@ -2610,28 +2626,28 @@ def run_asp_solver_from_db(
             ),
 
             # ------------------------------------------------------------
-            # HC19: Avoid 6 consecutive hours for sections (3h + 3h back-to-back)
+            # HC20: No two consecutive 3-hour classes for sections.
             # Detect two consecutive sessions for the same section where each session
             # spans exactly 180 minutes.
             # ------------------------------------------------------------
-            "hc19_sect_violation(S,D,TE1,TS2) :- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, sess(O1,M1,_,TE1,_), sess(O2,M2,TS2,_,_), ts(TS2,D,_,_,_), ts(TE1,D,_,_,_), adj(TE1,TS2), sess_dur(O1,M1,180), sess_dur(O2,M2,180).",
+            "hc20_sect_violation(S,D,TE1,TS2) :- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, sess(O1,M1,_,TE1,_), sess(O2,M2,TS2,_,_), ts(TS2,D,_,_,_), ts(TE1,D,_,_,_), adj(TE1,TS2), sess_dur(O1,M1,180), sess_dur(O2,M2,180).",
 
             # Robust variant: any 4 consecutive occupied timeslots for a section whose
             # total duration is at least 360 minutes (6 hours).
             "sect_occ(S,D,T) :- meeting(O,M,_,_,S,_), S > 0, assign(O,M,T,_), ts(T,D,_,_,_).",
-            "hc19_sect_violation4(S,D,T1,T4) :- quad(T1,T2,T3,T4), sect_occ(S,D,T1), sect_occ(S,D,T2), sect_occ(S,D,T3), sect_occ(S,D,T4), ts(T1,D,_,_,D1), ts(T2,D,_,_,D2), ts(T3,D,_,_,D3), ts(T4,D,_,_,D4), SUM = D1 + D2 + D3 + D4, SUM >= 360.",
+            "hc20_sect_violation4(S,D,T1,T4) :- quad(T1,T2,T3,T4), sect_occ(S,D,T1), sect_occ(S,D,T2), sect_occ(S,D,T3), sect_occ(S,D,T4), ts(T1,D,_,_,D1), ts(T2,D,_,_,D2), ts(T3,D,_,_,D3), ts(T4,D,_,_,D4), SUM = D1 + D2 + D3 + D4, SUM >= 360.",
             *(
                 [
-                    ":- hc19_sect_violation(S,D,TE1,TS2).",
-                    ":- hc19_sect_violation4(S,D,T1,T4).",
+                    ":- hc20_sect_violation(S,D,TE1,TS2).",
+                    ":- hc20_sect_violation4(S,D,T1,T4).",
                 ]
-                if hc19_enabled and hc19_is_hard
+                if hc20_enabled and hc20_is_hard
                 else (
                     [
-                        f":~ hc19_sect_violation(S,D,TE1,TS2). [{int(hc19_soft_penalty)}@1,S,D,TE1,TS2]",
-                        f":~ hc19_sect_violation4(S,D,T1,T4). [{int(hc19_soft_penalty)}@1,S,D,T1,T4]",
+                        f":~ hc20_sect_violation(S,D,TE1,TS2). [{int(hc20_soft_penalty)}@1,S,D,TE1,TS2]",
+                        f":~ hc20_sect_violation4(S,D,T1,T4). [{int(hc20_soft_penalty)}@1,S,D,T1,T4]",
                     ]
-                    if hc19_enabled and (not hc19_is_hard) and int(hc19_soft_penalty) > 0
+                    if hc20_enabled and (not hc20_is_hard) and int(hc20_soft_penalty) > 0
                     else []
                 )
             ),

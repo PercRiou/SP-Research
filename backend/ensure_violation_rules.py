@@ -147,6 +147,56 @@ _update_rule_fields(
 )
 
 
+# HC11: oversize offerings must be split into multiple sections.
+_ensure_rule(
+    _base_rules,
+    {
+        "rule_code": "HC11",
+        "rule_name": "Multiple Sections for Oversize",
+        "constraint_type": "hard",
+        "enabled": True,
+        "penalty_points": 30,
+        "description": "Course offerings whose expected student count exceeds compatible room capacity must be split into two or more sections.",
+    },
+)
+
+
+# Keep HC11 semantics + penalty in sync even when loaded from older snapshots.
+_update_rule_fields(
+    _base_rules,
+    "HC11",
+    rule_name="Multiple Sections for Oversize",
+    constraint_type="hard",
+    penalty_points=30,
+    description="Course offerings whose expected student count exceeds compatible room capacity must be split into two or more sections.",
+)
+
+
+# HC20: keep the manually-added consecutive 3-hour rule in the canonical catalog.
+_ensure_rule(
+    _base_rules,
+    {
+        "rule_code": "HC20",
+        "rule_name": "No Two Consecutive 3-Hour Classes",
+        "constraint_type": "hard",
+        "enabled": True,
+        "penalty_points": 35,
+        "description": "A section must not have two back-to-back 3-hour classes on the same day.",
+    },
+)
+
+
+# Keep HC20 semantics + penalty in sync even when loaded from older snapshots.
+_update_rule_fields(
+    _base_rules,
+    "HC20",
+    rule_name="No Two Consecutive 3-Hour Classes",
+    constraint_type="hard",
+    penalty_points=35,
+    description="A section must not have two back-to-back 3-hour classes on the same day.",
+)
+
+
 # SC5: Professor gap (triple-based, duration-aware)
 _ensure_rule(
     _base_rules,
