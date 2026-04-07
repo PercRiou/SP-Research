@@ -18,7 +18,7 @@ from app.database import get_db
 from app import models, schemas
 from app.validators import ScheduleValidator
 from app.solvers.shared import _build_consecutive_triplets, get_offering_snapshot, lecture_day_patterns_for_count, build_professor_override_map
-from app.utils.scoring import compute_constraint_satisfaction_rate
+from app.utils.scoring import compute_constraint_satisfaction_rate, sum_thesis_rule_penalty_points
 from ensure_violation_rules import REQUIRED_RULES
 
 
@@ -441,9 +441,23 @@ def _extract_solver_run_id_from_filename(filename: object) -> int | None:
         return None
 
 
+def _schedule_solver_match_professor_key(schedule: models.GeneratedSchedule) -> str:
+    teacher_name = _normalize_text(getattr(schedule, 'professor_name_snapshot', None))
+    if teacher_name:
+        return f"NAME:{teacher_name}"
+
+    prof_id = getattr(schedule, 'professor_id_snapshot', None)
+    try:
+        prof_id_int = int(prof_id or 0)
+    except Exception:
+        prof_id_int = 0
+    if prof_id_int > 0:
+        return f"ID:{prof_id_int}"
+    return ''
+
+
 def _schedule_solver_match_identity(schedule: models.GeneratedSchedule) -> tuple[object, ...]:
     room_id = getattr(schedule, 'room_id', None)
-    prof_id = getattr(schedule, 'professor_id_snapshot', None)
     return (
         str(getattr(schedule, 'course_code_snapshot', '') or '').strip(),
         str(getattr(schedule, 'section_id_snapshot', '') or '').strip(),
@@ -451,8 +465,7 @@ def _schedule_solver_match_identity(schedule: models.GeneratedSchedule) -> tuple
         str(getattr(schedule, 'day_of_week', '') or '').strip(),
         _normalized_time_label(getattr(schedule, 'start_time', None)),
         _normalized_time_label(getattr(schedule, 'end_time', None)),
-        int(prof_id or 0) if prof_id is not None else 0,
-        str(getattr(schedule, 'professor_name_snapshot', '') or '').strip(),
+        _schedule_solver_match_professor_key(schedule),
     )
 
 
@@ -648,20 +661,13 @@ def _get_sufficient_persisted_upload_report(
         if solver_run_report is not None:
             return solver_run_report
 
-    # Trust persisted violations whenever GeneratedSchedule rows exist for
-    # this upload — those violations were produced by the same
-    # validate_schedule_entry + validate_upload_constraints pipeline the
-    # solver uses, so the counts are authoritative.  Only fall back to the
-    # local reimplementation for legacy uploads that have no persisted
-    # GeneratedSchedule rows at all.
-    generated_count = (
-        session.query(models.GeneratedSchedule)
-        .filter(models.GeneratedSchedule.upload_id == upload_id)
-        .count()
-    )
-    if int(generated_count or 0) > 0:
-        return _build_persisted_upload_violation_report(upload_id, session)
-
+    # For non-solver-matched uploads, always fall through to the local
+    # report (``_compute_upload_local_report``).  The persisted
+    # GeneratedSchedule rows only cover CSV rows whose room AND offering
+    # resolved in the current DB snapshot; rows that failed resolution are
+    # silently excluded, causing SC/HC violations for those rows to be
+    # missed.  The local report processes ALL raw rows and handles missing
+    # rooms/offerings gracefully, so it catches every applicable violation.
     return None
 
 
@@ -909,8 +915,9 @@ def _compute_upload_local_report(
     default_rule_cache: dict[str, dict[str, object]] = {}
     local_entries: list[dict[str, object]] = []
     room_cache: dict[str, Optional[models.Room]] = {}
-    professor_cache: dict[str, Optional[models.Professor]] = {}
+    professor_cache: dict[tuple[str, tuple[str, ...]], Optional[models.Professor]] = {}
     professor_by_id_cache: dict[int, Optional[models.Professor]] = {}
+    professor_preference_cache: dict[int, bool] = {}
     offering_cache: dict[tuple[str, str, int, int, str], tuple[list[models.CourseOffering], bool, Optional[models.Department], Optional[str]]] = {}
     timeslot_cache: dict[tuple[str, time, time], Optional[models.Timeslot]] = {}
     sc2_buckets: dict[str, dict[str, object]] = {}
@@ -955,11 +962,24 @@ def _compute_upload_local_report(
             room_cache[key] = _resolve_room(session, key)
         return room_cache.get(key)
 
-    def _resolve_professor_cached(teacher_name: str) -> Optional[models.Professor]:
+    def _resolve_professor_cached(
+        teacher_name: str,
+        *,
+        preferred_department_ids: Optional[set[str]] = None,
+    ) -> Optional[models.Professor]:
         key = str(teacher_name or '').strip()
-        if key not in professor_cache:
-            professor_cache[key] = _resolve_professor_by_teacher_name(session, key) if key else None
-        return professor_cache.get(key)
+        department_key = tuple(sorted({str(value or '').strip() for value in (preferred_department_ids or set()) if str(value or '').strip()}))
+        cache_key = (key, department_key)
+        if cache_key not in professor_cache:
+            professor_cache[cache_key] = (
+                _resolve_professor_by_teacher_name(
+                    session,
+                    key,
+                    preferred_department_ids=set(department_key),
+                )
+                if key else None
+            )
+        return professor_cache.get(cache_key)
 
     def _get_professor_by_id_cached(professor_id: Optional[int]) -> Optional[models.Professor]:
         if professor_id is None:
@@ -968,6 +988,14 @@ def _compute_upload_local_report(
         if key not in professor_by_id_cache:
             professor_by_id_cache[key] = session.query(models.Professor).filter(models.Professor.professor_id == key).first()
         return professor_by_id_cache.get(key)
+
+    def _has_professor_preference_profile(professor_id: Optional[int]) -> bool:
+        if professor_id is None:
+            return False
+        key = int(professor_id)
+        if key not in professor_preference_cache:
+            professor_preference_cache[key] = validator.has_professor_preference_profile(key)
+        return bool(professor_preference_cache.get(key))
 
     def _query_offerings_cached(course_code: str, section_id: str, program_value: str) -> tuple[list[models.CourseOffering], bool, Optional[models.Department], Optional[str]]:
         key = (
@@ -1134,6 +1162,24 @@ def _compute_upload_local_report(
             constraint_type=str(sc4_rule.get('constraint_type') or 'soft').strip().lower() or 'soft',
         )
 
+    # Pre-compute the set of professor IDs who prefer Saturday timeslots.
+    # The solver excludes these professors from SC7 violations, so the manual
+    # checker must do the same to stay aligned.
+    _sc7_sat_pref_professor_ids: set[int] = set()
+    try:
+        _sat_pref_rows = (
+            session.query(models.ProfessorTimeslot.professor_id)
+            .join(models.Timeslot, models.Timeslot.timeslot_id == models.ProfessorTimeslot.timeslot_id)
+            .filter(
+                models.ProfessorTimeslot.constraint_type == 'preferred',
+                models.Timeslot.day_of_week == 'Saturday',
+            )
+            .all()
+        )
+        _sc7_sat_pref_professor_ids = {int(r[0]) for r in _sat_pref_rows if r and r[0] is not None}
+    except Exception:
+        _sc7_sat_pref_professor_ids = set()
+
     for raw_row in raw_rows:
         try:
             course_code = str(getattr(raw_row, 'subject_code', '') or '').strip()
@@ -1165,12 +1211,23 @@ def _compute_upload_local_report(
         if row_pay_units is None:
             row_pay_units = _derive_pay_units_from_lec_lab(getattr(raw_row, 'lec_units', None), getattr(raw_row, 'lab_units', None))
 
-        offerings, _, _, _ = _query_offerings_cached(course_code, section_id, program_value)
+        offerings, _, resolved_department, _ = _query_offerings_cached(course_code, section_id, program_value)
+        preferred_department_ids = {
+            str(getattr(offering_item, 'department_id', '') or '').strip()
+            for offering_item in offerings
+            if str(getattr(offering_item, 'department_id', '') or '').strip()
+        }
+        resolved_department_id = str(getattr(resolved_department, 'department_id', '') or '').strip() if resolved_department is not None else ''
+        if resolved_department_id:
+            preferred_department_ids.add(resolved_department_id)
 
         uploaded_teacher_professor: Optional[models.Professor] = None
         teacher_is_unresolved = False
         if teacher_name:
-            uploaded_teacher_professor = _resolve_professor_cached(teacher_name)
+            uploaded_teacher_professor = _resolve_professor_cached(
+                teacher_name,
+                preferred_department_ids=preferred_department_ids,
+            )
             if uploaded_teacher_professor and offerings:
                 teacher_matches = [
                     o for o in offerings
@@ -1210,6 +1267,7 @@ def _compute_upload_local_report(
         )
 
         for day_value in days:
+            entry_violation_start = len(all_violations)
             timeslot = _resolve_timeslot_cached(day_value, start_time, end_time)
             timeslot_id = int(timeslot.timeslot_id) if timeslot is not None else None
             covered_ids: list[int] = []
@@ -1274,7 +1332,12 @@ def _compute_upload_local_report(
             )
 
             if str(day_value) == 'Saturday':
-                _append_violation('SC7', f"Course {course_code or 'Unknown'} is scheduled on Saturday", row_index=row_index, constraint_type='soft')
+                # Skip SC7 for professors who prefer Saturday (aligns with solver logic)
+                _skip_sc7 = False
+                if active_prof_id is not None and int(active_prof_id) in _sc7_sat_pref_professor_ids:
+                    _skip_sc7 = True
+                if not _skip_sc7:
+                    _append_violation('SC7', f"Course {course_code or 'Unknown'} is scheduled on Saturday", row_index=row_index, constraint_type='soft')
 
             if active_prof_id is not None:
                 if timeslot_id is not None:
@@ -1394,6 +1457,17 @@ def _compute_upload_local_report(
                         ),
                         row_index=row_index,
                     )
+
+            entry_violations = all_violations[entry_violation_start:]
+            if (
+                active_prof_id is not None
+                and any(str(item.get('constraint_type') or 'hard').strip().lower() == 'hard' for item in entry_violations)
+                and not any(str(item.get('rule_code') or '').strip().upper() == 'SC1' for item in entry_violations)
+                and not _has_professor_preference_profile(int(active_prof_id))
+            ):
+                _, msg, code = validator.build_manual_upload_sc1_fallback_warning(int(active_prof_id))
+                if code:
+                    _append_violation(str(code), str(msg), row_index=row_index, constraint_type='soft')
 
     from collections import defaultdict
 
@@ -1643,7 +1717,7 @@ def _compute_upload_local_report(
                     f"idle {_fmt_gap_time(ts2.start_time)}-{_fmt_gap_time(ts2.end_time)} ({int(gap_minutes)} min; max {int(sc5_max_gap_min)} min, excess {int(excess)} min), "
                     f"occupied {_fmt_gap_time(ts3.start_time)}-{_fmt_gap_time(ts3.end_time)}"
                 )
-                _append_for_entries('SC5', message, [left_entries[0], right_entries[0]], constraint_type='soft')
+                _append_violation('SC5', message, row_index=int(left_entries[0].get('row_index', 0) or 0), constraint_type='soft')
 
     for (_section_group, day_value), entries in by_section_day.items():
         ordered = sorted(entries, key=lambda x: (x['start_time'], x['end_time'], x['entry_id']))
@@ -1805,24 +1879,8 @@ def _get_manual_upload_skipped_constraints() -> list[dict[str, str]]:
 
 
 def _get_manual_upload_metric_rule_penalty_sum(session) -> int:
-    skipped_rule_codes = {'HC10', 'HC14'}
     rules = session.query(models.ViolationRule).all()
-
-    total = 0
-    for rule in rules:
-        meta = _rule_meta_from_model(rule)
-        if meta is None:
-            continue
-        rule_code = str(meta.get('rule_code') or '').strip().upper()
-        if not rule_code or rule_code in skipped_rule_codes:
-            continue
-        if str(meta.get('constraint_type') or '').strip().lower() not in {'hard', 'soft'}:
-            continue
-        if bool(meta.get('enabled', True)) is False:
-            continue
-        total += int(meta.get('penalty_points', 0) or 0)
-
-    return int(total)
+    return sum_thesis_rule_penalty_points(rules)
 
 
 def _count_hard_affected_entries(report: dict) -> int:
@@ -2036,7 +2094,7 @@ def _build_manual_upload_metrics(
     similarity_score = _resolve_upload_similarity_score(upload)
     schedule_count = int(report.get('entries_evaluated', 0) or 0)
     raw_row_count = _count_processable_upload_raw_rows(raw_rows)
-    evaluated_count = int(raw_row_count or schedule_count)
+    evaluated_count = int(schedule_count or raw_row_count)
     hard_count = int(report.get('hard_count', 0) or 0)
     soft_count = int(report.get('soft_count', 0) or 0)
     hard_affected_entries = min(
@@ -2047,7 +2105,7 @@ def _build_manual_upload_metrics(
     max_penalty_points = int(evaluated_count * _get_manual_upload_metric_rule_penalty_sum(session))
     csr = compute_constraint_satisfaction_rate(
         evaluated_count=evaluated_count,
-        hard_violation_count=hard_affected_entries,
+        hard_violation_count=hard_count,
         total_penalty_points=total_penalty_points,
         max_penalty_points=max_penalty_points,
     )
@@ -2641,11 +2699,18 @@ def _resolve_professor_by_teacher_name(
     teacher_name: str,
     *,
     candidates: Optional[list[models.Professor]] = None,
+    preferred_department_ids: Optional[set[str]] = None,
 ) -> Optional[models.Professor]:
     teacher_name = _normalize_teacher_name(teacher_name)
     normalized = _normalize_text(teacher_name)
     if not normalized:
         return None
+
+    preferred_departments = {
+        str(value or '').strip()
+        for value in (preferred_department_ids or set())
+        if str(value or '').strip()
+    }
 
     raw = str(teacher_name or '').strip()
     last_token = ''
@@ -2688,6 +2753,14 @@ def _resolve_professor_by_teacher_name(
             token_prefix_matches.append(prof)
 
     def _unique_match(matches: list[models.Professor]) -> Optional[models.Professor]:
+        if preferred_departments:
+            department_matches = [
+                prof for prof in matches
+                if str(getattr(prof, 'department_id', '') or '').strip() in preferred_departments
+            ]
+            if department_matches:
+                matches = department_matches
+
         deduped: dict[int, models.Professor] = {}
         for prof in matches:
             try:
@@ -3085,7 +3158,7 @@ async def upload_manual_schedule(
                 _prof_overrides, _ = build_professor_override_map(_all_term_offerings, professor_rows, db)
             except Exception:
                 pass
-        professor_cache: dict[str, Optional[models.Professor]] = {}
+        professor_cache: dict[tuple[str, tuple[str, ...]], Optional[models.Professor]] = {}
         offering_cache: dict[tuple[str, str, int, int, str], tuple[list[models.CourseOffering], bool, Optional[models.Department], Optional[str]]] = {}
         timeslot_cache: dict[tuple[str, time, time], Optional[models.Timeslot]] = {}
         rule_rows = db.query(models.ViolationRule).all()
@@ -3097,15 +3170,22 @@ async def upload_manual_schedule(
         default_hard_rule = next((rule for rule in rule_rows if str(getattr(rule, 'constraint_type', '') or '').strip().lower() == 'hard'), None)
         default_soft_rule = next((rule for rule in rule_rows if str(getattr(rule, 'constraint_type', '') or '').strip().lower() == 'soft'), None)
 
-        def resolve_professor_cached(teacher_value: str) -> Optional[models.Professor]:
-            cache_key = _normalize_teacher_name(teacher_value)
-            if not cache_key:
+        def resolve_professor_cached(
+            teacher_value: str,
+            *,
+            preferred_department_ids: Optional[set[str]] = None,
+        ) -> Optional[models.Professor]:
+            teacher_key = _normalize_teacher_name(teacher_value)
+            if not teacher_key:
                 return None
+            department_key = tuple(sorted({str(value or '').strip() for value in (preferred_department_ids or set()) if str(value or '').strip()}))
+            cache_key = (teacher_key, department_key)
             if cache_key not in professor_cache:
                 professor_cache[cache_key] = _resolve_professor_by_teacher_name(
                     db,
-                    cache_key,
+                    teacher_key,
                     candidates=professor_rows,
+                    preferred_department_ids=set(department_key),
                 )
             return professor_cache[cache_key]
 
@@ -3254,8 +3334,19 @@ async def upload_manual_schedule(
 
                 uploaded_teacher_professor: Optional[models.Professor] = None
                 teacher_is_unresolved = False
+                preferred_department_ids = {
+                    str(getattr(offering_item, 'department_id', '') or '').strip()
+                    for offering_item in offerings
+                    if str(getattr(offering_item, 'department_id', '') or '').strip()
+                }
+                resolved_department_id = str(getattr(resolved_department, 'department_id', '') or '').strip() if resolved_department is not None else ''
+                if resolved_department_id:
+                    preferred_department_ids.add(resolved_department_id)
                 if teacher_name:
-                    uploaded_teacher_professor = resolve_professor_cached(teacher_name)
+                    uploaded_teacher_professor = resolve_professor_cached(
+                        teacher_name,
+                        preferred_department_ids=preferred_department_ids,
+                    )
                     if uploaded_teacher_professor:
                         teacher_matches = [
                             o for o in offerings
@@ -3348,10 +3439,9 @@ async def upload_manual_schedule(
                         snapshot['professor_id_snapshot'] = int(uploaded_teacher_professor.professor_id)
                         snapshot['professor_name_snapshot'] = f"{up_last}, {up_first}".strip(', ').strip() or teacher_name
                     elif teacher_is_unresolved:
-                        # CSV teacher not in DB: use solver-style override if
-                        # available so run-level checks (SC5/SC6/HC7/HC9) include
-                        # this entry; preserve CSV name for display.
-                        snapshot['professor_id_snapshot'] = _upload_override_prof_id
+                        # Preserve the unresolved CSV teacher name without
+                        # pairing it to an unrelated professor snapshot ID.
+                        snapshot['professor_id_snapshot'] = None
                         snapshot['professor_name_snapshot'] = teacher_name
 
                     schedule = models.GeneratedSchedule(

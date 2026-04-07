@@ -197,6 +197,7 @@ This section summarizes the main manual-upload improvements that were recently i
 
 - Added a dedicated `metrics` payload for manual-upload violations.
 - Corrected CSR and max-penalty calculations to exclude skipped rules.
+- Manual-upload CSR now normalizes against the expanded validated schedule entries, so multi-day rows such as `MW` and `T/Th` are scored against the actual meetings that were checked.
 - Added `similarity_score` to upload, completeness, and violations payloads.
 - Displayed similarity percentage in the frontend.
 

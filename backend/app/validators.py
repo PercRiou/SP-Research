@@ -275,7 +275,7 @@ class ScheduleValidator:
         # Build a day grid and search for a consecutive chain from start_time -> end_time.
         #
         # Important: in this dataset, multiple timeslots can share the same start_time but have
-        # different durations (e.g., 07:30-08:30 and 07:30-09:00). A naive â€œall contained slotsâ€
+        # different durations (e.g., 07:30-08:30 and 07:30-09:00). A naive ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œall contained slotsÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
         # selection will often fail to find a consecutive block even when one exists.
         day_slots = (
             self.db.query(Timeslot)
@@ -639,6 +639,24 @@ class ScheduleValidator:
 
         return True, "OK", None
 
+    def has_professor_preference_profile(self, professor_id: int) -> bool:
+        return bool(
+            self.db.query(ProfessorTimeslot)
+            .filter(
+                ProfessorTimeslot.professor_id == professor_id,
+                ProfessorTimeslot.constraint_type == 'preferred',
+            )
+            .first()
+        )
+
+    def build_manual_upload_sc1_fallback_warning(self, professor_id: int) -> Tuple[bool, str, str | None]:
+        prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+        p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+        return False, (
+            f"Professor {p_name} has no preferred timeslot data; "
+            f"manual-upload SC1 fallback penalty applied for a hard-violating entry"
+        ), "SC1"
+
     def check_course_timeslot_requirement(self, course_id: int, timeslot_id: int, meeting_type: str) -> Tuple[bool, str, str | None]:
         """Hard constraint (HC16): enforce required course-timeslot restrictions."""
         if not timeslot_id or not meeting_type:
@@ -777,7 +795,7 @@ class ScheduleValidator:
 
         eligible_ids = list(getattr(offering, "eligible_professor_ids", []) or [])
         if not eligible_ids:
-            # If nobody is listed as eligible, mastery is uncheckable â€” not a violation.
+            # If nobody is listed as eligible, mastery is uncheckable ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â not a violation.
             # This commonly happens on older DB volumes before course_offering_professors is backfilled,
             # or for offerings with no assigned eligible professors in the seed data.
             return True, "OK", None
@@ -995,7 +1013,7 @@ class ScheduleValidator:
         if yl in (1, 2):
             year_label = "First-year" if yl == 1 else "Second-year"
             msg = (
-                f"{year_label} course {offering.course.course_code} is scheduled {start_time}â€“{end_time} "
+                f"{year_label} course {offering.course.course_code} is scheduled {start_time}ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“{end_time} "
                 f"(cutoff {cutoff})"
             )
             return False, msg, "SC4"
@@ -1227,14 +1245,14 @@ class ScheduleValidator:
                     if (not _lab_nonlab_exception) and meeting_type == 'lab' and _room_obj and not bool(getattr(_room_obj, 'is_lab', False)):
                         _type_compatible = False
                     if _type_compatible:
-                        # Room is type-compatible but not the designated room â†’ soft warning (CR2)
+                        # Room is type-compatible but not the designated room ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ soft warning (CR2)
                         if not _lab_nonlab_exception:
                             results["warnings"].append({
                                 "rule_code": "CR2",
                                 "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not in the preferred list for {meeting_type}.",
                             })
                     else:
-                        # Room type is incompatible with the meeting type â†’ hard (CR1)
+                        # Room type is incompatible with the meeting type ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ hard (CR1)
                         results["violations"].append({
                             "rule_code": "CR1",
                             "message": f"Course {_course_code} has allowed rooms configured; room {_room_label} is not allowed for {meeting_type} (room type incompatible).",
@@ -1265,7 +1283,7 @@ class ScheduleValidator:
             #     as the best available proxy for availability/preference data.
             active_prof_id = override_professor_id if override_professor_id is not None else offering.professor_id
             if active_prof_id is not None:
-                # Professor conflict check (HC2) â€” skip when teacher is unresolved
+                # Professor conflict check (HC2) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skip when teacher is unresolved
                 # because name-based overlap is used instead.
                 if not skip_professor_db_checks:
                     valid, msg, code = self.check_professor_conflicts(
@@ -1281,7 +1299,7 @@ class ScheduleValidator:
                         results["violations"].append({"rule_code": code, "message": msg})
                         results["is_valid"] = False
 
-                # HC13 and SC1 always run â€” they use DB availability/preference
+                # HC13 and SC1 always run ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â they use DB availability/preference
                 # data which exists regardless of whether the CSV teacher resolved.
                 if timeslot_id:
                     covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
@@ -1357,6 +1375,17 @@ class ScheduleValidator:
                     if not valid:
                         results["violations"].append({"rule_code": code, "message": msg})
                         results["is_valid"] = False
+
+            if (
+                str(validation_mode or "").strip().lower() == "manual_upload"
+                and active_prof_id is not None
+                and bool(results["violations"])
+                and not any(str(item.get("rule_code") or "").strip().upper() == "SC1" for item in results["warnings"])
+                and not self.has_professor_preference_profile(int(active_prof_id))
+            ):
+                valid, msg, code = self.build_manual_upload_sc1_fallback_warning(int(active_prof_id))
+                if not valid and code:
+                    results["warnings"].append({"rule_code": code, "message": msg})
         
         return results
 
@@ -1521,7 +1550,7 @@ class ScheduleValidator:
             if prof_id is None and not s.professor_name_snapshot:
                 # Only fall back to offering professor when no CSV teacher name was set.
                 # When professor_name_snapshot is populated but professor_id_snapshot is None,
-                # the CSV teacher did not resolve in the DB â€” do not borrow the offering professor.
+                # the CSV teacher did not resolve in the DB ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â do not borrow the offering professor.
                 prof_id = off.professor_id if off else None
             if prof_id is not None:
                 by_prof_day.setdefault((int(prof_id), day), []).append(s)
@@ -2156,7 +2185,7 @@ class ScheduleValidator:
                         )
 
         # SC5: Professor gap preference (triple-based, duration-aware)
-        # Desired behavior: allow a break slot (classâ€“freeâ€“class), but avoid long idle gaps.
+        # Desired behavior: allow a break slot (classÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“freeÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“class), but avoid long idle gaps.
         # We emit a violation only when the middle (idle) timeslot in a consecutive triplet
         # exceeds SC5_MAX_GAP_MINUTES (default 90).
         sc5_rule = self._get_rule("SC5")
@@ -2280,7 +2309,7 @@ class ScheduleValidator:
                 except Exception:
                     return (0, 0)
 
-            # Emit SC5 violations (classâ€“freeâ€“class with an overly long middle slot).
+            # Emit SC5 violations (classÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“freeÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“class with an overly long middle slot).
             for (prof_id, day) in by_prof_day.keys():
                 for t1, t2, t3 in triplets_by_day.get(str(day), []):
                     if (int(prof_id), str(day), int(t1)) not in occ:

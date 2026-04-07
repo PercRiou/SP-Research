@@ -20,7 +20,7 @@ from app.database import get_db
 from app.database import SessionLocal
 from app import models, schemas
 from app.auth import get_current_user, get_allowed_department_ids, ensure_department_access
-from app.utils.scoring import compute_constraint_satisfaction_rate
+from app.utils.scoring import compute_constraint_satisfaction_rate, sum_thesis_rule_penalty_points
 from app.validators import ScheduleValidator
 
 # Solver implementations live in app.solvers.* (router keeps thin wrappers).
@@ -1724,8 +1724,7 @@ def get_solver_run_statistics(
     # CSR (Constraint Satisfaction Rate) keeps the point metric but scales it
     # down based on hard-violation density.
     rules = db.query(models.ViolationRule).all()
-    thesis_rules = [r for r in rules if isinstance(r.rule_code, str) and (r.rule_code.startswith("HC") or r.rule_code.startswith("SC"))]
-    sum_rule_penalties = sum(int(r.penalty_points or 0) for r in thesis_rules)
+    sum_rule_penalties = sum_thesis_rule_penalty_points(rules)
     max_penalty_points = len(schedules) * sum_rule_penalties
     csr = compute_constraint_satisfaction_rate(
         evaluated_count=len(schedules),
@@ -2276,7 +2275,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             "penalty_points": int(getattr(r, "penalty_points", 0) or 0),
         }
 
-    max_penalty_points_per_schedule = sum(int(m.get("penalty_points") or 0) for m in rule_meta.values())
+    max_penalty_points_per_schedule = sum_thesis_rule_penalty_points(rule_meta.values())
 
     overall_total_penalty_points = 0
     for v in violation_list:
