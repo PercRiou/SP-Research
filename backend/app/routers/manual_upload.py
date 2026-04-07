@@ -1,6 +1,8 @@
 """
 Manual Schedule Upload and Validation API endpoints
 """
+import io
+
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Form
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
@@ -2917,10 +2919,20 @@ async def upload_manual_schedule(
     
     # Read file early so we can use its course codes for smart AY/semester detection.
     try:
+        file.file.seek(0)
+        file_bytes = file.file.read()
         if file.filename.lower().endswith('.csv'):
-            df = pd.read_csv(file.file)
+            last_decode_error = None
+            for encoding in ('utf-8', 'utf-8-sig', 'cp1252', 'latin1'):
+                try:
+                    df = pd.read_csv(io.BytesIO(file_bytes), encoding=encoding)
+                    break
+                except UnicodeDecodeError as exc:
+                    last_decode_error = exc
+            else:
+                raise last_decode_error or ValueError('Unsupported CSV encoding')
         else:
-            df = pd.read_excel(file.file)
+            df = pd.read_excel(io.BytesIO(file_bytes))
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot read file: {exc}")
 

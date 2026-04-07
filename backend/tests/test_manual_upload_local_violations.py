@@ -2098,6 +2098,43 @@ def test_upload_manual_schedule_accepts_xlsx_files():
         session.close()
 
 
+def test_upload_manual_schedule_accepts_cp1252_csv_files():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_base_entities(session)
+        session.commit()
+
+        csv_payload = '\n'.join([
+            'Program,Year Level,SUBJ_CODE,SECTION,SUBJECT_TITLE,PAY_UNITS,LEC,LAB,DAY,TIMEFROM,TIMETO,ROOM,TEACHER,NO_OF_ENLISTED',
+            'Computer Engineering,2,CPE101,A,Piñata Engineering,3,3,0,Monday,7:30,9:00,R101,"Teacher, Alpha",30',
+        ])
+        upload_file = UploadFile(
+            file=io.BytesIO(csv_payload.encode('cp1252')),
+            filename='manual.csv',
+        )
+
+        upload = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        raw_row = session.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == upload.upload_id,
+            models.ManualScheduleRawRow.row_index == 1,
+        ).first()
+
+        assert upload.validation_status == 'validated'
+        assert raw_row is not None
+        assert raw_row.subject_title == 'Piñata Engineering'
+    finally:
+        session.close()
+
+
 def test_upload_manual_schedule_accepts_unpadded_24_hour_times():
     session = _build_session()
     try:
