@@ -46,3 +46,6 @@
 
 13. DEPLOYMENT_VM_GUIDE.md
    - Recommended Google Cloud VM deployment shape, rollout steps, blockers, and launch checklist for the short internal deployment
+
+14. MANUAL_CHECKER_SOLVER_ALIGNMENT.md
+   - Manual Checker parity changes for solver exports, HC9 behavior, metadata restoration, and regression-test evidence

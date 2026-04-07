@@ -234,9 +234,6 @@ def _run_lp_solver_core(
     auto_relax_on_infeasible = os.getenv("LP_AUTO_RELAX_ON_INFEASIBLE", "1").strip().lower() not in {"0", "false", "no"}
     relax_hard_constraints = bool(relax_hard_constraints or (os.getenv("LP_RELAX_HARD_CONSTRAINTS", "0").strip().lower() in {"1", "true", "yes"}))
     RELAX_PENALTY = int(os.getenv("LP_RELAX_PENALTY", "100000") or 100000)
-    # Soft penalty for HC9 (no consecutive labs) - lower than RELAX_PENALTY since this
-    # is a quality preference, not a hard constraint.
-    HC9_SOFT_PENALTY = int(os.getenv("LP_HC9_SOFT_PENALTY", "500") or 500)
     relax_terms: list = []
 
     # Additional objective terms for soft preferences not modeled as per-assignment penalties.
@@ -514,62 +511,15 @@ def _run_lp_solver_core(
         code = str(getattr(offering.course, "course_code", "") or "").strip().upper()
         return bool(code and code in allow_nonlab_course_codes)
 
-    def _times_overlap_prof_constraint(start_a: dt_time, end_a: dt_time, start_b: dt_time, end_b: dt_time) -> bool:
-        return start_a < end_b and start_b < end_a
-
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
-    referenced_prof_ts_ids = {int(pt.timeslot_id) for pt in prof_ts if getattr(pt, "timeslot_id", None) is not None}
-    prof_constraint_ts_by_id: dict[int, models.Timeslot] = {}
-    if referenced_prof_ts_ids:
-        prof_constraint_ts_by_id = {
-            int(ts.timeslot_id): ts
-            for ts in (
-                db.query(models.Timeslot)
-                .filter(models.Timeslot.timeslot_id.in_(referenced_prof_ts_ids))
-                .all()
-            )
-        }
-
-    available_timeslots_by_day: dict[str, list[models.Timeslot]] = {}
-    for ts in timeslots:
-        available_timeslots_by_day.setdefault(str(ts.day_of_week), []).append(ts)
-
-    # Expand forbidden rows to every overlapping available slot so mixed-duration
-    # grids cannot bypass professor unavailability by switching to another slot id
-    # that covers the same blocked interval.
     forbidden_set: set[tuple[int, int]] = set()
     for pt in prof_ts:
         if pt.constraint_type != "forbidden":
             continue
         try:
-            prof_id = int(pt.professor_id)
-            blocked_ts_id = int(pt.timeslot_id)
+            forbidden_set.add((int(pt.professor_id), int(pt.timeslot_id)))
         except Exception:
             continue
-
-        blocked_ts = prof_constraint_ts_by_id.get(blocked_ts_id)
-        if blocked_ts is None:
-            forbidden_set.add((prof_id, blocked_ts_id))
-            continue
-
-        matched_any = False
-        for candidate_ts in available_timeslots_by_day.get(str(blocked_ts.day_of_week), []):
-            try:
-                overlaps = _times_overlap_prof_constraint(
-                    candidate_ts.start_time,
-                    candidate_ts.end_time,
-                    blocked_ts.start_time,
-                    blocked_ts.end_time,
-                )
-            except Exception:
-                overlaps = False
-            if not overlaps:
-                continue
-            forbidden_set.add((prof_id, int(candidate_ts.timeslot_id)))
-            matched_any = True
-
-        if not matched_any:
-            forbidden_set.add((prof_id, blocked_ts_id))
     fixed_map: dict[int, set[int]] = {}
     preferred_map: dict[int, set[int]] = {}
     for pt in prof_ts:
@@ -643,6 +593,20 @@ def _run_lp_solver_core(
         SC1_COUNT_BASE_POINTS = 8
     if SC1_COUNT_BASE_POINTS < 0:
         SC1_COUNT_BASE_POINTS = 0
+
+    # SC2 (Room-Capacity Overflow / Non-Preferred Room): read penalty from DB.
+    sc2_penalty_points = 15
+    try:
+        sc2_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC2").first()
+    except Exception:
+        sc2_rule = None
+    if sc2_rule is not None:
+        try:
+            sc2_pen = int(getattr(sc2_rule, "penalty_points", None) or 0)
+            if sc2_pen > 0:
+                sc2_penalty_points = sc2_pen
+        except Exception:
+            pass
 
     # SC6 (Teaching Days Gap): prefer <=4 distinct teaching days per professor and
     # prefer teaching days to be consecutive (clustered into a continuous block).
@@ -1871,7 +1835,7 @@ def _run_lp_solver_core(
         if course_preferred_rooms:
             for room in room_candidates:
                 if int(room.room_id) not in course_preferred_rooms:
-                    penalty_room_nonpreferred[(off_id, meeting_type_label, int(room.room_id))] = 5
+                    penalty_room_nonpreferred[(off_id, meeting_type_label, int(room.room_id))] = int(sc2_penalty_points)
 
         # Performance guard: optionally limit room candidates per meeting.
         # NOTE: Capping rooms can make the model infeasible even when a feasible schedule exists.
@@ -5148,6 +5112,7 @@ def _run_lp_solver_core(
                 sched.meeting_type,
                 solver_run_id=solver_run.solver_run_id,
                 exclude_schedule_id=sched.schedule_id,
+                override_professor_id=_prof_overrides.get(int(sched.offering_id)),
             )
             for v in val.get("violations", []):
                 rule_code = v.get("rule_code") if isinstance(v, dict) else None
@@ -5217,8 +5182,11 @@ def _run_lp_solver_core(
 
         duration = _time.time() - start
         solver_run.solver_time_seconds = round(duration, 2)
-        solver_run.total_violations = total_violations
-        solver_run.total_penalty_points = total_penalty
+        # Recount from persisted violations so the stored totals match the
+        # read-back in get_solver_run_violations (including SC2 multiplier).
+        recounted = validator.recount_run_totals(solver_run.solver_run_id)
+        solver_run.total_violations = recounted["total_violations"]
+        solver_run.total_penalty_points = recounted["total_penalty_points"]
 
         if hard_count > 0 and not relax_hard_constraints:
             # Finalize the run status FIRST, then try to discard schedules. This prevents the

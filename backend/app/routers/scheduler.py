@@ -1490,9 +1490,11 @@ def trigger_solver_run(
                         # non-fatal; continue to update totals
                         pass
 
-                    # Update solver run totals
-                    solver_run.total_violations = total_violations
-                    solver_run.total_penalty_points = total_penalty
+                    # Update solver run totals — recount from persisted violations
+                    # to include SC2 overflow multiplier consistently.
+                    recounted = validator.recount_run_totals(solver_run.solver_run_id)
+                    solver_run.total_violations = recounted["total_violations"]
+                    solver_run.total_penalty_points = recounted["total_penalty_points"]
                     db.commit()
 
                 except Exception:

@@ -28,7 +28,7 @@ def _build_session():
     return testing_session_local()
 
 
-def test_validator_rejects_overlapping_forbidden_professor_timeslot():
+def test_validator_rejects_exact_forbidden_professor_timeslot():
     session = _build_session()
     try:
         session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
@@ -45,13 +45,6 @@ def test_validator_rejects_overlapping_forbidden_professor_timeslot():
         session.add(professor)
         session.flush()
 
-        scheduled_slot = models.Timeslot(
-            day_of_week="Monday",
-            start_time=time(7, 30),
-            end_time=time(9, 30),
-            duration_hours=2.0,
-            is_blocked=False,
-        )
         forbidden_slot = models.Timeslot(
             day_of_week="Monday",
             start_time=time(8, 30),
@@ -59,7 +52,62 @@ def test_validator_rejects_overlapping_forbidden_professor_timeslot():
             duration_hours=1.0,
             is_blocked=False,
         )
-        session.add_all([scheduled_slot, forbidden_slot])
+        session.add(forbidden_slot)
+        session.flush()
+
+        session.add(
+            models.ProfessorTimeslot(
+                professor_id=professor.professor_id,
+                timeslot_id=forbidden_slot.timeslot_id,
+                constraint_type="forbidden",
+            )
+        )
+        session.commit()
+
+        validator = ScheduleValidator(session)
+        valid, _, code = validator.check_professor_timeslot_constraints(
+            professor.professor_id,
+            forbidden_slot.timeslot_id,
+        )
+
+        assert valid is False
+        assert code == "HC13"
+    finally:
+        session.close()
+
+
+def test_validator_allows_noon_boundary_when_only_longer_slot_is_forbidden():
+    session = _build_session()
+    try:
+        session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
+        session.flush()
+
+        professor = models.Professor(
+            employee_id="P001",
+            first_name="Ada",
+            last_name="Lovelace",
+            department_id="CPE",
+            min_teaching_units=0,
+            max_teaching_units=12,
+        )
+        session.add(professor)
+        session.flush()
+
+        forbidden_slot = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(10, 30),
+            end_time=time(13, 30),
+            duration_hours=3.0,
+            is_blocked=False,
+        )
+        scheduled_slot = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(12, 0),
+            end_time=time(13, 30),
+            duration_hours=1.5,
+            is_blocked=False,
+        )
+        session.add_all([forbidden_slot, scheduled_slot])
         session.flush()
 
         session.add(
@@ -77,13 +125,159 @@ def test_validator_rejects_overlapping_forbidden_professor_timeslot():
             scheduled_slot.timeslot_id,
         )
 
+        assert valid is True
+        assert code is None
+    finally:
+        session.close()
+
+
+def test_manual_validator_rejects_exact_long_forbidden_even_when_covering_chain_prefers_shorter_slots():
+    session = _build_session()
+    try:
+        session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
+        session.flush()
+
+        professor = models.Professor(
+            employee_id="P001",
+            first_name="Ada",
+            last_name="Lovelace",
+            department_id="CPE",
+            min_teaching_units=0,
+            max_teaching_units=12,
+        )
+        session.add(professor)
+        session.flush()
+
+        short_a = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(10, 30),
+            end_time=time(12, 0),
+            duration_hours=1.5,
+            is_blocked=False,
+        )
+        short_b = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(12, 0),
+            end_time=time(13, 30),
+            duration_hours=1.5,
+            is_blocked=False,
+        )
+        exact_forbidden = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(10, 30),
+            end_time=time(13, 30),
+            duration_hours=3.0,
+            is_blocked=False,
+        )
+        session.add_all([short_a, short_b, exact_forbidden])
+        session.flush()
+
+        session.add(
+            models.ProfessorTimeslot(
+                professor_id=professor.professor_id,
+                timeslot_id=exact_forbidden.timeslot_id,
+                constraint_type="forbidden",
+            )
+        )
+        session.commit()
+
+        validator = ScheduleValidator(session)
+        covered_ids = validator._find_covering_timeslot_ids_for_interval(
+            "Monday",
+            time(10, 30),
+            time(13, 30),
+            include_blocked=True,
+        )
+
+        assert exact_forbidden.timeslot_id not in covered_ids
+
+        valid, _, code = validator.check_professor_timeslot_constraints_manual(
+            professor.professor_id,
+            "Monday",
+            time(10, 30),
+            time(13, 30),
+            covered_ids=covered_ids,
+        )
+
         assert valid is False
         assert code == "HC13"
     finally:
         session.close()
 
 
-def test_asp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
+def test_manual_validator_allows_noon_boundary_when_only_longer_slot_is_forbidden():
+    session = _build_session()
+    try:
+        session.add(models.Department(department_id="CPE", department_code="CPE", department_name="Computer Engineering"))
+        session.flush()
+
+        professor = models.Professor(
+            employee_id="P001",
+            first_name="Ada",
+            last_name="Lovelace",
+            department_id="CPE",
+            min_teaching_units=0,
+            max_teaching_units=12,
+        )
+        session.add(professor)
+        session.flush()
+
+        forbidden_slot = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(10, 30),
+            end_time=time(13, 30),
+            duration_hours=3.0,
+            is_blocked=False,
+        )
+        allowed_a = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(12, 0),
+            end_time=time(13, 30),
+            duration_hours=1.5,
+            is_blocked=False,
+        )
+        allowed_b = models.Timeslot(
+            day_of_week="Monday",
+            start_time=time(13, 30),
+            end_time=time(15, 0),
+            duration_hours=1.5,
+            is_blocked=False,
+        )
+        session.add_all([forbidden_slot, allowed_a, allowed_b])
+        session.flush()
+
+        session.add(
+            models.ProfessorTimeslot(
+                professor_id=professor.professor_id,
+                timeslot_id=forbidden_slot.timeslot_id,
+                constraint_type="forbidden",
+            )
+        )
+        session.commit()
+
+        validator = ScheduleValidator(session)
+        covered_ids = validator._find_covering_timeslot_ids_for_interval(
+            "Monday",
+            time(12, 0),
+            time(15, 0),
+            include_blocked=True,
+        )
+
+        valid, _, code = validator.check_professor_timeslot_constraints_manual(
+            professor.professor_id,
+            "Monday",
+            time(12, 0),
+            time(15, 0),
+            covered_ids=covered_ids,
+        )
+
+        assert valid is True
+        assert code is None
+    finally:
+        session.close()
+
+
+def test_asp_solver_allows_noon_boundary_slot_when_only_longer_forbidden_slot_exists():
     session = _build_session()
     try:
         department = models.Department(
@@ -110,9 +304,9 @@ def test_asp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
             course_name="Discrete Structures",
             year_level=2,
             is_lab=False,
-            units=1,
-            pay_units=1,
-            lecture_hours=1,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
             lab_hours=0,
         )
         solver_run = models.SolverRun(
@@ -124,28 +318,21 @@ def test_asp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
         session.add_all([department, professor, room, course, solver_run])
         session.flush()
 
-        monday_full = models.Timeslot(
+        monday_allowed = models.Timeslot(
             day_of_week="Monday",
-            start_time=time(7, 30),
-            end_time=time(8, 30),
-            duration_hours=1.0,
+            start_time=time(12, 0),
+            end_time=time(15, 0),
+            duration_hours=3.0,
             is_blocked=False,
         )
         monday_forbidden = models.Timeslot(
             day_of_week="Monday",
-            start_time=time(8, 0),
-            end_time=time(8, 30),
-            duration_hours=0.5,
+            start_time=time(10, 30),
+            end_time=time(13, 30),
+            duration_hours=3.0,
             is_blocked=False,
         )
-        tuesday_full = models.Timeslot(
-            day_of_week="Tuesday",
-            start_time=time(7, 30),
-            end_time=time(8, 30),
-            duration_hours=1.0,
-            is_blocked=False,
-        )
-        session.add_all([monday_full, monday_forbidden, tuesday_full])
+        session.add_all([monday_allowed, monday_forbidden])
         session.flush()
 
         offering = models.CourseOffering(
@@ -201,13 +388,13 @@ def test_asp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
             .all()
         )
         assert len(schedules) == 1
-        assert schedules[0].day_of_week == "Tuesday"
-        assert schedules[0].timeslot_id == tuesday_full.timeslot_id
+        assert schedules[0].day_of_week == "Monday"
+        assert schedules[0].timeslot_id == monday_allowed.timeslot_id
     finally:
         session.close()
 
 
-def test_lp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
+def test_lp_solver_allows_noon_boundary_slot_when_only_longer_forbidden_slot_exists():
     session = _build_session()
     try:
         department = models.Department(
@@ -234,9 +421,9 @@ def test_lp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
             course_name="Logic Design",
             year_level=2,
             is_lab=False,
-            units=1,
-            pay_units=1,
-            lecture_hours=1,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
             lab_hours=0,
         )
         solver_run = models.SolverRun(
@@ -248,28 +435,21 @@ def test_lp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
         session.add_all([department, professor, room, course, solver_run])
         session.flush()
 
-        monday_full = models.Timeslot(
+        monday_allowed = models.Timeslot(
             day_of_week="Monday",
-            start_time=time(7, 30),
-            end_time=time(8, 30),
-            duration_hours=1.0,
+            start_time=time(12, 0),
+            end_time=time(15, 0),
+            duration_hours=3.0,
             is_blocked=False,
         )
         monday_forbidden = models.Timeslot(
             day_of_week="Monday",
-            start_time=time(8, 0),
-            end_time=time(8, 30),
-            duration_hours=0.5,
+            start_time=time(10, 30),
+            end_time=time(13, 30),
+            duration_hours=3.0,
             is_blocked=False,
         )
-        tuesday_full = models.Timeslot(
-            day_of_week="Tuesday",
-            start_time=time(7, 30),
-            end_time=time(8, 30),
-            duration_hours=1.0,
-            is_blocked=False,
-        )
-        session.add_all([monday_full, monday_forbidden, tuesday_full])
+        session.add_all([monday_allowed, monday_forbidden])
         session.flush()
 
         offering = models.CourseOffering(
@@ -324,7 +504,7 @@ def test_lp_solver_avoids_long_slot_that_overlaps_professor_unavailability():
             .all()
         )
         assert len(schedules) == 1
-        assert schedules[0].day_of_week == "Tuesday"
-        assert schedules[0].timeslot_id == tuesday_full.timeslot_id
+        assert schedules[0].day_of_week == "Monday"
+        assert schedules[0].timeslot_id == monday_allowed.timeslot_id
     finally:
         session.close()

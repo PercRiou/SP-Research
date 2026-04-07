@@ -1073,62 +1073,15 @@ def run_asp_solver_from_db(
             lab_hours = 0
         return lecture_hours <= 0 and lab_hours > 0
 
-    def _times_overlap(start_a, end_a, start_b, end_b) -> bool:
-        return start_a < end_b and start_b < end_a
-
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
-    referenced_prof_ts_ids = {int(pt.timeslot_id) for pt in prof_ts if getattr(pt, "timeslot_id", None) is not None}
-    prof_constraint_ts_by_id: dict[int, models.Timeslot] = {}
-    if referenced_prof_ts_ids:
-        prof_constraint_ts_by_id = {
-            int(ts.timeslot_id): ts
-            for ts in (
-                db.query(models.Timeslot)
-                .filter(models.Timeslot.timeslot_id.in_(referenced_prof_ts_ids))
-                .all()
-            )
-        }
-
-    available_timeslots_by_day: dict[str, list[models.Timeslot]] = {}
-    for ts in timeslots:
-        available_timeslots_by_day.setdefault(str(ts.day_of_week), []).append(ts)
-
-    # Expand forbidden rows to all overlapping available slots so mixed-duration
-    # grids cannot slip through by choosing a different timeslot_id for the same
-    # blocked interval.
     forbidden_set: set[tuple[int, int]] = set()
     for pt in prof_ts:
         if pt.constraint_type != "forbidden":
             continue
         try:
-            prof_id = int(pt.professor_id)
-            blocked_ts_id = int(pt.timeslot_id)
+            forbidden_set.add((int(pt.professor_id), int(pt.timeslot_id)))
         except Exception:
             continue
-
-        blocked_ts = prof_constraint_ts_by_id.get(blocked_ts_id)
-        if blocked_ts is None:
-            forbidden_set.add((prof_id, blocked_ts_id))
-            continue
-
-        matched_any = False
-        for candidate_ts in available_timeslots_by_day.get(str(blocked_ts.day_of_week), []):
-            try:
-                overlaps = _times_overlap(
-                    candidate_ts.start_time,
-                    candidate_ts.end_time,
-                    blocked_ts.start_time,
-                    blocked_ts.end_time,
-                )
-            except Exception:
-                overlaps = False
-            if not overlaps:
-                continue
-            forbidden_set.add((prof_id, int(candidate_ts.timeslot_id)))
-            matched_any = True
-
-        if not matched_any:
-            forbidden_set.add((prof_id, blocked_ts_id))
     fixed_map: dict[int, set[int]] = {}
     preferred_map: dict[int, set[int]] = {}
     for pt in prof_ts:
@@ -4324,6 +4277,7 @@ def run_asp_solver_from_db(
             sched.meeting_type,
             solver_run_id=solver_run.solver_run_id,
             exclude_schedule_id=sched.schedule_id,
+            override_professor_id=_prof_overrides.get(int(sched.offering_id)),
         )
 
         for v in val.get("violations", []):
@@ -4420,10 +4374,11 @@ def run_asp_solver_from_db(
 
     duration = _time.time() - start
     solver_run.solver_time_seconds = round(duration, 2)
-    # Expose soft-only totals in run summaries. Hard violations are surfaced via
-    # run status/error and detailed violations endpoints.
-    solver_run.total_violations = soft_total_violations
-    solver_run.total_penalty_points = soft_total_penalty
+    # Recount from persisted violations so the stored totals match the
+    # read-back in get_solver_run_violations (including SC2 multiplier).
+    recounted = validator.recount_run_totals(solver_run.solver_run_id)
+    solver_run.total_violations = recounted["total_violations"]
+    solver_run.total_penalty_points = recounted["total_penalty_points"]
 
     if hard_count > 0:
         hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)
