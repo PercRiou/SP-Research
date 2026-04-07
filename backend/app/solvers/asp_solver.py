@@ -270,8 +270,10 @@ def run_asp_solver_from_db(
     # a much higher optimization priority than other soft preferences.
     # ------------------------------------------------------------------
     sc1_enabled, sc1_is_hard, sc1_penalty = _rule_cfg("SC1", default_enabled=True, default_penalty=10)
-    sc2_enabled, sc2_is_hard, sc2_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
-    sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+    sc2_enabled, sc2_is_hard, _sc2_db_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
+    sc2_penalty = 5  # hardcoded low weight to match LP solver
+    sc3_enabled, sc3_is_hard, _sc3_db_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+    sc3_penalty = 5  # hardcoded low weight to match LP solver
     sc5_enabled, sc5_is_hard, sc5_penalty = _rule_cfg("SC5", default_enabled=True, default_penalty=10)
     # SC6: Teaching Days Gap
     # Prefer each professor to teach on no more than 4 days per week, and prefer
@@ -2659,8 +2661,8 @@ def run_asp_solver_from_db(
                 if apply_sc3 and sc3_is_hard
                 else (
                     [
-                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
-                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(soft_time_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(soft_time_priority)},R,T]",
                     ]
                     if apply_sc3 and (not sc3_is_hard) and int(sc3_penalty) > 0
                     else []
@@ -2674,7 +2676,7 @@ def run_asp_solver_from_db(
                 [
                     "prof_total(P,Total) :- prof_cap(P,_), Total = #sum {U,O : teaches(P,O,U)}.",
                     "sc2_over(P,Excess) :- prof_cap(P,Cap), prof_total(P,Total), Total > Cap, Excess = Total - Cap.",
-                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_primary_priority)},P,Excess]",
+                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(soft_time_priority)},P,Excess]",
                 ]
                 if apply_sc2 and int(sc2_penalty) > 0
                 else []

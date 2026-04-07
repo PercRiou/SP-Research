@@ -535,24 +535,7 @@ def _run_lp_solver_core(
     # Keep this SOFT (matches validator behavior) but allow tuning via ViolationRule penalty_points.
     sc3_enabled = True
     sc3_is_hard = False  # kept for backward-compat; SC3 should remain soft in LP
-    sc3_penalty_points = 10
-    try:
-        sc3_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC3").first()
-    except Exception:
-        sc3_rule = None
-
-    if sc3_rule is not None:
-        try:
-            if hasattr(sc3_rule, "enabled") and bool(getattr(sc3_rule, "enabled")) is False:
-                sc3_enabled = False
-            try:
-                sc3_pen = int(getattr(sc3_rule, "penalty_points", None) or 0)
-            except Exception:
-                sc3_pen = 0
-            if sc3_pen > 0:
-                sc3_penalty_points = sc3_pen
-        except Exception:
-            pass
+    sc3_penalty_points = 5  # hardcoded low weight to match ASP solver
 
     apply_sc3 = bool(sc3_enabled and int(sc3_penalty_points) > 0)
     # Optimize SC3 by default so custodian-availability violations are actively minimized.
@@ -594,19 +577,9 @@ def _run_lp_solver_core(
     if SC1_COUNT_BASE_POINTS < 0:
         SC1_COUNT_BASE_POINTS = 0
 
-    # SC2 (Room-Capacity Overflow / Non-Preferred Room): read penalty from DB.
-    sc2_penalty_points = 15
-    try:
-        sc2_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "SC2").first()
-    except Exception:
-        sc2_rule = None
-    if sc2_rule is not None:
-        try:
-            sc2_pen = int(getattr(sc2_rule, "penalty_points", None) or 0)
-            if sc2_pen > 0:
-                sc2_penalty_points = sc2_pen
-        except Exception:
-            pass
+    # SC2 (Room-Capacity Overflow / Non-Preferred Room): optimization weight
+    # kept at 5 (low priority in the objective); stored penalty uses DB value.
+    sc2_penalty_points = 5
 
     # SC6 (Teaching Days Gap): prefer <=4 distinct teaching days per professor and
     # prefer teaching days to be consecutive (clustered into a continuous block).
