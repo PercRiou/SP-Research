@@ -1270,7 +1270,7 @@ def _compute_upload_local_report(
             row_index=row_index,
             row_pay_units=row_pay_units,
             offering=offering,
-            active_prof_id=active_prof_id,
+            active_prof_id=override_professor_id,
             section_group=section_group,
             course_code=course_code,
             meeting_type=mtype,
@@ -1298,7 +1298,15 @@ def _compute_upload_local_report(
                 'room_id': int(room.room_id) if room is not None and getattr(room, 'room_id', None) is not None else None,
                 'teacher_name': teacher_name,
                 'teacher_key': _normalize_text(teacher_name) if teacher_name else '',
-                'teacher_gap_key': f"PROF:{int(active_prof_id)}" if active_prof_id is not None else (_normalize_text(teacher_name) if teacher_name else ''),
+                'teacher_gap_key': (
+                    f"PROF:{int(override_professor_id)}"
+                    if override_professor_id is not None
+                    else (
+                        _normalize_text(teacher_name)
+                        if teacher_name
+                        else (f"PROF:{int(active_prof_id)}" if active_prof_id is not None else '')
+                    )
+                ),
                 'day_of_week': str(day_value),
                 'start_time': start_time,
                 'end_time': end_time,
@@ -1344,21 +1352,21 @@ def _compute_upload_local_report(
             if str(day_value) == 'Saturday':
                 # Skip SC7 for professors who prefer Saturday (aligns with solver logic)
                 _skip_sc7 = False
-                if active_prof_id is not None and int(active_prof_id) in _sc7_sat_pref_professor_ids:
+                if override_professor_id is not None and int(override_professor_id) in _sc7_sat_pref_professor_ids:
                     _skip_sc7 = True
                 if not _skip_sc7:
                     _append_violation('SC7', f"Course {course_code or 'Unknown'} is scheduled on Saturday", row_index=row_index, constraint_type='soft')
 
-            if active_prof_id is not None:
+            if override_professor_id is not None:
                 if timeslot_id is not None:
                     for tid in covered_ids:
-                        _append_validation_result(validator.check_professor_timeslot_constraints(int(active_prof_id), int(tid)), row_index=row_index)
+                        _append_validation_result(validator.check_professor_timeslot_constraints(int(override_professor_id), int(tid)), row_index=row_index)
                     for tid in covered_ids:
-                        _append_validation_result(validator.check_professor_preference(int(active_prof_id), int(tid)), row_index=row_index, as_warning=True)
+                        _append_validation_result(validator.check_professor_preference(int(override_professor_id), int(tid)), row_index=row_index, as_warning=True)
                 else:
                     _append_validation_result(
                         validator.check_professor_timeslot_constraints_manual(
-                            int(active_prof_id),
+                            int(override_professor_id),
                             str(day_value),
                             start_time,
                             end_time,
@@ -1369,14 +1377,14 @@ def _compute_upload_local_report(
                     if covered_ids:
                         for tid in covered_ids:
                             _append_validation_result(
-                                validator.check_professor_preference(int(active_prof_id), int(tid)),
+                                validator.check_professor_preference(int(override_professor_id), int(tid)),
                                 row_index=row_index,
                                 as_warning=True,
                             )
                     else:
                         _append_validation_result(
                             validator.check_professor_preference_manual(
-                                int(active_prof_id),
+                                int(override_professor_id),
                                 str(day_value),
                                 start_time,
                                 end_time,
@@ -1470,12 +1478,12 @@ def _compute_upload_local_report(
 
             entry_violations = all_violations[entry_violation_start:]
             if (
-                active_prof_id is not None
+                override_professor_id is not None
                 and any(str(item.get('constraint_type') or 'hard').strip().lower() == 'hard' for item in entry_violations)
                 and not any(str(item.get('rule_code') or '').strip().upper() == 'SC1' for item in entry_violations)
-                and not _has_professor_preference_profile(int(active_prof_id))
+                and not _has_professor_preference_profile(int(override_professor_id))
             ):
-                _, msg, code = validator.build_manual_upload_sc1_fallback_warning(int(active_prof_id))
+                _, msg, code = validator.build_manual_upload_sc1_fallback_warning(int(override_professor_id))
                 if code:
                     _append_violation(str(code), str(msg), row_index=row_index, constraint_type='soft')
 
@@ -1890,6 +1898,18 @@ def _get_manual_upload_skipped_constraints() -> list[dict[str, str]]:
             'label': 'Professor overlap',
             'applies_when': 'Skipped only for rows whose uploaded teacher cannot be resolved to a DB professor',
             'reason': 'Those cases fall back to name-based overlap checks instead of professor-id matching.',
+        },
+        {
+            'rule_code': 'HC13',
+            'label': 'Professor availability',
+            'applies_when': 'Skipped only for rows whose uploaded teacher cannot be resolved to a DB professor',
+            'reason': 'Manual uploads should not apply the offering-assigned professor availability rules to a different unresolved uploaded teacher.',
+        },
+        {
+            'rule_code': 'SC1',
+            'label': 'Professor preferred timeslot',
+            'applies_when': 'Skipped only for rows whose uploaded teacher cannot be resolved to a DB professor',
+            'reason': 'Manual uploads should not apply the offering-assigned professor preference profile to a different unresolved uploaded teacher.',
         },
         {
             'rule_code': 'HC15',
@@ -3526,7 +3546,7 @@ async def upload_manual_schedule(
                         f"CSV teacher '{teacher_name}' not found in the current DB. "
                         f"HC2 overlap (covered by name-based check) was skipped. "
                         f"HC10 mastery and HC14 professor-lock checks are skipped for manual upload. "
-                        f"HC13 availability and SC1 preference checked against offering-assigned professor."
+                        f"HC13 availability and SC1 preference were skipped because the uploaded teacher could not be resolved."
                     )
 
                 if used_fallback_offering:
@@ -3845,19 +3865,22 @@ def list_uploads(
             ).order_by(models.ManualScheduleRawRow.row_index.asc(), models.ManualScheduleRawRow.raw_row_id.asc()).all()
             if serialization_report is None:
                 serialization_report = _get_or_build_upload_local_report(u, db, raw_rows=raw_rows)
+        effective_report = serialization_report if serialization_report is not None else local_report
+        effective_hard_count = int((effective_report or {}).get('hard_count', hard_count) or 0)
+        effective_soft_count = int((effective_report or {}).get('soft_count', soft_count) or 0)
         payload.append(_serialize_upload_with_metrics(
             u,
-            int(hard_count or 0),
-            int(soft_count or 0),
+            effective_hard_count,
+            effective_soft_count,
             raw_rows=raw_rows,
-            local_report=serialization_report,
+            local_report=effective_report,
             total_violations_override=(
-                int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
-                if local_report is not None else None
+                effective_hard_count + effective_soft_count
+                if effective_report is not None else None
             ),
             total_penalty_points_override=(
-                int(local_report.get('total_penalty_points', 0) or 0)
-                if local_report is not None else None
+                int(effective_report.get('total_penalty_points', 0) or 0)
+                if effective_report is not None else None
             ),
         ))
 
@@ -3886,19 +3909,23 @@ def get_upload(upload_id: int, db: Session = Depends(get_db)):
         if serialization_report is None:
             serialization_report = _get_or_build_upload_local_report(upload, db, raw_rows=raw_rows)
 
+    effective_report = serialization_report if serialization_report is not None else local_report
+    effective_hard_count = int((effective_report or {}).get('hard_count', hard_count) or 0)
+    effective_soft_count = int((effective_report or {}).get('soft_count', soft_count) or 0)
+
     return _serialize_upload_with_metrics(
         upload,
-        hard_count,
-        soft_count,
+        effective_hard_count,
+        effective_soft_count,
         raw_rows=raw_rows,
-        local_report=serialization_report,
+        local_report=effective_report,
         total_violations_override=(
-            int(local_report.get('hard_count', 0) or 0) + int(local_report.get('soft_count', 0) or 0)
-            if local_report is not None else None
+            effective_hard_count + effective_soft_count
+            if effective_report is not None else None
         ),
         total_penalty_points_override=(
-            int(local_report.get('total_penalty_points', 0) or 0)
-            if local_report is not None else None
+            int(effective_report.get('total_penalty_points', 0) or 0)
+            if effective_report is not None else None
         ),
     )
 

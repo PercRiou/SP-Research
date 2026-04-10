@@ -432,6 +432,77 @@ def test_list_uploads_prefers_persisted_report_when_stored_summary_is_stale(monk
         session.close()
 
 
+def test_upload_summary_endpoints_use_fresh_local_report_when_stored_summary_is_stale_nonzero():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC1', 'soft')
+        _seed_rule(session, 'HC4', 'hard')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+
+        upload = _seed_base_entities(session)
+        upload.error_summary = '\n'.join([
+            'Missing data rows: 0/1 (0.00%).',
+            'Data difference rows: 0/1 (0.00%).',
+            'Manual interval-check rows: 0/1 (0.00%).',
+            'Hard violations: 5.',
+            'Soft violations: 0.',
+            'Total violations: 5.',
+        ])
+        upload.total_violations = 5
+        upload.total_penalty_points = 999
+
+        session.add(models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='50',
+            row_index=1,
+            is_valid=True,
+        ))
+        session.commit()
+
+        raw_rows = session.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == upload.upload_id
+        ).order_by(models.ManualScheduleRawRow.row_index.asc(), models.ManualScheduleRawRow.raw_row_id.asc()).all()
+        fresh_report = _compute_upload_local_report(upload, raw_rows, session)
+
+        assert int(fresh_report['hard_count']) == 1
+        assert int(fresh_report['soft_count']) == 1
+        assert int(fresh_report['total_penalty_points']) == 20
+
+        payload = manual_upload_router.get_upload(upload.upload_id, session)
+        listing = list_uploads(
+            academic_year=None,
+            semester=None,
+            validation_status=None,
+            skip=0,
+            limit=100,
+            db=session,
+        )
+        item = next(entry for entry in listing if int(entry['upload_id']) == int(upload.upload_id))
+
+        assert int(payload['hard_violation_count']) == int(fresh_report['hard_count'])
+        assert int(payload['soft_violation_count']) == int(fresh_report['soft_count'])
+        assert int(payload['total_violations']) == int(fresh_report['hard_count']) + int(fresh_report['soft_count'])
+        assert int(payload['total_penalty_points']) == int(fresh_report['total_penalty_points'])
+
+        assert int(item['hard_violation_count']) == int(fresh_report['hard_count'])
+        assert int(item['soft_violation_count']) == int(fresh_report['soft_count'])
+        assert int(item['total_violations']) == int(fresh_report['hard_count']) + int(fresh_report['soft_count'])
+        assert int(item['total_penalty_points']) == int(fresh_report['total_penalty_points'])
+    finally:
+        session.close()
+
+
 def test_validate_schedule_entry_keeps_hc6_for_default_validation_mode():
     session = _build_session()
     try:
@@ -529,6 +600,59 @@ def test_upload_local_report_counts_sc1_per_unpreferred_covered_slot_for_manual_
         assert len(sc1_violations) == 1
         assert int(report['soft_count']) == 1
         assert int(report['total_penalty_points']) == 10
+    finally:
+        session.close()
+
+
+def test_upload_local_report_skips_hc13_and_sc1_for_unresolved_uploaded_teacher():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'HC13', 'hard')
+        _seed_rule(session, 'SC1', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Monday', time(9, 0), time(10, 30))
+        upload = _seed_base_entities(session)
+
+        professor = session.query(models.Professor).filter(models.Professor.employee_id == 'P001').first()
+        assert professor is not None
+
+        session.add_all([
+            models.ProfessorTimeslot(
+                professor_id=professor.professor_id,
+                timeslot_id=1,
+                constraint_type='forbidden',
+            ),
+            models.ProfessorTimeslot(
+                professor_id=professor.professor_id,
+                timeslot_id=2,
+                constraint_type='preferred',
+            ),
+        ])
+        session.commit()
+
+        row = models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            subject_code='CPE101',
+            section='A',
+            subject_title='Intro to CPE',
+            room='R101',
+            teacher='Different, Beta',
+            day='M',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=1,
+            is_valid=True,
+        )
+
+        report = _compute_upload_local_report(upload, [row], session)
+
+        rule_codes = {violation['rule_code'] for violation in report['violations']}
+        assert 'HC13' not in rule_codes
+        assert 'SC1' not in rule_codes
     finally:
         session.close()
 
@@ -746,6 +870,181 @@ def test_upload_local_report_sc4_matches_automated_when_rule_disabled():
 
         assert report_sc4 == []
         assert automated_sc4 == []
+    finally:
+        session.close()
+
+
+def test_upload_local_report_hc2_uses_uploaded_teacher_identity_before_offering_professor_fallback():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'HC2', 'hard')
+        _seed_timeslot(session, 1, 'Tuesday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Tuesday', time(8, 30), time(10, 0))
+        upload = _seed_base_entities(session)
+
+        second_room = models.Room(
+            room_code='R102',
+            room_name='Room 102',
+            capacity=45,
+            is_lab=False,
+        )
+        second_course = models.Course(
+            course_code='CPE102',
+            course_name='Data Structures',
+            year_level=2,
+            is_lab=False,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
+            lab_hours=0,
+        )
+        session.add_all([second_room, second_course])
+        session.flush()
+
+        second_offering = models.CourseOffering(
+            course_id=second_course.course_id,
+            professor_id=1,
+            is_professor_locked=True,
+            department_id='CPE',
+            academic_year=2025,
+            semester=1,
+            section_id='B',
+            lecture_pattern='T',
+        )
+        session.add(second_offering)
+        session.flush()
+        session.add(models.CourseOfferingProfessor(
+            offering_id=second_offering.offering_id,
+            professor_id=1,
+        ))
+        session.commit()
+
+        rows = [
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                subject_code='CPE101',
+                section='A',
+                subject_title='Intro to CPE',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day='T',
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=1,
+                is_valid=True,
+            ),
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                subject_code='CPE102',
+                section='B',
+                subject_title='Data Structures',
+                room='R102',
+                teacher='Different, Beta',
+                day='T',
+                time_from='08:30',
+                time_to='10:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=2,
+                is_valid=True,
+            ),
+        ]
+
+        report = _compute_upload_local_report(upload, rows, session)
+
+        hc2_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'HC2']
+        assert hc2_messages == []
+    finally:
+        session.close()
+
+
+def test_upload_local_report_sc2_uses_uploaded_teacher_name_before_offering_professor_fallback():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC2', 'soft')
+        upload = _seed_base_entities(session)
+
+        professor = session.query(models.Professor).filter(models.Professor.employee_id == 'P001').first()
+        assert professor is not None
+        professor.max_teaching_units = 4
+
+        second_course = models.Course(
+            course_code='CPE102',
+            course_name='Data Structures',
+            year_level=2,
+            is_lab=False,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
+            lab_hours=0,
+        )
+        session.add(second_course)
+        session.flush()
+
+        second_offering = models.CourseOffering(
+            course_id=second_course.course_id,
+            professor_id=professor.professor_id,
+            is_professor_locked=True,
+            department_id='CPE',
+            academic_year=2025,
+            semester=1,
+            section_id='B',
+            lecture_pattern='T',
+        )
+        session.add(second_offering)
+        session.flush()
+        session.add(models.CourseOfferingProfessor(
+            offering_id=second_offering.offering_id,
+            professor_id=professor.professor_id,
+        ))
+        session.commit()
+
+        rows = [
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                subject_code='CPE101',
+                section='A',
+                subject_title='Intro to CPE',
+                room='R101',
+                teacher='Different, Beta',
+                day='M',
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=1,
+                is_valid=True,
+            ),
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                subject_code='CPE102',
+                section='B',
+                subject_title='Data Structures',
+                room='R101',
+                teacher='Another, Gamma',
+                day='T',
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=2,
+                is_valid=True,
+            ),
+        ]
+
+        report = _compute_upload_local_report(upload, rows, session)
+
+        assert [violation for violation in report['violations'] if violation['rule_code'] == 'SC2'] == []
     finally:
         session.close()
 

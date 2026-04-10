@@ -409,6 +409,53 @@
 				"-c",
 				"import subprocess; r = subprocess.run(['docker','exec','sp-research-db','mysql','-uroot','-p@automatedscheduling2024','-D','scheduling_system','-N','-e','SELECT solver_run_id, status, total_violations, total_penalty_points, solver_time_seconds FROM solver_runs WHERE solver_run_id=33;'], capture_output=True, text=True); print(r.stdout.strip())"
 			]
+		},
+		{
+			"label": "Backend: rebuild container",
+			"type": "shell",
+			"command": "docker",
+			"args": [
+				"compose",
+				"up",
+				"-d",
+				"--build",
+				"backend"
+			],
+			"isBackground": false,
+			"group": "build"
+		},
+		{
+			"label": "Compose: ps after rebuild",
+			"type": "shell",
+			"command": "docker",
+			"args": [
+				"compose",
+				"ps"
+			],
+			"isBackground": false
+		},
+		{
+			"label": "Backend: rebuild after upload summary fix",
+			"type": "shell",
+			"command": "docker",
+			"args": [
+				"compose",
+				"up",
+				"-d",
+				"--build",
+				"backend"
+			],
+			"isBackground": false
+		},
+		{
+			"label": "Compose: ps after summary fix rebuild",
+			"type": "shell",
+			"command": "docker",
+			"args": [
+				"compose",
+				"ps"
+			],
+			"isBackground": false
 		}
 	]
 }
