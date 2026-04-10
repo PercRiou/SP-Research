@@ -146,6 +146,11 @@ type UploadProgressState = {
 	failedCount: number
 }
 
+type UploadFailure = {
+	fileName: string
+	message: string
+}
+
 const formatGapField = (value: string) => value.replace(/_/g, ' ').trim()
 
 const parseSummaryCount = (text: string, label: string) => {
@@ -348,6 +353,7 @@ const renderSkippedConstraints = (items?: SkippedConstraint[] | null) => {
 
 export default function ManualUpload() {
 	const [files, setFiles] = useState<File[]>([])
+	const [uploadErrors, setUploadErrors] = useState<UploadFailure[]>([])
 	const [isDragOver, setIsDragOver] = useState(false)
 	const [isUploading, setIsUploading] = useState(false)
 	const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null)
@@ -467,6 +473,7 @@ export default function ManualUpload() {
 
 	const appendFiles = (incoming: File[]) => {
 		if (!incoming.length) return
+		setUploadErrors([])
 		setFiles((prev) => {
 			const fileMap = new Map<string, File>()
 			for (const file of prev) fileMap.set(`${file.name}|${file.size}|${file.lastModified}`, file)
@@ -474,6 +481,8 @@ export default function ManualUpload() {
 			return Array.from(fileMap.values())
 		})
 	}
+
+	const getUploadErrorMessage = (err: any) => err?.response?.data?.detail || err?.message || 'Upload failed'
 
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		appendFiles(Array.from(e.target.files || []))
@@ -511,6 +520,7 @@ export default function ManualUpload() {
 		}
 
 		const totalFiles = files.length
+		setUploadErrors([])
 		setIsUploading(true)
 		setUploadProgress({
 			startedAt: Date.now(),
@@ -523,6 +533,7 @@ export default function ManualUpload() {
 		try {
 			let success = 0
 			let failed = 0
+			const failedUploads: UploadFailure[] = []
 			for (const [index, file] of files.entries()) {
 				setUploadProgress((prev) => prev ? {
 					...prev,
@@ -534,8 +545,12 @@ export default function ManualUpload() {
 				try {
 						await uploadAPI.upload(file)
 					success += 1
-				} catch {
+				} catch (err: any) {
 					failed += 1
+					failedUploads.push({
+						fileName: file.name,
+						message: getUploadErrorMessage(err),
+					})
 				}
 				setUploadProgress((prev) => prev ? {
 					...prev,
@@ -545,13 +560,18 @@ export default function ManualUpload() {
 					failedCount: failed,
 				} : prev)
 			}
+			setUploadErrors(failedUploads)
 			if (success > 0) addNotification?.('success', `Uploaded ${success} file(s) successfully`)
-			if (failed > 0) addNotification?.('error', `Failed to upload ${failed} file(s)`)
+			if (failedUploads.length === 1) {
+				addNotification?.('error', `${failedUploads[0].fileName}: ${failedUploads[0].message}`)
+			} else if (failed > 0) {
+				addNotification?.('error', `Failed to upload ${failed} file(s). Review the exact errors below.`)
+			}
 			setFiles([])
 			await loadUploads()
 		} catch (err: any) {
 			console.error('Upload failed', err)
-			addNotification?.('error', err?.message || 'Upload failed')
+			addNotification?.('error', getUploadErrorMessage(err))
 		} finally {
 			setIsUploading(false)
 			setUploadProgress(null)
@@ -1027,6 +1047,21 @@ export default function ManualUpload() {
 									</button>
 								</div>
 							))}
+						</div>
+					) : null}
+
+					{uploadErrors.length > 0 ? (
+						<div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+							<div className="text-sm font-semibold text-rose-800">Upload errors</div>
+							<div className="mt-1 text-xs leading-5 text-rose-700">These files were rejected before evaluation. Review the exact header issue and upload again.</div>
+							<div className="mt-3 space-y-2">
+								{uploadErrors.map((error, index) => (
+									<div key={`${error.fileName}-${index}`} className="rounded-lg border border-rose-100 bg-white px-3 py-2">
+										<div className="text-xs font-semibold uppercase tracking-[0.12em] text-rose-700">{error.fileName}</div>
+										<div className="mt-1 break-words text-sm leading-5 text-rose-800">{error.message}</div>
+									</div>
+								))}
+							</div>
 						</div>
 					) : null}
 

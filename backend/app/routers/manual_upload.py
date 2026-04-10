@@ -2360,6 +2360,7 @@ MANUAL_CHECKER_HEADER_ALIASES = {
     'SUBJCODE': 'SUBJ_CODE',
     'SECTION': 'SECTION',
     'SUBJECTTITLE': 'SUBJECT_TITLE',
+    'PAYUNIT': 'PAY_UNITS',
     'PAYUNITS': 'PAY_UNITS',
     'LEC': 'LEC',
     'LAB': 'LAB',
@@ -2389,6 +2390,39 @@ def _canonicalize_manual_checker_headers(df):
     if rename_map:
         df = df.rename(columns=rename_map)
     return df
+
+
+def _build_invalid_header_detail(original_headers: list[object], normalized_headers: list[object]) -> str:
+    manual_missing = [col for col in MANUAL_CHECKER_REQUIRED_HEADERS if col not in normalized_headers]
+    legacy_missing = [col for col in LEGACY_REQUIRED_COLUMNS if col not in normalized_headers]
+
+    manual_match_count = len(MANUAL_CHECKER_REQUIRED_HEADERS) - len(manual_missing)
+    legacy_match_count = len(LEGACY_REQUIRED_COLUMNS) - len(legacy_missing)
+
+    preferred_label = 'manual-checker' if manual_match_count >= legacy_match_count else 'legacy'
+    preferred_missing = manual_missing if preferred_label == 'manual-checker' else legacy_missing
+
+    if preferred_label == 'manual-checker':
+        allowed_headers = {_normalize_header_name(col) for col in MANUAL_CHECKER_REQUIRED_HEADERS}
+        allowed_headers.update(MANUAL_CHECKER_HEADER_ALIASES.keys())
+    else:
+        allowed_headers = {_normalize_header_name(col) for col in LEGACY_REQUIRED_COLUMNS}
+
+    unexpected_headers: list[str] = []
+    for col in normalized_headers:
+        text = str(col or '').strip()
+        if text and _normalize_header_name(text) not in allowed_headers:
+            unexpected_headers.append(text)
+
+    received_headers = [str(col).strip() for col in original_headers if str(col or '').strip()]
+
+    details = [f'Invalid file headers. This file does not match the {preferred_label} upload format.']
+    if preferred_missing:
+        details.append(f"Missing {preferred_label} headers: {', '.join(preferred_missing)}.")
+    if unexpected_headers:
+        details.append(f"Unexpected headers: {', '.join(unexpected_headers)}.")
+    details.append(f"Received headers: {', '.join(received_headers) if received_headers else '(none)'}.")
+    return ' '.join(details)
 
 
 def _normalize_text(value: object) -> str:
@@ -2921,7 +2955,8 @@ async def upload_manual_schedule(
     try:
         file.file.seek(0)
         file_bytes = file.file.read()
-        if file.filename.lower().endswith('.csv'):
+        lower_filename = file.filename.lower()
+        if lower_filename.endswith('.csv'):
             last_decode_error = None
             for encoding in ('utf-8', 'utf-8-sig', 'cp1252', 'latin1'):
                 try:
@@ -2932,10 +2967,12 @@ async def upload_manual_schedule(
             else:
                 raise last_decode_error or ValueError('Unsupported CSV encoding')
         else:
-            df = pd.read_excel(io.BytesIO(file_bytes))
+            excel_engine = 'xlrd' if lower_filename.endswith('.xls') else 'openpyxl'
+            df = pd.read_excel(io.BytesIO(file_bytes), engine=excel_engine)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot read file: {exc}")
 
+    original_headers = list(df.columns)
     df = _canonicalize_manual_checker_headers(df)
 
     has_manual_checker_headers = all(col in df.columns for col in MANUAL_CHECKER_REQUIRED_HEADERS)
@@ -2944,9 +2981,7 @@ async def upload_manual_schedule(
     if not has_manual_checker_headers and not has_legacy_headers:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid file headers. Expected either manual-checker headers "
-            f"({', '.join(MANUAL_CHECKER_REQUIRED_HEADERS)}) or legacy headers "
-            f"({', '.join(LEGACY_REQUIRED_COLUMNS)}).",
+            detail=_build_invalid_header_detail(original_headers, list(df.columns)),
         )
 
     # Auto-detect academic year and semester by finding which (AY, sem) has the

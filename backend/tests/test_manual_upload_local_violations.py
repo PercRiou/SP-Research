@@ -2,8 +2,9 @@ import asyncio
 import io
 from datetime import time
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 import pandas as pd
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -2098,6 +2099,62 @@ def test_upload_manual_schedule_accepts_xlsx_files():
         session.close()
 
 
+def test_upload_manual_schedule_accepts_xls_files(monkeypatch):
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_base_entities(session)
+        session.commit()
+
+        captured: dict[str, object] = {}
+
+        def _fake_read_excel(buffer, *args, **kwargs):
+            captured['buffer_type'] = type(buffer)
+            captured['engine'] = kwargs.get('engine')
+            return pd.DataFrame([
+                {
+                    'Program': 'Computer Engineering',
+                    'Year Level': 2,
+                    'SUBJ_CODE': 'CPE101',
+                    'SECTION': 'A',
+                    'SUBJECT_TITLE': 'Intro to CPE',
+                    'PAY_UNITS': 3,
+                    'LEC': 3,
+                    'LAB': 0,
+                    'DAY': 'M',
+                    'TIMEFROM': '07:30',
+                    'TIMETO': '09:00',
+                    'ROOM': 'R101',
+                    'TEACHER': 'Teacher, Alpha',
+                    'NO_OF_ENLISTED': 30,
+                }
+            ])
+
+        monkeypatch.setattr(manual_upload_router.pd, 'read_excel', _fake_read_excel)
+
+        upload_file = UploadFile(
+            file=io.BytesIO(b'legacy-xls-bytes'),
+            filename='manual.xls',
+        )
+
+        upload = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        assert captured['buffer_type'] is io.BytesIO
+        assert captured['engine'] == 'xlrd'
+        assert upload.validation_status == 'validated'
+        assert 'Missing data rows: 0/1 (0.00%).' in (upload.error_summary or '')
+        assert 'Data difference rows: 0/1 (0.00%).' in (upload.error_summary or '')
+    finally:
+        session.close()
+
+
 def test_upload_manual_schedule_accepts_cp1252_csv_files():
     session = _build_session()
     try:
@@ -2131,6 +2188,75 @@ def test_upload_manual_schedule_accepts_cp1252_csv_files():
         assert upload.validation_status == 'validated'
         assert raw_row is not None
         assert raw_row.subject_title == 'Piñata Engineering'
+    finally:
+        session.close()
+
+
+def test_upload_manual_schedule_reports_missing_and_unexpected_headers():
+    session = _build_session()
+    try:
+        csv_payload = '\n'.join([
+            'Program,YEAR,SUBJ_CODE,ROOM,TEACHER',
+            'Computer Engineering,2,CPE101,R101,"Teacher, Alpha"',
+        ])
+        upload_file = UploadFile(
+            file=io.BytesIO(csv_payload.encode('utf-8')),
+            filename='manual.csv',
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(upload_manual_schedule(
+                file=upload_file,
+                academic_year=2025,
+                semester=1,
+                acceptable_data_diff_percent=20.0,
+                uploaded_by=None,
+                db=session,
+            ))
+
+        detail = str(exc_info.value.detail)
+        assert exc_info.value.status_code == 400
+        assert 'Missing manual-checker headers: Year Level, SECTION, SUBJECT_TITLE, PAY_UNITS, LEC, LAB, DAY, TIMEFROM, TIMETO, NO_OF_ENLISTED.' in detail
+        assert 'Unexpected headers: YEAR.' in detail
+        assert 'Received headers: Program, YEAR, SUBJ_CODE, ROOM, TEACHER.' in detail
+    finally:
+        session.close()
+
+
+def test_upload_manual_schedule_accepts_pay_unit_header_alias():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_base_entities(session)
+        session.commit()
+
+        csv_payload = '\n'.join([
+            'Program,Year Level,SUBJ_CODE,SECTION,SUBJECT_TITLE,PAY_UNIT,LEC,LAB,DAY,TIMEFROM,TIMETO,ROOM,TEACHER,NO_OF_ENLISTED',
+            'Computer Engineering,2,CPE101,A,Intro to CPE,3,3,0,Monday,7:30,9:00,R101,"Teacher, Alpha",30',
+        ])
+        upload_file = UploadFile(
+            file=io.BytesIO(csv_payload.encode('utf-8')),
+            filename='manual.csv',
+        )
+
+        upload = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        raw_row = session.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == upload.upload_id,
+            models.ManualScheduleRawRow.row_index == 1,
+        ).first()
+
+        assert upload.validation_status == 'validated'
+        assert raw_row is not None
+        assert raw_row.pay_units == '3'
+        assert raw_row.validation_status == 'pass'
     finally:
         session.close()
 
