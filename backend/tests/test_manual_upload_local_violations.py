@@ -912,15 +912,23 @@ def test_upload_local_report_sc2_matches_automated_teaching_load_logic():
         report = _compute_upload_local_report(upload, raw_rows, session)
         report_sc2 = [violation for violation in report['violations'] if violation['rule_code'] == 'SC2']
 
+        session.add_all(raw_rows)
+        session.commit()
+        payload = get_upload_violations(upload.upload_id, session)
+        payload_sc2 = [violation for violation in payload['violations'] if violation['rule_code'] == 'SC2']
+
         assert len(automated_sc2) == 1
         assert len(report_sc2) == 1
+        assert len(payload_sc2) == 1
         assert int(automated_sc2[0]['sc2_total_units']) == 9
         assert int(report_sc2[0]['sc2_total_units']) == int(automated_sc2[0]['sc2_total_units'])
         assert int(automated_sc2[0]['sc2_cap_units']) == 3
         assert int(report_sc2[0]['sc2_cap_units']) == int(automated_sc2[0]['sc2_cap_units'])
         assert int(automated_sc2[0]['sc2_overflow_count']) == 2
         assert int(report_sc2[0]['sc2_overflow_count']) == int(automated_sc2[0]['sc2_overflow_count'])
-        assert int(report['total_penalty_points']) == 20
+        assert int(report['total_penalty_points']) == 10
+        assert int(payload_sc2[0]['penalty_points']) == 10
+        assert int(payload['total_penalty_points']) == 10
     finally:
         session.close()
 
@@ -1230,6 +1238,142 @@ def test_upload_local_report_detects_sc6_non_consecutive_teaching_days():
 
         sc6_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'SC6']
         assert any('non-consecutive' in message for message in sc6_messages)
+    finally:
+        session.close()
+
+
+def test_upload_local_report_sc6_uses_resolved_professor_identity_before_teacher_name():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC6', 'soft')
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 2, 'Tuesday', time(7, 30), time(9, 0))
+        _seed_timeslot(session, 3, 'Wednesday', time(7, 30), time(9, 0))
+        upload = _seed_base_entities(session)
+
+        other_professor = models.Professor(
+            employee_id='P002',
+            first_name='Alpha',
+            last_name='Teacher',
+            department_id='CPE',
+            min_teaching_units=0,
+            max_teaching_units=6,
+        )
+        other_course = models.Course(
+            course_code='CPE102',
+            course_name='Data Structures',
+            year_level=2,
+            is_lab=False,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
+            lab_hours=0,
+        )
+        session.add_all([other_professor, other_course])
+        session.flush()
+
+        other_offering = models.CourseOffering(
+            course_id=other_course.course_id,
+            professor_id=other_professor.professor_id,
+            is_professor_locked=True,
+            department_id='CPE',
+            academic_year=2025,
+            semester=1,
+            section_id='B',
+            lecture_pattern='T',
+        )
+        session.add(other_offering)
+        session.flush()
+        session.add(models.CourseOfferingProfessor(
+            offering_id=other_offering.offering_id,
+            professor_id=other_professor.professor_id,
+        ))
+        session.commit()
+
+        rows = [
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                program='Computer Engineering',
+                subject_code='CPE101',
+                section='A',
+                subject_title='Intro to CPE',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day=day,
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=index,
+                is_valid=True,
+            )
+            for index, day in enumerate(['M', 'W'], start=1)
+        ]
+        rows.append(models.ManualScheduleRawRow(
+            upload_id=upload.upload_id,
+            program='Computer Engineering',
+            subject_code='CPE102',
+            section='B',
+            subject_title='Data Structures',
+            room='R101',
+            teacher='Teacher, Alpha',
+            day='T',
+            time_from='07:30',
+            time_to='09:00',
+            lec_units='3',
+            lab_units='0',
+            pay_units='3',
+            no_of_enlisted='30',
+            row_index=3,
+            is_valid=True,
+        ))
+
+        report = _compute_upload_local_report(upload, rows, session)
+
+        sc6_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'SC6']
+        assert len(sc6_messages) == 1
+        assert 'Monday, Wednesday' in sc6_messages[0]
+        assert 'missing day inside span: Tuesday' in sc6_messages[0]
+    finally:
+        session.close()
+
+
+def test_upload_local_report_emits_sc6_once_per_extra_teaching_day_beyond_four():
+    session = _build_session()
+    try:
+        _seed_rule(session, 'SC6', 'soft')
+        for idx, day in enumerate(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], start=1):
+            _seed_timeslot(session, idx, day, time(7, 30), time(9, 0))
+        upload = _seed_base_entities(session)
+
+        rows = [
+            models.ManualScheduleRawRow(
+                upload_id=upload.upload_id,
+                subject_code='CPE101',
+                section='A',
+                subject_title='Intro to CPE',
+                room='R101',
+                teacher='Teacher, Alpha',
+                day=day,
+                time_from='07:30',
+                time_to='09:00',
+                lec_units='3',
+                lab_units='0',
+                pay_units='3',
+                no_of_enlisted='30',
+                row_index=index,
+                is_valid=True,
+            )
+            for index, day in enumerate(['M', 'T', 'W', 'Th', 'F', 'S'], start=1)
+        ]
+
+        report = _compute_upload_local_report(upload, rows, session)
+
+        sc6_messages = [violation['violation_details'] for violation in report['violations'] if violation['rule_code'] == 'SC6']
+        assert len(sc6_messages) == 2
+        assert all('teaches on 6 distinct days' in message for message in sc6_messages)
     finally:
         session.close()
 
@@ -1964,6 +2108,83 @@ def test_upload_summary_counts_only_matching_related_data_differences():
         assert 'Unknown Program' in (program_error_row.status_message or '')
         assert "Row 3: Teacher 'Missing, Person' was not found in the current DB snapshot" in upload.error_summary
         assert 'Row 5: No offering found for course MISSING101, section Z, program Computer Engineering, AY 2025, semester 1' in upload.error_summary
+    finally:
+        session.close()
+
+
+def test_upload_manual_schedule_prefers_unique_offering_professor_when_teacher_name_is_globally_ambiguous():
+    session = _build_session()
+    try:
+        _seed_timeslot(session, 1, 'Monday', time(7, 30), time(9, 0))
+        upload = _seed_base_entities(session)
+        _ = upload
+
+        other_professor = models.Professor(
+            employee_id='P002',
+            first_name='Alpha',
+            last_name='Teacher',
+            department_id='CPE',
+            min_teaching_units=0,
+            max_teaching_units=6,
+        )
+        other_course = models.Course(
+            course_code='CPE102',
+            course_name='Data Structures',
+            year_level=2,
+            is_lab=False,
+            units=3,
+            pay_units=3,
+            lecture_hours=3,
+            lab_hours=0,
+        )
+        session.add_all([other_professor, other_course])
+        session.flush()
+
+        other_offering = models.CourseOffering(
+            course_id=other_course.course_id,
+            professor_id=other_professor.professor_id,
+            is_professor_locked=True,
+            department_id='CPE',
+            academic_year=2025,
+            semester=1,
+            section_id='B',
+            lecture_pattern='M',
+        )
+        session.add(other_offering)
+        session.flush()
+        session.add(models.CourseOfferingProfessor(
+            offering_id=other_offering.offering_id,
+            professor_id=other_professor.professor_id,
+        ))
+        session.commit()
+
+        csv_payload = '\n'.join([
+            'Program,Year Level,SUBJ_CODE,SECTION,SUBJECT_TITLE,PAY_UNITS,LEC,LAB,DAY,TIMEFROM,TIMETO,ROOM,TEACHER,NO_OF_ENLISTED',
+            'Computer Engineering,2,CPE101,A,Intro to CPE,3,3,0,M,07:30,09:00,R101,"Teacher, Alpha",30',
+        ])
+        upload_file = UploadFile(
+            file=io.BytesIO(csv_payload.encode('utf-8')),
+            filename='manual.csv',
+        )
+
+        uploaded = asyncio.run(upload_manual_schedule(
+            file=upload_file,
+            academic_year=2025,
+            semester=1,
+            acceptable_data_diff_percent=20.0,
+            uploaded_by=None,
+            db=session,
+        ))
+
+        raw_row = session.query(models.ManualScheduleRawRow).filter(
+            models.ManualScheduleRawRow.upload_id == uploaded.upload_id,
+            models.ManualScheduleRawRow.row_index == 1,
+        ).first()
+
+        assert raw_row is not None
+        assert raw_row.validation_status == 'pass'
+        assert 'Data difference rows: 0/1 (0.00%).' in (uploaded.error_summary or '')
+        assert "Teacher 'Teacher, Alpha' was not found in the current DB snapshot" not in (uploaded.error_summary or '')
     finally:
         session.close()
 

@@ -968,15 +968,22 @@ def _compute_upload_local_report(
         teacher_name: str,
         *,
         preferred_department_ids: Optional[set[str]] = None,
+        offering_candidates: Optional[list[models.CourseOffering]] = None,
     ) -> Optional[models.Professor]:
         key = str(teacher_name or '').strip()
         department_key = tuple(sorted({str(value or '').strip() for value in (preferred_department_ids or set()) if str(value or '').strip()}))
-        cache_key = (key, department_key)
+        offering_professor_key = tuple(sorted({
+            int(getattr(offering, 'professor_id', 0) or 0)
+            for offering in (offering_candidates or [])
+            if int(getattr(offering, 'professor_id', 0) or 0) > 0
+        }))
+        cache_key = (key, department_key, offering_professor_key)
         if cache_key not in professor_cache:
             professor_cache[cache_key] = (
-                _resolve_professor_by_teacher_name(
+                _resolve_professor_with_offering_context(
                     session,
                     key,
+                    offering_candidates=offering_candidates,
                     preferred_department_ids=set(department_key),
                 )
                 if key else None
@@ -1229,6 +1236,7 @@ def _compute_upload_local_report(
             uploaded_teacher_professor = _resolve_professor_cached(
                 teacher_name,
                 preferred_department_ids=preferred_department_ids,
+                offering_candidates=offerings,
             )
             if uploaded_teacher_professor and offerings:
                 teacher_matches = [
@@ -1489,10 +1497,11 @@ def _compute_upload_local_report(
         if room_id is not None:
             by_room_day[(int(room_id), str(entry['day_of_week']))].append(entry)
         teacher_key = str(entry.get('teacher_key', '') or '')
-        if teacher_key:
-            by_teacher_day[(teacher_key, str(entry['day_of_week']))].append(entry)
-            by_teacher[teacher_key].add(str(entry['day_of_week']))
         teacher_gap_key = str(entry.get('teacher_gap_key', '') or '')
+        teacher_run_key = teacher_gap_key or teacher_key
+        if teacher_run_key:
+            by_teacher_day[(teacher_run_key, str(entry['day_of_week']))].append(entry)
+            by_teacher[teacher_run_key].add(str(entry['day_of_week']))
         if teacher_gap_key:
             by_teacher_gap_day[(teacher_gap_key, str(entry['day_of_week']))].append(entry)
         by_section_day[(str(entry['section_group']), str(entry['day_of_week']))].append(entry)
@@ -1524,9 +1533,9 @@ def _compute_upload_local_report(
                 _append_for_entries('HC3', msg, [a, b])
 
     seen_teacher_pairs: set[tuple[int, int]] = set()
-    for (teacher_key, day_value), entries in by_teacher_day.items():
+    for (teacher_run_key, day_value), entries in by_teacher_day.items():
         ordered = sorted(entries, key=lambda x: (x['start_time'], x['end_time'], x['entry_id']))
-        teacher_label = str(ordered[0].get('teacher_name') or teacher_key)
+        teacher_label = str(ordered[0].get('teacher_name') or teacher_run_key)
         for i in range(len(ordered)):
             for j in range(i + 1, len(ordered)):
                 a = ordered[i]
@@ -1596,11 +1605,15 @@ def _compute_upload_local_report(
         )
         _append_for_entries('HC17', msg, ordered)
 
-    for teacher_key, day_values in by_teacher.items():
-        teacher_entries = [entry for entry in local_entries if str(entry.get('teacher_key', '') or '') == teacher_key]
+    for teacher_run_key, day_values in by_teacher.items():
+        teacher_entries = [
+            entry
+            for entry in local_entries
+            if str(entry.get('teacher_gap_key', '') or entry.get('teacher_key', '') or '') == teacher_run_key
+        ]
         if not teacher_entries:
             continue
-        teacher_label = str(teacher_entries[0].get('teacher_name') or teacher_key)
+        teacher_label = str(teacher_entries[0].get('teacher_name') or teacher_run_key)
         day_indices = sorted({day_idx[d] for d in day_values if d in day_idx})
         if len(day_indices) > 4:
             excess = len(day_indices) - 4
@@ -1608,7 +1621,33 @@ def _compute_upload_local_report(
                 f"Teacher {teacher_label} teaches on {len(day_indices)} distinct days "
                 f"({', '.join(idx_day.get(i, str(i)) for i in day_indices)}); prefer no more than 4 teaching days (excess: {excess})."
             )
-            _append_violation('SC6', msg, row_index=int(teacher_entries[0].get('row_index', 0) or 0), constraint_type='soft')
+            entries_by_day_index: dict[int, list[dict[str, object]]] = defaultdict(list)
+            for entry in teacher_entries:
+                try:
+                    entry_day_index = int(day_idx.get(str(entry.get('day_of_week') or ''), 0) or 0)
+                except Exception:
+                    entry_day_index = 0
+                if entry_day_index > 0:
+                    entries_by_day_index[entry_day_index].append(entry)
+
+            for offset in range(excess):
+                target_day_index = int(day_indices[-1 - offset])
+                target_entries = entries_by_day_index.get(target_day_index) or teacher_entries
+                target_entry = sorted(
+                    target_entries,
+                    key=lambda item: (
+                        int(item.get('row_index', 0) or 0),
+                        str(item.get('day_of_week') or ''),
+                        str(item.get('start_time') or ''),
+                        int(item.get('entry_id', 0) or 0),
+                    ),
+                )[0]
+                _append_violation(
+                    'SC6',
+                    msg,
+                    row_index=int(target_entry.get('row_index', 0) or 0),
+                    constraint_type='soft',
+                )
 
         if day_indices:
             present = set(day_indices)
@@ -1767,7 +1806,6 @@ def _compute_upload_local_report(
             f"{display_name} total teaching pay units {total_units} exceeds {max_units}",
             row_index=int(payload.get('row_index', 0) or 0) or None,
             constraint_type='soft',
-            penalty_multiplier=int(overflow_count),
             extra_fields={
                 'sc2_overflow_count': int(overflow_count),
                 'sc2_total_units': int(total_units),
@@ -2812,6 +2850,63 @@ def _resolve_professor_by_teacher_name(
         or _unique_match(prefixed_full_matches)
         or _unique_match(token_prefix_matches)
     )
+
+
+def _resolve_professor_with_offering_context(
+    db: Session,
+    teacher_name: str,
+    *,
+    offering_candidates: Optional[list[models.CourseOffering]] = None,
+    candidates: Optional[list[models.Professor]] = None,
+    preferred_department_ids: Optional[set[str]] = None,
+) -> Optional[models.Professor]:
+    resolved = _resolve_professor_by_teacher_name(
+        db,
+        teacher_name,
+        candidates=candidates,
+        preferred_department_ids=preferred_department_ids,
+    )
+    if resolved is not None:
+        return resolved
+
+    offering_professor_ids: list[int] = []
+    seen_professor_ids: set[int] = set()
+    for offering in offering_candidates or []:
+        try:
+            professor_id = int(getattr(offering, 'professor_id', 0) or 0)
+        except Exception:
+            professor_id = 0
+        if professor_id <= 0 or professor_id in seen_professor_ids:
+            continue
+        seen_professor_ids.add(professor_id)
+        offering_professor_ids.append(professor_id)
+
+    if not offering_professor_ids:
+        return None
+
+    if candidates is not None:
+        candidate_professors = []
+        for professor in candidates:
+            try:
+                professor_id = int(getattr(professor, 'professor_id', 0) or 0)
+            except Exception:
+                professor_id = 0
+            if professor_id in seen_professor_ids:
+                candidate_professors.append(professor)
+    else:
+        candidate_professors = db.query(models.Professor).filter(
+            models.Professor.professor_id.in_(offering_professor_ids)
+        ).all()
+
+    if not candidate_professors:
+        return None
+
+    return _resolve_professor_by_teacher_name(
+        db,
+        teacher_name,
+        candidates=candidate_professors,
+        preferred_department_ids=preferred_department_ids,
+    )
     
 
 
@@ -3221,16 +3316,23 @@ async def upload_manual_schedule(
             teacher_value: str,
             *,
             preferred_department_ids: Optional[set[str]] = None,
+            offering_candidates: Optional[list[models.CourseOffering]] = None,
         ) -> Optional[models.Professor]:
             teacher_key = _normalize_teacher_name(teacher_value)
             if not teacher_key:
                 return None
             department_key = tuple(sorted({str(value or '').strip() for value in (preferred_department_ids or set()) if str(value or '').strip()}))
-            cache_key = (teacher_key, department_key)
+            offering_professor_key = tuple(sorted({
+                int(getattr(offering, 'professor_id', 0) or 0)
+                for offering in (offering_candidates or [])
+                if int(getattr(offering, 'professor_id', 0) or 0) > 0
+            }))
+            cache_key = (teacher_key, department_key, offering_professor_key)
             if cache_key not in professor_cache:
-                professor_cache[cache_key] = _resolve_professor_by_teacher_name(
+                professor_cache[cache_key] = _resolve_professor_with_offering_context(
                     db,
                     teacher_key,
+                    offering_candidates=offering_candidates,
                     candidates=professor_rows,
                     preferred_department_ids=set(department_key),
                 )
@@ -3393,6 +3495,7 @@ async def upload_manual_schedule(
                     uploaded_teacher_professor = resolve_professor_cached(
                         teacher_name,
                         preferred_department_ids=preferred_department_ids,
+                        offering_candidates=offerings,
                     )
                     if uploaded_teacher_professor:
                         teacher_matches = [
