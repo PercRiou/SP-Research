@@ -1,0 +1,40 @@
+﻿ARCH121	KT12	Avila, Rolito Jr.	Wednesday	13:30	16:30
+ARCH123	KT11	Oliva, Cherry	Tuesday	10:30	13:30
+ARCH124	KT11	Avila, Rolito Jr.	Monday	15:30	16:30
+ARCH124	KT12	Collada, Keane Alejo	Tuesday	07:30	10:30
+ARCH124	KT12	Collada, Keane Alejo	Thursday	07:30	10:30
+ARCH124	KT12	Collada, Keane Alejo	Friday	13:30	14:30
+ARCH125	KT11	Avila, Rolito Jr.	Tuesday	16:30	17:30
+ARCH125	KT11	Avila, Rolito Jr.	Thursday	16:30	19:30
+ARCH125	KT12	Avila, Rolito Jr.	Monday	18:00	19:00
+ARCH125	KT12	Avila, Rolito Jr.	Wednesday	18:00	21:00
+ARCH126	KT11	Ba±aga, Yobert	Friday	07:30	09:00
+ARCH221	KT21	Perez, Lemuel	Tuesday	19:30	20:30
+ARCH221	KT21	Perez, Lemuel	Thursday	19:30	20:30
+ARCH223	KT21	Avila, Rolito Jr.	Tuesday	12:00	15:00
+ARCH223	KT21	Avila, Rolito Jr.	Wednesday	07:30	08:30
+ARCH223	KT21	Avila, Rolito Jr.	Thursday	12:00	15:00
+ARCH226	KT21	Ba±aga, Yobert	Friday	10:30	13:30
+ARCH226	KT21	Ba±aga, Yobert	Saturday	13:30	14:30
+ARCH229	KT21	Encinares, Mark Francis	Tuesday	07:30	08:30
+ARCH323	KT31	Perez, Lemuel	Monday	07:30	08:30
+ARCH323	KT31	Perez, Lemuel	Tuesday	09:00	12:00
+ARCH323	KT31	Perez, Lemuel	Wednesday	09:00	12:00
+ARCH326	KT31	Collada, Keane Alejo	Tuesday	19:30	20:30
+ARCH326	KT31	Collada, Keane Alejo	Thursday	19:30	20:30
+ARCH326	KT31	Collada, Keane Alejo	Saturday	07:30	10:30
+ARCH328	KT31	Bien, Ferdinand	Monday	12:00	13:30
+ARCH328	KT31	Bien, Ferdinand	Wednesday	12:00	13:30
+ARCH423	KT41	De Villa, Alyanna Marya Tricia	Tuesday	13:30	16:30
+ARCH423	KT41	De Villa, Alyanna Marya Tricia	Thursday	13:30	16:30
+ARCHS1	KT41	Orea, Joel	Monday	12:00	13:30
+ARCHS1	KT41	Orea, Joel	Wednesday	12:00	13:30
+CENG123	GC11	Cueto, Francisco	Monday	18:00	21:00
+CENG123	GC12	Cueto, Francisco	Monday	12:00	15:00
+CENG123	GC13	Cueto, Francisco	Wednesday	12:00	15:00
+CENG224	GC21	Gesmundo, Georgette	Wednesday	07:30	09:30
+CENG224	GC21	Gesmundo, Georgette	Thursday	07:30	09:30
+CENG224	GC22	Gesmundo, Georgette	Tuesday	07:30	09:30
+CENG224	GC22	Gesmundo, Georgette	Friday	07:30	09:30
+CENG227	GC21	Bien, Ferdinand	Thursday	10:30	12:00
+CENG228	GC21	Bien, Ferdinand	Friday	07:30	10:30

@@ -80,6 +80,22 @@ def run_asp_solver_from_db(
         except Exception:
             return None
 
+    def _get_rule_alias(*codes: str) -> models.ViolationRule | None:
+        for code in codes:
+            rule = _get_rule(code)
+            if rule is not None:
+                return rule
+        return None
+
+    def _get_env_with_legacy_alias(primary: str, legacy: str, default: str = "") -> str:
+        primary_value = str(os.getenv(primary, "") or "").strip()
+        if primary_value:
+            return primary_value
+        legacy_value = str(os.getenv(legacy, "") or "").strip()
+        if legacy_value:
+            return legacy_value
+        return str(default or "").strip()
+
     def _rule_cfg(code: str, *, default_enabled: bool, default_penalty: int) -> tuple[bool, bool, int]:
         """Return (enabled, is_hard, penalty_points)."""
         rule = _get_rule(code)
@@ -254,8 +270,10 @@ def run_asp_solver_from_db(
     # a much higher optimization priority than other soft preferences.
     # ------------------------------------------------------------------
     sc1_enabled, sc1_is_hard, sc1_penalty = _rule_cfg("SC1", default_enabled=True, default_penalty=10)
-    sc2_enabled, sc2_is_hard, sc2_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
-    sc3_enabled, sc3_is_hard, sc3_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+    sc2_enabled, sc2_is_hard, _sc2_db_penalty = _rule_cfg("SC2", default_enabled=True, default_penalty=15)
+    sc2_penalty = 5  # hardcoded low weight to match LP solver
+    sc3_enabled, sc3_is_hard, _sc3_db_penalty = _rule_cfg("SC3", default_enabled=True, default_penalty=10)
+    sc3_penalty = 5  # hardcoded low weight to match LP solver
     sc5_enabled, sc5_is_hard, sc5_penalty = _rule_cfg("SC5", default_enabled=True, default_penalty=10)
     # SC6: Teaching Days Gap
     # Prefer each professor to teach on no more than 4 days per week, and prefer
@@ -607,45 +625,45 @@ def run_asp_solver_from_db(
         hc18_soft_penalty = 800
 
     # ------------------------------------------------------------------
-    # HC19: Avoid 6 consecutive hours for a section (3h + 3h back-to-back).
+    # HC20: No Two Consecutive 3-Hour Classes.
+    # Legacy HC19 env vars / rule rows are still accepted as compatibility aliases.
     # This targets student schedules: forbid/penalize two consecutive sessions
-    # that each span 180 minutes, regardless of meeting type (lecture/lab).
+    # for the same section that each span 180 minutes, regardless of meeting
+    # type (lecture/lab).
     #
     # Default behavior: SOFT (penalize) to avoid infeasibility.
-    # - Set ASP_HC19_ENABLED=0 to disable.
-    # - Set ASP_HC19_HARD=1 to enforce as a hard constraint.
-    # - Set ASP_HC19_SOFT_PENALTY to adjust the penalty (default 600).
-    # If a ViolationRule row exists with rule_code="HC19", its enabled/type/penalty
-    # are used unless overridden by env vars.
+    # - Set ASP_HC20_ENABLED=0 to disable.
+    # - Set ASP_HC20_HARD=1 to enforce as a hard constraint.
+    # - Set ASP_HC20_SOFT_PENALTY to adjust the penalty (default 600).
+    # If a ViolationRule row exists with rule_code="HC20", its enabled/type/penalty
+    # are used unless overridden by env vars. Legacy HC19 rule rows are accepted
+    # as a fallback for backward compatibility.
     # ------------------------------------------------------------------
-    hc19_enabled = os.getenv("ASP_HC19_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
-    _hc19_env_hard = os.getenv("ASP_HC19_HARD", "").strip().lower()
-    if _hc19_env_hard:
-        hc19_is_hard = _hc19_env_hard in {"1", "true", "yes"}
-        hc19_rule = None
+    hc20_enabled = _get_env_with_legacy_alias("ASP_HC20_ENABLED", "ASP_HC19_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+    _hc20_env_hard = _get_env_with_legacy_alias("ASP_HC20_HARD", "ASP_HC19_HARD", "").strip().lower()
+    if _hc20_env_hard:
+        hc20_is_hard = _hc20_env_hard in {"1", "true", "yes"}
+        hc20_rule = None
     else:
-        try:
-            hc19_rule = db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC19").first()
-        except Exception:
-            hc19_rule = None
-        hc19_is_hard = bool(_rule_is_hard(hc19_rule) is True)
+        hc20_rule = _get_rule_alias("HC20", "HC19")
+        hc20_is_hard = bool(_rule_is_hard(hc20_rule) is True)
 
-    if hc19_rule is not None:
+    if hc20_rule is not None:
         try:
-            if hasattr(hc19_rule, "enabled") and bool(getattr(hc19_rule, "enabled")) is False:
-                hc19_enabled = False
+            if hasattr(hc20_rule, "enabled") and bool(getattr(hc20_rule, "enabled")) is False:
+                hc20_enabled = False
         except Exception:
             pass
 
     try:
-        _hc19_env_pen = os.getenv("ASP_HC19_SOFT_PENALTY", "").strip()
-        if _hc19_env_pen:
-            hc19_soft_penalty = int(_hc19_env_pen)
+        _hc20_env_pen = _get_env_with_legacy_alias("ASP_HC20_SOFT_PENALTY", "ASP_HC19_SOFT_PENALTY", "").strip()
+        if _hc20_env_pen:
+            hc20_soft_penalty = int(_hc20_env_pen)
         else:
-            db_pen = _rule_penalty(hc19_rule)
-            hc19_soft_penalty = int(db_pen) if isinstance(db_pen, int) and db_pen > 0 else int(os.getenv("LP_HC19_SOFT_PENALTY", "600") or 600)
+            db_pen = _rule_penalty(hc20_rule)
+            hc20_soft_penalty = int(db_pen) if isinstance(db_pen, int) and db_pen > 0 else int(_get_env_with_legacy_alias("LP_HC20_SOFT_PENALTY", "LP_HC19_SOFT_PENALTY", "600") or 600)
     except Exception:
-        hc19_soft_penalty = 600
+        hc20_soft_penalty = 600
 
     # Wall-clock cap for the entire run (including preprocessing before invoking clingo).
     # This prevents "time limit exceeded" cases where clingo respects --time-limit but
@@ -1057,62 +1075,15 @@ def run_asp_solver_from_db(
             lab_hours = 0
         return lecture_hours <= 0 and lab_hours > 0
 
-    def _times_overlap(start_a, end_a, start_b, end_b) -> bool:
-        return start_a < end_b and start_b < end_a
-
     prof_ts = db.query(models.ProfessorTimeslot).filter(models.ProfessorTimeslot.professor_id.in_(professor_ids)).all()
-    referenced_prof_ts_ids = {int(pt.timeslot_id) for pt in prof_ts if getattr(pt, "timeslot_id", None) is not None}
-    prof_constraint_ts_by_id: dict[int, models.Timeslot] = {}
-    if referenced_prof_ts_ids:
-        prof_constraint_ts_by_id = {
-            int(ts.timeslot_id): ts
-            for ts in (
-                db.query(models.Timeslot)
-                .filter(models.Timeslot.timeslot_id.in_(referenced_prof_ts_ids))
-                .all()
-            )
-        }
-
-    available_timeslots_by_day: dict[str, list[models.Timeslot]] = {}
-    for ts in timeslots:
-        available_timeslots_by_day.setdefault(str(ts.day_of_week), []).append(ts)
-
-    # Expand forbidden rows to all overlapping available slots so mixed-duration
-    # grids cannot slip through by choosing a different timeslot_id for the same
-    # blocked interval.
     forbidden_set: set[tuple[int, int]] = set()
     for pt in prof_ts:
         if pt.constraint_type != "forbidden":
             continue
         try:
-            prof_id = int(pt.professor_id)
-            blocked_ts_id = int(pt.timeslot_id)
+            forbidden_set.add((int(pt.professor_id), int(pt.timeslot_id)))
         except Exception:
             continue
-
-        blocked_ts = prof_constraint_ts_by_id.get(blocked_ts_id)
-        if blocked_ts is None:
-            forbidden_set.add((prof_id, blocked_ts_id))
-            continue
-
-        matched_any = False
-        for candidate_ts in available_timeslots_by_day.get(str(blocked_ts.day_of_week), []):
-            try:
-                overlaps = _times_overlap(
-                    candidate_ts.start_time,
-                    candidate_ts.end_time,
-                    blocked_ts.start_time,
-                    blocked_ts.end_time,
-                )
-            except Exception:
-                overlaps = False
-            if not overlaps:
-                continue
-            forbidden_set.add((prof_id, int(candidate_ts.timeslot_id)))
-            matched_any = True
-
-        if not matched_any:
-            forbidden_set.add((prof_id, blocked_ts_id))
     fixed_map: dict[int, set[int]] = {}
     preferred_map: dict[int, set[int]] = {}
     for pt in prof_ts:
@@ -1602,7 +1573,7 @@ def run_asp_solver_from_db(
     for a in list(adjacent_nexts.keys()):
         adjacent_nexts[a] = sorted(set(adjacent_nexts[a]))
 
-    # Precompute 4-long consecutive chains (quadruples) for HC19 (6-hour consecutive runs).
+    # Precompute 4-long consecutive chains (quadruples) for HC20 (6-hour consecutive runs).
     # This is more robust than the session-based check because long runs can be formed
     # by multiple shorter meetings back-to-back.
     quads: list[tuple[int, int, int, int]] = []
@@ -2610,28 +2581,28 @@ def run_asp_solver_from_db(
             ),
 
             # ------------------------------------------------------------
-            # HC19: Avoid 6 consecutive hours for sections (3h + 3h back-to-back)
+            # HC20: No two consecutive 3-hour classes for sections.
             # Detect two consecutive sessions for the same section where each session
             # spans exactly 180 minutes.
             # ------------------------------------------------------------
-            "hc19_sect_violation(S,D,TE1,TS2) :- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, sess(O1,M1,_,TE1,_), sess(O2,M2,TS2,_,_), ts(TS2,D,_,_,_), ts(TE1,D,_,_,_), adj(TE1,TS2), sess_dur(O1,M1,180), sess_dur(O2,M2,180).",
+            "hc20_sect_violation(S,D,TE1,TS2) :- meeting(O1,M1,_,_,S,_), meeting(O2,M2,_,_,S,_), S > 0, sess(O1,M1,_,TE1,_), sess(O2,M2,TS2,_,_), ts(TS2,D,_,_,_), ts(TE1,D,_,_,_), adj(TE1,TS2), sess_dur(O1,M1,180), sess_dur(O2,M2,180).",
 
             # Robust variant: any 4 consecutive occupied timeslots for a section whose
             # total duration is at least 360 minutes (6 hours).
             "sect_occ(S,D,T) :- meeting(O,M,_,_,S,_), S > 0, assign(O,M,T,_), ts(T,D,_,_,_).",
-            "hc19_sect_violation4(S,D,T1,T4) :- quad(T1,T2,T3,T4), sect_occ(S,D,T1), sect_occ(S,D,T2), sect_occ(S,D,T3), sect_occ(S,D,T4), ts(T1,D,_,_,D1), ts(T2,D,_,_,D2), ts(T3,D,_,_,D3), ts(T4,D,_,_,D4), SUM = D1 + D2 + D3 + D4, SUM >= 360.",
+            "hc20_sect_violation4(S,D,T1,T4) :- quad(T1,T2,T3,T4), sect_occ(S,D,T1), sect_occ(S,D,T2), sect_occ(S,D,T3), sect_occ(S,D,T4), ts(T1,D,_,_,D1), ts(T2,D,_,_,D2), ts(T3,D,_,_,D3), ts(T4,D,_,_,D4), SUM = D1 + D2 + D3 + D4, SUM >= 360.",
             *(
                 [
-                    ":- hc19_sect_violation(S,D,TE1,TS2).",
-                    ":- hc19_sect_violation4(S,D,T1,T4).",
+                    ":- hc20_sect_violation(S,D,TE1,TS2).",
+                    ":- hc20_sect_violation4(S,D,T1,T4).",
                 ]
-                if hc19_enabled and hc19_is_hard
+                if hc20_enabled and hc20_is_hard
                 else (
                     [
-                        f":~ hc19_sect_violation(S,D,TE1,TS2). [{int(hc19_soft_penalty)}@1,S,D,TE1,TS2]",
-                        f":~ hc19_sect_violation4(S,D,T1,T4). [{int(hc19_soft_penalty)}@1,S,D,T1,T4]",
+                        f":~ hc20_sect_violation(S,D,TE1,TS2). [{int(hc20_soft_penalty)}@1,S,D,TE1,TS2]",
+                        f":~ hc20_sect_violation4(S,D,T1,T4). [{int(hc20_soft_penalty)}@1,S,D,T1,T4]",
                     ]
-                    if hc19_enabled and (not hc19_is_hard) and int(hc19_soft_penalty) > 0
+                    if hc20_enabled and (not hc20_is_hard) and int(hc20_soft_penalty) > 0
                     else []
                 )
             ),
@@ -2690,8 +2661,8 @@ def run_asp_solver_from_db(
                 if apply_sc3 and sc3_is_hard
                 else (
                     [
-                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
-                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(sc_primary_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,CS,_), ts(T,_,ST,_,_), ST < CS, W = ({int(sc3_base_minutes)} + (CS - ST)) * {int(sc3_penalty)}. [W@{int(soft_time_priority)},R,T]",
+                        f":~ assign(_,_,T,R), room(R,_,_,1,_,CE), ts(T,_,_,ET,_), ET > CE, W = ({int(sc3_base_minutes)} + (ET - CE)) * {int(sc3_penalty)}. [W@{int(soft_time_priority)},R,T]",
                     ]
                     if apply_sc3 and (not sc3_is_hard) and int(sc3_penalty) > 0
                     else []
@@ -2705,7 +2676,7 @@ def run_asp_solver_from_db(
                 [
                     "prof_total(P,Total) :- prof_cap(P,_), Total = #sum {U,O : teaches(P,O,U)}.",
                     "sc2_over(P,Excess) :- prof_cap(P,Cap), prof_total(P,Total), Total > Cap, Excess = Total - Cap.",
-                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(sc_primary_priority)},P,Excess]",
+                    f":~ sc2_over(P,Excess), W = Excess * {int(sc2_penalty)}. [W@{int(soft_time_priority)},P,Excess]",
                 ]
                 if apply_sc2 and int(sc2_penalty) > 0
                 else []
@@ -4308,6 +4279,7 @@ def run_asp_solver_from_db(
             sched.meeting_type,
             solver_run_id=solver_run.solver_run_id,
             exclude_schedule_id=sched.schedule_id,
+            override_professor_id=_prof_overrides.get(int(sched.offering_id)),
         )
 
         for v in val.get("violations", []):
@@ -4404,10 +4376,11 @@ def run_asp_solver_from_db(
 
     duration = _time.time() - start
     solver_run.solver_time_seconds = round(duration, 2)
-    # Expose soft-only totals in run summaries. Hard violations are surfaced via
-    # run status/error and detailed violations endpoints.
-    solver_run.total_violations = soft_total_violations
-    solver_run.total_penalty_points = soft_total_penalty
+    # Recount from persisted violations so the stored totals match the
+    # read-back in get_solver_run_violations (including SC2 multiplier).
+    recounted = validator.recount_run_totals(solver_run.solver_run_id)
+    solver_run.total_violations = recounted["total_violations"]
+    solver_run.total_penalty_points = recounted["total_penalty_points"]
 
     if hard_count > 0:
         hard_summary = _summarize_hard_violations_for_run(db, solver_run.solver_run_id)

@@ -1,0 +1,353 @@
+﻿PROGRAM,YEAR_LEVEL,SUBJ_CODE,SECTION,SUBJECT_TITLE,UNITS,PAY_UNITS,LEC,LAB,DAY,TIMEFROM,TIMETO,ROOM,TEACHER,NO_OF_ENLISTED
+Biology,1,BOTA111,TS12,Principles of Botany (Lecture),3,3,3,0,Monday,07:30,09:00,D212,"Renegado-Serrano, Ramona",11
+Civil Engineering,1,GEMT101,GC11,Engineering Calculus 1: Differential Calculus,3,3,3,0,Monday,07:30,09:00,AL316,"Paje, Jean Paul",39
+Computer Engineering,2,QCPA211,GO21,Fundamentals of Electrical Circuits Lecture,3,3,3,0,Monday,07:30,09:00,D414,"Casimiro, Anacleto",22
+Computer Engineering,3,QCPP411,GO31,Logic Circuits and Design Lecture,3,3,3,0,Monday,07:30,09:00,P113,"Noche, Joel Reyes",22
+Civil Engineering,3,CENG319,GC31,Hydraulics LEC,4,4,4,0,Monday,07:30,09:30,AL314,"Bien, Ferdinand",22
+Architecture,1,ARCH115,KT11,Architectural Visual Communications 2 - Visual Techniques 1,2,4,1,3,Monday,07:30,10:30,EB114,"Avila, Rolito Jr.",35
+Computer Engineering,4,QCPE130,GO41,Big Data and Analytics,4,6,3,3,Monday,07:30,10:30,D413,"Claveria, Elmer",12
+Architecture,3,ARCH316,KT31,"Building technology 3 - Construction Drawings in wood, Steel and Concrete (2 Storey res. Structure)",3,5,2,3,Monday,08:00,11:00,D411,"Encinares, Mark Francis",17
+Computer Engineering,1,GEMT100-CPE,GO11,Basic Engineering Mathematics,5,5,5,0,Monday,08:30,10:30,D318,"Caning, Mariam Angela",40
+Electronics Engineering,2,QECP111,GE21,Engineering Electronics 1 Lecture: Electronic Devices and Circuits,3,3,3,0,Monday,09:00,10:30,D414,"Casimiro, Anacleto",22
+Biology,2,CHEM212,TSN12,Chemical Bio: Analytical Methods (LAB),2,6,0,6,Monday,09:00,12:00,CHLAB1,"Perez, Judy",35
+Computer Engineering,2,QCPP330,GO21,Data Structures and Algorithm Analysis,2,6,0,6,Monday,09:00,12:00,D316,"Sobrevilla, Karla",23
+Electronics Engineering,4,QECE450,GE41,Advanced Communication System & Design,4,6,3,3,Monday,09:00,12:00,D317,"Dy, Eugene",17
+Civil Engineering,1,CENG113,GC13,Civil Engineering Orientation,2,2,2,0,Monday,09:30,10:30,D415,"Gesmundo, Georgette",9
+Architecture,2,ARCH213,KT21,Architectural Design 3 - Creative Design in Architectural Interiors,3,7,1,6,Monday,10:30,11:30,EB114,"Avila, Rolito Jr.",15
+Civil Engineering,1,CENG113,GC11,Civil Engineering Orientation,2,2,2,0,Monday,10:30,11:30,D415,"Cueto, Francisco",38
+Biology,4,SPEC051,N14,MARINE ECOLOGY (LECTURE),3,3,3,0,Monday,10:30,12:00,P211,"De Los Santos, Amanda",15
+Civil Engineering,2,GEMT103,GC21,Differential Equations,3,3,3,0,Monday,10:30,12:00,D418,"Paje, Jean Paul",45
+Electronics Engineering,1,NSCS101-ECE,GE11,"Science, Technology & Society",3,3,3,0,Monday,10:30,12:00,D318,"Mendoza, Kathryn Faye",39
+Biology,1,BOTA112,TS11,Principles of Botany (Laboratory),2,6,0,6,Monday,10:30,13:30,AL412B,"Delfin, Michelle",39
+Architecture,1,ARCH114,KT11,Architectural Visual Communications 1 - Graphics 1,3,7,1,6,Monday,11:30,12:30,EB114,"Bañaga, Yobert",34
+Civil Engineering,3,CENG313,GC32,Geology for Civil Engineering,2,2,2,0,Monday,11:30,12:30,EB213,"Real, Michael",28
+Biology,2,ECOL211,N12,Ecological Science (LEC),3,3,3,0,Monday,12:00,13:30,P211,"Oropesa, Levin John",31
+Civil Engineering,2,GEMT103,GC22,Differential Equations,3,3,3,0,Monday,12:00,13:30,D418,"Paje, Jean Paul",44
+Computer Engineering,1,GESC111-CPE,GO11,Chemistry for Engineers Lecture,3,3,3,0,Monday,12:00,13:30,D318,"Regondola, Marlinda",40
+Computer Engineering,3,QCPP430,GO31,Fundamentals of Mixed Signals and Sensors,3,3,3,0,Monday,12:00,13:30,D317,"Dy, Eugene",22
+Electronics Engineering,3,QECP131,GE31,Engineering Electronics 3 Lecture: Electronic Systems and Design,3,3,3,0,Monday,12:00,13:30,D414,"Casimiro, Anacleto",17
+Civil Engineering,1,GESC112,GC12,Chemistry for Engineers (Laboratory),1,3,0,3,Monday,12:00,15:00,CHLAB1,"Ojeda, Celeste",33
+Architecture,1,ARCH114,KT12,Architectural Visual Communications 1 - Graphics 1,3,7,1,6,Monday,12:30,13:30,EB114,"De Villa, Alyanna Marya Tricia",6
+Civil Engineering,4,CENG414,GC41,CE Project 1 LEC,1,1,1,0,Monday,13:30,14:30,AL313,"Real, Michael",36
+Biology,1,ZOOL111,TS11,Principles of Zoology (Lecture),3,3,3,0,Monday,13:30,15:00,D212,"Oropesa, Levin John",39
+Civil Engineering,1,GEMT100,GC13,Basic Engineering Mathematics,5,5,5,0,Monday,13:30,15:00,AL314,"Cueto, Francisco",41
+Civil Engineering,4,CENG418,GC42,Professional Course-Specialized: PRESTRESSED CONCRETE DESIGN,3,3,3,0,Monday,13:30,15:00,EB213,"Aldecoa, Salvador",24
+Electronics Engineering,2,GEAL101-ECE,GE21,Engineering Data Analysis,3,3,3,0,Monday,13:30,15:00,D314,"Noche, Joel Reyes",39
+Architecture,1,ARCH113,KT11,Architectural Design 1 - Introduction to Design,2,4,1,3,Monday,13:30,16:30,D411,"Oliva, Cherry",35
+Architecture,2,ARCH213,KT21,Architectural Design 3 - Creative Design in Architectural Interiors,3,7,1,6,Monday,13:30,16:30,EB114,"Avila, Rolito Jr.",15
+Biology,2,MBIO212,N12,Microbial Biology (LAB),2,6,0,6,Monday,13:30,16:30,AL413,"Conde, Aurora",32
+Civil Engineering,3,CENG320,GC31,Hydraulics LAB,1,3,0,3,Monday,13:30,16:30,EB111,"Bien, Ferdinand",17
+Electronics Engineering,1,QECC101-ECE,GE11,CAD 1: Fundamentals of CAD,1,3,0,3,Monday,13:30,16:30,D413,"Casimiro, Anacleto",31
+Electronics Engineering,3,QECP310,GE31,Signal Processing and Fundamentals,4,6,3,3,Monday,13:30,16:30,D317,"Soriano, Referendo",27
+Architecture,2,ARCH218,KTN1,Statics of Rigid Bodies,3,3,3,0,Monday,15:00,16:30,D318,"Danabar, Kim eduard",15
+Biology,3,PHYL311,TSN13,General Principles of Physiology (LEC),3,3,3,0,Monday,15:00,16:30,P211,"De Los Santos, Amanda",31
+Civil Engineering,1,GESC111,GC12,Chemistry for Engineers (Lecture),3,3,3,0,Monday,15:00,16:30,D415,"Regondola, Marlinda",31
+Civil Engineering,2,GEAL101,GC21,Engineering Data Analysis,3,3,3,0,Monday,15:00,16:30,EB213,"Noche, Joel Reyes",33
+Civil Engineering,3,CENG311,GC32,Structural Theory LEC,3,3,3,0,Monday,15:00,16:30,AL316,"Cedilla, Philip arthur",31
+Computer Engineering,3,QECC010-CPE,GO31,Engineering Technopreneurship,3,3,3,0,Monday,15:00,16:30,D414,"Mercado, Ryan Alvin",34
+Electronics Engineering,2,QEMT103-ECE,GE21,Differential Equations,3,3,3,0,Monday,15:00,16:30,D314,"Paje, Jean Paul",11
+Architecture,3,ARCH311,KT31,History of Architecture 4,2,2,2,0,Monday,18:00,19:00,EB114,"Encinares, Mark Francis",26
+Civil Engineering,4,CENG419,GC42,"CE Law, Ethics and Contracts",2,2,2,0,Monday,18:00,19:00,D212,"Mangampo, Abhegail",38
+Architecture,4,ARCH419,KT41,Professional Practice 2 (Administering the Regular Services of an Architect),3,3,3,0,Monday,18:00,19:30,AL316,"Oliva, Cherry",22
+Architecture,3,NSCS101-ARCH,N1,"Science, Technology & Society",3,3,3,0,Monday,18:00,19:30,AL314,"Perez, Judy",14
+Biology,4,SPEC071,N14,FOOD MICROBIOLOGY (LECTURE),3,3,3,0,Monday,18:00,19:30,P211,"Conde, Aurora",17
+Mathematics,3,MTHC272,N31,Theory of Probability,3,3,3,0,Monday,18:00,19:30,P113,"Delloro, Francis",15
+Biology,3,MOLE312,N13,Molecular Biology in a Living Cell (LAB),2,6,0,6,Monday,18:00,21:00,AL413,"Salvadora, Agnes",26
+Computer Engineering,4,QCPP530,GO41,Computer Architecture and Organization,4,6,3,3,Monday,18:00,21:00,D317,"Noche, Joel Reyes",16
+Electronics Engineering,4,QECC040,GE41,Seminars/ Colloquium/ Fieldtrips,1,3,0,3,Monday,18:00,21:00,A216B,"Ojeda, Celeste",9
+Architecture,3,ARCH312,KT31,"Building Utilities 2 (BU 2) - electrical, Electronics and Mechanical Systems",3,5,2,3,Monday,19:00,20:00,EB114,"Collada, Keane Alejo",21
+Civil Engineering,3,CENG319,GC32,Hydraulics LEC,4,4,4,0,Monday,19:00,21:00,EB111,"Bien, Ferdinand",34
+Biology,4,SPEC098,N14,BIOINFORMATICS,3,3,3,0,Monday,19:30,21:00,D212,"De Los Santos, Amanda",18
+Computer Engineering,3,QECC210-CPE,GO31,Methods of Research for Engineers,3,3,3,0,Monday,19:30,21:00,D414,"Sobrevilla, Karla",26
+Electronics Engineering,3,QECP221,GE31,Digital Electronics 2 Lecture: Microprocessor & Microcontroller Systems & Design,3,3,3,0,Monday,19:30,21:00,D316,"Labrador, Cornelio",11
+Architecture,4,ARCH416,KT41,Building Technology 5 - Alternative Building Construction Systems,3,5,2,3,Monday,20:00,21:00,EB114,"Collada, Keane Alejo",24
+Civil Engineering,3,CENG317,GC31,Numerical Solutions to CE Problems LEC,2,2,2,0,Monday,20:00,21:00,EB213,"Real, Michael",21
+Civil Engineering,4,CENG411,GC41,Technopreneurship,3,3,3,0,Tuesday,07:30,09:00,AL316,"Mercado, Ryan Alvin",32
+Computer Engineering,2,QEMT103-CPE,GO21,Differential Equations for ECE/CpE,3,3,3,0,Tuesday,07:30,09:00,D314,"Paje, Jean Paul",22
+Electronics Engineering,2,QECA311,GE21,Engineering Electric Circuits 1 Lecture,3,3,3,0,Tuesday,07:30,09:00,D414,"Casimiro, Anacleto",11
+Mathematics,1,NSCS101,N11,"Science, Technology, and Society",3,3,3,0,Tuesday,07:30,09:00,P211,"Soriano, Ian",39
+Architecture,1,ARCH115,KT12,Architectural Visual Communications 2 - Visual Techniques 1,2,4,1,3,Tuesday,07:30,10:30,EB114,"Avila, Rolito Jr.",5
+Architecture,2,ARCH217,KT21,Surveying,4,6,3,3,Tuesday,07:30,10:30,EB111,"Bien, Ferdinand",21
+Civil Engineering,1,GESC112,GC11,Chemistry for Engineers (Laboratory),1,3,0,3,Tuesday,07:30,10:30,CHLAB1,"Regondola, Marlinda",38
+Civil Engineering,3,CENG312,GC32,Structural Theory Computation,1,3,0,3,Tuesday,07:30,10:30,EB213,"Cedilla, Philip arthur",30
+Computer Engineering,3,QCPE110,GO31,Database Management,4,6,3,3,Tuesday,08:00,11:00,D317,"Sobrevilla, Karla",15
+Architecture,1,ARCH111,KT11,History of Architecture 1,2,2,2,0,Tuesday,08:30,09:30,D415,"Bañaga, Yobert",37
+Biology,2,MBIO211,TSN22,Microbial Biology (LEC),3,3,3,0,Tuesday,09:00,10:30,P211,"Mendoza, Kathryn Faye",32
+Civil Engineering,2,CENG213,GC22,Statics of Rigid Bodies,3,3,3,0,Tuesday,09:00,10:30,AL316,"Gesmundo, Georgette",45
+Civil Engineering,4,CENG411,GC42,Technopreneurship,3,3,3,0,Tuesday,09:00,10:30,AL313,"Mercado, Ryan Alvin",39
+Computer Engineering,1,GEMT101-CPE,GO11,Engineering Calculus 1: Differential Calculus,3,3,3,0,Tuesday,09:00,10:30,D414,"Paje, Jean Paul",41
+Computer Engineering,4,QCCP460,GO41,Data and Digital Communications,3,3,3,0,Tuesday,09:00,10:30,D314,"Claveria, Elmer",16
+Civil Engineering,1,GEMT100,GC13,Basic Engineering Mathematics,5,5,5,0,Tuesday,09:30,11:30,AL314,"Cueto, Francisco",41
+Architecture,2,ARCH216,KT21,Building Utilities 1 (BU 1) - Plumbing and Sanitary Systems,3,5,2,3,Tuesday,10:30,11:30,D411,"Bañaga, Yobert",19
+Civil Engineering,3,CENG313,GC22,Geology for Civil Engineering,2,2,2,0,Tuesday,10:30,11:30,EB213,"Real, Michael",35
+Civil Engineering,1,NSCS101,GC12,"Science, Technology, and Society",3,3,3,0,Tuesday,10:30,12:00,P211,"Perez, John Kyle",14
+Civil Engineering,4,CENG416,GC41,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,3,3,3,0,Tuesday,10:30,12:00,D418,"Bien, Ferdinand",18
+Electronics Engineering,3,QECP411,GE31,Engineering Communication 1 Lecture: Principles of Communication Systems,3,3,3,0,Tuesday,10:30,12:00,D318,"Dy, Eugene",8
+Mathematics,3,CSME203,N31,Math Elective 1: Graph Theory,3,3,3,0,Tuesday,10:30,12:00,D217,"Olayta, Solomon",20
+Architecture,1,ARCH112,KT11,Theory of Architecture 1,2,4,1,3,Tuesday,10:30,13:30,EB114,"Oliva, Cherry",35
+Architecture,4,ARCH413,KT41,Architectural Design 7 - Community Architecture and Urban design,5,13,1,12,Tuesday,10:30,13:30,D313,"Collada, Keane Alejo",23
+Computer Engineering,2,QECA030-CPE,GO21,Environmental Science and Engineering,3,3,3,0,Tuesday,12:00,13:30,D418,"Sobrevilla, Karla",17
+Computer Engineering,4,QCPP521,GO41,Embedded Systems Lecture,3,3,3,0,Tuesday,12:00,13:30,D314,"Claveria, Elmer",16
+Electronics Engineering,1,GEMT101-ECE,GE11,Engineering Calculus 1: Differential Calculus,3,3,3,0,Tuesday,12:00,13:30,D414,"Paje, Jean Paul",41
+Mathematics,1,MTHR101,N11,PRE-CALCULUS FOR ENGINEERING AND SCIENCES,5,5,5,0,Tuesday,12:00,13:30,P116,"Naval, Rogel John",20
+Biology,1,BOTA112,TS12,Principles of Botany (Laboratory),2,6,0,6,Tuesday,12:00,15:00,BLAB1,"Renegado-Serrano, Ramona",12
+Electronics Engineering,2,QECP112,GE21,Engineering Electronics 1 Laboratory: Electronic Devices and Circuits,1,3,0,3,Tuesday,12:00,15:00,D316,"Casimiro, Anacleto",15
+Electronics Engineering,3,QECE001-ECE,GE31,Computer Networks 1: Introduction to Networks,4,6,3,3,Tuesday,12:00,15:00,D413,"Labrador, Cornelio",28
+Electronics Engineering,4,QECP442,GE41,Engineering Communication 4 Laboratory: Data Communications,1,3,0,3,Tuesday,12:00,15:00,D317,"Dy, Eugene",16
+Civil Engineering,3,CENG313,GC21,Geology for Civil Engineering,2,2,2,0,Tuesday,12:30,13:30,EB213,"Real, Michael",31
+Civil Engineering,3,CENG314,GC32,Construction Materials and Testing LEC,2,2,2,0,Tuesday,12:30,13:30,EB111,"Fulgentes, Jordan pierre",31
+Mathematics,2,MTHC132,N21,Calculus B,4,4,4,0,Tuesday,12:30,14:30,A216A,"Delloro, Francis",16
+Architecture,1,ARCH112,KT11,Theory of Architecture 1,2,4,1,3,Tuesday,13:30,14:30,EB114,"Oliva, Cherry",35
+Civil Engineering,1,GESC111,GC13,Chemistry for Engineers (Lecture),3,3,3,0,Tuesday,13:30,15:00,D415,"Regondola, Marlinda",13
+Civil Engineering,2,CENG213,GC21,Statics of Rigid Bodies,3,3,3,0,Tuesday,13:30,15:00,D418,"Gesmundo, Georgette",45
+Civil Engineering,2,GEAL101,GC22,Engineering Data Analysis,3,3,3,0,Tuesday,13:30,15:00,EB213,"Noche, Joel Reyes",28
+Computer Engineering,1,GEMT100-CPE,GO11,Basic Engineering Mathematics,5,5,5,0,Tuesday,13:30,15:00,D318,"Caning, Mariam Angela",40
+Architecture,3,ARCH318,KT31,Theory of Structures,3,3,3,0,Tuesday,15:00,16:30,AL314,"Cedilla, Philip arthur",18
+Civil Engineering,1,GEMT101,GC12,Engineering Calculus 1: Differential Calculus,3,3,3,0,Tuesday,15:00,16:30,D313,"Paje, Jean Paul",39
+Electronics Engineering,1,GEMT100-ECE,GE11,Basic Engineering Mathematics,5,5,5,0,Tuesday,15:00,16:30,D318,"Cueto, Francisco",39
+Mathematics,4,MTHC274,N41,Theory of Statistics,3,3,3,0,Tuesday,15:00,16:30,A216A,"Quinto, Glenda",2
+Architecture,1,ARCH114,KT12,Architectural Visual Communications 1 - Graphics 1,3,7,1,6,Tuesday,15:00,18:00,EB114,"De Villa, Alyanna Marya Tricia",6
+Biology,2,ECOL212,N12,Ecological Science (LAB),2,6,0,6,Tuesday,15:00,18:00,AL413,"Oropesa, Levin John",32
+Civil Engineering,1,GESC112,GC13,Chemistry for Engineers (Laboratory),1,3,0,3,Tuesday,15:00,18:00,CHLAB1,"Ojeda, Celeste",13
+Civil Engineering,3,CENG318,GC32,Numerical Solutions to CE Problems LAB,1,3,0,3,Tuesday,15:00,18:00,EB213,"Real, Michael",39
+Architecture,1,MATH111,KT11,Solid Mensuration,2,2,2,0,Tuesday,15:30,16:30,AL316,"Sariba, Maria Allysa Jenica",40
+Civil Engineering,1,GESC111,GC11,Chemistry for Engineers (Lecture),3,3,3,0,Tuesday,16:30,18:00,D415,"Regondola, Marlinda",39
+Civil Engineering,3,CENG311,GC31,Structural Theory LEC,3,3,3,0,Tuesday,16:30,18:00,AL316,"Cedilla, Philip arthur",20
+Civil Engineering,3,CENG316,GC32,Highway and Railroad Engineering,3,3,3,0,Tuesday,18:00,19:30,D418,"Bien, Ferdinand",29
+Civil Engineering,4,CENG417,GC41,Professional Course-Specialized: REINFORCED CONCRETE DESIGN,3,3,3,0,Tuesday,18:00,19:30,D415,"Aldecoa, Salvador",33
+Computer Engineering,3,QCPP420,GO31,Introduction to Feedback and Control Systems,3,3,3,0,Tuesday,18:00,19:30,D318,"Soriano, Referendo",27
+Architecture,4,ARCH416,KT41,Building Technology 5 - Alternative Building Construction Systems,3,5,2,3,Tuesday,18:00,21:00,EB114,"Collada, Keane Alejo",24
+Biology,4,SPEC072,N14,FOOD MICROBIOLOGY (LABORATORY),2,6,0,6,Tuesday,18:00,21:00,D317,"Conde, Aurora",17
+Electronics Engineering,3,QECP132,GE31,Engineering Electronics 3 Laboratory: Electronic Systems and Design,1,3,0,3,Tuesday,18:00,21:00,D316,"Casimiro, Anacleto",17
+Architecture,3,ARCH315,KT31,Computer-Aided Design & Drafting for Architecture 1,2,4,1,3,Tuesday,19:30,20:30,D313,"Bañaga, Yobert",26
+Electronics Engineering,4,QECP441,GE41,Engineering Communication 4 Lecture: Data Communications,3,3,3,0,Tuesday,19:30,21:00,EB213,"Dy, Eugene",15
+Biology,1,BOTA111,TS12,Principles of Botany (Lecture),3,3,3,0,Wednesday,07:30,09:00,D212,"Renegado-Serrano, Ramona",11
+Civil Engineering,1,GEMT101,GC11,Engineering Calculus 1: Differential Calculus,3,3,3,0,Wednesday,07:30,09:00,AL316,"Paje, Jean Paul",39
+Computer Engineering,2,QCPA211,GO21,Fundamentals of Electrical Circuits Lecture,3,3,3,0,Wednesday,07:30,09:00,D414,"Casimiro, Anacleto",22
+Computer Engineering,3,QCPP411,GO31,Logic Circuits and Design Lecture,3,3,3,0,Wednesday,07:30,09:00,P113,"Noche, Joel Reyes",22
+Civil Engineering,3,CENG319,GC31,Hydraulics LEC,4,4,4,0,Wednesday,07:30,09:30,AL314,"Bien, Ferdinand",22
+Electronics Engineering,1,GEMT100-ECE,GE11,Basic Engineering Mathematics,5,5,5,0,Wednesday,07:30,09:30,D318,"Cueto, Francisco",39
+Architecture,2,ARCH215,KT21,Architectural Visual Communications 5 - Visual Techniques 3,2,4,1,3,Wednesday,07:30,10:30,EB114,"Avila, Rolito Jr.",14
+Architecture,3,ARCH315,KT31,Computer-Aided Design & Drafting for Architecture 1,2,4,1,3,Wednesday,07:30,10:30,D313,"Bañaga, Yobert",26
+Civil Engineering,4,CENG413,GC41,Geotechnical Engineering 1 (Soil Mechanics) LAB,1,3,0,3,Wednesday,07:30,10:30,EB111,"De villa, Alyanna mari trina",19
+Civil Engineering,4,CENG410,GC42,Building Information Modelling (BIM),1,3,0,3,Wednesday,07:30,10:30,EB213,"Reglos, Regine",39
+Computer Engineering,4,QCPE130,GO41,Big Data and Analytics,4,6,3,3,Wednesday,07:30,10:30,D413,"Claveria, Elmer",12
+Mathematics,1,CSDC101,N11,Fundamentals of Programming,3,5,2,3,Wednesday,07:30,10:30,P217,"Sariba, Maria Allysa Jenica",6
+Electronics Engineering,2,QECP111,GE21,Engineering Electronics 1 Lecture: Electronic Devices and Circuits,3,3,3,0,Wednesday,09:00,10:30,D414,"Casimiro, Anacleto",22
+Biology,2,CHEM212,TSN12,Chemical Bio: Analytical Methods (LAB),2,6,0,6,Wednesday,09:00,12:00,CHLAB1,"Perez, Judy",35
+Computer Engineering,2,QCPP330,GO21,Data Structures and Algorithm Analysis,2,6,0,6,Wednesday,09:00,12:00,D316,"Sobrevilla, Karla",23
+Electronics Engineering,4,QECE450,GE41,Advanced Communication System & Design,4,6,3,3,Wednesday,09:00,12:00,D317,"Dy, Eugene",17
+Civil Engineering,1,CENG113,GC13,Civil Engineering Orientation,2,2,2,0,Wednesday,09:30,10:30,D415,"Gesmundo, Georgette",9
+Civil Engineering,1,CENG113,GC11,Civil Engineering Orientation,2,2,2,0,Wednesday,10:30,11:30,D415,"Cueto, Francisco",38
+Biology,4,SPEC051,N14,MARINE ECOLOGY (LECTURE),3,3,3,0,Wednesday,10:30,12:00,P211,"De Los Santos, Amanda",15
+Civil Engineering,2,GEMT103,GC21,Differential Equations,3,3,3,0,Wednesday,10:30,12:00,D418,"Paje, Jean Paul",45
+Electronics Engineering,1,NSCS101-ECE,GE11,"Science, Technology & Society",3,3,3,0,Wednesday,10:30,12:00,D318,"Mendoza, Kathryn Faye",39
+Architecture,1,ARCH112,KT12,Theory of Architecture 1,2,4,1,3,Wednesday,10:30,13:30,EB114,"Oliva, Cherry",6
+Biology,1,BOTA112,TS11,Principles of Botany (Laboratory),2,6,0,6,Wednesday,10:30,13:30,AL412B,"Delfin, Michelle",39
+Civil Engineering,3,CENG313,GC32,Geology for Civil Engineering,2,2,2,0,Wednesday,11:30,12:30,EB213,"Real, Michael",28
+Biology,2,ECOL211,N12,Ecological Science (LEC),3,3,3,0,Wednesday,12:00,13:30,P211,"Oropesa, Levin John",31
+Civil Engineering,2,GEMT103,GC22,Differential Equations,3,3,3,0,Wednesday,12:00,13:30,D418,"Paje, Jean Paul",44
+Computer Engineering,1,GESC111-CPE,GO11,Chemistry for Engineers Lecture,3,3,3,0,Wednesday,12:00,13:30,D318,"Regondola, Marlinda",40
+Computer Engineering,3,QCPP430,GO31,Fundamentals of Mixed Signals and Sensors,3,3,3,0,Wednesday,12:00,13:30,D317,"Dy, Eugene",22
+Electronics Engineering,3,QECP131,GE31,Engineering Electronics 3 Lecture: Electronic Systems and Design,3,3,3,0,Wednesday,12:00,13:30,D414,"Casimiro, Anacleto",17
+Architecture,4,ARCH410,KT41,Building Information Modelling,1,3,0,3,Wednesday,12:00,15:00,D313,"Perez, Lemuel",27
+Civil Engineering,3,CENG315,GC31,Construction Materials and Testing LAB,1,3,0,3,Wednesday,12:00,15:00,EB111,"Fulgentes, Jordan pierre",20
+Electronics Engineering,1,GESC112-ECE,GE11,Chemistry for Engineers Laboratory,1,3,0,3,Wednesday,12:00,15:00,CHLAB2,"Ojeda, Celeste",29
+Civil Engineering,4,CENG414,GC41,CE Project 1 LEC,1,1,1,0,Wednesday,13:30,14:30,AL313,"Real, Michael",36
+Biology,1,ZOOL111,TS11,Principles of Zoology (Lecture),3,3,3,0,Wednesday,13:30,15:00,D212,"Oropesa, Levin John",39
+Civil Engineering,1,GEMT100,GC13,Basic Engineering Mathematics,5,5,5,0,Wednesday,13:30,15:00,AL314,"Cueto, Francisco",41
+Civil Engineering,4,CENG418,GC42,Professional Course-Specialized: PRESTRESSED CONCRETE DESIGN,3,3,3,0,Wednesday,13:30,15:00,EB213,"Aldecoa, Salvador",24
+Computer Engineering,1,GEMT100-CPE,GO11,Basic Engineering Mathematics,5,5,5,0,Wednesday,13:30,15:00,D318,"Caning, Mariam Angela",40
+Electronics Engineering,2,GEAL101-ECE,GE21,Engineering Data Analysis,3,3,3,0,Wednesday,13:30,15:00,D314,"Noche, Joel Reyes",39
+Architecture,2,ARCH213,KT21,Architectural Design 3 - Creative Design in Architectural Interiors,3,7,1,6,Wednesday,13:30,16:30,EB114,"Avila, Rolito Jr.",15
+Biology,2,MBIO212,N12,Microbial Biology (LAB),2,6,0,6,Wednesday,13:30,16:30,AL413,"Conde, Aurora",32
+Computer Engineering,2,QCPA212,GO21,Fundamentals of Electrical Circuits Laboratory,1,3,0,3,Wednesday,13:30,16:30,D316,"Casimiro, Anacleto",19
+Computer Engineering,4,QCPP620,GO41,Seminars and Fieldtrips for CpE,1,3,0,3,Wednesday,13:30,16:30,P113,"Sobrevilla, Karla",16
+Electronics Engineering,3,QECP310,GE31,Signal Processing and Fundamentals,4,6,3,3,Wednesday,13:30,16:30,D317,"Soriano, Referendo",27
+Mathematics,1,MTHR101,N11,PRE-CALCULUS FOR ENGINEERING AND SCIENCES,5,5,5,0,Wednesday,14:30,16:30,P116,"Naval, Rogel John",20
+Architecture,2,ARCH218,KTN1,Statics of Rigid Bodies,3,3,3,0,Wednesday,15:00,16:30,D318,"Danabar, Kim eduard",15
+Biology,3,PHYL311,TSN13,General Principles of Physiology (LEC),3,3,3,0,Wednesday,15:00,16:30,P211,"De Los Santos, Amanda",31
+Civil Engineering,1,GESC111,GC12,Chemistry for Engineers (Lecture),3,3,3,0,Wednesday,15:00,16:30,D415,"Regondola, Marlinda",31
+Civil Engineering,2,GEAL101,GC21,Engineering Data Analysis,3,3,3,0,Wednesday,15:00,16:30,EB213,"Noche, Joel Reyes",33
+Civil Engineering,3,CENG311,GC32,Structural Theory LEC,3,3,3,0,Wednesday,15:00,16:30,AL316,"Cedilla, Philip arthur",31
+Computer Engineering,3,QECC010-CPE,GO31,Engineering Technopreneurship,3,3,3,0,Wednesday,15:00,16:30,D414,"Mercado, Ryan Alvin",34
+Electronics Engineering,2,QEMT103-ECE,GE21,Differential Equations,3,3,3,0,Wednesday,15:00,16:30,D314,"Paje, Jean Paul",11
+Architecture,3,ARCH311,KT31,History of Architecture 4,2,2,2,0,Wednesday,18:00,19:00,EB114,"Encinares, Mark Francis",26
+Civil Engineering,4,CENG419,GC42,"CE Law, Ethics and Contracts",2,2,2,0,Wednesday,18:00,19:00,D212,"Mangampo, Abhegail",38
+Architecture,4,ARCH419,KT41,Professional Practice 2 (Administering the Regular Services of an Architect),3,3,3,0,Wednesday,18:00,19:30,AL316,"Oliva, Cherry",22
+Architecture,3,NSCS101-ARCH,N1,"Science, Technology & Society",3,3,3,0,Wednesday,18:00,19:30,AL314,"Perez, Judy",14
+Biology,4,SPEC071,N14,FOOD MICROBIOLOGY (LECTURE),3,3,3,0,Wednesday,18:00,19:30,P211,"Conde, Aurora",17
+Mathematics,3,MTHC272,N31,Theory of Probability,3,3,3,0,Wednesday,18:00,19:30,P113,"Delloro, Francis",15
+Biology,3,MOLE312,N13,Molecular Biology in a Living Cell (LAB),2,6,0,6,Wednesday,18:00,21:00,AL413,"Salvadora, Agnes",26
+Computer Engineering,4,QCPP530,GO41,Computer Architecture and Organization,4,6,3,3,Wednesday,18:00,21:00,D317,"Noche, Joel Reyes",16
+Architecture,3,ARCH312,KT31,"Building Utilities 2 (BU 2) - electrical, Electronics and Mechanical Systems",3,5,2,3,Wednesday,19:00,20:00,EB114,"Collada, Keane Alejo",21
+Civil Engineering,3,CENG319,GC32,Hydraulics LEC,4,4,4,0,Wednesday,19:00,21:00,EB111,"Bien, Ferdinand",34
+Biology,4,SPEC098,N14,BIOINFORMATICS,3,3,3,0,Wednesday,19:30,21:00,D212,"De Los Santos, Amanda",18
+Computer Engineering,3,QECC210-CPE,GO31,Methods of Research for Engineers,3,3,3,0,Wednesday,19:30,21:00,D414,"Sobrevilla, Karla",26
+Electronics Engineering,3,QECP221,GE31,Digital Electronics 2 Lecture: Microprocessor & Microcontroller Systems & Design,3,3,3,0,Wednesday,19:30,21:00,D316,"Labrador, Cornelio",11
+Architecture,4,ARCH416,KT41,Building Technology 5 - Alternative Building Construction Systems,3,5,2,3,Wednesday,20:00,21:00,EB114,"Collada, Keane Alejo",24
+Civil Engineering,3,CENG317,GC31,Numerical Solutions to CE Problems LEC,2,2,2,0,Wednesday,20:00,21:00,EB213,"Real, Michael",21
+Civil Engineering,4,CENG411,GC41,Technopreneurship,3,3,3,0,Thursday,07:30,09:00,AL316,"Mercado, Ryan Alvin",32
+Computer Engineering,2,QEMT103-CPE,GO21,Differential Equations for ECE/CpE,3,3,3,0,Thursday,07:30,09:00,D314,"Paje, Jean Paul",22
+Electronics Engineering,2,QECA311,GE21,Engineering Electric Circuits 1 Lecture,3,3,3,0,Thursday,07:30,09:00,D414,"Casimiro, Anacleto",11
+Mathematics,1,NSCS101,N11,"Science, Technology, and Society",3,3,3,0,Thursday,07:30,09:00,P211,"Soriano, Ian",39
+Architecture,2,ARCH217,KT21,Surveying,4,6,3,3,Thursday,07:30,10:30,EB111,"Bien, Ferdinand",21
+Architecture,3,ARCH313,KT31,Architectural Design 5 - Space Planning 2,4,10,1,9,Thursday,07:30,10:30,EB114,"Perez, Lemuel",26
+Civil Engineering,3,CENG312,GC31,Structural Theory Computation,1,3,0,3,Thursday,07:30,10:30,EB213,"Cedilla, Philip arthur",20
+Computer Engineering,3,QCPE110,GO31,Database Management,4,6,3,3,Thursday,08:00,11:00,D317,"Sobrevilla, Karla",15
+Architecture,1,ARCH111,KT11,History of Architecture 1,2,2,2,0,Thursday,08:30,09:30,D415,"Bañaga, Yobert",37
+Biology,2,MBIO211,TSN22,Microbial Biology (LEC),3,3,3,0,Thursday,09:00,10:30,P211,"Mendoza, Kathryn Faye",32
+Civil Engineering,2,CENG213,GC22,Statics of Rigid Bodies,3,3,3,0,Thursday,09:00,10:30,AL316,"Gesmundo, Georgette",45
+Civil Engineering,4,CENG411,GC42,Technopreneurship,3,3,3,0,Thursday,09:00,10:30,AL313,"Mercado, Ryan Alvin",39
+Computer Engineering,1,GEMT101-CPE,GO11,Engineering Calculus 1: Differential Calculus,3,3,3,0,Thursday,09:00,10:30,D414,"Paje, Jean Paul",41
+Computer Engineering,4,QCCP460,GO41,Data and Digital Communications,3,3,3,0,Thursday,09:00,10:30,D314,"Claveria, Elmer",16
+Electronics Engineering,2,QECA312,GE21,Engineering Electric Circuits 1 Laboratory,1,3,0,3,Thursday,09:00,12:00,D316,"Casimiro, Anacleto",11
+Architecture,1,ARCH115,KT12,Architectural Visual Communications 2 - Visual Techniques 1,2,4,1,3,Thursday,10:30,11:30,EB114,"Avila, Rolito Jr.",5
+Architecture,2,ARCH216,KT21,Building Utilities 1 (BU 1) - Plumbing and Sanitary Systems,3,5,2,3,Thursday,10:30,11:30,D411,"Bañaga, Yobert",19
+Civil Engineering,3,CENG313,GC22,Geology for Civil Engineering,2,2,2,0,Thursday,10:30,11:30,EB213,"Real, Michael",35
+Civil Engineering,1,NSCS101,GC12,"Science, Technology, and Society",3,3,3,0,Thursday,10:30,12:00,P211,"Perez, John Kyle",14
+Civil Engineering,4,CENG416,GC41,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,3,3,3,0,Thursday,10:30,12:00,D418,"Bien, Ferdinand",18
+Electronics Engineering,3,QECP411,GE31,Engineering Communication 1 Lecture: Principles of Communication Systems,3,3,3,0,Thursday,10:30,12:00,D318,"Dy, Eugene",8
+Mathematics,3,CSME203,N31,Math Elective 1: Graph Theory,3,3,3,0,Thursday,10:30,12:00,D217,"Olayta, Solomon",20
+Civil Engineering,1,GEMT100,GC11,Basic Engineering Mathematics,5,5,5,0,Thursday,10:30,12:30,AL316,"Cueto, Francisco",38
+Architecture,4,ARCH413,KT41,Architectural Design 7 - Community Architecture and Urban design,5,13,1,12,Thursday,10:30,13:30,D313,"Collada, Keane Alejo",23
+Computer Engineering,2,QECA030-CPE,GO21,Environmental Science and Engineering,3,3,3,0,Thursday,12:00,13:30,D418,"Sobrevilla, Karla",17
+Computer Engineering,4,QCPP521,GO41,Embedded Systems Lecture,3,3,3,0,Thursday,12:00,13:30,D314,"Claveria, Elmer",16
+Electronics Engineering,1,GEMT101-ECE,GE11,Engineering Calculus 1: Differential Calculus,3,3,3,0,Thursday,12:00,13:30,D414,"Paje, Jean Paul",41
+Mathematics,1,MTHR101,N11,PRE-CALCULUS FOR ENGINEERING AND SCIENCES,5,5,5,0,Thursday,12:00,13:30,P116,"Naval, Rogel John",20
+Biology,1,BOTA112,TS12,Principles of Botany (Laboratory),2,6,0,6,Thursday,12:00,15:00,BLAB1,"Renegado-Serrano, Ramona",12
+Computer Engineering,1,GESC112-CPE,GO11,Chemistry for Engineers Laboratory,1,3,0,3,Thursday,12:00,15:00,CHLAB2,"Ojeda, Celeste",40
+Electronics Engineering,3,QECE001-ECE,GE31,Computer Networks 1: Introduction to Networks,4,6,3,3,Thursday,12:00,15:00,D413,"Labrador, Cornelio",28
+Architecture,2,ARCH215,KT21,Architectural Visual Communications 5 - Visual Techniques 3,2,4,1,3,Thursday,12:30,13:30,EB114,"Avila, Rolito Jr.",14
+Civil Engineering,3,CENG313,GC21,Geology for Civil Engineering,2,2,2,0,Thursday,12:30,13:30,EB213,"Real, Michael",31
+Civil Engineering,3,CENG314,GC32,Construction Materials and Testing LEC,2,2,2,0,Thursday,12:30,13:30,EB111,"Fulgentes, Jordan pierre",31
+Mathematics,2,MTHC132,N21,Calculus B,4,4,4,0,Thursday,12:30,14:30,A216A,"Delloro, Francis",16
+Architecture,1,ARCH115,KT11,Architectural Visual Communications 2 - Visual Techniques 1,2,4,1,3,Thursday,13:30,14:30,EB114,"Avila, Rolito Jr.",35
+Civil Engineering,1,GEMT100,GC12,Basic Engineering Mathematics,5,5,5,0,Thursday,13:30,15:00,AL316,"Cueto, Francisco",40
+Civil Engineering,1,GESC111,GC13,Chemistry for Engineers (Lecture),3,3,3,0,Thursday,13:30,15:00,D415,"Regondola, Marlinda",13
+Civil Engineering,2,CENG213,GC21,Statics of Rigid Bodies,3,3,3,0,Thursday,13:30,15:00,D418,"Gesmundo, Georgette",45
+Civil Engineering,2,GEAL101,GC22,Engineering Data Analysis,3,3,3,0,Thursday,13:30,15:00,EB213,"Noche, Joel Reyes",28
+Civil Engineering,3,CENG320,GC32,Hydraulics LAB,1,3,0,3,Thursday,13:30,16:30,EB111,"Bien, Ferdinand",34
+Computer Engineering,2,QECC101-CPE,GO21,CAD 1: Fundamentals of CAD,1,3,0,3,Thursday,13:30,16:30,D317,"Casimiro, Anacleto",21
+Architecture,3,ARCH318,KT31,Theory of Structures,3,3,3,0,Thursday,15:00,16:30,AL314,"Cedilla, Philip arthur",18
+Civil Engineering,1,GEMT101,GC12,Engineering Calculus 1: Differential Calculus,3,3,3,0,Thursday,15:00,16:30,D313,"Paje, Jean Paul",39
+Electronics Engineering,1,GEMT100-ECE,GE11,Basic Engineering Mathematics,5,5,5,0,Thursday,15:00,16:30,D318,"Cueto, Francisco",39
+Mathematics,4,MTHC274,N41,Theory of Statistics,3,3,3,0,Thursday,15:00,16:30,A216A,"Quinto, Glenda",2
+Architecture,1,ARCH114,KT12,Architectural Visual Communications 1 - Graphics 1,3,7,1,6,Thursday,15:00,18:00,EB114,"De Villa, Alyanna Marya Tricia",6
+Architecture,2,ARCH216,KT21,Building Utilities 1 (BU 1) - Plumbing and Sanitary Systems,3,5,2,3,Thursday,15:00,18:00,D411,"Bañaga, Yobert",19
+Biology,2,ECOL212,N12,Ecological Science (LAB),2,6,0,6,Thursday,15:00,18:00,AL413,"Oropesa, Levin John",32
+Civil Engineering,4,CENG410,GC41,Building Information Modelling (BIM),1,3,0,3,Thursday,15:00,18:00,EB213,"Reglos, Regine",40
+Computer Engineering,3,QCPP412,GO31,Logic Circuits and Design Laboratory,1,3,0,3,Thursday,15:00,18:00,D316,"Noche, Joel Reyes",21
+Architecture,1,MATH111,KT11,Solid Mensuration,2,2,2,0,Thursday,15:30,16:30,AL316,"Sariba, Maria Allysa Jenica",40
+Civil Engineering,1,GESC111,GC11,Chemistry for Engineers (Lecture),3,3,3,0,Thursday,16:30,18:00,D415,"Regondola, Marlinda",39
+Civil Engineering,3,CENG311,GC31,Structural Theory LEC,3,3,3,0,Thursday,16:30,18:00,AL316,"Cedilla, Philip arthur",20
+Civil Engineering,3,CENG316,GC32,Highway and Railroad Engineering,3,3,3,0,Thursday,18:00,19:30,D418,"Bien, Ferdinand",29
+Civil Engineering,4,CENG417,GC41,Professional Course-Specialized: REINFORCED CONCRETE DESIGN,3,3,3,0,Thursday,18:00,19:30,D415,"Aldecoa, Salvador",33
+Computer Engineering,3,QCPP420,GO31,Introduction to Feedback and Control Systems,3,3,3,0,Thursday,18:00,19:30,D318,"Soriano, Referendo",27
+Biology,4,SPEC072,N14,FOOD MICROBIOLOGY (LABORATORY),2,6,0,6,Thursday,18:00,21:00,D315,"Conde, Aurora",17
+Computer Engineering,4,QCPP522,GO41,Embedded Systems Laboratory,1,3,0,3,Thursday,18:00,21:00,D316,"Claveria, Elmer",16
+Civil Engineering,4,CENG414,GC42,CE Project 1 LEC,1,1,1,0,Thursday,18:30,19:30,AL313,"Real, Michael",11
+Architecture,3,ARCH313,KT31,Architectural Design 5 - Space Planning 2,4,10,1,9,Thursday,19:30,20:30,EB114,"Perez, Lemuel",26
+Architecture,4,ARCH413,KT41,Architectural Design 7 - Community Architecture and Urban design,5,13,1,12,Thursday,19:30,20:30,D313,"Collada, Keane Alejo",23
+Electronics Engineering,4,QECP441,GE41,Engineering Communication 4 Lecture: Data Communications,3,3,3,0,Thursday,19:30,21:00,EB213,"Dy, Eugene",15
+Civil Engineering,3,CENG317,GC32,Numerical Solutions to CE Problems LEC,2,2,2,0,Friday,07:30,08:30,EB213,"Real, Michael",33
+Architecture,4,ARCH417,KT41,Planning 2 - Fundamentals of urban design & Community Architecture,3,3,3,0,Friday,07:30,09:00,D418,"Encinares, Mark Francis",27
+Civil Engineering,4,CENG412,GC42,Geotechnical Engineering 1 (Soil Mechanics) LEC,3,3,3,0,Friday,07:30,09:00,AL314,"De villa, Alyanna mari trina",28
+Mathematics,3,MTHC234,N31,Fundamentals of Numerical Analysis,3,3,3,0,Friday,07:30,09:00,A216A,"Baloloy, Engelbert",5
+Mathematics,4,MTHE001,N41,Qualified Elective/Cognate 1,3,3,3,0,Friday,07:30,09:00,D312B,"Bonita, Salvador",5
+Civil Engineering,1,GEMT100,GC12,Basic Engineering Mathematics,5,5,5,0,Friday,07:30,09:30,AL316,"Cueto, Francisco",40
+Architecture,3,ARCH313,KT31,Architectural Design 5 - Space Planning 2,4,10,1,9,Friday,07:30,10:30,EB114,"Perez, Lemuel",26
+Biology,1,ZOOL112,TS11,Principles of Zoology (Laboratory),2,6,0,6,Friday,07:30,10:30,AL412B,"Oropesa, Levin John",40
+Biology,4,SPEC052,N14,MARINE ECOLOGY (LABORATORY),2,6,0,6,Friday,08:00,11:00,AL413,"De Los Santos, Amanda",15
+Electronics Engineering,2,QECA010,GE21,Object Oriented Programming for ECE,2,6,0,6,Friday,08:00,11:00,D314,"Labrador, Cornelio",13
+Architecture,1,ARCH113,KT11,Architectural Design 1 - Introduction to Design,2,4,1,3,Friday,08:30,09:30,D411,"Oliva, Cherry",35
+Civil Engineering,4,CENG419,GC41,"CE Law, Ethics and Contracts",2,2,2,0,Friday,08:30,09:30,B113,"Mangampo, Abhegail",32
+Biology,3,MOLE311,N13,Molecular Biology in a Living Cell (LEC),3,3,3,0,Friday,09:00,10:30,D212,"Salvadora, Agnes",27
+Mathematics,4,MTHC243,N41,Functions of a Complex Variable,3,3,3,0,Friday,09:00,10:30,A216B,"Escober, Eric Jan",2
+Architecture,2,ARCH211,KT21,History of Architecture 2,2,2,2,0,Friday,09:30,10:30,D411,"Oliva, Cherry",14
+Civil Engineering,1,CENG113,GC12,Civil Engineering Orientation,2,2,2,0,Friday,09:30,10:30,AL316,"Gesmundo, Georgette",33
+Civil Engineering,3,CENG313,GC31,Geology for Civil Engineering,2,2,2,0,Friday,09:30,10:30,EB213,"Real, Michael",40
+Civil Engineering,2,CENG217,GC21,Hydrology,2,2,2,0,Friday,10:30,11:30,EB213,"Real, Michael",39
+Civil Engineering,3,CENG314,GC31,Construction Materials and Testing LEC,2,2,2,0,Friday,10:30,11:30,EB111,"Fulgentes, Jordan pierre",19
+Biology,1,BOTA111,TS11,Principles of Botany (Lecture),3,3,3,0,Friday,10:30,12:00,D212,"Renegado-Serrano, Ramona",39
+Civil Engineering,1,GEMT100,GC11,Basic Engineering Mathematics,5,5,5,0,Friday,10:30,12:00,AL316,"Cueto, Francisco",38
+Civil Engineering,4,CENG418,GC41,Professional Course-Specialized: PRESTRESSED CONCRETE DESIGN,3,3,3,0,Friday,10:30,12:00,D415,"Aldecoa, Salvador",23
+Civil Engineering,4,CENG416,GC42,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,3,3,3,0,Friday,10:30,12:00,D418,"Bien, Ferdinand",28
+Computer Engineering,1,NSCS101-CPE,GO11,"Science, Technology & Society",3,3,3,0,Friday,10:30,12:00,D414,"Regondola, Marlinda",40
+Architecture,1,ARCH114,KT11,Architectural Visual Communications 1 - Graphics 1,3,7,1,6,Friday,10:30,13:30,EB114,"Bañaga, Yobert",34
+Architecture,4,ARCH413,KT41,Architectural Design 7 - Community Architecture and Urban design,5,13,1,12,Friday,10:30,13:30,D313,"Collada, Keane Alejo",23
+Architecture,1,ARCH113,KT12,Architectural Design 1 - Introduction to Design,2,4,1,3,Friday,11:30,12:30,D411,"Oliva, Cherry",5
+Biology,2,CHEM211,TSN22,Chemical Bio: Analytical Methods (LEC),3,3,3,0,Friday,12:00,13:30,P211,"Perez, Judy",35
+Civil Engineering,1,GEMT101,GC13,Engineering Calculus 1: Differential Calculus,3,3,3,0,Friday,12:00,13:30,D415,"Gesmundo, Georgette",35
+Civil Engineering,3,CENG316,GC31,Highway and Railroad Engineering,3,3,3,0,Friday,12:00,13:30,D418,"Bien, Ferdinand",36
+Electronics Engineering,1,GESC111-ECE,GE11,Chemistry for Engineers Lecture,3,3,3,0,Friday,12:00,13:30,D318,"Regondola, Marlinda",40
+Mathematics,2,MTHC115,N21,Elementary Linear Algebra,3,3,3,0,Friday,12:00,13:30,P116,"Olayta, Solomon",28
+Mathematics,4,MTHE237,N41,Math Elective 3: Differential Equations B,3,3,3,0,Friday,12:00,13:30,A216A,"Delloro, Francis",2
+Mathematics,1,MTHS101,N11,Mathematics in the Modern World,3,3,3,0,Friday,12:00,13:30,D212,"Baloloy, Engelbert",29
+Biology,3,PHYL312,TSN13,General Principles of Physiology (LAB),2,6,0,6,Friday,12:00,15:00,AL413,"De Los Santos, Amanda",25
+Electronics Engineering,3,QECP412,GE31,Engineering Communication 1 Laboratory: Principles of Communication Systems,1,3,0,3,Friday,12:00,15:00,D317,"Dy, Eugene",8
+Electronics Engineering,4,QECE003-ECE,GE41,Computer Networks 3: Scaling Networks,4,6,3,3,Friday,12:00,15:00,D413,"Labrador, Cornelio",19
+Architecture,1,ARCH112,KT12,Theory of Architecture 1,2,4,1,3,Friday,13:30,14:30,EB114,"Oliva, Cherry",6
+Architecture,3,ARCH316,KT31,"Building technology 3 - Construction Drawings in wood, Steel and Concrete (2 Storey res. Structure)",3,5,2,3,Friday,13:30,14:30,D411,"Encinares, Mark Francis",17
+Civil Engineering,2,CENG217,GC22,Hydrology,2,2,2,0,Friday,13:30,14:30,EB213,"Real, Michael",42
+Mathematics,1,CSDC101,N11,Fundamentals of Programming,3,5,2,3,Friday,13:30,14:30,P217,"Sariba, Maria Allysa Jenica",6
+Architecture,1,MTHS101-ARCH,KT11,Mathematics in the Modern World,3,3,3,0,Friday,13:30,15:00,P211,"Bonita, Salvador",37
+Architecture,2,ARCH218,KT21,Statics of Rigid Bodies,3,3,3,0,Friday,13:30,15:00,D318,"Gesmundo, Georgette",25
+Civil Engineering,4,CENG412,GC41,Geotechnical Engineering 1 (Soil Mechanics) LEC,3,3,3,0,Friday,13:30,15:00,AL314,"De villa, Alyanna mari trina",19
+Civil Engineering,4,CENG417,GC42,Professional Course-Specialized: REINFORCED CONCRETE DESIGN,3,3,3,0,Friday,13:30,15:00,D415,"Aldecoa, Salvador",14
+Civil Engineering,4,CENG416,GCN1,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,3,3,3,0,Friday,13:30,15:00,DEPT_R,"Cedilla, Philip arthur",1
+Mathematics,3,MTHC235,N31,Differential Equations A,3,3,3,0,Friday,13:30,15:00,AR114,"Delloro, Francis",2
+Mathematics,4,MTHC242,N41,Measure and Integration Theory,3,3,3,0,Friday,13:30,15:00,A216B,"Escober, Eric Jan",2
+Architecture,3,ARCH312,KT31,"Building Utilities 2 (BU 2) - electrical, Electronics and Mechanical Systems",3,5,2,3,Friday,18:00,21:00,EB114,"Collada, Keane Alejo",21
+Civil Engineering,3,CENG318,GC31,Numerical Solutions to CE Problems LAB,1,3,0,3,Friday,18:00,21:00,EB213,"Real, Michael",15
+Civil Engineering,4,CENG413,GC42,Geotechnical Engineering 1 (Soil Mechanics) LAB,1,3,0,3,Friday,18:00,21:00,EB111,"De villa, Alyanna mari trina",28
+Computer Engineering,3,QCCP220,GO31,CAD 2: Computer Engineering Drafting and Design,1,3,0,3,Friday,18:00,21:00,D413,"Caning, Mariam Angela",21
+Electronics Engineering,3,QECP222,GE31,Digital Electronics 2 Laboratory: Microprocessor & Microcontroller Systems & Design,1,3,0,3,Friday,18:00,21:00,D316,"Labrador, Cornelio",11
+Civil Engineering,3,CENG317,GC32,Numerical Solutions to CE Problems LEC,2,2,2,0,Saturday,07:30,08:30,EB213,"Real, Michael",33
+Computer Engineering,1,QCPP210,GO12,Computer Engineering as a Discipline,1,1,1,0,Saturday,07:30,08:30,D414,"Caning, Mariam Angela",27
+Architecture,4,ARCH417,KT41,Planning 2 - Fundamentals of urban design & Community Architecture,3,3,3,0,Saturday,07:30,09:00,D418,"Encinares, Mark Francis",27
+Civil Engineering,4,CENG412,GC42,Geotechnical Engineering 1 (Soil Mechanics) LEC,3,3,3,0,Saturday,07:30,09:00,AL314,"De villa, Alyanna mari trina",28
+Mathematics,3,MTHC234,N31,Fundamentals of Numerical Analysis,3,3,3,0,Saturday,07:30,09:00,A216A,"Baloloy, Engelbert",5
+Mathematics,4,MTHE001,N41,Qualified Elective/Cognate 1,3,3,3,0,Saturday,07:30,09:00,D312B,"Bonita, Salvador",5
+Architecture,3,ARCH313,KT31,Architectural Design 5 - Space Planning 2,4,10,1,9,Saturday,07:30,10:30,EB114,"Perez, Lemuel",26
+Biology,1,ZOOL112,TS11,Principles of Zoology (Laboratory),2,6,0,6,Saturday,07:30,10:30,AL412B,"Oropesa, Levin John",40
+Biology,4,SPEC052,N14,MARINE ECOLOGY (LABORATORY),2,6,0,6,Saturday,08:00,11:00,AL413,"De Los Santos, Amanda",15
+Electronics Engineering,2,QECA010,GE21,Object Oriented Programming for ECE,2,6,0,6,Saturday,08:00,11:00,D314,"Labrador, Cornelio",13
+Civil Engineering,4,CENG419,GC41,"CE Law, Ethics and Contracts",2,2,2,0,Saturday,08:30,09:30,B113,"Mangampo, Abhegail",32
+Biology,3,MOLE311,N13,Molecular Biology in a Living Cell (LEC),3,3,3,0,Saturday,09:00,10:30,D212,"Salvadora, Agnes",27
+Mathematics,4,MTHC243,N41,Functions of a Complex Variable,3,3,3,0,Saturday,09:00,10:30,A216B,"Escober, Eric Jan",2
+Architecture,2,ARCH211,KT21,History of Architecture 2,2,2,2,0,Saturday,09:30,10:30,D411,"Oliva, Cherry",14
+Civil Engineering,1,CENG113,GC12,Civil Engineering Orientation,2,2,2,0,Saturday,09:30,10:30,AL316,"Gesmundo, Georgette",33
+Civil Engineering,3,CENG313,GC31,Geology for Civil Engineering,2,2,2,0,Saturday,09:30,10:30,EB213,"Real, Michael",40
+Civil Engineering,2,CENG217,GC21,Hydrology,2,2,2,0,Saturday,10:30,11:30,EB213,"Real, Michael",39
+Civil Engineering,3,CENG314,GC31,Construction Materials and Testing LEC,2,2,2,0,Saturday,10:30,11:30,EB111,"Fulgentes, Jordan pierre",19
+Biology,1,BOTA111,TS11,Principles of Botany (Lecture),3,3,3,0,Saturday,10:30,12:00,D212,"Renegado-Serrano, Ramona",39
+Civil Engineering,1,GEMT100,GC11,Basic Engineering Mathematics,5,5,5,0,Saturday,10:30,12:00,AL316,"Cueto, Francisco",38
+Civil Engineering,4,CENG418,GC41,Professional Course-Specialized: PRESTRESSED CONCRETE DESIGN,3,3,3,0,Saturday,10:30,12:00,D415,"Aldecoa, Salvador",23
+Civil Engineering,4,CENG416,GC42,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,3,3,3,0,Saturday,10:30,12:00,D418,"Bien, Ferdinand",28
+Computer Engineering,1,NSCS101-CPE,GO11,"Science, Technology & Society",3,3,3,0,Saturday,10:30,12:00,D414,"Regondola, Marlinda",40
+Architecture,1,ARCH114,KT11,Architectural Visual Communications 1 - Graphics 1,3,7,1,6,Saturday,10:30,13:30,EB114,"Bañaga, Yobert",34
+Architecture,1,ARCH113,KT12,Architectural Design 1 - Introduction to Design,2,4,1,3,Saturday,10:30,13:30,D411,"Oliva, Cherry",5
+Architecture,4,ARCH413,KT41,Architectural Design 7 - Community Architecture and Urban design,5,13,1,12,Saturday,10:30,13:30,D313,"Collada, Keane Alejo",23
+Biology,2,CHEM211,TSN22,Chemical Bio: Analytical Methods (LEC),3,3,3,0,Saturday,12:00,13:30,P211,"Perez, Judy",35
+Civil Engineering,1,GEMT101,GC13,Engineering Calculus 1: Differential Calculus,3,3,3,0,Saturday,12:00,13:30,D415,"Gesmundo, Georgette",35
+Civil Engineering,3,CENG316,GC31,Highway and Railroad Engineering,3,3,3,0,Saturday,12:00,13:30,D418,"Bien, Ferdinand",36
+Electronics Engineering,1,GESC111-ECE,GE11,Chemistry for Engineers Lecture,3,3,3,0,Saturday,12:00,13:30,D318,"Regondola, Marlinda",40
+Mathematics,2,MTHC115,N21,Elementary Linear Algebra,3,3,3,0,Saturday,12:00,13:30,P116,"Olayta, Solomon",28
+Mathematics,4,MTHE237,N41,Math Elective 3: Differential Equations B,3,3,3,0,Saturday,12:00,13:30,A216A,"Delloro, Francis",2
+Mathematics,1,MTHS101,N11,Mathematics in the Modern World,3,3,3,0,Saturday,12:00,13:30,D212,"Baloloy, Engelbert",29
+Biology,3,PHYL312,TSN13,General Principles of Physiology (LAB),2,6,0,6,Saturday,12:00,15:00,AL413,"De Los Santos, Amanda",25
+Civil Engineering,3,CENG315,GC32,Construction Materials and Testing LAB,1,3,0,3,Saturday,12:00,15:00,EB111,"Fulgentes, Jordan pierre",30
+Electronics Engineering,4,QECE003-ECE,GE41,Computer Networks 3: Scaling Networks,4,6,3,3,Saturday,12:00,15:00,D413,"Labrador, Cornelio",19
+Architecture,3,ARCH316,KT31,"Building technology 3 - Construction Drawings in wood, Steel and Concrete (2 Storey res. Structure)",3,5,2,3,Saturday,13:30,14:30,D411,"Encinares, Mark Francis",17
+Civil Engineering,2,CENG217,GC22,Hydrology,2,2,2,0,Saturday,13:30,14:30,EB213,"Real, Michael",42
+Computer Engineering,1,QCPP210,GO11,Computer Engineering as a Discipline,1,1,1,0,Saturday,13:30,14:30,D414,"Caning, Mariam Angela",26
+Mathematics,1,CSDC101,N11,Fundamentals of Programming,3,5,2,3,Saturday,13:30,14:30,P217,"Sariba, Maria Allysa Jenica",6
+Architecture,1,MTHS101-ARCH,KT11,Mathematics in the Modern World,3,3,3,0,Saturday,13:30,15:00,P211,"Bonita, Salvador",37
+Architecture,2,ARCH218,KT21,Statics of Rigid Bodies,3,3,3,0,Saturday,13:30,15:00,D318,"Gesmundo, Georgette",25
+Civil Engineering,1,GEMT100,GC12,Basic Engineering Mathematics,5,5,5,0,Saturday,13:30,15:00,AL316,"Cueto, Francisco",40
+Civil Engineering,4,CENG412,GC41,Geotechnical Engineering 1 (Soil Mechanics) LEC,3,3,3,0,Saturday,13:30,15:00,AL314,"De villa, Alyanna mari trina",19
+Civil Engineering,4,CENG417,GC42,Professional Course-Specialized: REINFORCED CONCRETE DESIGN,3,3,3,0,Saturday,13:30,15:00,D415,"Aldecoa, Salvador",14
+Civil Engineering,4,CENG416,GCN1,Professional Course-Specialized: DESIGN OF STEEL STRUCTURES,3,3,3,0,Saturday,13:30,15:00,DEPT_R,"Cedilla, Philip arthur",1
+Mathematics,3,MTHC235,N31,Differential Equations A,3,3,3,0,Saturday,13:30,15:00,AR114,"Delloro, Francis",2
+Mathematics,4,MTHC242,N41,Measure and Integration Theory,3,3,3,0,Saturday,13:30,15:00,A216B,"Escober, Eric Jan",2

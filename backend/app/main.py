@@ -939,7 +939,21 @@ def _ensure_violation_rules_on_startup() -> None:
 
     db = SessionLocal()
     try:
+        legacy_hc19 = (
+            db.query(models.ViolationRule)
+            .filter(models.ViolationRule.rule_code == "HC19")
+            .first()
+        )
+        legacy_hc19_enabled: bool | None = None
+        if legacy_hc19 is not None:
+            try:
+                legacy_hc19_enabled = bool(getattr(legacy_hc19, "enabled"))
+            except Exception:
+                legacy_hc19_enabled = None
+
         # Remove deprecated HC19 so it no longer appears in Violation Rules.
+        # If HC19 existed, carry its enabled state forward into HC20 when HC20
+        # is being created for the first time.
         db.query(models.ViolationRule).filter(models.ViolationRule.rule_code == "HC19").delete(synchronize_session=False)
 
         for rule_data in REQUIRED_RULES:
@@ -951,12 +965,12 @@ def _ensure_violation_rules_on_startup() -> None:
             if existing:
                 # Allow specific policy text changes to take effect on startup.
                 # (Used for rules whose wording is maintained in code.)
-                if existing.rule_code in ("HC10", "SC5", "SC6", "SC7"):
+                if existing.rule_code in ("HC10", "HC11", "HC20", "SC5", "SC6", "SC7"):
                     existing.rule_name = rule_data.get("rule_name") or existing.rule_name
                     existing.constraint_type = rule_data.get("constraint_type") or existing.constraint_type
                     existing.description = rule_data.get("description") or existing.description
-                    if existing.rule_code in ("HC10", "SC6", "SC7"):
-                        # Keep HC10/SC6/SC7 penalties aligned with canonical rule definitions.
+                    if existing.rule_code in ("HC10", "HC11", "HC20", "SC6", "SC7"):
+                        # Keep code-defined penalties aligned with canonical rule definitions.
                         existing.penalty_points = rule_data.get("penalty_points")
                 elif existing.rule_code == "SC4":
                     # Keep SC4 canonical fields in sync with the canonical rule definition.
@@ -971,7 +985,10 @@ def _ensure_violation_rules_on_startup() -> None:
                 if existing.penalty_points is None:
                     existing.penalty_points = rule_data.get("penalty_points")
             else:
-                db.add(models.ViolationRule(**rule_data))
+                create_payload = dict(rule_data)
+                if create_payload.get("rule_code") == "HC20" and legacy_hc19_enabled is not None:
+                    create_payload["enabled"] = legacy_hc19_enabled
+                db.add(models.ViolationRule(**create_payload))
 
         db.commit()
     except Exception as exc:

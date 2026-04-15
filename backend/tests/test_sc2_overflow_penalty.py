@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models
 from app.database import Base
-from app.routers.manual_upload import get_upload_violations
+from app.routers.manual_upload import _build_persisted_upload_violation_report
 
 
 def _build_session():
@@ -24,7 +24,7 @@ def _build_session():
     return TestingSessionLocal()
 
 
-def test_sc2_penalty_multiplies_by_overflow_offerings_in_upload_violations():
+def test_sc2_penalty_uses_base_penalty_in_upload_violations():
     session = _build_session()
     try:
         # Rule SC2 worth 10 points
@@ -112,14 +112,16 @@ def test_sc2_penalty_multiplies_by_overflow_offerings_in_upload_violations():
         )
         session.commit()
 
-        payload = get_upload_violations(upload.upload_id, db=session)
+        payload = _build_persisted_upload_violation_report(upload.upload_id, session)
 
-        assert int(payload["total_violations"]) == 1
-        # SC2 should be 10 * overflow_count(2) = 20
-        assert int(payload["total_penalty_points"]) == 20
+        assert payload is not None
+        assert len(payload["violations"]) == 1
+        # SC2 uses base penalty (no overflow multiplier) for consistency
+        # with get_solver_run_violations and recount_run_totals
+        assert int(payload["total_penalty_points"]) == 10
 
         sc2_rows = [v for v in payload["violations"] if (v.get("rule_code") or "").upper() == "SC2"]
         assert len(sc2_rows) == 1
-        assert int(sc2_rows[0]["penalty_points"]) == 20
+        assert int(sc2_rows[0]["penalty_points_override"]) == 10
     finally:
         session.close()

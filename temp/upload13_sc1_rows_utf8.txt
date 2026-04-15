@@ -1,0 +1,198 @@
+﻿ARCH111	KT11	Ba±aga, Yobert	Monday	11:30	12:30
+ARCH111	KT11	Ba±aga, Yobert	Wednesday	11:30	12:30
+ARCH112	KT11	Oliva, Cherry	Wednesday	13:30	14:30
+ARCH112	KT12	Oliva, Cherry	Saturday	10:30	13:30
+ARCH113	KT11	Oliva, Cherry	Monday	07:30	08:30
+ARCH113	KT11	Oliva, Cherry	Wednesday	07:30	10:30
+ARCH113	KT12	Oliva, Cherry	Friday	07:30	10:30
+ARCH113	KT12	Oliva, Cherry	Saturday	07:30	08:30
+ARCH114	KT11	Ba±aga, Yobert	Friday	07:30	10:30
+ARCH114	KT12	De Villa, Alyanna Marya Tricia	Tuesday	18:00	21:00
+ARCH114	KT12	De Villa, Alyanna Marya Tricia	Wednesday	12:30	13:30
+ARCH114	KT12	De Villa, Alyanna Marya Tricia	Thursday	18:00	21:00
+ARCH115	KT11	Avila, Rolito Jr.	Tuesday	07:30	10:30
+ARCH115	KT11	Avila, Rolito Jr.	Thursday	07:30	08:30
+ARCH115	KT12	Avila, Rolito Jr.	Monday	10:30	13:30
+ARCH211	KT21	Oliva, Cherry	Monday	10:30	11:30
+ARCH211	KT21	Oliva, Cherry	Wednesday	10:30	11:30
+ARCH213	KT21	Avila, Rolito Jr.	Tuesday	15:00	18:00
+ARCH213	KT21	Avila, Rolito Jr.	Thursday	15:00	18:00
+ARCH215	KT21	Avila, Rolito Jr.	Thursday	10:30	13:30
+ARCH216	KT21	Ba±aga, Yobert	Saturday	13:30	14:30
+ARCH218	KT21	Gesmundo, Georgette	Tuesday	07:30	09:00
+ARCH218	KT21	Gesmundo, Georgette	Thursday	07:30	09:00
+ARCH218	KTN1	Danabar, Kim eduard	Tuesday	16:30	18:00
+ARCH218	KTN1	Danabar, Kim eduard	Thursday	16:30	18:00
+ARCH311	KT31	Encinares, Mark Francis	Tuesday	11:30	12:30
+ARCH311	KT31	Encinares, Mark Francis	Wednesday	11:30	12:30
+ARCH312	KT31	Collada, Keane Alejo	Monday	07:30	10:30
+ARCH313	KT31	Perez, Lemuel	Monday	18:00	21:00
+ARCH313	KT31	Perez, Lemuel	Wednesday	18:00	21:00
+ARCH313	KT31	Perez, Lemuel	Friday	18:00	21:00
+ARCH318	KT31	Cedilla, Philip arthur	Monday	12:00	13:30
+ARCH318	KT31	Cedilla, Philip arthur	Friday	12:00	13:30
+ARCH410	KT41	Perez, Lemuel	Tuesday	09:00	12:00
+ARCH413	KT41	Collada, Keane Alejo	Monday	18:00	21:00
+ARCH413	KT41	Collada, Keane Alejo	Tuesday	18:00	21:00
+ARCH413	KT41	Collada, Keane Alejo	Wednesday	12:30	13:30
+ARCH413	KT41	Collada, Keane Alejo	Wednesday	18:00	21:00
+ARCH413	KT41	Collada, Keane Alejo	Thursday	18:00	21:00
+ARCH416	KT41	Collada, Keane Alejo	Tuesday	13:30	14:30
+ARCH416	KT41	Collada, Keane Alejo	Thursday	13:30	14:30
+ARCH416	KT41	Collada, Keane Alejo	Friday	12:00	15:00
+ARCH417	KT41	Encinares, Mark Francis	Tuesday	07:30	09:00
+ARCH419	KT41	Oliva, Cherry	Monday	09:00	10:30
+BOTA111	TS11	Renegado-Serrano, Ramona	Monday	12:00	13:30
+BOTA111	TS11	Renegado-Serrano, Ramona	Wednesday	12:00	13:30
+BOTA112	TS12	Renegado-Serrano, Ramona	Friday	12:00	15:00
+BOTA112	TS12	Renegado-Serrano, Ramona	Saturday	12:00	15:00
+CENG113	GC11	Cueto, Francisco	Tuesday	16:30	17:30
+CENG113	GC11	Cueto, Francisco	Thursday	16:30	17:30
+CENG113	GC12	Gesmundo, Georgette	Monday	12:30	13:30
+CENG113	GC12	Gesmundo, Georgette	Thursday	12:30	13:30
+CENG113	GC13	Gesmundo, Georgette	Tuesday	19:30	20:30
+CENG113	GC13	Gesmundo, Georgette	Thursday	19:30	20:30
+CENG213	GC21	Gesmundo, Georgette	Thursday	10:30	12:00
+CENG213	GC22	Gesmundo, Georgette	Tuesday	09:00	10:30
+CENG217	GC21	Real, Michael	Monday	08:30	09:30
+CENG217	GC21	Real, Michael	Wednesday	08:30	09:30
+CENG217	GC22	Real, Michael	Monday	11:30	12:30
+CENG217	GC22	Real, Michael	Friday	11:30	12:30
+CENG311	GC31	Cedilla, Philip arthur	Monday	19:30	21:00
+CENG312	GC31	Cedilla, Philip arthur	Tuesday	10:30	13:30
+CENG312	GC32	Cedilla, Philip arthur	Wednesday	10:30	13:30
+CENG313	GC21	Real, Michael	Wednesday	20:00	21:00
+CENG313	GC21	Real, Michael	Friday	20:00	21:00
+CENG313	GC31	Real, Michael	Tuesday	07:30	08:30
+CENG313	GC31	Real, Michael	Saturday	07:30	08:30
+CENG314	GC31	Fulgentes, Jordan pierre	Wednesday	11:30	12:30
+CENG314	GC31	Fulgentes, Jordan pierre	Thursday	11:30	12:30
+CENG314	GC32	Fulgentes, Jordan pierre	Wednesday	13:30	14:30
+CENG314	GC32	Fulgentes, Jordan pierre	Friday	13:30	14:30
+CENG315	GC32	Fulgentes, Jordan pierre	Tuesday	08:00	11:00
+CENG316	GC31	Bien, Ferdinand	Monday	07:30	09:00
+CENG316	GC31	Bien, Ferdinand	Thursday	07:30	09:00
+CENG318	GC31	Real, Michael	Thursday	18:00	21:00
+CENG318	GC32	Real, Michael	Thursday	07:30	10:30
+CENG319	GC31	Bien, Ferdinand	Wednesday	12:30	14:30
+CENG319	GC31	Bien, Ferdinand	Thursday	12:30	14:30
+CENG319	GC32	Bien, Ferdinand	Wednesday	07:30	09:30
+CENG319	GC32	Bien, Ferdinand	Friday	07:30	09:30
+CENG410	GC41	Reglos, Regine	Wednesday	13:30	16:30
+CENG410	GC42	Reglos, Regine	Thursday	10:30	13:30
+CENG411	GC41	Mercado, Ryan Alvin	Tuesday	07:30	09:00
+CENG411	GC41	Mercado, Ryan Alvin	Thursday	07:30	09:00
+CENG411	GC42	Mercado, Ryan Alvin	Tuesday	16:30	18:00
+CENG411	GC42	Mercado, Ryan Alvin	Thursday	16:30	18:00
+CENG412	GC41	De villa, Alyanna mari trina	Monday	18:00	19:30
+CENG412	GC41	De villa, Alyanna mari trina	Friday	18:00	19:30
+CENG412	GC42	De villa, Alyanna mari trina	Friday	13:30	15:00
+CENG413	GC41	De villa, Alyanna mari trina	Tuesday	12:00	15:00
+CENG413	GC42	De villa, Alyanna mari trina	Monday	07:30	10:30
+CENG414	GC42	Real, Michael	Tuesday	11:30	12:30
+CENG416	GCN1	Cedilla, Philip arthur	Monday	18:00	19:30
+CENG417	GC41	Aldecoa, Salvador	Tuesday	19:30	21:00
+CENG418	GC42	Aldecoa, Salvador	Tuesday	07:30	09:00
+CHEM211	TSN22	Perez, Judy	Tuesday	07:30	09:00
+CHEM211	TSN22	Perez, Judy	Thursday	07:30	09:00
+CHEM212	TSN12	Perez, Judy	Tuesday	10:30	13:30
+CHEM212	TSN12	Perez, Judy	Thursday	10:30	13:30
+CSME203	N31	Olayta, Solomon	Saturday	10:30	12:00
+ECOL211	N12	Oropesa, Levin John	Monday	12:00	13:30
+ECOL211	N12	Oropesa, Levin John	Wednesday	12:00	13:30
+GEAL101	GC22	Noche, Joel Reyes	Tuesday	16:30	18:00
+GEAL101	GC22	Noche, Joel Reyes	Thursday	16:30	18:00
+GEAL101-ECE	GE21	Noche, Joel Reyes	Monday	15:00	16:30
+GEAL101-ECE	GE21	Noche, Joel Reyes	Wednesday	15:00	16:30
+GEMT100	GC11	Cueto, Francisco	Wednesday	18:00	19:30
+GEMT100	GC11	Cueto, Francisco	Thursday	17:30	19:30
+GEMT100	GC12	Cueto, Francisco	Tuesday	17:30	19:30
+GEMT100	GC12	Cueto, Francisco	Wednesday	19:30	21:00
+GEMT100	GC13	Cueto, Francisco	Friday	07:30	09:00
+GEMT100-ECE	GE11	Cueto, Francisco	Friday	12:30	14:30
+GEMT101	GC11	Paje, Jean Paul	Monday	13:30	15:00
+GEMT101	GC11	Paje, Jean Paul	Friday	13:30	15:00
+GEMT101	GC12	Paje, Jean Paul	Tuesday	13:30	15:00
+GEMT101	GC12	Paje, Jean Paul	Thursday	13:30	15:00
+GEMT103	GC21	Paje, Jean Paul	Monday	15:00	16:30
+GEMT103	GC21	Paje, Jean Paul	Wednesday	15:00	16:30
+GESC111	GC11	Regondola, Marlinda	Monday	07:30	09:00
+GESC111	GC11	Regondola, Marlinda	Friday	07:30	09:00
+GESC111	GC12	Regondola, Marlinda	Friday	09:00	10:30
+GESC111	GC13	Regondola, Marlinda	Tuesday	12:00	13:30
+GESC111	GC13	Regondola, Marlinda	Friday	12:00	13:30
+GESC111-CPE	GO11	Regondola, Marlinda	Monday	12:00	13:30
+GESC111-CPE	GO11	Regondola, Marlinda	Wednesday	12:00	13:30
+GESC112-ECE	GE11	Ojeda, Celeste	Tuesday	15:00	18:00
+MBIO212	N12	Conde, Aurora	Monday	13:30	16:30
+MBIO212	N12	Conde, Aurora	Wednesday	13:30	16:30
+MOLE311	N13	Salvadora, Agnes	Saturday	10:30	12:00
+MTHC115	N21	Olayta, Solomon	Saturday	13:30	15:00
+MTHC132	N21	Delloro, Francis	Tuesday	12:30	14:30
+MTHC132	N21	Delloro, Francis	Thursday	12:30	14:30
+MTHC234	N31	Baloloy, Engelbert	Friday	07:30	09:00
+MTHC234	N31	Baloloy, Engelbert	Saturday	07:30	09:00
+MTHC235	N31	Delloro, Francis	Tuesday	18:00	19:30
+MTHC235	N31	Delloro, Francis	Thursday	18:00	19:30
+MTHC242	N41	Escober, Eric Jan	Tuesday	16:30	18:00
+MTHC242	N41	Escober, Eric Jan	Thursday	16:30	18:00
+MTHE001	N41	Cheng, Elouis Gianmae	Monday	12:00	13:30
+MTHE001	N41	Cheng, Elouis Gianmae	Wednesday	12:00	13:30
+MTHE237	N41	Delloro, Francis	Monday	19:30	21:00
+MTHE237	N41	Delloro, Francis	Wednesday	19:30	21:00
+MTHR101	N11	Naval, Rogel John	Thursday	15:30	17:30
+NSCS101	GC12	Olivan, Carlo Giovanni	Monday	07:30	09:00
+NSCS101	GC12	Olivan, Carlo Giovanni	Friday	07:30	09:00
+NSCS101	N11	Soriano, Ian	Friday	12:00	13:30
+NSCS101	N11	Soriano, Ian	Saturday	12:00	13:30
+NSCS101-CPE	GO11	Regondola, Marlinda	Friday	13:30	15:00
+NSCS101-CPE	GO11	Regondola, Marlinda	Saturday	13:30	15:00
+NSCS101-ECE	GE11	Mendoza, Kathryn Faye	Saturday	10:30	12:00
+PHYL312	TSN13	De Los Santos, Amanda	Monday	18:00	21:00
+PHYL312	TSN13	De Los Santos, Amanda	Wednesday	18:00	21:00
+QCCP220	GO31	Caning, Mariam Angela	Monday	09:00	12:00
+QCPA211	GO21	Casimiro, Anacleto	Tuesday	16:30	18:00
+QCPA211	GO21	Casimiro, Anacleto	Thursday	16:30	18:00
+QCPA212	GO21	Casimiro, Anacleto	Monday	12:00	15:00
+QCPE110	GO31	Sobrevilla, Karla	Tuesday	18:00	21:00
+QCPE110	GO31	Sobrevilla, Karla	Thursday	18:00	21:00
+QCPP210	GO11	Caning, Mariam Angela	Tuesday	12:30	13:30
+QCPP210	GO12	Caning, Mariam Angela	Monday	07:30	08:30
+QCPP430	GO31	Dy, Eugene	Tuesday	12:00	13:30
+QCPP430	GO31	Dy, Eugene	Thursday	12:00	13:30
+QCPP522	GO41	Claveria, Elmer	Thursday	18:00	21:00
+QCPP530	GO41	Noche, Joel Reyes	Monday	18:00	21:00
+QCPP530	GO41	Noche, Joel Reyes	Wednesday	18:00	21:00
+QECA010	GE21	Labrador, Cornelio	Monday	12:00	15:00
+QECA010	GE21	Labrador, Cornelio	Wednesday	12:00	15:00
+QECC010-CPE	GO31	Mercado, Ryan Alvin	Tuesday	15:00	16:30
+QECC010-CPE	GO31	Mercado, Ryan Alvin	Thursday	15:00	16:30
+QECC040	GE41	Ojeda, Celeste	Monday	18:00	21:00
+QECE001-ECE	GE31	Labrador, Cornelio	Tuesday	10:30	13:30
+QECE001-ECE	GE31	Labrador, Cornelio	Thursday	10:30	13:30
+QECE003-ECE	GE41	Labrador, Cornelio	Tuesday	18:00	21:00
+QECE003-ECE	GE41	Labrador, Cornelio	Thursday	18:00	21:00
+QECE450	GE41	Dy, Eugene	Monday	10:30	13:30
+QECE450	GE41	Dy, Eugene	Wednesday	10:30	13:30
+QECP131	GE31	Casimiro, Anacleto	Tuesday	19:30	21:00
+QECP131	GE31	Casimiro, Anacleto	Thursday	19:30	21:00
+QECP132	GE31	Casimiro, Anacleto	Monday	18:00	21:00
+QECP222	GE31	Labrador, Cornelio	Wednesday	18:00	21:00
+QECP411	GE31	Dy, Eugene	Tuesday	18:00	19:30
+QECP411	GE31	Dy, Eugene	Thursday	18:00	19:30
+QECP412	GE31	Dy, Eugene	Monday	07:30	10:30
+QECP442	GE41	Dy, Eugene	Thursday	07:30	10:30
+QEMT103-CPE	GO21	Paje, Jean Paul	Tuesday	07:30	09:00
+QEMT103-CPE	GO21	Paje, Jean Paul	Thursday	07:30	09:00
+QEMT103-ECE	GE21	Paje, Jean Paul	Tuesday	15:00	16:30
+QEMT103-ECE	GE21	Paje, Jean Paul	Thursday	15:00	16:30
+SPEC052	N14	De Los Santos, Amanda	Friday	07:30	10:30
+SPEC052	N14	De Los Santos, Amanda	Saturday	07:30	10:30
+SPEC071	N14	Conde, Aurora	Tuesday	19:30	21:00
+SPEC071	N14	Conde, Aurora	Thursday	19:30	21:00
+SPEC072	N14	Conde, Aurora	Tuesday	12:00	15:00
+SPEC072	N14	Conde, Aurora	Thursday	12:00	15:00
+SPEC098	N14	De Los Santos, Amanda	Monday	07:30	09:00
+SPEC098	N14	De Los Santos, Amanda	Wednesday	07:30	09:00
+ZOOL111	TS11	Oropesa, Levin John	Friday	12:00	13:30
+ZOOL111	TS11	Oropesa, Levin John	Saturday	12:00	13:30

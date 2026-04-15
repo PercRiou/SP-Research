@@ -11,14 +11,19 @@ from app.database import engine
 
 TABLES_IN_DROP_ORDER = [
     # children first
+    "manual_schedule_reconstruction_logs",
+    "manual_schedule_raw_rows",
     "schedule_violations",
     "generated_schedules",
     "unmatched_solver_entries",
     "manual_schedule_uploads",
+    "course_offering_professors",
     "solver_runs",
+    "users",
     "violation_rules",
     "course_timeslots",
     "course_offerings",
+    "course_rooms",
     "course_departments",
     "courses",
     "room_department",
@@ -26,8 +31,10 @@ TABLES_IN_DROP_ORDER = [
     "custodians",
     "professor_timeslots",
     "timeslots",
+    "professor_departments",
     "professors",
     "departments",
+    "department_groups",
 ]
 
 

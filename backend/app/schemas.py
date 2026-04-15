@@ -588,6 +588,7 @@ class ManualUploadResponse(BaseModel):
     total_violations: int
     total_penalty_points: int
     hard_violation_count: int = 0
+    hard_affected_entry_count: int = 0
     soft_violation_count: int = 0
     validation_status: ValidationStatus
     error_summary: Optional[str] = None

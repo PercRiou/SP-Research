@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BookCheck, CheckCircle, Eye, FileSpreadsheet, Trash2, UploadCloud, X } from 'lucide-react'
+import { AlertTriangle, BookCheck, CheckCircle, Eye, FileSpreadsheet, Loader2, Trash2, UploadCloud, X } from 'lucide-react'
 import { uploadAPI } from '../api/endpoints'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
 import { formatTimeRange12 } from '../utils/timeFormat'
@@ -22,6 +22,7 @@ type UploadRecord = {
 	total_violations?: number | null
 	total_penalty_points?: number | null
 	hard_violation_count?: number | null
+	hard_affected_entry_count?: number | null
 	soft_violation_count?: number | null
 	validation_status?: string | null
 	error_summary?: string | null
@@ -63,6 +64,7 @@ type ViolationMetricPayload = {
 	points: number
 	csr: number
 	hard_violation_count: number
+	hard_affected_entry_count?: number
 	soft_violation_count: number
 	completeness_score: number
 	similarity_score?: number | null
@@ -108,6 +110,7 @@ type ViolationsPayload = {
 	summary?: ViolationSummaryItem[]
 	violations?: ViolationItem[]
 	hard_violation_count?: number
+	hard_affected_entry_count?: number
 	soft_violation_count?: number
 	skipped_constraints?: SkippedConstraint[]
 }
@@ -134,6 +137,20 @@ type SkippedConstraint = {
 type ViolationSeverityFilter = 'all' | 'hard' | 'soft'
 type ViolationSortOption = 'penalty-desc' | 'rule-asc' | 'course-asc' | 'day-time-asc'
 
+type UploadProgressState = {
+	startedAt: number
+	totalFiles: number
+	currentFileIndex: number
+	currentFileName: string | null
+	successfulCount: number
+	failedCount: number
+}
+
+type UploadFailure = {
+	fileName: string
+	message: string
+}
+
 const formatGapField = (value: string) => value.replace(/_/g, ' ').trim()
 
 const parseSummaryCount = (text: string, label: string) => {
@@ -142,6 +159,23 @@ const parseSummaryCount = (text: string, label: string) => {
 }
 
 const formatPercent = (value?: number | null) => (typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(2)}%` : '-')
+
+const formatElapsedTime = (elapsedSeconds: number) => {
+	const safeSeconds = Math.max(0, Math.floor(elapsedSeconds || 0))
+	const hours = Math.floor(safeSeconds / 3600)
+	const minutes = Math.floor((safeSeconds % 3600) / 60)
+	const seconds = safeSeconds % 60
+
+	if (hours > 0) {
+		return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+	}
+
+	return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+const hardAffectedCount = (source?: { hard_affected_entry_count?: number | null; hard_violation_count?: number | null } | null) => Number(source?.hard_affected_entry_count ?? source?.hard_violation_count ?? 0)
+
+const totalViolationCount = (payload?: ViolationsPayload | null) => Number(payload?.total_violations ?? (Number(payload?.metrics?.hard_violation_count ?? 0) + Number(payload?.metrics?.soft_violation_count ?? 0)))
 
 const isUploadComplete = (upload?: UploadRecord | null) => {
 	if (!upload) return false
@@ -319,8 +353,11 @@ const renderSkippedConstraints = (items?: SkippedConstraint[] | null) => {
 
 export default function ManualUpload() {
 	const [files, setFiles] = useState<File[]>([])
+	const [uploadErrors, setUploadErrors] = useState<UploadFailure[]>([])
 	const [isDragOver, setIsDragOver] = useState(false)
 	const [isUploading, setIsUploading] = useState(false)
+	const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null)
+	const [uploadElapsedSeconds, setUploadElapsedSeconds] = useState(0)
 	const [uploadsLoading, setUploadsLoading] = useState(false)
 	const [uploads, setUploads] = useState<UploadRecord[]>(() => {
 		try {
@@ -394,6 +431,24 @@ export default function ManualUpload() {
 		setViolationSort('penalty-desc')
 	}, [violationsData?.upload_id])
 
+	useEffect(() => {
+		if (!isUploading || !uploadProgress?.startedAt) {
+			setUploadElapsedSeconds(0)
+			return
+		}
+
+		const updateElapsed = () => {
+			setUploadElapsedSeconds(Math.max(0, Math.floor((Date.now() - uploadProgress.startedAt) / 1000)))
+		}
+
+		updateElapsed()
+		const intervalId = window.setInterval(updateElapsed, 1000)
+
+		return () => {
+			window.clearInterval(intervalId)
+		}
+	}, [isUploading, uploadProgress?.startedAt])
+
 	const loadUploads = async (options?: { showLoading?: boolean }) => {
 		if (options?.showLoading) {
 			setUploadsLoading(true)
@@ -418,6 +473,7 @@ export default function ManualUpload() {
 
 	const appendFiles = (incoming: File[]) => {
 		if (!incoming.length) return
+		setUploadErrors([])
 		setFiles((prev) => {
 			const fileMap = new Map<string, File>()
 			for (const file of prev) fileMap.set(`${file.name}|${file.size}|${file.lastModified}`, file)
@@ -425,6 +481,8 @@ export default function ManualUpload() {
 			return Array.from(fileMap.values())
 		})
 	}
+
+	const getUploadErrorMessage = (err: any) => err?.response?.data?.detail || err?.message || 'Upload failed'
 
 	const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		appendFiles(Array.from(e.target.files || []))
@@ -461,27 +519,63 @@ export default function ManualUpload() {
 			return
 		}
 
+		const totalFiles = files.length
+		setUploadErrors([])
 		setIsUploading(true)
+		setUploadProgress({
+			startedAt: Date.now(),
+			totalFiles,
+			currentFileIndex: 1,
+			currentFileName: files[0]?.name || null,
+			successfulCount: 0,
+			failedCount: 0,
+		})
 		try {
 			let success = 0
 			let failed = 0
-			for (const file of files) {
+			const failedUploads: UploadFailure[] = []
+			for (const [index, file] of files.entries()) {
+				setUploadProgress((prev) => prev ? {
+					...prev,
+					currentFileIndex: index + 1,
+					currentFileName: file.name,
+					successfulCount: success,
+					failedCount: failed,
+				} : prev)
 				try {
 						await uploadAPI.upload(file)
 					success += 1
-				} catch {
+				} catch (err: any) {
 					failed += 1
+					failedUploads.push({
+						fileName: file.name,
+						message: getUploadErrorMessage(err),
+					})
 				}
+				setUploadProgress((prev) => prev ? {
+					...prev,
+					currentFileIndex: Math.min(index + 1, totalFiles),
+					currentFileName: file.name,
+					successfulCount: success,
+					failedCount: failed,
+				} : prev)
 			}
+			setUploadErrors(failedUploads)
 			if (success > 0) addNotification?.('success', `Uploaded ${success} file(s) successfully`)
-			if (failed > 0) addNotification?.('error', `Failed to upload ${failed} file(s)`)
+			if (failedUploads.length === 1) {
+				addNotification?.('error', `${failedUploads[0].fileName}: ${failedUploads[0].message}`)
+			} else if (failed > 0) {
+				addNotification?.('error', `Failed to upload ${failed} file(s). Review the exact errors below.`)
+			}
 			setFiles([])
 			await loadUploads()
 		} catch (err: any) {
 			console.error('Upload failed', err)
-			addNotification?.('error', err?.message || 'Upload failed')
+			addNotification?.('error', getUploadErrorMessage(err))
 		} finally {
 			setIsUploading(false)
+			setUploadProgress(null)
+			setUploadElapsedSeconds(0)
 		}
 	}
 
@@ -552,6 +646,16 @@ export default function ManualUpload() {
 	}
 
 	const recentUploads = useMemo(() => uploads.slice(0, 6), [uploads])
+	const uploadProgressSummary = useMemo(() => {
+		if (!uploadProgress) return null
+		const completedCount = uploadProgress.successfulCount + uploadProgress.failedCount
+		const pendingCount = Math.max(0, uploadProgress.totalFiles - completedCount)
+		return {
+			completedCount,
+			pendingCount,
+			elapsedLabel: formatElapsedTime(uploadElapsedSeconds),
+		}
+	}, [uploadElapsedSeconds, uploadProgress])
 
 	const toggleSelectAllRecent = () => {
 		const recentIds = recentUploads.map((upload) => upload.upload_id)
@@ -833,6 +937,52 @@ export default function ManualUpload() {
 					<span>Upload Schedule</span>
 				</div>
 
+				{isUploading && uploadProgress && uploadProgressSummary ? (
+					<div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-4 shadow-sm">
+						<div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+							<div className="flex items-start gap-3">
+								<div className="mt-0.5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-blue-600 shadow-sm">
+									<Loader2 size={20} className="animate-spin" />
+								</div>
+								<div>
+									<div className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Evaluation In Progress</div>
+									<div className="mt-1 text-base font-semibold text-slate-900">Manual checker is validating your upload.</div>
+									<div className="mt-1 text-sm leading-6 text-slate-600">Larger files can take close to a minute. Keep this page open while the evaluation finishes.</div>
+								</div>
+							</div>
+							<div className="grid gap-3 sm:grid-cols-3 md:min-w-[24rem]">
+								<div className="rounded-lg border border-blue-100 bg-white px-3 py-3">
+									<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Elapsed</div>
+									<div className="mt-1 text-xl font-bold text-slate-900">{uploadProgressSummary.elapsedLabel}</div>
+								</div>
+								<div className="rounded-lg border border-blue-100 bg-white px-3 py-3">
+									<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Progress</div>
+									<div className="mt-1 text-xl font-bold text-slate-900">{uploadProgressSummary.completedCount}/{uploadProgress.totalFiles}</div>
+								</div>
+								<div className="rounded-lg border border-blue-100 bg-white px-3 py-3">
+									<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Current File</div>
+									<div className="mt-1 truncate text-sm font-semibold text-slate-900" title={uploadProgress.currentFileName || undefined}>{uploadProgress.currentFileName || '-'}</div>
+									<div className="mt-1 text-xs text-slate-500">File {Math.min(uploadProgress.currentFileIndex, uploadProgress.totalFiles)} of {uploadProgress.totalFiles}</div>
+								</div>
+							</div>
+						</div>
+						<div className="mt-4 grid gap-3 sm:grid-cols-3">
+							<div className="rounded-lg border border-blue-100 bg-white px-3 py-3">
+								<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Succeeded</div>
+								<div className="mt-1 text-lg font-bold text-emerald-600">{uploadProgress.successfulCount}</div>
+							</div>
+							<div className="rounded-lg border border-blue-100 bg-white px-3 py-3">
+								<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Failed</div>
+								<div className="mt-1 text-lg font-bold text-rose-600">{uploadProgress.failedCount}</div>
+							</div>
+							<div className="rounded-lg border border-blue-100 bg-white px-3 py-3">
+								<div className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Remaining</div>
+								<div className="mt-1 text-lg font-bold text-blue-600">{uploadProgressSummary.pendingCount}</div>
+							</div>
+						</div>
+					</div>
+				) : null}
+
 				<div>
 					<div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
 						<div className="text-sm font-semibold text-slate-700">Upload Format Sample (Headers)</div>
@@ -897,6 +1047,21 @@ export default function ManualUpload() {
 									</button>
 								</div>
 							))}
+						</div>
+					) : null}
+
+					{uploadErrors.length > 0 ? (
+						<div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+							<div className="text-sm font-semibold text-rose-800">Upload errors</div>
+							<div className="mt-1 text-xs leading-5 text-rose-700">These files were rejected before evaluation. Review the exact header issue and upload again.</div>
+							<div className="mt-3 space-y-2">
+								{uploadErrors.map((error, index) => (
+									<div key={`${error.fileName}-${index}`} className="rounded-lg border border-rose-100 bg-white px-3 py-2">
+										<div className="text-xs font-semibold uppercase tracking-[0.12em] text-rose-700">{error.fileName}</div>
+										<div className="mt-1 break-words text-sm leading-5 text-rose-800">{error.message}</div>
+									</div>
+								))}
+							</div>
 						</div>
 					) : null}
 
@@ -1014,8 +1179,8 @@ export default function ManualUpload() {
 														<p className="text-2xl font-bold text-blue-600">{Number(upload.total_entries ?? 0).toLocaleString()}</p>
 													</div>
 													<div className="bg-gray-100 rounded-lg p-4 border border-gray-200">
-														<p className="text-gray-600 text-sm font-medium mb-2">Hard Violations</p>
-														<p className="text-2xl font-bold text-red-600">{Number(upload.hard_violation_count ?? 0).toLocaleString()}</p>
+														<p className="text-gray-600 text-sm font-medium mb-2">Rows with Hard Violations</p>
+														<p className="text-2xl font-bold text-red-600">{hardAffectedCount(upload).toLocaleString()}</p>
 													</div>
 													<div className="bg-gray-100 rounded-lg p-4 border border-gray-200">
 														<p className="text-gray-600 text-sm font-medium mb-2">Soft Violations</p>
@@ -1201,17 +1366,15 @@ export default function ManualUpload() {
 												<p
 													className={
 														`text-2xl font-bold ` +
-														(Number(violationsData.metrics.hard_violation_count ?? 0) + Number(violationsData.metrics.soft_violation_count ?? 0) === 0
+														(totalViolationCount(violationsData) === 0
 															? 'text-green-600'
 															: 'text-yellow-600')
 													}
 												>
-													{(
-														Number(violationsData.metrics.hard_violation_count ?? 0) +
-														Number(violationsData.metrics.soft_violation_count ?? 0)
-													).toLocaleString()}
+													{totalViolationCount(violationsData).toLocaleString()}
 												</p>
-												<p className="text-red-600 text-sm mt-1">Hard: {Number(violationsData.metrics.hard_violation_count ?? 0).toLocaleString()}</p>
+												<p className="text-red-600 text-sm mt-1">Hard-affected rows: {hardAffectedCount(violationsData.metrics).toLocaleString()}</p>
+												<p className="text-slate-600 text-sm">Raw hard violations: {Number(violationsData.metrics.hard_violation_count ?? 0).toLocaleString()}</p>
 												<p className="text-yellow-700 text-sm">Soft: {Number(violationsData.metrics.soft_violation_count ?? 0).toLocaleString()}</p>
 											</div>
 											<div className="rounded-lg p-4 border bg-gray-100 border-gray-200">
@@ -1225,7 +1388,7 @@ export default function ManualUpload() {
 												<p
 													className={
 														`text-2xl font-bold ` +
-														(Number(violationsData.metrics.hard_violation_count ?? 0) > 0
+														(hardAffectedCount(violationsData.metrics) > 0
 															? 'text-red-600'
 															: Number(violationsData.metrics.csr ?? 0) >= 95
 																? 'text-green-600'

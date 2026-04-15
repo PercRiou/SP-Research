@@ -1,0 +1,353 @@
+Course Code,Section,Day,Start Time,End Time,Room,Meeting Type,Teacher
+ARCH111,KT11,Friday,07:30:00,08:30:00,D415,lecture,Yobert Bañaga
+ARCH111,KT11,Saturday,07:30:00,08:30:00,D415,lecture,Yobert Bañaga
+ARCH112,KT11,Wednesday,13:30:00,16:30:00,EB114,lab,Cherry Oliva
+ARCH112,KT11,Thursday,13:30:00,14:30:00,EB114,lecture,Cherry Oliva
+ARCH112,KT12,Monday,13:30:00,16:30:00,EB114,lab,Cherry Oliva
+ARCH112,KT12,Friday,07:30:00,08:30:00,EB114,lecture,Cherry Oliva
+ARCH113,KT11,Tuesday,16:30:00,17:30:00,D411,lecture,Cherry Oliva
+ARCH113,KT11,Friday,10:30:00,13:30:00,D411,lab,Cherry Oliva
+ARCH113,KT12,Thursday,15:00:00,18:00:00,D411,lab,Cherry Oliva
+ARCH113,KT12,Friday,13:30:00,14:30:00,D411,lecture,Cherry Oliva
+ARCH113,KT12,Saturday,13:30:00,14:30:00,D411,lecture,Cherry Oliva
+ARCH114,KT11,Tuesday,10:30:00,13:30:00,EB114,lab,Yobert Bañaga
+ARCH114,KT11,Thursday,10:30:00,13:30:00,EB114,lab,Yobert Bañaga
+ARCH114,KT11,Friday,09:30:00,10:30:00,EB114,lecture,Yobert Bañaga
+ARCH114,KT12,Monday,08:00:00,11:00:00,EB114,lab,Alyanna Marya Tricia De Villa
+ARCH114,KT12,Monday,11:30:00,12:30:00,EB114,lecture,Alyanna Marya Tricia De Villa
+ARCH114,KT12,Wednesday,08:00:00,11:00:00,EB114,lab,Alyanna Marya Tricia De Villa
+ARCH115,KT11,Wednesday,12:30:00,13:30:00,EB114,lecture,Rolito Jr. Avila
+ARCH115,KT11,Saturday,10:30:00,13:30:00,EB114,lab,Rolito Jr. Avila
+ARCH115,KT12,Tuesday,13:30:00,14:30:00,EB114,lecture,Rolito Jr. Avila
+ARCH115,KT12,Friday,10:30:00,13:30:00,EB114,lab,Rolito Jr. Avila
+ARCH211,KT21,Tuesday,10:30:00,11:30:00,D411,lecture,Cherry Oliva
+ARCH211,KT21,Thursday,10:30:00,11:30:00,D411,lecture,Cherry Oliva
+ARCH213,KT21,Tuesday,15:00:00,18:00:00,EB114,lab,Rolito Jr. Avila
+ARCH213,KT21,Thursday,15:00:00,18:00:00,EB114,lab,Rolito Jr. Avila
+ARCH213,KT21,Friday,08:30:00,09:30:00,EB114,lecture,Rolito Jr. Avila
+ARCH215,KT21,Monday,12:30:00,13:30:00,EB114,lecture,Rolito Jr. Avila
+ARCH215,KT21,Tuesday,07:30:00,10:30:00,EB114,lab,Rolito Jr. Avila
+ARCH216,KT21,Monday,13:30:00,14:30:00,D411,lecture,Yobert Bañaga
+ARCH216,KT21,Wednesday,07:30:00,10:30:00,D411,lab,Yobert Bañaga
+ARCH216,KT21,Wednesday,13:30:00,14:30:00,D411,lecture,Yobert Bañaga
+ARCH217,KT21,Friday,12:00:00,15:00:00,EB111,lab,Ferdinand Bien
+ARCH217,KT21,Saturday,12:00:00,15:00:00,EB111,lecture,Ferdinand Bien
+ARCH218,KT21,Tuesday,13:30:00,15:00:00,D318,lecture,Georgette Gesmundo
+ARCH218,KT21,Thursday,13:30:00,15:00:00,D318,lecture,Georgette Gesmundo
+ARCH218,KTN1,Friday,09:00:00,10:30:00,D318,lecture,Kim eduard Danabar
+ARCH218,KTN1,Saturday,09:00:00,10:30:00,D318,lecture,Kim eduard Danabar
+ARCH311,KT31,Tuesday,19:30:00,20:30:00,EB114,lecture,Mark Francis Encinares
+ARCH311,KT31,Thursday,19:30:00,20:30:00,EB114,lecture,Mark Francis Encinares
+ARCH312,KT31,Tuesday,18:30:00,19:30:00,EB114,lecture,Keane Alejo Collada
+ARCH312,KT31,Thursday,07:30:00,10:30:00,EB114,lab,Keane Alejo Collada
+ARCH312,KT31,Thursday,18:30:00,19:30:00,EB114,lecture,Keane Alejo Collada
+ARCH313,KT31,Monday,18:00:00,21:00:00,EB114,lab,Lemuel Perez
+ARCH313,KT31,Wednesday,11:30:00,12:30:00,EB114,lecture,Lemuel Perez
+ARCH313,KT31,Wednesday,18:00:00,21:00:00,EB114,lab,Lemuel Perez
+ARCH313,KT31,Friday,18:00:00,21:00:00,EB114,lab,Lemuel Perez
+ARCH315,KT31,Friday,12:00:00,15:00:00,D313,lab,Yobert Bañaga
+ARCH315,KT31,Saturday,13:30:00,14:30:00,D313,lecture,Yobert Bañaga
+ARCH316,KT31,Monday,10:30:00,13:30:00,D411,lab,Mark Francis Encinares
+ARCH316,KT31,Monday,15:30:00,16:30:00,D411,lecture,Mark Francis Encinares
+ARCH316,KT31,Wednesday,15:30:00,16:30:00,D411,lecture,Mark Francis Encinares
+ARCH318,KT31,Friday,09:00:00,10:30:00,AL314,lecture,Philip arthur Cedilla
+ARCH318,KT31,Saturday,09:00:00,10:30:00,AL314,lecture,Philip arthur Cedilla
+ARCH410,KT41,Tuesday,18:00:00,21:00:00,D313,lab,Lemuel Perez
+ARCH413,KT41,Monday,13:30:00,16:30:00,D313,lab,Keane Alejo Collada
+ARCH413,KT41,Tuesday,13:30:00,16:30:00,D313,lab,Keane Alejo Collada
+ARCH413,KT41,Wednesday,13:30:00,16:30:00,D313,lab,Keane Alejo Collada
+ARCH413,KT41,Thursday,13:30:00,16:30:00,D313,lab,Keane Alejo Collada
+ARCH413,KT41,Friday,19:00:00,20:00:00,D313,lecture,Keane Alejo Collada
+ARCH416,KT41,Friday,13:30:00,14:30:00,EB114,lecture,Keane Alejo Collada
+ARCH416,KT41,Saturday,07:30:00,10:30:00,EB114,lab,Keane Alejo Collada
+ARCH416,KT41,Saturday,13:30:00,14:30:00,EB114,lecture,Keane Alejo Collada
+ARCH417,KT41,Friday,12:00:00,13:30:00,D418,lecture,Mark Francis Encinares
+ARCH417,KT41,Saturday,12:00:00,13:30:00,D418,lecture,Mark Francis Encinares
+ARCH419,KT41,Monday,19:30:00,21:00:00,AL316,lecture,Cherry Oliva
+ARCH419,KT41,Wednesday,19:30:00,21:00:00,AL316,lecture,Cherry Oliva
+BOTA111,TS11,Friday,07:30:00,09:00:00,D212,lecture,Ramona Renegado-Serrano
+BOTA111,TS11,Saturday,07:30:00,09:00:00,D212,lecture,Ramona Renegado-Serrano
+BOTA111,TS12,Tuesday,09:00:00,10:30:00,D212,lecture,Ramona Renegado-Serrano
+BOTA111,TS12,Thursday,09:00:00,10:30:00,D212,lecture,Ramona Renegado-Serrano
+BOTA112,TS11,Tuesday,13:30:00,16:30:00,AL412B,lab,Michelle Delfin
+BOTA112,TS11,Thursday,13:30:00,16:30:00,BLAB1,lab,Michelle Delfin
+BOTA112,TS12,Monday,12:00:00,15:00:00,AL412B,lab,Ramona Renegado-Serrano
+BOTA112,TS12,Wednesday,12:00:00,15:00:00,AL412B,lab,Ramona Renegado-Serrano
+CENG113,GC11,Friday,10:30:00,11:30:00,AL313,lecture,Francisco Cueto
+CENG113,GC11,Saturday,10:30:00,11:30:00,AL313,lecture,Francisco Cueto
+CENG113,GC12,Friday,12:30:00,13:30:00,AL316,lecture,Georgette Gesmundo
+CENG113,GC12,Saturday,12:30:00,13:30:00,AL316,lecture,Georgette Gesmundo
+CENG113,GC13,Friday,07:30:00,08:30:00,AL313,lecture,Georgette Gesmundo
+CENG113,GC13,Saturday,07:30:00,08:30:00,AL313,lecture,Georgette Gesmundo
+CENG213,GC21,Tuesday,07:30:00,09:00:00,D418,lecture,Georgette Gesmundo
+CENG213,GC21,Thursday,07:30:00,09:00:00,D418,lecture,Georgette Gesmundo
+CENG213,GC22,Tuesday,16:30:00,18:00:00,AL316,lecture,Georgette Gesmundo
+CENG213,GC22,Thursday,16:30:00,18:00:00,AL316,lecture,Georgette Gesmundo
+CENG217,GC21,Friday,10:30:00,11:30:00,EB213,lecture,Michael Real
+CENG217,GC21,Saturday,10:30:00,11:30:00,EB213,lecture,Michael Real
+CENG217,GC22,Tuesday,07:30:00,08:30:00,EB213,lecture,Michael Real
+CENG217,GC22,Thursday,07:30:00,08:30:00,EB213,lecture,Michael Real
+CENG311,GC31,Monday,10:30:00,12:00:00,AL316,lecture,Philip arthur Cedilla
+CENG311,GC31,Wednesday,10:30:00,12:00:00,AL316,lecture,Philip arthur Cedilla
+CENG311,GC32,Monday,15:00:00,16:30:00,AL316,lecture,Philip arthur Cedilla
+CENG311,GC32,Wednesday,15:00:00,16:30:00,AL316,lecture,Philip arthur Cedilla
+CENG312,GC31,Friday,12:00:00,15:00:00,EB213,lab,Philip arthur Cedilla
+CENG312,GC32,Saturday,12:00:00,15:00:00,EB213,lab,Philip arthur Cedilla
+CENG313,GC21,Friday,07:30:00,08:30:00,EB213,lecture,Michael Real
+CENG313,GC21,Saturday,07:30:00,08:30:00,EB213,lecture,Michael Real
+CENG313,GC22,Tuesday,13:30:00,14:30:00,EB213,lecture,Michael Real
+CENG313,GC22,Thursday,13:30:00,14:30:00,EB213,lecture,Michael Real
+CENG313,GC31,Monday,08:30:00,09:30:00,EB213,lecture,Michael Real
+CENG313,GC31,Wednesday,08:30:00,09:30:00,EB213,lecture,Michael Real
+CENG313,GC32,Tuesday,08:30:00,09:30:00,EB213,lecture,Michael Real
+CENG313,GC32,Thursday,08:30:00,09:30:00,EB213,lecture,Michael Real
+CENG314,GC31,Friday,08:30:00,09:30:00,EB111,lecture,Jordan pierre Fulgentes
+CENG314,GC31,Saturday,08:30:00,09:30:00,EB111,lecture,Jordan pierre Fulgentes
+CENG314,GC32,Monday,07:30:00,08:30:00,EB111,lecture,Jordan pierre Fulgentes
+CENG314,GC32,Wednesday,07:30:00,08:30:00,EB111,lecture,Jordan pierre Fulgentes
+CENG315,GC31,Monday,18:00:00,21:00:00,EB111,lab,Jordan pierre Fulgentes
+CENG315,GC32,Thursday,18:00:00,21:00:00,EB111,lab,Jordan pierre Fulgentes
+CENG316,GC31,Tuesday,18:00:00,19:30:00,D418,lecture,Ferdinand Bien
+CENG316,GC31,Thursday,18:00:00,19:30:00,D418,lecture,Ferdinand Bien
+CENG316,GC32,Friday,07:30:00,09:00:00,D418,lecture,Ferdinand Bien
+CENG316,GC32,Saturday,07:30:00,09:00:00,D418,lecture,Ferdinand Bien
+CENG317,GC31,Tuesday,10:30:00,11:30:00,EB213,lecture,Michael Real
+CENG317,GC31,Thursday,10:30:00,11:30:00,EB213,lecture,Michael Real
+CENG317,GC32,Monday,10:30:00,11:30:00,EB213,lecture,Michael Real
+CENG317,GC32,Wednesday,10:30:00,11:30:00,EB213,lecture,Michael Real
+CENG318,GC31,Wednesday,18:00:00,21:00:00,EB213,lab,Michael Real
+CENG318,GC32,Monday,12:00:00,15:00:00,EB213,lab,Michael Real
+CENG319,GC31,Friday,09:30:00,11:30:00,EB111,lecture,Ferdinand Bien
+CENG319,GC31,Saturday,09:30:00,11:30:00,EB111,lecture,Ferdinand Bien
+CENG319,GC32,Monday,18:00:00,20:00:00,AL314,lecture,Ferdinand Bien
+CENG319,GC32,Wednesday,18:00:00,20:00:00,AL314,lecture,Ferdinand Bien
+CENG320,GC31,Monday,13:30:00,16:30:00,EB111,lab,Ferdinand Bien
+CENG320,GC32,Tuesday,10:30:00,13:30:00,EB111,lab,Ferdinand Bien
+CENG410,GC41,Monday,18:00:00,21:00:00,EB213,lab,Regine Reglos
+CENG410,GC42,Friday,18:00:00,21:00:00,EB213,lab,Regine Reglos
+CENG411,GC41,Tuesday,07:30:00,09:00:00,AL313,lecture,Ryan Alvin Mercado
+CENG411,GC41,Thursday,07:30:00,09:00:00,AL313,lecture,Ryan Alvin Mercado
+CENG411,GC42,Tuesday,09:00:00,10:30:00,AL313,lecture,Ryan Alvin Mercado
+CENG411,GC42,Thursday,09:00:00,10:30:00,AL313,lecture,Ryan Alvin Mercado
+CENG412,GC41,Monday,07:30:00,09:00:00,AL314,lecture,Alyanna mari trina De villa
+CENG412,GC41,Wednesday,07:30:00,09:00:00,AL314,lecture,Alyanna mari trina De villa
+CENG412,GC42,Friday,13:30:00,15:00:00,AL314,lecture,Alyanna mari trina De villa
+CENG412,GC42,Saturday,13:30:00,15:00:00,AL314,lecture,Alyanna mari trina De villa
+CENG413,GC41,Wednesday,13:30:00,16:30:00,EB111,lab,Alyanna mari trina De villa
+CENG413,GC42,Wednesday,18:00:00,21:00:00,EB111,lab,Alyanna mari trina De villa
+CENG414,GC41,Friday,20:00:00,21:00:00,AL313,lecture,Michael Real
+CENG414,GC42,Wednesday,07:30:00,08:30:00,AL313,lecture,Michael Real
+CENG416,GC41,Monday,12:00:00,13:30:00,D418,lecture,Ferdinand Bien
+CENG416,GC41,Wednesday,12:00:00,13:30:00,D418,lecture,Ferdinand Bien
+CENG416,GC42,Monday,09:00:00,10:30:00,D418,lecture,Ferdinand Bien
+CENG416,GC42,Wednesday,09:00:00,10:30:00,D418,lecture,Ferdinand Bien
+CENG416,GCN1,Friday,07:30:00,09:00:00,DEPT_R,lecture,Philip arthur Cedilla
+CENG416,GCN1,Saturday,07:30:00,09:00:00,DEPT_R,lecture,Philip arthur Cedilla
+CENG417,GC41,Tuesday,19:30:00,21:00:00,D415,lecture,Salvador Aldecoa
+CENG417,GC41,Thursday,19:30:00,21:00:00,D415,lecture,Salvador Aldecoa
+CENG417,GC42,Monday,10:30:00,12:00:00,D415,lecture,Salvador Aldecoa
+CENG417,GC42,Wednesday,10:30:00,12:00:00,D415,lecture,Salvador Aldecoa
+CENG418,GC41,Friday,09:00:00,10:30:00,EB213,lecture,Salvador Aldecoa
+CENG418,GC41,Saturday,09:00:00,10:30:00,EB213,lecture,Salvador Aldecoa
+CENG418,GC42,Tuesday,18:00:00,19:30:00,EB213,lecture,Salvador Aldecoa
+CENG418,GC42,Thursday,18:00:00,19:30:00,EB213,lecture,Salvador Aldecoa
+CENG419,GC41,Friday,07:30:00,08:30:00,B113,lecture,Abhegail Mangampo
+CENG419,GC41,Saturday,07:30:00,08:30:00,B113,lecture,Abhegail Mangampo
+CENG419,GC42,Friday,08:30:00,09:30:00,B113,lecture,Abhegail Mangampo
+CENG419,GC42,Saturday,08:30:00,09:30:00,B113,lecture,Abhegail Mangampo
+CHEM211,TSN22,Tuesday,15:00:00,16:30:00,P211,lecture,Judy Perez
+CHEM211,TSN22,Thursday,15:00:00,16:30:00,P211,lecture,Judy Perez
+CHEM212,TSN12,Monday,12:00:00,15:00:00,CHLAB1,lab,Judy Perez
+CHEM212,TSN12,Wednesday,12:00:00,15:00:00,CHLAB1,lab,Judy Perez
+CSDC101,N11,Friday,12:30:00,13:30:00,P217,lecture,Ederlyn Angels
+CSDC101,N11,Saturday,07:30:00,10:30:00,P217,lab,Ederlyn Angels
+CSDC101,N11,Saturday,12:30:00,13:30:00,P217,lecture,Ederlyn Angels
+CSME203,N31,Tuesday,19:30:00,21:00:00,D217,lecture,Solomon Olayta
+CSME203,N31,Thursday,19:30:00,21:00:00,D217,lecture,Solomon Olayta
+ECOL211,N12,Friday,09:00:00,10:30:00,P211,lecture,Levin John Oropesa
+ECOL211,N12,Saturday,09:00:00,10:30:00,P211,lecture,Levin John Oropesa
+ECOL212,N12,Monday,09:00:00,12:00:00,AL413,lab,Levin John Oropesa
+ECOL212,N12,Wednesday,09:00:00,12:00:00,AL413,lab,Levin John Oropesa
+GEAL101,GC21,Tuesday,12:00:00,13:30:00,EB213,lecture,Joel Reyes Noche
+GEAL101,GC21,Thursday,12:00:00,13:30:00,EB213,lecture,Joel Reyes Noche
+GEAL101,GC22,Tuesday,15:00:00,16:30:00,EB213,lecture,Joel Reyes Noche
+GEAL101,GC22,Thursday,15:00:00,16:30:00,EB213,lecture,Joel Reyes Noche
+GEAL101-ECE,GE21,Monday,10:30:00,12:00:00,D314,lecture,Joel Reyes Noche
+GEAL101-ECE,GE21,Wednesday,10:30:00,12:00:00,D314,lecture,Joel Reyes Noche
+GEMT100,GC11,Tuesday,12:00:00,13:30:00,AL316,lecture,Francisco Cueto
+GEMT100,GC11,Wednesday,07:30:00,09:30:00,AL316,lecture,Francisco Cueto
+GEMT100,GC11,Thursday,12:00:00,13:30:00,AL316,lecture,Francisco Cueto
+GEMT100,GC12,Wednesday,12:30:00,14:30:00,AL316,lecture,Francisco Cueto
+GEMT100,GC12,Thursday,07:30:00,09:00:00,AL316,lecture,Francisco Cueto
+GEMT100,GC12,Friday,07:30:00,09:00:00,AL316,lecture,Francisco Cueto
+GEMT100,GC13,Thursday,13:30:00,15:00:00,AL316,lecture,Francisco Cueto
+GEMT100,GC13,Friday,13:30:00,15:00:00,AL316,lecture,Francisco Cueto
+GEMT100,GC13,Saturday,08:30:00,10:30:00,AL316,lecture,Francisco Cueto
+GEMT100-CPE,GO11,Tuesday,07:30:00,09:00:00,D318,lecture,Mariam Angela Caning
+GEMT100-CPE,GO11,Wednesday,12:30:00,14:30:00,D318,lecture,Mariam Angela Caning
+GEMT100-CPE,GO11,Thursday,07:30:00,09:00:00,D318,lecture,Mariam Angela Caning
+GEMT100-ECE,GE11,Thursday,15:30:00,17:30:00,D318,lecture,Francisco Cueto
+GEMT100-ECE,GE11,Friday,12:00:00,13:30:00,D318,lecture,Francisco Cueto
+GEMT100-ECE,GE11,Saturday,12:00:00,13:30:00,D318,lecture,Francisco Cueto
+GEMT101,GC11,Tuesday,07:30:00,09:00:00,D313,lecture,Jean Paul Paje
+GEMT101,GC11,Thursday,07:30:00,09:00:00,D313,lecture,Jean Paul Paje
+GEMT101,GC12,Monday,15:00:00,16:30:00,D415,lecture,Jean Paul Paje
+GEMT101,GC12,Wednesday,15:00:00,16:30:00,D415,lecture,Jean Paul Paje
+GEMT101,GC13,Tuesday,09:00:00,10:30:00,D313,lecture,Georgette Gesmundo
+GEMT101,GC13,Thursday,09:00:00,10:30:00,D313,lecture,Georgette Gesmundo
+GEMT101-CPE,GO11,Tuesday,09:00:00,10:30:00,D414,lecture,Jean Paul Paje
+GEMT101-CPE,GO11,Thursday,09:00:00,10:30:00,D414,lecture,Jean Paul Paje
+GEMT101-ECE,GE11,Tuesday,12:00:00,13:30:00,D414,lecture,Jean Paul Paje
+GEMT101-ECE,GE11,Thursday,12:00:00,13:30:00,D414,lecture,Jean Paul Paje
+GEMT103,GC21,Monday,07:30:00,09:00:00,D418,lecture,Jean Paul Paje
+GEMT103,GC21,Wednesday,07:30:00,09:00:00,D418,lecture,Jean Paul Paje
+GEMT103,GC22,Monday,12:00:00,13:30:00,D415,lecture,Jean Paul Paje
+GEMT103,GC22,Wednesday,12:00:00,13:30:00,D415,lecture,Jean Paul Paje
+GESC111,GC11,Friday,13:30:00,15:00:00,D415,lecture,Marlinda Regondola
+GESC111,GC11,Saturday,13:30:00,15:00:00,D415,lecture,Marlinda Regondola
+GESC111,GC12,Monday,07:30:00,09:00:00,D415,lecture,Marlinda Regondola
+GESC111,GC12,Wednesday,07:30:00,09:00:00,D415,lecture,Marlinda Regondola
+GESC111,GC13,Monday,13:30:00,15:00:00,D415,lecture,Marlinda Regondola
+GESC111,GC13,Wednesday,13:30:00,15:00:00,D415,lecture,Marlinda Regondola
+GESC111-CPE,GO11,Monday,10:30:00,12:00:00,D318,lecture,Marlinda Regondola
+GESC111-CPE,GO11,Wednesday,10:30:00,12:00:00,D318,lecture,Marlinda Regondola
+GESC111-ECE,GE11,Monday,15:00:00,16:30:00,D318,lecture,Marlinda Regondola
+GESC111-ECE,GE11,Wednesday,15:00:00,16:30:00,D318,lecture,Marlinda Regondola
+GESC112,GC11,Friday,07:30:00,10:30:00,CHLAB1,lab,Marlinda Regondola
+GESC112,GC12,Monday,12:00:00,15:00:00,CHLAB2,lab,Celeste Ojeda
+GESC112,GC13,Tuesday,12:00:00,15:00:00,CHLAB1,lab,Celeste Ojeda
+GESC112-CPE,GO11,Thursday,15:00:00,18:00:00,CHLAB2,lab,Celeste Ojeda
+GESC112-ECE,GE11,Wednesday,12:00:00,15:00:00,CHLAB2,lab,Celeste Ojeda
+MATH111,KT11,Tuesday,15:30:00,16:30:00,AL316,lecture,Maria Allysa Jenica Sariba
+MATH111,KT11,Thursday,15:30:00,16:30:00,AL316,lecture,Maria Allysa Jenica Sariba
+MBIO211,TSN22,Tuesday,09:00:00,10:30:00,P211,lecture,Kathryn Faye Mendoza
+MBIO211,TSN22,Thursday,09:00:00,10:30:00,P211,lecture,Kathryn Faye Mendoza
+MBIO212,N12,Monday,13:30:00,16:30:00,AL413,lab,Aurora Conde
+MBIO212,N12,Wednesday,13:30:00,16:30:00,AL413,lab,Aurora Conde
+MOLE311,N13,Friday,09:00:00,10:30:00,D212,lecture,Agnes Salvadora
+MOLE311,N13,Saturday,09:00:00,10:30:00,D212,lecture,Agnes Salvadora
+MOLE312,N13,Friday,12:00:00,15:00:00,AL413,lab,Agnes Salvadora
+MOLE312,N13,Saturday,12:00:00,15:00:00,AL413,lab,Agnes Salvadora
+MTHC115,N21,Friday,12:00:00,13:30:00,P116,lecture,Solomon Olayta
+MTHC115,N21,Saturday,12:00:00,13:30:00,P116,lecture,Solomon Olayta
+MTHC132,N21,Tuesday,12:30:00,14:30:00,A216A,lecture,Francis Delloro
+MTHC132,N21,Thursday,12:30:00,14:30:00,A216A,lecture,Francis Delloro
+MTHC234,N31,Friday,12:00:00,13:30:00,A216A,lecture,Engelbert Baloloy
+MTHC234,N31,Saturday,12:00:00,13:30:00,A216A,lecture,Engelbert Baloloy
+MTHC235,N31,Tuesday,07:30:00,09:00:00,AR114,lecture,Francis Delloro
+MTHC235,N31,Thursday,07:30:00,09:00:00,AR114,lecture,Francis Delloro
+MTHC242,N41,Tuesday,19:30:00,21:00:00,A216B,lecture,Eric Jan Escober
+MTHC242,N41,Thursday,19:30:00,21:00:00,A216B,lecture,Eric Jan Escober
+MTHC243,N41,Friday,07:30:00,09:00:00,A216B,lecture,Eric Jan Escober
+MTHC243,N41,Saturday,07:30:00,09:00:00,A216B,lecture,Eric Jan Escober
+MTHC272,N31,Tuesday,16:30:00,18:00:00,P113,lecture,Francis Delloro
+MTHC272,N31,Thursday,16:30:00,18:00:00,P113,lecture,Francis Delloro
+MTHC274,N41,Friday,10:30:00,12:00:00,A216A,lecture,Glenda Quinto
+MTHC274,N41,Saturday,10:30:00,12:00:00,A216A,lecture,Glenda Quinto
+MTHE001,N41,Friday,13:30:00,15:00:00,DEPT_R,lecture,Marivic Delloro
+MTHE001,N41,Saturday,13:30:00,15:00:00,DEPT_R,lecture,Marivic Delloro
+MTHE237,N41,Tuesday,15:00:00,16:30:00,A216A,lecture,Francis Delloro
+MTHE237,N41,Thursday,15:00:00,16:30:00,A216A,lecture,Francis Delloro
+MTHR101,N11,Tuesday,11:30:00,13:30:00,P116,lecture,Rogel John Naval
+MTHR101,N11,Wednesday,12:00:00,13:30:00,P116,lecture,Rogel John Naval
+MTHR101,N11,Thursday,12:00:00,13:30:00,P116,lecture,Rogel John Naval
+MTHS101,N11,Friday,10:30:00,12:00:00,D212,lecture,Engelbert Baloloy
+MTHS101,N11,Saturday,10:30:00,12:00:00,D212,lecture,Engelbert Baloloy
+MTHS101-ARCH,KT11,Monday,07:30:00,09:00:00,P211,lecture,Salvador Bonita
+MTHS101-ARCH,KT11,Wednesday,07:30:00,09:00:00,P211,lecture,Salvador Bonita
+NSCS101,GC12,Tuesday,10:30:00,12:00:00,P211,lecture,Ian Soriano
+NSCS101,GC12,Thursday,10:30:00,12:00:00,P211,lecture,Ian Soriano
+NSCS101,N11,Monday,13:30:00,15:00:00,P211,lecture,Ian Soriano
+NSCS101,N11,Wednesday,13:30:00,15:00:00,P211,lecture,Ian Soriano
+NSCS101-ARCH,N1,Friday,12:00:00,13:30:00,AL314,lecture,Judy Perez
+NSCS101-ARCH,N1,Saturday,12:00:00,13:30:00,AL314,lecture,Judy Perez
+NSCS101-CPE,GO11,Friday,10:30:00,12:00:00,D414,lecture,Marlinda Regondola
+NSCS101-CPE,GO11,Saturday,10:30:00,12:00:00,D414,lecture,Marlinda Regondola
+NSCS101-ECE,GE11,Friday,13:30:00,15:00:00,D318,lecture,Kathryn Faye Mendoza
+NSCS101-ECE,GE11,Saturday,13:30:00,15:00:00,D318,lecture,Kathryn Faye Mendoza
+PHYL311,TSN13,Friday,07:30:00,09:00:00,P211,lecture,Amanda De Los Santos
+PHYL311,TSN13,Saturday,07:30:00,09:00:00,P211,lecture,Amanda De Los Santos
+PHYL312,TSN13,Tuesday,07:30:00,10:30:00,AL413,lab,Amanda De Los Santos
+PHYL312,TSN13,Thursday,07:30:00,10:30:00,AL413,lab,Amanda De Los Santos
+QCCP220,GO31,Friday,18:00:00,21:00:00,D413,lab,Mariam Angela Caning
+QCCP460,GO41,Monday,12:00:00,13:30:00,D314,lecture,Elmer Claveria
+QCCP460,GO41,Wednesday,12:00:00,13:30:00,D314,lecture,Elmer Claveria
+QCPA211,GO21,Monday,15:00:00,16:30:00,D414,lecture,Anacleto Casimiro
+QCPA211,GO21,Wednesday,15:00:00,16:30:00,D414,lecture,Anacleto Casimiro
+QCPA212,GO21,Thursday,13:30:00,16:30:00,D316,lab,Anacleto Casimiro
+QCPE110,GO31,Tuesday,12:00:00,15:00:00,D317,lecture,Karla Sobrevilla
+QCPE110,GO31,Thursday,12:00:00,15:00:00,D317,lab,Karla Sobrevilla
+QCPE130,GO41,Tuesday,12:00:00,15:00:00,D413,lecture,Elmer Claveria
+QCPE130,GO41,Thursday,12:00:00,15:00:00,D413,lab,Elmer Claveria
+QCPP210,GO11,Saturday,13:30:00,14:30:00,D414,lecture,Mariam Angela Caning
+QCPP210,GO12,Monday,10:30:00,11:30:00,D414,lecture,Mariam Angela Caning
+QCPP330,GO21,Tuesday,08:00:00,11:00:00,D316,lab,Karla Sobrevilla
+QCPP330,GO21,Thursday,08:00:00,11:00:00,D316,lab,Karla Sobrevilla
+QCPP411,GO31,Monday,09:00:00,10:30:00,P113,lecture,Joel Reyes Noche
+QCPP411,GO31,Wednesday,09:00:00,10:30:00,P113,lecture,Joel Reyes Noche
+QCPP412,GO31,Friday,07:30:00,10:30:00,D316,lab,Joel Reyes Noche
+QCPP420,GO31,Monday,18:00:00,19:30:00,D318,lecture,Referendo Soriano
+QCPP420,GO31,Wednesday,18:00:00,19:30:00,D318,lecture,Referendo Soriano
+QCPP430,GO31,Tuesday,18:00:00,19:30:00,D317,lecture,Eugene Dy
+QCPP430,GO31,Thursday,18:00:00,19:30:00,D317,lecture,Eugene Dy
+QCPP521,GO41,Tuesday,07:30:00,09:00:00,D314,lecture,Elmer Claveria
+QCPP521,GO41,Thursday,07:30:00,09:00:00,D314,lecture,Elmer Claveria
+QCPP522,GO41,Monday,08:00:00,11:00:00,D316,lab,Elmer Claveria
+QCPP530,GO41,Monday,13:30:00,16:30:00,D317,lab,Joel Reyes Noche
+QCPP530,GO41,Wednesday,13:30:00,16:30:00,D317,lecture,Joel Reyes Noche
+QCPP620,GO41,Monday,18:00:00,21:00:00,P113,lab,Karla Sobrevilla
+QECA010,GE21,Friday,10:30:00,13:30:00,D314,lab,Cornelio Labrador
+QECA010,GE21,Saturday,10:30:00,13:30:00,D314,lab,Cornelio Labrador
+QECA030-CPE,GO21,Monday,10:30:00,12:00:00,D418,lecture,Karla Sobrevilla
+QECA030-CPE,GO21,Wednesday,10:30:00,12:00:00,D418,lecture,Karla Sobrevilla
+QECA311,GE21,Tuesday,07:30:00,09:00:00,D414,lecture,Anacleto Casimiro
+QECA311,GE21,Thursday,07:30:00,09:00:00,D414,lecture,Anacleto Casimiro
+QECA312,GE21,Wednesday,07:30:00,10:30:00,D316,lab,Anacleto Casimiro
+QECC010-CPE,GO31,Monday,07:30:00,09:00:00,D414,lecture,Ryan Alvin Mercado
+QECC010-CPE,GO31,Wednesday,07:30:00,09:00:00,D414,lecture,Ryan Alvin Mercado
+QECC040,GE41,Tuesday,18:00:00,21:00:00,P113,lab,Celeste Ojeda
+QECC101-CPE,GO21,Monday,07:30:00,10:30:00,D317,lab,Anacleto Casimiro
+QECC101-ECE,GE11,Thursday,09:00:00,12:00:00,D413,lab,Anacleto Casimiro
+QECC210-CPE,GO31,Monday,12:00:00,13:30:00,D414,lecture,Karla Sobrevilla
+QECC210-CPE,GO31,Wednesday,12:00:00,13:30:00,D414,lecture,Karla Sobrevilla
+QECE001-ECE,GE31,Tuesday,18:00:00,21:00:00,D413,lecture,Cornelio Labrador
+QECE001-ECE,GE31,Thursday,18:00:00,21:00:00,D413,lab,Cornelio Labrador
+QECE003-ECE,GE41,Monday,08:00:00,11:00:00,D413,lab,Cornelio Labrador
+QECE003-ECE,GE41,Wednesday,08:00:00,11:00:00,D413,lecture,Cornelio Labrador
+QECE450,GE41,Monday,18:00:00,21:00:00,D317,lecture,Eugene Dy
+QECE450,GE41,Wednesday,18:00:00,21:00:00,D317,lab,Eugene Dy
+QECP111,GE21,Monday,13:30:00,15:00:00,D414,lecture,Anacleto Casimiro
+QECP111,GE21,Wednesday,13:30:00,15:00:00,D414,lecture,Anacleto Casimiro
+QECP112,GE21,Tuesday,12:00:00,15:00:00,D316,lab,Anacleto Casimiro
+QECP131,GE31,Tuesday,16:30:00,18:00:00,D414,lecture,Anacleto Casimiro
+QECP131,GE31,Thursday,16:30:00,18:00:00,D414,lecture,Anacleto Casimiro
+QECP132,GE31,Monday,18:00:00,21:00:00,D316,lab,Anacleto Casimiro
+QECP221,GE31,Monday,15:00:00,16:30:00,D316,lecture,Cornelio Labrador
+QECP221,GE31,Wednesday,15:00:00,16:30:00,D316,lecture,Cornelio Labrador
+QECP222,GE31,Friday,18:00:00,21:00:00,D316,lab,Cornelio Labrador
+QECP310,GE31,Tuesday,07:30:00,10:30:00,D317,lecture,Referendo Soriano
+QECP310,GE31,Thursday,07:30:00,10:30:00,D317,lab,Referendo Soriano
+QECP411,GE31,Monday,07:30:00,09:00:00,D318,lecture,Eugene Dy
+QECP411,GE31,Wednesday,07:30:00,09:00:00,D318,lecture,Eugene Dy
+QECP412,GE31,Monday,10:30:00,13:30:00,D317,lab,Eugene Dy
+QECP441,GE41,Monday,15:00:00,16:30:00,EB213,lecture,Eugene Dy
+QECP441,GE41,Wednesday,15:00:00,16:30:00,EB213,lecture,Eugene Dy
+QECP442,GE41,Friday,08:00:00,11:00:00,D317,lab,Eugene Dy
+QEMT103-CPE,GO21,Tuesday,16:30:00,18:00:00,D314,lecture,Jean Paul Paje
+QEMT103-CPE,GO21,Thursday,16:30:00,18:00:00,D314,lecture,Jean Paul Paje
+QEMT103-ECE,GE21,Tuesday,15:00:00,16:30:00,D314,lecture,Jean Paul Paje
+QEMT103-ECE,GE21,Thursday,15:00:00,16:30:00,D314,lecture,Jean Paul Paje
+SPEC051,N14,Monday,15:00:00,16:30:00,P211,lecture,Amanda De Los Santos
+SPEC051,N14,Wednesday,15:00:00,16:30:00,P211,lecture,Amanda De Los Santos
+SPEC052,N14,Friday,09:00:00,12:00:00,AL413,lab,Amanda De Los Santos
+SPEC052,N14,Saturday,09:00:00,12:00:00,AL413,lab,Amanda De Los Santos
+SPEC071,N14,Monday,12:00:00,13:30:00,P211,lecture,Aurora Conde
+SPEC071,N14,Wednesday,12:00:00,13:30:00,P211,lecture,Aurora Conde
+SPEC072,N14,Monday,18:00:00,21:00:00,D411,lab,Aurora Conde
+SPEC072,N14,Wednesday,18:00:00,21:00:00,D314,lab,Aurora Conde
+SPEC098,N14,Friday,13:30:00,15:00:00,D212,lecture,Amanda De Los Santos
+SPEC098,N14,Saturday,13:30:00,15:00:00,D212,lecture,Amanda De Los Santos
+ZOOL111,TS11,Tuesday,16:30:00,18:00:00,D212,lecture,Levin John Oropesa
+ZOOL111,TS11,Thursday,16:30:00,18:00:00,D212,lecture,Levin John Oropesa
+ZOOL112,TS11,Friday,10:30:00,13:30:00,AL412B,lab,Levin John Oropesa
+ZOOL112,TS11,Saturday,10:30:00,13:30:00,AL412B,lab,Levin John Oropesa

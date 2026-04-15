@@ -47,6 +47,41 @@ class ScheduleValidator:
     def _env_truthy(name: str) -> bool:
         return (os.getenv(name, "0") or "0").strip().lower() in {"1", "true", "yes", "y", "on"}
 
+    def recount_run_totals(self, solver_run_id: int) -> Dict[str, int]:
+        """Recount violations/penalty from persisted ScheduleViolation rows.
+
+        Returns ``{'total_violations': int, 'total_penalty_points': int}``
+        consistent with ``get_solver_run_violations``\'s
+        ``overall_total_penalty_points`` so the stored ``solver_runs``
+        totals always match the read-back in the violations modal.
+        """
+        schedules = (
+            self.db.query(GeneratedSchedule)
+            .filter(GeneratedSchedule.solver_run_id == int(solver_run_id))
+            .all()
+        )
+        if not schedules:
+            return {"total_violations": 0, "total_penalty_points": 0}
+
+        schedule_ids = [int(s.schedule_id) for s in schedules]
+
+        rows = (
+            self.db.query(ScheduleViolation, ViolationRule)
+            .join(ViolationRule, ScheduleViolation.rule_id == ViolationRule.rule_id)
+            .filter(ScheduleViolation.schedule_id.in_(schedule_ids))
+            .all()
+        )
+        if not rows:
+            return {"total_violations": 0, "total_penalty_points": 0}
+
+        total_violations = 0
+        total_penalty = 0
+        for sv, rule in rows:
+            total_violations += 1
+            total_penalty += int(getattr(rule, "penalty_points", 0) or 0)
+
+        return {"total_violations": total_violations, "total_penalty_points": total_penalty}
+
     def _treat_hc10_as_preference(self) -> bool:
         # User-requested behavior: allow cross-department teaching; treat mastery mismatch as preference.
         if self._env_truthy("ALLOW_CROSS_DEPARTMENT_TEACHING") or self._env_truthy("HC10_AS_PREFERENCE"):
@@ -240,7 +275,7 @@ class ScheduleValidator:
         # Build a day grid and search for a consecutive chain from start_time -> end_time.
         #
         # Important: in this dataset, multiple timeslots can share the same start_time but have
-        # different durations (e.g., 07:30-08:30 and 07:30-09:00). A naive “all contained slots”
+        # different durations (e.g., 07:30-08:30 and 07:30-09:00). A naive ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œall contained slotsÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
         # selection will often fail to find a consecutive block even when one exists.
         day_slots = (
             self.db.query(Timeslot)
@@ -348,6 +383,23 @@ class ScheduleValidator:
         path = _search(start_time)
         return path or []
 
+    def _exact_timeslot_ids_for_interval(
+        self,
+        day_of_week: str,
+        start_time: time,
+        end_time: time,
+        *,
+        include_blocked: bool = True,
+    ) -> List[int]:
+        query = self.db.query(Timeslot).filter(
+            Timeslot.day_of_week == day_of_week,
+            Timeslot.start_time == start_time,
+            Timeslot.end_time == end_time,
+        )
+        if not include_blocked:
+            query = query.filter(Timeslot.is_blocked == False)  # noqa: E712
+        return [int(slot.timeslot_id) for slot in query.order_by(Timeslot.timeslot_id.asc()).all()]
+
     def _overlapping_timeslots_for_interval(
         self,
         day_of_week: str,
@@ -396,30 +448,18 @@ class ScheduleValidator:
             return True, "OK", None
 
         covered_set = {int(x) for x in (covered_ids or [])}
+        exact_ids = set(self._exact_timeslot_ids_for_interval(day_of_week, start_time, end_time, include_blocked=True))
+        matched_ids = covered_set.union(exact_ids)
         forbidden_ids = {int(r.timeslot_id) for r in rows if r.constraint_type == "forbidden"}
         fixed_ids = {int(r.timeslot_id) for r in rows if r.constraint_type == "fixed"}
-        overlapping_ids = {
-            int(r.timeslot_id)
-            for r in rows
-            if getattr(r, "timeslot", None) is not None
-            and str(getattr(r.timeslot, "day_of_week", "")) == str(day_of_week)
-            and self._times_overlap(start_time, end_time, r.timeslot.start_time, r.timeslot.end_time)
-        }
 
-        if covered_set and covered_set.intersection(forbidden_ids):
-            prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
-            p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
-            return False, f"Professor {p_name} has forbidden timeslot", "HC13"
-        if not covered_set and overlapping_ids.intersection(forbidden_ids):
+        if matched_ids.intersection(forbidden_ids):
             prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
             p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
             return False, f"Professor {p_name} has forbidden timeslot", "HC13"
 
         if fixed_ids:
-            if covered_set:
-                inside_fixed = covered_set.issubset(fixed_ids)
-            else:
-                inside_fixed = bool(overlapping_ids.intersection(fixed_ids))
+            inside_fixed = bool(matched_ids.intersection(fixed_ids)) or (bool(covered_set) and covered_set.issubset(fixed_ids))
             if not inside_fixed:
                 prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
                 p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
@@ -449,16 +489,9 @@ class ScheduleValidator:
 
         preferred_ids = {int(p.timeslot_id) for p in preferred}
         covered_set = {int(x) for x in (covered_ids or [])}
-        if covered_set and covered_set.intersection(preferred_ids):
-            return True, "OK", None
-
-        overlaps_preferred = any(
-            getattr(p, "timeslot", None) is not None
-            and str(getattr(p.timeslot, "day_of_week", "")) == str(day_of_week)
-            and self._times_overlap(start_time, end_time, p.timeslot.start_time, p.timeslot.end_time)
-            for p in preferred
-        )
-        if overlaps_preferred:
+        exact_ids = set(self._exact_timeslot_ids_for_interval(day_of_week, start_time, end_time, include_blocked=True))
+        matched_ids = covered_set.union(exact_ids)
+        if matched_ids.intersection(preferred_ids):
             return True, "OK", None
 
         prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
@@ -575,23 +608,8 @@ class ScheduleValidator:
 
         forbidden_ids = {r.timeslot_id for r in rows if r.constraint_type == "forbidden"}
         fixed_ids = {r.timeslot_id for r in rows if r.constraint_type == "fixed"}
-        scheduled_ts = self.db.query(Timeslot).filter(Timeslot.timeslot_id == timeslot_id).first()
-        has_forbidden_overlap = bool(timeslot_id in forbidden_ids)
-        if scheduled_ts is not None:
-            has_forbidden_overlap = any(
-                r.constraint_type == "forbidden"
-                and getattr(r, "timeslot", None) is not None
-                and str(getattr(r.timeslot, "day_of_week", "")) == str(scheduled_ts.day_of_week)
-                and self._times_overlap(
-                    scheduled_ts.start_time,
-                    scheduled_ts.end_time,
-                    r.timeslot.start_time,
-                    r.timeslot.end_time,
-                )
-                for r in rows
-            )
 
-        if has_forbidden_overlap:
+        if timeslot_id in forbidden_ids:
             prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
             p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
             return False, f"Professor {p_name} has forbidden timeslot", "HC13"
@@ -620,6 +638,24 @@ class ScheduleValidator:
             return False, f"Professor {p_name} scheduled outside preferred timeslot", "SC1"
 
         return True, "OK", None
+
+    def has_professor_preference_profile(self, professor_id: int) -> bool:
+        return bool(
+            self.db.query(ProfessorTimeslot)
+            .filter(
+                ProfessorTimeslot.professor_id == professor_id,
+                ProfessorTimeslot.constraint_type == 'preferred',
+            )
+            .first()
+        )
+
+    def build_manual_upload_sc1_fallback_warning(self, professor_id: int) -> Tuple[bool, str, str | None]:
+        prof = self.db.query(Professor).filter(Professor.professor_id == professor_id).first()
+        p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
+        return False, (
+            f"Professor {p_name} has no preferred timeslot data; "
+            f"manual-upload SC1 fallback penalty applied for a hard-violating entry"
+        ), "SC1"
 
     def check_course_timeslot_requirement(self, course_id: int, timeslot_id: int, meeting_type: str) -> Tuple[bool, str, str | None]:
         """Hard constraint (HC16): enforce required course-timeslot restrictions."""
@@ -759,7 +795,7 @@ class ScheduleValidator:
 
         eligible_ids = list(getattr(offering, "eligible_professor_ids", []) or [])
         if not eligible_ids:
-            # If nobody is listed as eligible, mastery is uncheckable — not a violation.
+            # If nobody is listed as eligible, mastery is uncheckable ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â not a violation.
             # This commonly happens on older DB volumes before course_offering_professors is backfilled,
             # or for offerings with no assigned eligible professors in the seed data.
             return True, "OK", None
@@ -977,7 +1013,7 @@ class ScheduleValidator:
         if yl in (1, 2):
             year_label = "First-year" if yl == 1 else "Second-year"
             msg = (
-                f"{year_label} course {offering.course.course_code} is scheduled {start_time}–{end_time} "
+                f"{year_label} course {offering.course.course_code} is scheduled {start_time}ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“{end_time} "
                 f"(cutoff {cutoff})"
             )
             return False, msg, "SC4"
@@ -1209,14 +1245,14 @@ class ScheduleValidator:
                     if (not _lab_nonlab_exception) and meeting_type == 'lab' and _room_obj and not bool(getattr(_room_obj, 'is_lab', False)):
                         _type_compatible = False
                     if _type_compatible:
-                        # Room is type-compatible but not the designated room → soft warning (CR2)
+                        # Room is type-compatible but not the designated room ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ soft warning (CR2)
                         if not _lab_nonlab_exception:
                             results["warnings"].append({
                                 "rule_code": "CR2",
                                 "message": f"Course {_course_code} has preferred rooms configured; room {_room_label} is not in the preferred list for {meeting_type}.",
                             })
                     else:
-                        # Room type is incompatible with the meeting type → hard (CR1)
+                        # Room type is incompatible with the meeting type ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ hard (CR1)
                         results["violations"].append({
                             "rule_code": "CR1",
                             "message": f"Course {_course_code} has allowed rooms configured; room {_room_label} is not allowed for {meeting_type} (room type incompatible).",
@@ -1247,7 +1283,7 @@ class ScheduleValidator:
             #     as the best available proxy for availability/preference data.
             active_prof_id = override_professor_id if override_professor_id is not None else offering.professor_id
             if active_prof_id is not None:
-                # Professor conflict check (HC2) — skip when teacher is unresolved
+                # Professor conflict check (HC2) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skip when teacher is unresolved
                 # because name-based overlap is used instead.
                 if not skip_professor_db_checks:
                     valid, msg, code = self.check_professor_conflicts(
@@ -1263,7 +1299,7 @@ class ScheduleValidator:
                         results["violations"].append({"rule_code": code, "message": msg})
                         results["is_valid"] = False
 
-                # HC13 and SC1 always run — they use DB availability/preference
+                # HC13 and SC1 always run ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â they use DB availability/preference
                 # data which exists regardless of whether the CSV teacher resolved.
                 if timeslot_id:
                     covered_ids = self._covered_timeslot_ids(int(timeslot_id), str(day_of_week), start_time, end_time)
@@ -1339,6 +1375,17 @@ class ScheduleValidator:
                     if not valid:
                         results["violations"].append({"rule_code": code, "message": msg})
                         results["is_valid"] = False
+
+            if (
+                str(validation_mode or "").strip().lower() == "manual_upload"
+                and active_prof_id is not None
+                and bool(results["violations"])
+                and not any(str(item.get("rule_code") or "").strip().upper() == "SC1" for item in results["warnings"])
+                and not self.has_professor_preference_profile(int(active_prof_id))
+            ):
+                valid, msg, code = self.build_manual_upload_sc1_fallback_warning(int(active_prof_id))
+                if not valid and code:
+                    results["warnings"].append({"rule_code": code, "message": msg})
         
         return results
 
@@ -1449,7 +1496,7 @@ class ScheduleValidator:
         # HC7/HC8/HC20/HC9: meeting-based consecutive checks (not timeslot-occupancy).
         # - HC7/HC8: ANY three consecutive meetings are disallowed (e.g., L-L-L, L-L-Lab, L-Lab-L, etc.)
         # - HC20: Two consecutive 3-hour meetings are disallowed (section)
-        # - HC9: lab + lab consecutive (professor + section)
+        # - HC9: lab + lab consecutive (section only for manual uploads)
 
         def _append_for_scheds(rule_code: str, message: str, scheds: list[GeneratedSchedule]) -> None:
             for s in scheds:
@@ -1503,7 +1550,7 @@ class ScheduleValidator:
             if prof_id is None and not s.professor_name_snapshot:
                 # Only fall back to offering professor when no CSV teacher name was set.
                 # When professor_name_snapshot is populated but professor_id_snapshot is None,
-                # the CSV teacher did not resolve in the DB — do not borrow the offering professor.
+                # the CSV teacher did not resolve in the DB ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â do not borrow the offering professor.
                 prof_id = off.professor_id if off else None
             if prof_id is not None:
                 by_prof_day.setdefault((int(prof_id), day), []).append(s)
@@ -1798,16 +1845,6 @@ class ScheduleValidator:
                 if _duration_minutes(a) == 180 and _duration_minutes(b) == 180:
                     _append_for_scheds("HC20", f"Section {section} has two consecutive 3-hour classes on {day}", [a, b])
 
-        # HC9: consecutive labs
-        for (prof_id, day), items in by_prof_day.items():
-            items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
-            for i in range(len(items_sorted) - 1):
-                a = items_sorted[i]
-                b = items_sorted[i + 1]
-                if a.end_time == b.start_time and _kind(a) == "lab" and _kind(b) == "lab":
-                    prof = self.db.query(Professor).filter(Professor.professor_id == prof_id).first()
-                    p_name = f"{prof.first_name} {prof.last_name}" if prof else "Unknown"
-                    _append_for_scheds("HC9", f"Two consecutive lab classes for Professor {p_name} on {day}", [a, b])
 
         for (section, day), items in by_section_day.items():
             items_sorted = sorted(items, key=lambda x: (x.start_time, x.end_time, x.schedule_id))
@@ -2148,7 +2185,7 @@ class ScheduleValidator:
                         )
 
         # SC5: Professor gap preference (triple-based, duration-aware)
-        # Desired behavior: allow a break slot (class–free–class), but avoid long idle gaps.
+        # Desired behavior: allow a break slot (classÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“freeÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“class), but avoid long idle gaps.
         # We emit a violation only when the middle (idle) timeslot in a consecutive triplet
         # exceeds SC5_MAX_GAP_MINUTES (default 90).
         sc5_rule = self._get_rule("SC5")
@@ -2272,7 +2309,7 @@ class ScheduleValidator:
                 except Exception:
                     return (0, 0)
 
-            # Emit SC5 violations (class–free–class with an overly long middle slot).
+            # Emit SC5 violations (classÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“freeÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“class with an overly long middle slot).
             for (prof_id, day) in by_prof_day.keys():
                 for t1, t2, t3 in triplets_by_day.get(str(day), []):
                     if (int(prof_id), str(day), int(t1)) not in occ:

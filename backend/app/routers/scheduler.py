@@ -20,7 +20,7 @@ from app.database import get_db
 from app.database import SessionLocal
 from app import models, schemas
 from app.auth import get_current_user, get_allowed_department_ids, ensure_department_access
-from app.utils.scoring import compute_constraint_satisfaction_rate
+from app.utils.scoring import compute_constraint_satisfaction_rate, sum_thesis_rule_penalty_points
 from app.validators import ScheduleValidator
 
 # Solver implementations live in app.solvers.* (router keeps thin wrappers).
@@ -666,7 +666,13 @@ def trigger_solver_run(
         department_id = normalized_department_ids[0]
         normalized_department_ids = None
 
-    allowed_department_ids = get_allowed_department_ids(db, current_user)
+    effective_current_user = current_user if isinstance(current_user, models.User) else None
+
+    allowed_department_ids = (
+        get_allowed_department_ids(db, effective_current_user)
+        if effective_current_user is not None
+        else None
+    )
     if allowed_department_ids is not None:
         requested = set([department_id] if department_id else (normalized_department_ids or []))
         if not requested:
@@ -742,7 +748,7 @@ def trigger_solver_run(
         department_id=department_id,
         department_scope_json=json.dumps(normalized_department_ids) if normalized_department_ids else None,
         solver_type=solver_type,
-        triggered_by_user_id=current_user.user_id,
+        triggered_by_user_id=(effective_current_user.user_id if effective_current_user is not None else None),
         status="pending"
     )
     db.add(solver_run)
@@ -1484,9 +1490,11 @@ def trigger_solver_run(
                         # non-fatal; continue to update totals
                         pass
 
-                    # Update solver run totals
-                    solver_run.total_violations = total_violations
-                    solver_run.total_penalty_points = total_penalty
+                    # Update solver run totals — recount from persisted violations
+                    # to include SC2 overflow multiplier consistently.
+                    recounted = validator.recount_run_totals(solver_run.solver_run_id)
+                    solver_run.total_violations = recounted["total_violations"]
+                    solver_run.total_penalty_points = recounted["total_penalty_points"]
                     db.commit()
 
                 except Exception:
@@ -1716,8 +1724,7 @@ def get_solver_run_statistics(
     # CSR (Constraint Satisfaction Rate) keeps the point metric but scales it
     # down based on hard-violation density.
     rules = db.query(models.ViolationRule).all()
-    thesis_rules = [r for r in rules if isinstance(r.rule_code, str) and (r.rule_code.startswith("HC") or r.rule_code.startswith("SC"))]
-    sum_rule_penalties = sum(int(r.penalty_points or 0) for r in thesis_rules)
+    sum_rule_penalties = sum_thesis_rule_penalty_points(rules)
     max_penalty_points = len(schedules) * sum_rule_penalties
     csr = compute_constraint_satisfaction_rate(
         evaluated_count=len(schedules),
@@ -2268,7 +2275,7 @@ def get_solver_run_violations(solver_run_id: int, db: Session = Depends(get_db))
             "penalty_points": int(getattr(r, "penalty_points", 0) or 0),
         }
 
-    max_penalty_points_per_schedule = sum(int(m.get("penalty_points") or 0) for m in rule_meta.values())
+    max_penalty_points_per_schedule = sum_thesis_rule_penalty_points(rule_meta.values())
 
     overall_total_penalty_points = 0
     for v in violation_list:

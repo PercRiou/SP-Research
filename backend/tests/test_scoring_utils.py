@@ -1,4 +1,4 @@
-from app.utils.scoring import compute_constraint_satisfaction_rate
+from app.utils.scoring import compute_constraint_satisfaction_rate, sum_thesis_rule_penalty_points
 
 
 def test_compute_constraint_satisfaction_rate_uses_point_formula_when_feasible():
@@ -21,3 +21,14 @@ def test_compute_constraint_satisfaction_rate_is_zero_when_hard_violation_exists
     )
 
     assert csr == 56.25
+
+
+def test_sum_thesis_rule_penalty_points_ignores_non_thesis_rules():
+    total = sum_thesis_rule_penalty_points([
+        {'rule_code': 'HC4', 'penalty_points': 10},
+        {'rule_code': 'SC1', 'penalty_points': 15},
+        {'rule_code': 'CR2', 'penalty_points': 200},
+        {'rule_code': 'OTHER', 'penalty_points': 300},
+    ])
+
+    assert total == 25

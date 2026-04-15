@@ -1,3 +1,30 @@
+from typing import Iterable
+
+
+def is_thesis_rule_code(rule_code: object) -> bool:
+    normalized = str(rule_code or '').strip().upper()
+    return normalized.startswith('HC') or normalized.startswith('SC')
+
+
+def sum_thesis_rule_penalty_points(rules: Iterable[object]) -> int:
+    total = 0
+
+    for rule in rules:
+        if isinstance(rule, dict):
+            rule_code = rule.get('rule_code')
+            penalty_points = rule.get('penalty_points', 0)
+        else:
+            rule_code = getattr(rule, 'rule_code', None)
+            penalty_points = getattr(rule, 'penalty_points', 0)
+
+        if not is_thesis_rule_code(rule_code):
+            continue
+
+        total += int(penalty_points or 0)
+
+    return int(total)
+
+
 def compute_constraint_satisfaction_rate(
     *,
     evaluated_count: int,
