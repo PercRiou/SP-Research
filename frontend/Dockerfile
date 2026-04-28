@@ -16,6 +16,13 @@ FROM nginx:1.27-alpine
 
 RUN apk add --no-cache openssl
 
+ENV CLIENT_MAX_BODY_SIZE=50m \
+    API_WRITE_RATE=30r/m \
+    API_WRITE_BURST=10 \
+    SCHEDULER_RUNS_RATE=2r/m \
+    MANUAL_UPLOAD_RATE=5r/m \
+    MANUAL_UPLOAD_BURST=1
+
 COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY frontend/nginx/entrypoint/40-configure-basic-auth.sh /docker-entrypoint.d/40-configure-basic-auth.sh
 RUN sed -i 's/\r$//' /docker-entrypoint.d/40-configure-basic-auth.sh \

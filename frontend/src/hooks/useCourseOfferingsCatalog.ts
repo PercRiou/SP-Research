@@ -186,18 +186,14 @@ export function useCourseOfferingsCatalog() {
         timeslotAPI.list(0, 5000),
       ])
 
-      const deptList = normalizeList(ds) as Department[]
-      const offeringList = normalizeList(offs)
-
       setCourses(normalizeList(cs) as Course[])
       setProfessors(normalizeList(ps) as Professor[])
-      setDepartments(deptList)
-      setRawOfferings(offeringList)
+      setDepartments(normalizeList(ds) as Department[])
+      setRawOfferings(normalizeList(offs))
       setRooms(normalizeList(rs) as Room[])
       setTimeslots(normalizeList(ts) as Timeslot[])
 
-      // Build course→department mapping from authoritative department→courses endpoint.
-      // Cache by department-id set so we don't refetch on every filter reload.
+      const deptList = (normalizeList(ds) as Department[])
       const deptKey = deptList
         .map((d) => String(d.id))
         .filter(Boolean)
@@ -210,20 +206,15 @@ export function useCourseOfferingsCatalog() {
         await Promise.all(
           deptList.map(async (dept) => {
             try {
-              const deptCourses = await departmentAPI.getCourses(dept.id)
-              const deptCourseList = normalizeList(deptCourses)
-
-              for (const dc of deptCourseList) {
-                const courseId = Number((dc as any).course_id ?? (dc as any).id)
-                if (!Number.isFinite(courseId)) continue
-
-                if (!deptCourseMap[courseId]) deptCourseMap[courseId] = []
-                if (!deptCourseMap[courseId].includes(String(dept.id))) {
-                  deptCourseMap[courseId].push(String(dept.id))
-                }
+              const dCourses = await departmentAPI.getCourses(String(dept.id))
+              for (const dc of dCourses || []) {
+                const cid = Number(dc.course_id || dc.id)
+                if (!Number.isFinite(cid)) continue
+                if (!deptCourseMap[cid]) deptCourseMap[cid] = []
+                deptCourseMap[cid].push(String(dept.id))
               }
-            } catch {
-              // Ignore per-department mapping failures; partial mapping is still useful.
+            } catch (e) {
+              console.warn('Failed to load courses for dept', dept.id, e)
             }
           })
         )

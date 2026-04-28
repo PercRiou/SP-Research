@@ -6,21 +6,12 @@ import { CHAIR_MODE_LABELS } from '../utils/chairMode'
 
 export default function Layout() {
   const location = useLocation()
-  const { sidebarOpen, chairMode, toggleSidebar, authUser, clearAuth } = useUIStore()
+  const { sidebarOpen, chairMode, toggleSidebar } = useUIStore()
 
   const sidebarScrollStorageKey = 'ui.sidebarNav.scrollTop'
   const navRef = useRef<HTMLElement | null>(null)
   const pendingSaveRafId = useRef<number | null>(null)
   const lastSavedScrollTop = useRef<number | null>(null)
-  const didInitMobileSidebar = useRef(false)
-
-  useEffect(() => {
-    if (didInitMobileSidebar.current) return
-    didInitMobileSidebar.current = true
-    if (typeof window !== 'undefined' && window.innerWidth < 768 && sidebarOpen) {
-      toggleSidebar()
-    }
-  }, [sidebarOpen, toggleSidebar])
 
   const restoreNavScrollTop = useCallback(() => {
     const nav = navRef.current
@@ -72,11 +63,6 @@ export default function Layout() {
       <li>
         <Link
           to={to}
-          onClick={() => {
-            if (typeof window !== 'undefined' && window.innerWidth < 768 && sidebarOpen) {
-              toggleSidebar()
-            }
-          }}
           className={`flex items-center gap-3 px-4 py-2.5 rounded-lg transition-all duration-200 ${
             isActive
               ? 'bg-blue-600 text-white shadow-md shadow-blue-900/20'
@@ -100,20 +86,11 @@ export default function Layout() {
 
   return (
     <div className="flex h-screen bg-gray-50">
-      {sidebarOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          onClick={toggleSidebar}
-          className="fixed inset-0 z-10 bg-black/40 md:hidden"
-        />
-      )}
-
       {/* Sidebar */}
       <aside
         className={`${
-          sidebarOpen ? 'translate-x-0 md:w-72' : '-translate-x-full md:w-0'
-        } fixed inset-y-0 left-0 z-20 w-72 bg-gray-900 text-white transition-all duration-300 overflow-hidden flex flex-col shadow-xl md:relative md:translate-x-0`}
+          sidebarOpen ? 'w-72' : 'w-0'
+        } bg-gray-900 text-white transition-all duration-300 overflow-hidden flex flex-col shadow-xl z-20`}
       >
         <div className="p-6 border-b border-gray-800 flex items-center gap-3">
           <div className="w-10 h-10 flex items-center justify-center">
@@ -121,25 +98,21 @@ export default function Layout() {
           </div>
           <div>
             <h1 className="text-lg font-bold leading-none">ADNU Scheduler</h1>
-            <p className="text-xs text-gray-500 mt-1">
-              {chairMode === 'all' ? 'Admin' : 'Department Chairperson'}
-            </p>
+            <p className="text-xs text-gray-500 mt-1">Admin</p>
           </div>
         </div>
 
         <div className="px-4 py-4 border-b border-gray-800 flex items-center justify-between">
           <div>
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">View</p>
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">Chair View</p>
             <p className="text-sm text-white font-medium mt-1">{CHAIR_MODE_LABELS[chairMode]}</p>
-            <p className="text-xs text-gray-400 mt-1">{authUser?.display_name || 'Unknown user'}</p>
           </div>
-          <button
-            type="button"
-            onClick={clearAuth}
+          <Link
+            to="/"
             className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
           >
-            Logout
-          </button>
+            Switch
+          </Link>
         </div>
 
         <nav ref={navRef} onScroll={handleNavScroll} className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar-dark">
@@ -147,8 +120,6 @@ export default function Layout() {
             <NavItem to="/dashboard" icon={LayoutDashboard} label="Dashboard" />
 
             <NavHeader label="Master Data" />
-            {chairMode === 'all' && <NavItem to="/dashboard/department-groups" icon={Building2} label="Departments" />}
-            {chairMode === 'all' && <NavItem to="/dashboard/users" icon={Shield} label="User Accounts" />}
             <NavItem to="/dashboard/departments" icon={Landmark} label="Programs" />
             <NavItem to="/dashboard/professors" icon={Users} label="Professors" />
             <NavItem to="/dashboard/rooms" icon={Building2} label="Rooms" />
@@ -156,7 +127,7 @@ export default function Layout() {
             <NavItem to="/dashboard/offerings" icon={FileText} label="Course Offerings" />
             <NavItem to="/dashboard/timeslots" icon={Clock} label="Timeslots" />
 
-            <NavHeader label="Preferences" />
+            <NavHeader label="Constraints & Scoring" />
             <NavItem to="/dashboard/custodians" icon={Shield} label="Custodian Timeslots" />
             <NavItem to="/dashboard/professor-timeslots" icon={Users} label="Professor Timeslots" />
             <NavItem to="/dashboard/course-timeslots" icon={BookOpen} label="Course Timeslots" />
@@ -166,7 +137,7 @@ export default function Layout() {
             <NavHeader label="Scheduling Tools" />
             <NavItem to="/dashboard/scheduler" icon={Calendar} label="Scheduler" />
             <NavItem to="/dashboard/schedules" icon={Eye} label="View Schedules" />
-            {chairMode === 'all' && <NavItem to="/dashboard/manual-checker" icon={BookCheck} label="Manual Checker" />}
+            <NavItem to="/dashboard/manual-checker" icon={BookCheck} label="Manual Checker" />
           </ul>
         </nav>
       </aside>
@@ -175,29 +146,32 @@ export default function Layout() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
         <header className="bg-white border-b border-gray-200 shadow-sm z-10">
-          <div className="px-3 sm:px-6 py-3 flex items-center justify-between h-16">
-            <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <div className="px-6 py-3 flex items-center justify-between h-16">
+            <div className="flex items-center gap-4">
               <button
                 onClick={toggleSidebar}
                 className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-600"
               >
                 {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
               </button>
-              <h2 className="text-sm sm:text-xl font-semibold text-gray-800 truncate">
+              <h2 className="text-xl font-semibold text-gray-800 hidden sm:block">
                 College of Science, Engineering, and Architecture
               </h2>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-4">
-              <div className="hidden sm:flex w-auto h-8 rounded-full bg-gray-200 items-center justify-center text-gray-600 text-xs font-medium border border-gray-300 px-3">
-                Chairperson View: {CHAIR_MODE_LABELS[chairMode]}
+            <div className="flex items-center gap-4">
+              <div className="hidden md:flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                Chair View: {CHAIR_MODE_LABELS[chairMode]}
+              </div>
+              <div className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-600 font-bold border border-gray-300">
+                A
               </div>
             </div>
-            </div>
-            </header>
+          </div>
+        </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-auto bg-gray-50 p-3 sm:p-4 md:p-8">
+        <main className="flex-1 overflow-auto bg-gray-50 p-6 md:p-8">
           <div className="max-w-7xl mx-auto">
             <Outlet />
           </div>

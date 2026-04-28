@@ -3,12 +3,17 @@ import { SolverRun, SolverStatistics } from '../api/types'
 import { schedulerAPI } from '../api/endpoints'
 import { CheckCircle, AlertCircle, Clock, Zap } from 'lucide-react'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
+import {
+  type ExplanationMode,
+  buildUserFacingSolverError,
+} from '../utils/solverExplanations'
 
 interface Props {
   run: SolverRun
+  hideFailureMessage?: boolean
 }
 
-export default function SolverProgress({ run }: Props) {
+export default function SolverProgress({ run, hideFailureMessage = false }: Props) {
   const isRunning = run.status === 'running'
   const isCompleted = run.status === 'completed'
   const isFailed = run.status === 'failed'
@@ -18,6 +23,12 @@ export default function SolverProgress({ run }: Props) {
 
   const [stats, setStats] = useState<SolverStatistics | null>(null)
   const [loadingStats, setLoadingStats] = useState(false)
+  const [failureMode, setFailureMode] = useState<ExplanationMode>('simplified')
+  const userFacingFailure = buildUserFacingSolverError(run.error_message || '')
+
+  useEffect(() => {
+    setFailureMode('simplified')
+  }, [run.id, run.error_message, run.status])
 
   useEffect(() => {
     let mounted = true
@@ -85,10 +96,54 @@ export default function SolverProgress({ run }: Props) {
       )}
 
       {/* Error Message */}
-      {isFailed && run.error_message && (
+      {isFailed && run.error_message && !hideFailureMessage && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-          <p className="text-red-700 font-semibold">Error</p>
-          <p className="text-red-600 whitespace-pre-wrap">{run.error_message}</p>
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <p className="text-red-700 font-semibold">Error</p>
+            <div className="inline-flex rounded-lg border border-red-200 bg-white p-0.5">
+              <button
+                type="button"
+                onClick={() => setFailureMode('simplified')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  failureMode === 'simplified'
+                    ? 'bg-red-100 text-red-800'
+                    : 'text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                Simplified
+              </button>
+              <button
+                type="button"
+                onClick={() => setFailureMode('technical')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  failureMode === 'technical'
+                    ? 'bg-red-100 text-red-800'
+                    : 'text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                Technical
+              </button>
+            </div>
+          </div>
+
+          {failureMode === 'technical' ? (
+            <p className="mt-3 text-red-600 whitespace-pre-wrap">{run.error_message}</p>
+          ) : (
+            <div className="mt-3 space-y-2 text-sm text-red-800">
+              <div>
+                <span className="font-semibold">What happened: </span>
+                {userFacingFailure.summary}
+              </div>
+              <div>
+                <span className="font-semibold">Why: </span>
+                {userFacingFailure.why}
+              </div>
+              <div>
+                <span className="font-semibold">What to change: </span>
+                {userFacingFailure.whatToChange}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

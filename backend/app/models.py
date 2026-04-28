@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for all current scheduling tables."""
+"""SQLAlchemy ORM models for all 18 tables."""
 import json
 
 from sqlalchemy import Column, Integer, String, Text, DateTime, Date, Time, Boolean, Enum, ForeignKey, Numeric, UniqueConstraint, Index, Float

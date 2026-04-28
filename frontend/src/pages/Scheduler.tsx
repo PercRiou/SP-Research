@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
@@ -20,73 +20,18 @@ import {
 import SolverProgress from '../components/SolverProgress'
 import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
-import { formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
+import { CHAIR_MODE_LABELS, getChairModeDepartmentIds, getDefaultDepartmentForChairMode } from '../utils/chairMode'
 import {
-  CHAIR_MODE_LABELS,
-  getChairModeDepartmentIdsFromDepartments,
-  getDefaultDepartmentIdForChairMode,
-} from '../utils/chairMode'
+  type ExplanationMode,
+  type UserFacingExplanation,
+  buildUserFacingSolverError,
+  buildUserFacingViolation,
+} from '../utils/solverExplanations'
 
 const CHAIR_SCOPE_VALUE = '__chair_scope__'
 const DEFAULT_ACADEMIC_YEAR = 2025
 const DEFAULT_TIME_LIMIT_SECONDS = 600
-const RUN_HISTORY_LIMIT = 500
-const VIOLATION_SORT_OPTIONS = [
-  { value: 'rule', label: 'Rule' },
-  { value: 'course', label: 'Course' },
-  { value: 'day_time', label: 'Day & time' },
-  { value: 'points_desc', label: 'Highest points' },
-] as const
-
-type ViolationSortValue = (typeof VIOLATION_SORT_OPTIONS)[number]['value']
-
-const VIOLATION_DAY_ORDER: Record<string, number> = {
-  mon: 1,
-  monday: 1,
-  tue: 2,
-  tues: 2,
-  tuesday: 2,
-  wed: 3,
-  wednesday: 3,
-  thu: 4,
-  thur: 4,
-  thurs: 4,
-  thursday: 4,
-  fri: 5,
-  friday: 5,
-  sat: 6,
-  saturday: 6,
-  sun: 7,
-  sunday: 7,
-}
-
-const compareViolationText = (left: unknown, right: unknown) =>
-  String(left ?? '').localeCompare(String(right ?? ''), undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  })
-
-const getViolationDayOrder = (day: unknown): number => {
-  const normalized = String(day ?? '').trim().toLowerCase()
-  return VIOLATION_DAY_ORDER[normalized] ?? 999
-}
-
-const getViolationTimeOrder = (value: unknown): number => {
-  const text = String(value ?? '').trim()
-  const match = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
-  if (!match) return Number.MAX_SAFE_INTEGER
-
-  const hours = Number(match[1])
-  const minutes = Number(match[2])
-  const seconds = Number(match[3] ?? 0)
-
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || !Number.isFinite(seconds)) {
-    return Number.MAX_SAFE_INTEGER
-  }
-
-  return (hours * 60 * 60) + (minutes * 60) + seconds
-}
 
 type RunScheduleRow = {
   schedule_id: number
@@ -98,9 +43,6 @@ type RunScheduleRow = {
   timeslot_id?: number | null
   meeting_type?: string
   schedule_source?: string
-  section_id_snapshot?: string | null
-  course_code_snapshot?: string | null
-  course_name_snapshot?: string | null
 }
 
 type EnrichedRunScheduleRow = RunScheduleRow & {
@@ -120,43 +62,125 @@ type CollapsedRunScheduleRow = Omit<EnrichedRunScheduleRow, 'day_of_week'> & {
   day_of_week: string
 }
 
-const inferYearLevel = (course: any, section: unknown, courseCode: unknown): number | null => {
-  const direct = Number(course?.year_level)
-  if (Number.isFinite(direct) && direct > 0) return direct
+type ScheduleIssue = {
+  id: string
+  kind: 'solver' | 'violation'
+  ruleCode: string
+  ruleName: string
+  constraintType: 'hard' | 'soft'
+  penaltyPoints: number | null
+  technicalDetails: string
+  userFacing: UserFacingExplanation
+}
 
-  const sectionToken = String(section || '').trim().toUpperCase()
-  const sectionMatch = sectionToken.match(/(^|[^0-9])([1-5])(?=[A-Z]|[^0-9]|$)/)
-  if (sectionMatch) {
-    const parsed = Number(sectionMatch[2])
-    if (Number.isFinite(parsed) && parsed > 0) return parsed
-  }
+type PreviewSeedRow = EnrichedRunScheduleRow & {
+  issues: ScheduleIssue[]
+}
 
-  const codeToken = String(courseCode || '').trim().toUpperCase()
-  const codeMatch = codeToken.match(/(\d{3,4})/)
-  if (codeMatch) {
-    const n = Number(codeMatch[1])
-    if (Number.isFinite(n) && n >= 100) {
-      const lvl = Math.floor(n / 100)
-      if (lvl >= 1 && lvl <= 5) return lvl
+type ParsedFailedScheduleIssue = {
+  course_code: string
+  course_name: string
+  section: string
+  meeting_type: string
+  professor: string
+  room: string
+  day_of_week: string
+  start_time: string
+  end_time: string
+  issue: ScheduleIssue
+}
+
+const normalizeConstraintType = (value: string, ruleCode = ''): 'hard' | 'soft' => {
+  const normalized = String(value || '').trim().toLowerCase()
+  if (normalized === 'soft') return 'soft'
+  if (normalized === 'hard') return 'hard'
+  return /^sc\d+$/i.test(String(ruleCode || '').trim()) ? 'soft' : 'hard'
+}
+
+const normalizeSolverText = (value: string): string => {
+  return String(value || '')
+    .replace(/â€¢/g, '•')
+    .replace(/â€“/g, '–')
+    .trim()
+}
+
+const buildScheduleLookupKey = (courseCode: string, section: string) => {
+  return `${String(courseCode || '').trim().toUpperCase()}::${String(section || '').trim().toUpperCase()}`
+}
+
+const parseFailedRunScheduleIssues = (technicalMessage: string): ParsedFailedScheduleIssue[] => {
+  const lines = normalizeSolverText(technicalMessage).split(/\r?\n/)
+  const parsed: ParsedFailedScheduleIssue[] = []
+  let currentRuleCode = ''
+  let currentRuleName = ''
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim()
+    if (!line) continue
+
+    const ruleMatch = line.match(/^-\s*([A-Z]{1,4}\d+)\s+(.+?)(?::\s*\d+)?$/i)
+    if (ruleMatch) {
+      currentRuleCode = String(ruleMatch[1] || '').toUpperCase()
+      currentRuleName = String(ruleMatch[2] || '').trim()
+      continue
     }
+
+    const bulletMatch = line.match(/^(?:•|-)\s*(.+)$/)
+    if (!bulletMatch) continue
+
+    const body = bulletMatch[1].trim()
+    const scheduleMatch = body.match(
+      /^(.*?)\s+[–-]\s+(.*?)\s+\(Section\s+([^)]+)\)\s+\[([^\]]+)\]\s+[–-]\s+(.+?)\s+@\s+(.+?)\s+\/\s+(.+?)\s+(\d{2}:\d{2})-(\d{2}:\d{2})$/,
+    )
+    if (!scheduleMatch) continue
+
+    const [
+      ,
+      courseCode,
+      courseName,
+      section,
+      meetingType,
+      professor,
+      roomSegment,
+      dayOfWeek,
+      startTime,
+      endTime,
+    ] = scheduleMatch
+
+    const technicalDetails = currentRuleName
+      ? `${currentRuleName}: ${body}`
+      : body
+
+    parsed.push({
+      course_code: String(courseCode || '').trim(),
+      course_name: String(courseName || '').trim(),
+      section: String(section || '').trim(),
+      meeting_type: String(meetingType || '').trim(),
+      professor: String(professor || '').trim(),
+      room: String(roomSegment || '').split(',')[0].trim(),
+      day_of_week: String(dayOfWeek || '').trim(),
+      start_time: String(startTime || '').trim(),
+      end_time: String(endTime || '').trim(),
+      issue: {
+        id: `solver-inline-${parsed.length + 1}`,
+        kind: 'solver',
+        ruleCode: currentRuleCode || 'SOLVER',
+        ruleName: currentRuleName || 'Solver-reported issue',
+        constraintType: 'hard',
+        penaltyPoints: null,
+        technicalDetails,
+        userFacing: buildUserFacingViolation(currentRuleCode || 'SOLVER', 'hard', technicalDetails),
+      },
+    })
   }
 
-  const compactCodeMatch = codeToken.match(/(^|[^0-9])([1-5])(?=[A-Z]|[^0-9]|$)/)
-  if (compactCodeMatch) {
-    const parsed = Number(compactCodeMatch[2])
-    if (Number.isFinite(parsed) && parsed > 0) return parsed
-  }
-
-  return null
+  return parsed
 }
 
 export default function Scheduler() {
   const navigate = useNavigate()
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
-  const authUser = useUIStore((s) => s.authUser)
-  const uiChairMode = useUIStore((s) => s.chairMode)
-  const isAdminView = authUser?.role === 'admin'
-  const chairMode = isAdminView ? 'all' : uiChairMode
+  const chairMode = useUIStore((s) => s.chairMode)
   const [academicYear, setAcademicYear] = useState(DEFAULT_ACADEMIC_YEAR)
   const [semester, setSemester] = useState(1)
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
@@ -164,7 +188,6 @@ export default function Scheduler() {
   const [timeLimitSeconds, setTimeLimitSeconds] = useState(DEFAULT_TIME_LIMIT_SECONDS)
   const [timeLimitInput, setTimeLimitInput] = useState(String(DEFAULT_TIME_LIMIT_SECONDS))
   const [selectedRun, setSelectedRun] = useState<number | null>(null)
-  const [didAutoSelectRun, setDidAutoSelectRun] = useState(false)
   const [selectedRunIds, setSelectedRunIds] = useState<Set<number>>(new Set())
   const [runSchedules, setRunSchedules] = useState<RunScheduleRow[]>([])
   const [schedulesLoading, setSchedulesLoading] = useState(false)
@@ -178,10 +201,11 @@ export default function Scheduler() {
   const [penaltyProgramFilter, setPenaltyProgramFilter] = useState<string>('all')
   const [penaltyCourseSearch, setPenaltyCourseSearch] = useState<string>('')
   const [penaltyProgramByScheduleId, setPenaltyProgramByScheduleId] = useState<Record<number, string>>({})
-  const [violationSearch, setViolationSearch] = useState<string>('')
-  const [violationRuleFilter, setViolationRuleFilter] = useState<string>('all')
-  const [violationDayFilter, setViolationDayFilter] = useState<string>('all')
-  const [violationSort, setViolationSort] = useState<ViolationSortValue>('rule')
+  const [previewIssuesByScheduleId, setPreviewIssuesByScheduleId] = useState<Record<number, ScheduleIssue[]>>({})
+  const [previewIssuesLoading, setPreviewIssuesLoading] = useState(false)
+  const [previewIssuesError, setPreviewIssuesError] = useState<string | null>(null)
+  const [solverErrorMode, setSolverErrorMode] = useState<ExplanationMode>('simplified')
+  const [violationDetailsMode, setViolationDetailsMode] = useState<ExplanationMode>('simplified')
 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
@@ -193,10 +217,7 @@ export default function Scheduler() {
   const [offeringsById, setOfferingsById] = useState<Record<number, any>>({})
 
   const [expandedPreviewGroups, setExpandedPreviewGroups] = useState<Record<string, boolean>>({})
-  const allowedDepartmentIds = useMemo(
-    () => getChairModeDepartmentIdsFromDepartments(chairMode, availableDepartments),
-    [chairMode, availableDepartments]
-  )
+  const allowedDepartmentIds = useMemo(() => getChairModeDepartmentIds(chairMode), [chairMode])
   const canGenerateChairScope = chairMode !== 'all' && allowedDepartmentIds.length > 1
 
   const {
@@ -209,12 +230,33 @@ export default function Scheduler() {
     setIsLoading,
     setError,
     addRun,
-    updateRun,
     removeRun,
   } = useSchedulerStore()
 
   const { addNotification } = useUIStore()
-  const knownRunIdsRef = useRef<Set<number>>(new Set())
+
+  const selectedRunRecord = useMemo(() => {
+    if (!selectedRun) return null
+    return runs.find((run) => run.id === selectedRun) || (currentRun?.id === selectedRun ? currentRun : null)
+  }, [currentRun, runs, selectedRun])
+
+  const activeSolverError = useMemo(() => {
+    const candidateErrors = [
+      error,
+      currentRun?.status === 'failed' ? currentRun?.error_message : null,
+    ]
+
+    for (const candidate of candidateErrors) {
+      const text = String(candidate || '').trim()
+      if (text) return text
+    }
+
+    return ''
+  }, [currentRun?.error_message, currentRun?.status, error])
+
+  const userFacingSolverError = useMemo(() => {
+    return buildUserFacingSolverError(activeSolverError)
+  }, [activeSolverError])
 
   const visibleDepartments = useMemo(() => {
     if (chairMode === 'all') return availableDepartments
@@ -226,14 +268,14 @@ export default function Scheduler() {
       if (chairMode === 'all') return previous === CHAIR_SCOPE_VALUE ? 'all' : previous
       if (previous === 'all') {
         if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
-        return getDefaultDepartmentIdForChairMode(chairMode, availableDepartments) ?? allowedDepartmentIds[0] ?? 'all'
+        return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
       }
       if (previous === CHAIR_SCOPE_VALUE && canGenerateChairScope) return previous
       if (previous !== 'all' && allowedDepartmentIds.includes(previous)) return previous
       if (canGenerateChairScope) return CHAIR_SCOPE_VALUE
-      return getDefaultDepartmentIdForChairMode(chairMode, availableDepartments) ?? allowedDepartmentIds[0] ?? 'all'
+      return getDefaultDepartmentForChairMode(chairMode) ?? allowedDepartmentIds[0] ?? 'all'
     })
-  }, [allowedDepartmentIds, availableDepartments, canGenerateChairScope, chairMode])
+  }, [allowedDepartmentIds, canGenerateChairScope, chairMode])
 
   useEffect(() => {
     setTimeLimitInput(String(timeLimitSeconds))
@@ -269,7 +311,6 @@ export default function Scheduler() {
   }
 
   const visibleRuns = useMemo(() => {
-    if (isAdminView) return runs
     if (allowedDepartmentIds.length === 0) return runs
     return runs.filter((run: any) => {
       if (Array.isArray(run.department_ids) && run.department_ids.length > 0) {
@@ -277,35 +318,7 @@ export default function Scheduler() {
       }
       return !run.department_id || allowedDepartmentIds.includes(String(run.department_id))
     })
-  }, [allowedDepartmentIds, isAdminView, runs])
-
-  useEffect(() => {
-    // Auto-open preview by selecting the latest visible run.
-    // This prevents the page from looking "blank" even when schedules already exist.
-    if (selectedRun != null) return
-    if (didAutoSelectRun) return
-    if (isLoading) return
-    if (!visibleRuns || visibleRuns.length === 0) return
-
-    const visibleById = new Map<number, any>(visibleRuns.map((r: any) => [Number(r.id), r]))
-    const currentId = Number((currentRun as any)?.id)
-    const preferred = Number.isFinite(currentId) && visibleById.has(currentId) ? currentId : null
-
-    const sorted = (visibleRuns as any[])
-      .slice()
-      .sort((a, b) => Number(b?.id ?? 0) - Number(a?.id ?? 0))
-
-    const latestCompleted = sorted.find((r) => String(r?.status) === 'completed')
-    const latest = sorted[0]
-
-    const chosenId = preferred ?? Number(latestCompleted?.id ?? latest?.id)
-    if (!Number.isFinite(chosenId) || chosenId <= 0) return
-
-    setSelectedRun(chosenId)
-    const chosenRun = visibleById.get(chosenId)
-    if (chosenRun) setCurrentRun(chosenRun)
-    setDidAutoSelectRun(true)
-  }, [currentRun, didAutoSelectRun, isLoading, selectedRun, setCurrentRun, visibleRuns])
+  }, [allowedDepartmentIds, runs])
 
   const visibleSelectedRunCount = useMemo(
     () => visibleRuns.filter((run) => selectedRunIds.has(run.id)).length,
@@ -401,7 +414,7 @@ export default function Scheduler() {
 
   // Poll for updates
   useEffect(() => {
-    if (currentRun?.status === 'running' || currentRun?.status === 'pending') {
+    if (currentRun?.status === 'running') {
       const interval = setInterval(() => {
         loadRunDetails(currentRun.id)
       }, 2000) // Poll every 2 seconds
@@ -410,65 +423,19 @@ export default function Scheduler() {
     }
   }, [currentRun])
 
-  useEffect(() => {
-    const interval = setInterval(async () => {
-      try {
-        const response = await schedulerAPI.listRuns(0, RUN_HISTORY_LIMIT)
-        const nextRuns = ((response as any).items || response || []) as any[]
-        const nextIds = new Set<number>(nextRuns.map((r) => Number(r.id)).filter((n) => Number.isFinite(n) && n > 0))
-
-        if (knownRunIdsRef.current.size > 0) {
-          for (const run of nextRuns) {
-            const rid = Number(run?.id)
-            if (!Number.isFinite(rid) || rid <= 0) continue
-            if (!knownRunIdsRef.current.has(rid) && (run.status === 'running' || run.status === 'pending')) {
-              const by = run.triggered_by_display_name || 'another user'
-              if (!authUser || Number(run.triggered_by_user_id) !== Number(authUser.user_id)) {
-                addNotification('info', `New solver run started by ${by}: ${formatRunScope(run)}`)
-              }
-            }
-          }
-        }
-
-        knownRunIdsRef.current = nextIds
-        setRuns(nextRuns)
-      } catch {
-      }
-    }, 5000)
-    return () => clearInterval(interval)
-  }, [addNotification, authUser, setRuns])
-
   // Load schedules when a run is selected
   useEffect(() => {
     if (!selectedRun) {
       setRunSchedules([])
       setSchedulesError(null)
+      setPreviewIssuesByScheduleId({})
+      setPreviewIssuesError(null)
       return
     }
-    loadRunSchedules(selectedRun)
+    void loadRunSchedules(selectedRun)
+    void loadRunPreviewIssues(selectedRun)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRun])
-
-  const selectedRunStatus = useMemo(() => {
-    if (!selectedRun) return null
-    const selected = runs.find((r) => r.id === selectedRun)
-    return selected?.status ?? (currentRun?.id === selectedRun ? currentRun.status : null)
-  }, [currentRun, runs, selectedRun])
-
-  const canOpenSelectedRunInSchedules = useMemo(() => {
-    if (!selectedRun) return false
-    if ((runSchedules || []).length > 0) return true
-    return selectedRunStatus === 'completed'
-  }, [runSchedules, selectedRun, selectedRunStatus])
-
-  useEffect(() => {
-    // If preview was loaded while the run was still pending/running,
-    // fetch again once it completes so generated schedules appear automatically.
-    if (!selectedRun) return
-    if (selectedRunStatus !== 'completed') return
-    loadRunSchedules(selectedRun)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRun, selectedRunStatus])
 
   const normalizeList = (data: any): any[] => {
     if (!data) return []
@@ -581,7 +548,7 @@ export default function Scheduler() {
   const loadRuns = async () => {
     try {
       setIsLoading(true)
-      const response = await schedulerAPI.listRuns(0, RUN_HISTORY_LIMIT)
+      const response = await schedulerAPI.listRuns(0, 50)
       setRuns((response as any).items || response || [])
     } catch (err: any) {
       const message = err.response?.data?.detail || 'Failed to load schedules'
@@ -596,8 +563,8 @@ export default function Scheduler() {
     try {
       const run = await schedulerAPI.getRun(runId)
       setCurrentRun(run)
-      // Keep run history in sync while polling.
-      updateRun(run)
+      // Update in list
+      setRuns(runs.map((r) => (r.id === runId ? run : r)))
     } catch (err: any) {
       console.error('Failed to load run details:', err)
     }
@@ -642,41 +609,83 @@ export default function Scheduler() {
     }
   }
 
+  const loadRunPreviewIssues = async (runId: number) => {
+    try {
+      setPreviewIssuesLoading(true)
+      setPreviewIssuesError(null)
+      const data = await schedulerAPI.getViolations(runId)
+      const issuesByScheduleId: Record<number, ScheduleIssue[]> = {}
+      const violations = Array.isArray(data?.violations) ? data.violations : []
+
+      for (const violation of violations) {
+        const scheduleId = Number(violation?.schedule_id)
+        if (!Number.isFinite(scheduleId) || scheduleId <= 0) continue
+
+        const ruleCode = String(violation?.rule_code || '').trim().toUpperCase()
+        const constraintType = normalizeConstraintType(
+          String(violation?.constraint_type || ''),
+          ruleCode,
+        )
+        const technicalDetails = String(violation?.violation_details || '').trim()
+
+        const issue: ScheduleIssue = {
+          id: `violation-${scheduleId}-${violation?.violation_id ?? ruleCode}-${issuesByScheduleId[scheduleId]?.length ?? 0}`,
+          kind: 'violation',
+          ruleCode,
+          ruleName: String(violation?.rule_name || ruleCode || 'Scheduling violation').trim(),
+          constraintType,
+          penaltyPoints: Number.isFinite(Number(violation?.penalty_points))
+            ? Number(violation?.penalty_points)
+            : null,
+          technicalDetails,
+          userFacing: buildUserFacingViolation(ruleCode, constraintType, technicalDetails),
+        }
+
+        if (!issuesByScheduleId[scheduleId]) issuesByScheduleId[scheduleId] = []
+        issuesByScheduleId[scheduleId].push(issue)
+      }
+
+      setPreviewIssuesByScheduleId(issuesByScheduleId)
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        setPreviewIssuesByScheduleId({})
+        setPreviewIssuesError(null)
+        return
+      }
+      const message = err?.response?.data?.detail || 'Failed to load row-level schedule issues'
+      setPreviewIssuesError(message)
+    } finally {
+      setPreviewIssuesLoading(false)
+    }
+  }
+
   const handleTriggerSolver = async () => {
     try {
       setIsLoading(true)
       setError(null)
       const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
       if (safeTimeLimitSeconds !== timeLimitSeconds) setTimeLimitSeconds(safeTimeLimitSeconds)
-      const effectiveSelectedDepartmentId = chairMode !== 'all' && selectedDepartmentId === 'all'
-        ? (canGenerateChairScope ? CHAIR_SCOPE_VALUE : (allowedDepartmentIds[0] ?? 'all'))
-        : selectedDepartmentId
-      const scope = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
+      const scope = selectedDepartmentId === CHAIR_SCOPE_VALUE
         ? { department_ids: allowedDepartmentIds }
-        : effectiveSelectedDepartmentId !== 'all'
-        ? { department_id: effectiveSelectedDepartmentId }
+        : selectedDepartmentId !== 'all'
+        ? { department_id: selectedDepartmentId }
         : undefined
+      const newRun = await schedulerAPI.triggerRun(
+        academicYear,
+        semester,
+        solverType,
+        safeTimeLimitSeconds,
+        scope,
+      )
+      addRun(newRun)
+      setCurrentRun(newRun)
+      setSelectedRun(newRun.id)
       const solverName = solverType === 'asp' ? 'ASP' : 'LP'
-      const scopeLabel = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
+      const scopeLabel = selectedDepartmentId === CHAIR_SCOPE_VALUE
         ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
-        : scope?.department_id && selectedDepartment?.department_code
+        : scope?.department_id && selectedDepartment
         ? `${selectedDepartment.department_code} draft`
         : 'all departments'
-        const newRun = await schedulerAPI.triggerRun(
-          academicYear,
-          semester,
-          solverType,
-          safeTimeLimitSeconds,
-          scope,
-        )
-      const normalizedRunId = Number((newRun as any)?.id)
-      if (newRun) {
-        addRun(newRun)
-        setCurrentRun(newRun)
-      }
-      if (Number.isFinite(normalizedRunId) && normalizedRunId > 0) {
-        setSelectedRun(normalizedRunId)
-      }
       if ((newRun as any)?.status === 'failed') {
         const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
         addNotification('error', msg)
@@ -686,47 +695,8 @@ export default function Scheduler() {
         addNotification('success', `${solverName} Solver started for ${academicYear}-${semester} (${scopeLabel})`)
       }
     } catch (err: any) {
-      if (err?.response?.status === 409) {
-        const detail = String(err?.response?.data?.detail || 'Another overlapping run is active.')
-        const confirmed = window.confirm(`${detail}\n\nCancel the overlapping run and start yours?`)
-        if (confirmed) {
-          try {
-            const safeTimeLimitSeconds = Math.min(7200, Math.max(5, timeLimitSeconds))
-            const effectiveSelectedDepartmentId = chairMode !== 'all' && selectedDepartmentId === 'all'
-              ? (canGenerateChairScope ? CHAIR_SCOPE_VALUE : (allowedDepartmentIds[0] ?? 'all'))
-              : selectedDepartmentId
-            const scope = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
-              ? { department_ids: allowedDepartmentIds }
-              : effectiveSelectedDepartmentId !== 'all'
-              ? { department_id: effectiveSelectedDepartmentId }
-              : undefined
-            const forcedRun = await schedulerAPI.triggerRun(
-              academicYear,
-              semester,
-              solverType,
-              safeTimeLimitSeconds,
-              scope,
-              { force: true },
-            )
-            if (forcedRun) {
-              addRun(forcedRun)
-              setCurrentRun(forcedRun)
-              if (Number.isFinite(Number((forcedRun as any)?.id))) {
-                setSelectedRun(Number((forcedRun as any).id))
-              }
-            }
-            addNotification('warning', 'Overlapping run was cancelled and replaced.')
-            return
-          } catch (forceErr: any) {
-            const msg = forceErr?.response?.data?.detail || 'Failed to start forced run'
-            setError(msg)
-            addNotification('error', msg)
-            return
-          }
-        }
-      }
       const message =
-        err?.response?.data?.detail || err?.message || 'Failed to generate schedule'
+        err.response?.data?.detail || 'Failed to generate schedule'
       setError(message)
       addNotification('error', message)
     } finally {
@@ -769,10 +739,7 @@ export default function Scheduler() {
   useEffect(() => {
     if (!showViolationsModal) return
     if (violationsModalMode !== 'violations') return
-    setViolationSearch('')
-    setViolationRuleFilter('all')
-    setViolationDayFilter('all')
-    setViolationSort('rule')
+    setViolationDetailsMode('simplified')
   }, [showViolationsModal, violationsModalMode, (violationsData as any)?.solver_run_id])
 
   const handleDeleteRun = async (runId: number) => {
@@ -806,8 +773,6 @@ export default function Scheduler() {
         types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }],
       })
       if (!target) return
-
-      addNotification('info', 'Note: Excel exports use 24-hour (military) time format.')
 
       params.solver_run_id = selectedRun
 
@@ -846,7 +811,10 @@ export default function Scheduler() {
     setExpandedPreviewGroups({})
   }, [selectedRun])
 
-  type PreviewRow = CollapsedRunScheduleRow
+  type PreviewRow = CollapsedRunScheduleRow & {
+    schedule_ids: number[]
+    issues: ScheduleIssue[]
+  }
 
   type PreviewYearGroup = {
     key: string
@@ -863,19 +831,67 @@ export default function Scheduler() {
     total_schedules: number
   }
 
+  const offeringLookupByCourseSection = useMemo(() => {
+    const lookup = new Map<string, any>()
+
+    Object.values(offeringsById).forEach((offering: any) => {
+      const course = coursesById[offering?.course_id]
+      const courseCode = String(course?.course_code || '').trim()
+      const section = String(offering?.section_id || '').trim()
+      if (!courseCode || !section) return
+
+      const key = buildScheduleLookupKey(courseCode, section)
+      if (!lookup.has(key)) lookup.set(key, offering)
+    })
+
+    return lookup
+  }, [coursesById, offeringsById])
+
+  const syntheticFailedPreviewRows = useMemo(() => {
+    if (!selectedRunRecord || selectedRunRecord.status !== 'failed') return [] as PreviewSeedRow[]
+    if (runSchedules.length > 0) return [] as PreviewSeedRow[]
+
+    const parsed = parseFailedRunScheduleIssues(selectedRunRecord.error_message || '')
+    return parsed.map((item, index) => {
+      const offering = offeringLookupByCourseSection.get(buildScheduleLookupKey(item.course_code, item.section))
+      const course = offering ? coursesById[offering.course_id] : null
+      const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
+      const deptLabel = department
+        ? `${department.department_code} - ${department.department_name}`
+        : 'Solver Error Preview'
+
+      return {
+        schedule_id: -(index + 1),
+        offering_id: Number(offering?.offering_id ?? offering?.id ?? -(index + 1)),
+        room_id: 0,
+        day_of_week: item.day_of_week,
+        start_time: item.start_time,
+        end_time: item.end_time,
+        meeting_type: item.meeting_type,
+        schedule_source: 'Solver error',
+        department: deptLabel,
+        year_level: course?.year_level ?? null,
+        course_code: item.course_code,
+        course_name: item.course_name || course?.course_name || '',
+        pay_units: (course as any)?.pay_units ?? (course as any)?.units ?? null,
+        section: item.section,
+        professor: item.professor,
+        room: item.room,
+        academic_year: offering?.academic_year ?? selectedRunRecord.academic_year ?? null,
+        semester: offering?.semester ?? selectedRunRecord.semester ?? null,
+        issues: [item.issue],
+      }
+    })
+  }, [coursesById, departmentsById, offeringLookupByCourseSection, runSchedules.length, selectedRunRecord])
+
   const previewGrouped = useMemo(() => {
     if (!selectedRun) return [] as PreviewDepartmentGroup[]
-    if (!runSchedules || runSchedules.length === 0) return [] as PreviewDepartmentGroup[]
-
-    const enriched: EnrichedRunScheduleRow[] = runSchedules.map((s) => {
+    const persistedRows: PreviewSeedRow[] = runSchedules.map((s) => {
       const offering = offeringsById[s.offering_id]
       const course = offering ? coursesById[offering.course_id] : null
       const professor = offering ? professorsById[offering.professor_id] : null
       const department = offering?.department_id ? departmentsById[String(offering.department_id)] : null
       const room = roomsById[s.room_id]
-      const fallbackSection = (s.section_id_snapshot || '').trim()
-      const fallbackCourseCode = (s.course_code_snapshot || '').trim()
-      const fallbackCourseName = (s.course_name_snapshot || '').trim()
 
       const deptLabel = department
         ? `${department.department_code} - ${department.department_name}`
@@ -884,20 +900,24 @@ export default function Scheduler() {
       return {
         ...s,
         department: deptLabel,
-        year_level: inferYearLevel(course, offering?.section_id ?? fallbackSection, course?.course_code ?? fallbackCourseCode),
-        course_code: course?.course_code ?? fallbackCourseCode ?? `COURSE#${offering?.course_id ?? '?'}`,
-        course_name: course?.course_name ?? fallbackCourseName ?? '',
+        year_level: course?.year_level ?? null,
+        course_code: course?.course_code ?? `COURSE#${offering?.course_id ?? '?'}`,
+        course_name: course?.course_name ?? '',
         pay_units: (course as any)?.pay_units ?? (course as any)?.units ?? null,
-        section: offering?.section_id ?? fallbackSection ?? '',
+        section: offering?.section_id ?? '',
         professor: professor?.professor_name ?? `PROF#${offering?.professor_id ?? '?'}`,
         room: room?.room_code ?? `ROOM#${s.room_id}`,
         academic_year: offering?.academic_year ?? null,
         semester: offering?.semester ?? null,
+        issues: previewIssuesByScheduleId[s.schedule_id] ?? [],
       }
     })
 
+    const enriched = persistedRows.length > 0 ? persistedRows : syntheticFailedPreviewRows
+    if (enriched.length === 0) return [] as PreviewDepartmentGroup[]
+
     // Collapse duplicates that only differ by day_of_week (e.g., M + W same time)
-    const collapsedMap = new Map<string, { base: EnrichedRunScheduleRow; days: string[] }>()
+    const collapsedMap = new Map<string, { base: PreviewSeedRow; days: string[]; schedule_ids: number[]; issues: ScheduleIssue[] }>()
     for (const row of enriched) {
       const key = [
         row.offering_id,
@@ -908,15 +928,32 @@ export default function Scheduler() {
       ].join('||')
 
       if (!collapsedMap.has(key)) {
-        collapsedMap.set(key, { base: row, days: [row.day_of_week] })
-      } else {
-        collapsedMap.get(key)!.days.push(row.day_of_week)
+        collapsedMap.set(key, {
+          base: row,
+          days: [row.day_of_week],
+          schedule_ids: [row.schedule_id],
+          issues: [...row.issues],
+        })
+        continue
+      }
+
+      const existing = collapsedMap.get(key)!
+      existing.days.push(row.day_of_week)
+      if (!existing.schedule_ids.includes(row.schedule_id)) {
+        existing.schedule_ids.push(row.schedule_id)
+      }
+      for (const issue of row.issues) {
+        if (!existing.issues.some((item) => item.id === issue.id)) {
+          existing.issues.push(issue)
+        }
       }
     }
 
     const collapsed: PreviewRow[] = Array.from(collapsedMap.values()).map((b) => ({
       ...b.base,
       day_of_week: formatDayPairing(b.days),
+      schedule_ids: b.schedule_ids,
+      issues: b.issues,
     }))
 
     // Group by Department -> Year Level
@@ -970,7 +1007,32 @@ export default function Scheduler() {
     }
     departments.sort((a, b) => a.department.localeCompare(b.department))
     return departments
-  }, [coursesById, departmentsById, offeringsById, professorsById, roomsById, runSchedules, selectedRun])
+  }, [
+    coursesById,
+    departmentsById,
+    offeringsById,
+    previewIssuesByScheduleId,
+    professorsById,
+    roomsById,
+    runSchedules,
+    selectedRun,
+    syntheticFailedPreviewRows,
+  ])
+
+  const previewHasInlineIssues = useMemo(() => {
+    return previewGrouped.some((dept) =>
+      dept.years.some((yr) => yr.items.some((item) => item.issues.length > 0)),
+    )
+  }, [previewGrouped])
+
+  const showDetachedSolverError = Boolean(
+    activeSolverError &&
+    !(currentRun?.id === selectedRun && currentRun?.status === 'failed'),
+  )
+
+  const previewLoading = schedulesLoading || lookupLoading || previewIssuesLoading
+  const hasPersistedRunSchedules = runSchedules.length > 0
+  const isShowingSyntheticFailurePreview = !hasPersistedRunSchedules && syntheticFailedPreviewRows.length > 0
 
   useEffect(() => {
     if (!selectedRun) return
@@ -1022,6 +1084,9 @@ export default function Scheduler() {
               <h3 className="text-lg font-semibold text-gray-900">Generate New Schedule</h3>
               <p className="text-sm text-gray-600">Choose the term, scope, and solver configuration before launching a run.</p>
             </div>
+            <div className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-medium text-blue-700">
+              Active chair view: {CHAIR_MODE_LABELS[chairMode]}
+            </div>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)]">
@@ -1070,7 +1135,7 @@ export default function Scheduler() {
                     onChange={(e) => setSelectedDepartmentId(e.target.value)}
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {chairMode === 'all' && <option value="all">All Departments</option>}
+                    <option value="all">All Departments</option>
                     {canGenerateChairScope && <option value={CHAIR_SCOPE_VALUE}>Whole {CHAIR_MODE_LABELS[chairMode]} Department</option>}
                     {visibleDepartments.map((department: any) => (
                       <option key={department.id} value={department.id}>
@@ -1138,7 +1203,7 @@ export default function Scheduler() {
 
                 <button
                   onClick={handleTriggerSolver}
-                  disabled={isLoading}
+                  disabled={isLoading || currentRun?.status === 'running'}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
                 >
                   <Play size={18} />
@@ -1150,20 +1215,20 @@ export default function Scheduler() {
 
           <div className="mt-4 space-y-3">
             {selectedDepartmentId === CHAIR_SCOPE_VALUE && canGenerateChairScope && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                This run will solve the whole {selectedChairDepartmentLabel} department while keeping the current all-departments schedule unchanged.
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This run will solve the whole {selectedChairDepartmentLabel} grouping while the current all-departments scheduler remains unchanged.
               </div>
             )}
 
             {selectedDepartmentId !== 'all' && selectedDepartment && (
-              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                This run will create a schedule for the {selectedDepartment.department_code} program while keeping the current all-departments schedule unchanged.
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                This run will solve only {selectedDepartment.department_code} while the current all-departments scheduler remains unchanged.
               </div>
             )}
 
             {selectedDepartmentId === 'all' && chairMode !== 'all' && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                The system is currently in {CHAIR_MODE_LABELS[chairMode]} view. Running All DEPARTMENTS will still generate the complete CSEA DEPARTMENTS schedule. This view only affects default selections and page filtering.
+              <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                Chair view is set to {CHAIR_MODE_LABELS[chairMode]}. Selecting All Departments will still run the full-school scheduler; the chair view only changes defaults and filtered page views.
               </div>
             )}
           </div>
@@ -1180,9 +1245,56 @@ export default function Scheduler() {
             </div>
           )}
 
-          {error && (
+          {showDetachedSolverError && (
             <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-              {error}
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                <div className="font-semibold text-red-800">Solver Error</div>
+                <div className="inline-flex rounded-lg border border-red-200 bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSolverErrorMode('simplified')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                      solverErrorMode === 'simplified'
+                        ? 'bg-red-100 text-red-800'
+                        : 'text-gray-600 hover:bg-gray-100'
+                    }`}
+                  >
+                    Simplified
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSolverErrorMode('technical')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                      solverErrorMode === 'technical'
+                        ? 'bg-red-100 text-red-800'
+                        : 'text-gray-600 hover:bg-gray-100'
+                    }`}
+                  >
+                    Technical
+                  </button>
+                </div>
+              </div>
+
+              {solverErrorMode === 'technical' ? (
+                <div className="mt-3 whitespace-pre-wrap break-words text-sm text-red-700">
+                  {activeSolverError}
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2 text-sm text-red-800">
+                  <div>
+                    <span className="font-semibold">What happened: </span>
+                    {userFacingSolverError.summary}
+                  </div>
+                  <div>
+                    <span className="font-semibold">Why: </span>
+                    {userFacingSolverError.why}
+                  </div>
+                  <div>
+                    <span className="font-semibold">What to change: </span>
+                    {userFacingSolverError.whatToChange}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1280,7 +1392,7 @@ export default function Scheduler() {
                         <StatusBadge status={run.status} />
                       </td>
                       <td className="px-4 py-2">
-                        {run.status === 'completed' && run.total_violations ? (
+                        {run.total_violations ? (
                           <button
                             onClick={(e) => handleShowViolations(run.id, e, 'violations')}
                             className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
@@ -1295,7 +1407,6 @@ export default function Scheduler() {
                       <td className="px-4 py-2">
                         {(() => {
                           const points = Number((run as any)?.total_penalty_points)
-                          if (run.status !== 'completed') return '-'
                           if (!Number.isFinite(points) || points <= 0) return '-'
                           return (
                             <button
@@ -1349,13 +1460,8 @@ export default function Scheduler() {
                 <button
                   type="button"
                   onClick={() => navigate(`/dashboard/schedules?runId=${selectedRun}`)}
-                  disabled={schedulesLoading || !canOpenSelectedRunInSchedules}
+                  disabled={schedulesLoading || !hasPersistedRunSchedules}
                   className="btn btn-view-schedule flex items-center gap-2"
-                  title={
-                    canOpenSelectedRunInSchedules
-                      ? 'Open this schedule in the full schedules page'
-                      : 'This run does not have a full schedule view yet'
-                  }
                 >
                   <Eye size={18} />
                   View Schedule
@@ -1363,7 +1469,7 @@ export default function Scheduler() {
                 <button
                   type="button"
                   onClick={() => void downloadExcel()}
-                  disabled={schedulesLoading}
+                  disabled={schedulesLoading || !hasPersistedRunSchedules}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-transparent text-blue-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                   aria-label="Download Excel"
                   title="Download Excel"
@@ -1385,10 +1491,58 @@ export default function Scheduler() {
               </div>
             )}
 
-            {schedulesLoading || lookupLoading ? (
+            {previewIssuesError && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-lg mb-4">
+                {previewIssuesError}
+              </div>
+            )}
+
+            {isShowingSyntheticFailurePreview && (
+              <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg mb-4">
+                This run did not save schedules. The rows below are the exact schedule entries the solver reported as causing the failure.
+              </div>
+            )}
+
+            {previewHasInlineIssues && (
+              <div className="mb-4 flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 md:flex-row md:items-center md:justify-between">
+                <div className="text-sm text-slate-700">
+                  Issue details are attached directly under each affected schedule row.
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSolverErrorMode('simplified')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                      solverErrorMode === 'simplified'
+                        ? 'bg-slate-100 text-slate-900'
+                        : 'text-gray-600 hover:bg-gray-100'
+                    }`}
+                  >
+                    Simplified
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSolverErrorMode('technical')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                      solverErrorMode === 'technical'
+                        ? 'bg-slate-100 text-slate-900'
+                        : 'text-gray-600 hover:bg-gray-100'
+                    }`}
+                  >
+                    Technical
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {previewLoading ? (
               <p className="text-gray-500">Loading schedules…</p>
-            ) : runSchedules.length === 0 ? (
-              <p className="text-gray-500">No schedules found for this schedule.</p>
+            ) : previewGrouped.length === 0 ? (
+              <p className="text-gray-500">
+                {selectedRunRecord?.status === 'failed'
+                  ? 'No schedule rows were saved for this failed run.'
+                  : 'No schedules found for this schedule.'}
+              </p>
             ) : (
               <div className="space-y-4">
                 {previewGrouped.map((dept) => {
@@ -1461,22 +1615,101 @@ export default function Scheduler() {
                                         </tr>
                                       </thead>
                                       <tbody>
-                                        {yr.items.map((r) => (
-                                          <tr key={r.schedule_id} className="border-t bg-white">
-                                            <td className="px-3 py-2 font-mono text-xs text-slate-900">{r.course_code}</td>
-                                            <td className="px-3 py-2">{r.course_name || '-'}</td>
-                                            <td className="px-3 py-2">{r.pay_units ?? '-'}</td>
-                                            <td className="px-3 py-2">{r.section || '-'}</td>
-                                            <td className="px-3 py-2">{r.professor}</td>
-                                            <td className="px-3 py-2">{r.room}</td>
-                                            <td className="px-3 py-2">{r.semester ?? '-'}</td>
-                                            <td className="px-3 py-2">{r.day_of_week}</td>
-                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{formatTime12(r.start_time)}</td>
-                                            <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{formatTime12(r.end_time)}</td>
-                                            <td className="px-3 py-2">{r.meeting_type || '-'}</td>
-                                            <td className="px-3 py-2">{r.schedule_source || '-'}</td>
-                                          </tr>
-                                        ))}
+                                        {yr.items.map((r) => {
+                                          const rowKey = r.schedule_ids.join('-') || String(r.schedule_id)
+                                          return [
+                                            <tr key={`${rowKey}-main`} className={`border-t ${r.issues.length > 0 ? 'bg-red-50/30' : 'bg-white'}`}>
+                                              <td className="px-3 py-2 font-mono text-xs text-slate-900">{r.course_code}</td>
+                                              <td className="px-3 py-2">{r.course_name || '-'}</td>
+                                              <td className="px-3 py-2">{r.pay_units ?? '-'}</td>
+                                              <td className="px-3 py-2">{r.section || '-'}</td>
+                                              <td className="px-3 py-2">{r.professor}</td>
+                                              <td className="px-3 py-2">{r.room}</td>
+                                              <td className="px-3 py-2">{r.semester ?? '-'}</td>
+                                              <td className="px-3 py-2">{r.day_of_week}</td>
+                                              <td className="px-3 py-2 font-mono text-xs">{r.start_time}</td>
+                                              <td className="px-3 py-2 font-mono text-xs">{r.end_time}</td>
+                                              <td className="px-3 py-2">{r.meeting_type || '-'}</td>
+                                              <td className="px-3 py-2">{r.schedule_source || '-'}</td>
+                                            </tr>,
+                                            r.issues.length > 0 ? (
+                                              <tr key={`${rowKey}-issues`} className="border-t bg-white">
+                                                <td colSpan={12} className="px-3 py-3">
+                                                  <div className="space-y-2">
+                                                    {r.issues.map((issue) => {
+                                                      const isHardIssue = issue.kind === 'solver' || issue.constraintType === 'hard'
+                                                      return (
+                                                        <div
+                                                          key={issue.id}
+                                                          className={`rounded-lg border px-4 py-3 ${
+                                                            isHardIssue
+                                                              ? 'border-red-200 bg-red-50 text-red-900'
+                                                              : 'border-amber-200 bg-amber-50 text-amber-900'
+                                                          }`}
+                                                        >
+                                                          <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                                                            <div className="flex items-start gap-2">
+                                                              <AlertTriangle size={16} className={isHardIssue ? 'mt-0.5 text-red-600' : 'mt-0.5 text-amber-600'} />
+                                                              <div>
+                                                                <div className="font-semibold">
+                                                                  {solverErrorMode === 'technical'
+                                                                    ? issue.ruleName || issue.ruleCode || 'Schedule issue'
+                                                                    : issue.userFacing.summary}
+                                                                </div>
+                                                                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                                                                  <span className={`rounded-full px-2 py-0.5 font-mono ${
+                                                                    isHardIssue
+                                                                      ? 'bg-red-100 text-red-800'
+                                                                      : 'bg-amber-100 text-amber-800'
+                                                                  }`}>
+                                                                    {issue.ruleCode || 'ISSUE'}
+                                                                  </span>
+                                                                  <span className={`rounded-full px-2 py-0.5 ${
+                                                                    isHardIssue
+                                                                      ? 'bg-red-100 text-red-800'
+                                                                      : 'bg-amber-100 text-amber-800'
+                                                                  }`}>
+                                                                    {issue.kind === 'solver' ? 'solver failure' : `${issue.constraintType} rule`}
+                                                                  </span>
+                                                                </div>
+                                                              </div>
+                                                            </div>
+                                                            {issue.penaltyPoints != null && issue.penaltyPoints > 0 && (
+                                                              <span className={`rounded-full px-2 py-1 text-xs font-semibold ${
+                                                                isHardIssue
+                                                                  ? 'bg-red-100 text-red-800'
+                                                                  : 'bg-amber-100 text-amber-800'
+                                                              }`}>
+                                                                {issue.penaltyPoints} point{issue.penaltyPoints === 1 ? '' : 's'}
+                                                              </span>
+                                                            )}
+                                                          </div>
+
+                                                          {solverErrorMode === 'technical' ? (
+                                                            <div className="mt-3 whitespace-pre-wrap break-words text-sm">
+                                                              {issue.technicalDetails}
+                                                            </div>
+                                                          ) : (
+                                                            <div className="mt-3 space-y-1 text-sm">
+                                                              <div>
+                                                                <span className="font-semibold">Why: </span>
+                                                                {issue.userFacing.why}
+                                                              </div>
+                                                              <div>
+                                                                <span className="font-semibold">What to change: </span>
+                                                                {issue.userFacing.whatToChange}
+                                                              </div>
+                                                            </div>
+                                                          )}
+                                                        </div>
+                                                      )
+                                                    })}
+                                                  </div>
+                                                </td>
+                                              </tr>
+                                            ) : null,
+                                          ]
+                                        })}
                                       </tbody>
                                     </table>
                                   </div>
@@ -1633,7 +1866,7 @@ export default function Scheduler() {
                                         const hasViolations = (vHC.length + vSC.length) > 0 || (Number.isFinite(points) && points > 0)
 
                                         const dayText = String(r?.day_of_week || '')
-                                        const timeText = formatTimeRange12(r?.start_time, r?.end_time)
+                                        const timeText = `${String(r?.start_time || '').slice(0, 5)} - ${String(r?.end_time || '').slice(0, 5)}`
                                         const typeText = String(r?.meeting_type || '-')
 
                                         return (
@@ -1692,214 +1925,42 @@ export default function Scheduler() {
                       return /^hc\d+$/i.test(String(ruleCode || '').trim())
                     }
 
-                    const normalizedSearch = violationSearch.trim().toLowerCase()
-                    const summaryByRule = new Map<string, any>(
-                      allSummary.map((s: any) => [String(s?.rule_code || '').trim(), s])
-                    )
-
-                    const ruleOptions: Array<{ rule_code: string; rule_name: string }> = Array.from(
-                      new Map<string, { rule_code: string; rule_name: string }>(
-                        allViolations
-                          .map((v: any) => {
-                            const ruleCode = String(v?.rule_code || '').trim()
-                            if (!ruleCode) return null
-                            return [
-                              ruleCode,
-                              {
-                                rule_code: ruleCode,
-                                rule_name: String(v?.rule_name || '').trim(),
-                              },
-                            ] as const
-                          })
-                          .filter(Boolean) as Array<readonly [string, { rule_code: string; rule_name: string }]>
-                      ).values()
-                    ).sort((a, b) => compareViolationText(a.rule_code, b.rule_code))
-
-                    const dayOptions: string[] = Array.from(
-                      new Set<string>(
-                        allViolations
-                          .map((v: any) => String(v?.day_of_week || '').trim())
-                          .filter(Boolean)
-                      )
-                    ).sort((a, b) => {
-                      const orderDelta = getViolationDayOrder(a) - getViolationDayOrder(b)
-                      if (orderDelta !== 0) return orderDelta
-                      return compareViolationText(a, b)
-                    })
-
-                    const filteredViolations = allViolations.filter((v: any) => {
-                      const ruleCode = String(v?.rule_code || '').trim()
-                      const ruleName = String(v?.rule_name || '').trim()
-                      const courseCode = String(v?.course_code || '').trim()
-                      const dayText = String(v?.day_of_week || '').trim()
-                      const details = String(v?.violation_details || '').trim()
-
-                      const matchSearch =
-                        !normalizedSearch ||
-                        [ruleCode, ruleName, courseCode, dayText, details].some((value) =>
-                          value.toLowerCase().includes(normalizedSearch)
-                        )
-
-                      const matchRule = violationRuleFilter === 'all' || ruleCode === violationRuleFilter
-                      const matchDay = violationDayFilter === 'all' || dayText === violationDayFilter
-
-                      return matchSearch && matchRule && matchDay
-                    })
-
-                    const sortedViolations = [...filteredViolations].sort((left: any, right: any) => {
-                      if (violationSort === 'course') {
-                        return (
-                          compareViolationText(left?.course_code, right?.course_code) ||
-                          compareViolationText(left?.rule_code, right?.rule_code) ||
-                          (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
-                          (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time))
-                        )
-                      }
-
-                      if (violationSort === 'day_time') {
-                        return (
-                          (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
-                          (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time)) ||
-                          compareViolationText(left?.course_code, right?.course_code) ||
-                          compareViolationText(left?.rule_code, right?.rule_code)
-                        )
-                      }
-
-                      if (violationSort === 'points_desc') {
-                        return (
-                          (Number(right?.penalty_points ?? 0) - Number(left?.penalty_points ?? 0)) ||
-                          compareViolationText(left?.rule_code, right?.rule_code) ||
-                          compareViolationText(left?.course_code, right?.course_code) ||
-                          (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
-                          (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time))
-                        )
-                      }
-
-                      return (
-                        compareViolationText(left?.rule_code, right?.rule_code) ||
-                        compareViolationText(left?.course_code, right?.course_code) ||
-                        (getViolationDayOrder(left?.day_of_week) - getViolationDayOrder(right?.day_of_week)) ||
-                        (getViolationTimeOrder(left?.violation_start_time ?? left?.start_time) - getViolationTimeOrder(right?.violation_start_time ?? right?.start_time))
-                      )
-                    })
-
-                    const buildSummary = (items: any[]) =>
-                      Array.from(
-                        items.reduce((grouped: Map<string, any>, violation: any) => {
-                          const ruleCode = String(violation?.rule_code || '').trim() || 'Unknown'
-                          const existing = grouped.get(ruleCode)
-                          if (existing) {
-                            existing.count += 1
-                            return grouped
-                          }
-
-                          const summaryMatch = summaryByRule.get(ruleCode)
-                          grouped.set(ruleCode, {
-                            rule_code: ruleCode,
-                            rule_name: String(violation?.rule_name || summaryMatch?.rule_name || '').trim() || 'Unknown rule',
-                            constraint_type: violation?.constraint_type ?? summaryMatch?.constraint_type,
-                            penalty_points: Number(summaryMatch?.penalty_points ?? violation?.penalty_points ?? 0) || 0,
-                            count: 1,
-                          })
-                          return grouped
-                        }, new Map<string, any>()).values()
-                      ).sort((a: any, b: any) =>
-                        (Number(b?.count ?? 0) - Number(a?.count ?? 0)) ||
-                        compareViolationText(a?.rule_code, b?.rule_code)
-                      )
-
-                    const hardViolations = sortedViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
-                    const softViolations = sortedViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
-                    const hardSummary = buildSummary(hardViolations)
-                    const softSummary = buildSummary(softViolations)
-                    const hasActiveFilters =
-                      Boolean(normalizedSearch) ||
-                      violationRuleFilter !== 'all' ||
-                      violationDayFilter !== 'all' ||
-                      violationSort !== 'rule'
+                    const hardSummary = allSummary.filter((s: any) => isHard(s.constraint_type, s.rule_code))
+                    const softSummary = allSummary.filter((s: any) => !isHard(s.constraint_type, s.rule_code))
+                    const hardViolations = allViolations.filter((v: any) => isHard(v.constraint_type, v.rule_code))
+                    const softViolations = allViolations.filter((v: any) => !isHard(v.constraint_type, v.rule_code))
 
                     return (
                       <>
-                        <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-                          <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-3">
-                            <input
-                              value={violationSearch}
-                              onChange={(e) => setViolationSearch(e.target.value)}
-                              placeholder="Search rule, course, details..."
-                              className="w-full lg:w-[260px] px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                            />
-                            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-                              <div className="flex items-center gap-2">
-                                <label className="text-sm text-gray-700 whitespace-nowrap">Rule:</label>
-                                <select
-                                  value={violationRuleFilter}
-                                  onChange={(e) => setViolationRuleFilter(e.target.value)}
-                                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[170px]"
-                                >
-                                  <option value="all">All rules</option>
-                                  {ruleOptions.map((rule) => (
-                                    <option key={`violation-rule-${rule.rule_code}`} value={rule.rule_code}>
-                                      {rule.rule_code}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <label className="text-sm text-gray-700 whitespace-nowrap">Day:</label>
-                                <select
-                                  value={violationDayFilter}
-                                  onChange={(e) => setViolationDayFilter(e.target.value)}
-                                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[150px]"
-                                >
-                                  <option value="all">All days</option>
-                                  {dayOptions.map((day) => (
-                                    <option key={`violation-day-${day}`} value={day}>
-                                      {day}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <label className="text-sm text-gray-700 whitespace-nowrap">Sort:</label>
-                                <select
-                                  value={violationSort}
-                                  onChange={(e) => setViolationSort(e.target.value as ViolationSortValue)}
-                                  className="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[170px]"
-                                >
-                                  {VIOLATION_SORT_OPTIONS.map((option) => (
-                                    <option key={`violation-sort-${option.value}`} value={option.value}>
-                                      {option.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            </div>
+                        <div className="mb-4 flex flex-col gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 md:flex-row md:items-center md:justify-between">
+                          <div className="text-xs text-gray-600">
+                            Choose how violation details are shown.
                           </div>
-                          <div className="flex items-center justify-between gap-3 sm:justify-end">
-                            <div className="text-xs text-gray-500">
-                              {sortedViolations.length} of {allViolations.length} violation(s)
-                            </div>
+                          <div className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5">
                             <button
                               type="button"
-                              onClick={() => {
-                                setViolationSearch('')
-                                setViolationRuleFilter('all')
-                                setViolationDayFilter('all')
-                                setViolationSort('rule')
-                              }}
-                              disabled={!hasActiveFilters}
-                              className="px-3 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
+                              onClick={() => setViolationDetailsMode('simplified')}
+                              className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                                violationDetailsMode === 'simplified'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'text-gray-600 hover:bg-gray-100'
+                              }`}
                             >
-                              Clear filters
+                              Simplified
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setViolationDetailsMode('technical')}
+                              className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                                violationDetailsMode === 'technical'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'text-gray-600 hover:bg-gray-100'
+                              }`}
+                            >
+                              Technical
                             </button>
                           </div>
                         </div>
-
-                        {sortedViolations.length === 0 && (
-                          <div className="mb-6 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
-                            No violations match the current filters.
-                          </div>
-                        )}
 
                         <div className="mb-6">
                           <div className="flex items-center justify-between mb-3">
@@ -1934,27 +1995,40 @@ export default function Scheduler() {
                                     <th className="px-3 py-2 text-left">Course</th>
                                     <th className="px-3 py-2 text-left">Day</th>
                                     <th className="px-3 py-2 text-left">Time</th>
-                                    <th className="px-3 py-2 text-left">Points</th>
                                     <th className="px-3 py-2 text-left">Details</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {hardViolations.map((v: any, idx: number) => (
-                                    <tr key={`hard-${String(v?.violation_id ?? idx)}`} className="border-t hover:bg-gray-50">
-                                      <td className="px-3 py-2">
-                                        <div className="font-mono">{v.rule_code}</div>
-                                        {String(v.rule_name || '').trim() && (
-                                          <div className="text-xs text-gray-500">{v.rule_name}</div>
-                                        )}
-                                      </td>
+                                    <tr key={`hard-${idx}`} className="border-t hover:bg-gray-50">
+                                      <td className="px-3 py-2 font-mono">{v.rule_code}</td>
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
+                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
                                       </td>
-                                      <td className="px-3 py-2 font-mono text-xs">{Number(v.penalty_points ?? 0) || 0}</td>
-                                      <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
-                                        {v.violation_details}
+                                      <td className="px-3 py-2 text-gray-600 align-top">
+                                        {violationDetailsMode === 'technical' ? (
+                                          <div className="max-w-xs truncate" title={v.violation_details}>
+                                            {v.violation_details}
+                                          </div>
+                                        ) : (
+                                          (() => {
+                                            const simplified = buildUserFacingViolation(
+                                              String(v?.rule_code || ''),
+                                              String(v?.constraint_type || 'hard'),
+                                              String(v?.violation_details || ''),
+                                            )
+                                            return (
+                                              <div className="max-w-md">
+                                                <div className="text-gray-700">{simplified.why}</div>
+                                                <div className="mt-1 text-xs text-blue-700">
+                                                  What to change: {simplified.whatToChange}
+                                                </div>
+                                              </div>
+                                            )
+                                          })()
+                                        )}
                                       </td>
                                     </tr>
                                   ))}
@@ -1999,27 +2073,40 @@ export default function Scheduler() {
                                     <th className="px-3 py-2 text-left">Course</th>
                                     <th className="px-3 py-2 text-left">Day</th>
                                     <th className="px-3 py-2 text-left">Time</th>
-                                    <th className="px-3 py-2 text-left">Points</th>
                                     <th className="px-3 py-2 text-left">Details</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {softViolations.map((v: any, idx: number) => (
-                                    <tr key={`soft-${String(v?.violation_id ?? idx)}`} className="border-t hover:bg-gray-50">
-                                      <td className="px-3 py-2">
-                                        <div className="font-mono">{v.rule_code}</div>
-                                        {String(v.rule_name || '').trim() && (
-                                          <div className="text-xs text-gray-500">{v.rule_name}</div>
-                                        )}
-                                      </td>
+                                    <tr key={`soft-${idx}`} className="border-t hover:bg-gray-50">
+                                      <td className="px-3 py-2 font-mono">{v.rule_code}</td>
                                       <td className="px-3 py-2">{v.course_code}</td>
                                       <td className="px-3 py-2">{v.day_of_week}</td>
                                       <td className="px-3 py-2 font-mono text-xs">
-                                        {formatTimeRange12(v.violation_start_time ?? v.start_time, v.violation_end_time ?? v.end_time)}
+                                        {(v.violation_start_time ?? v.start_time)?.slice(0, 5)} - {(v.violation_end_time ?? v.end_time)?.slice(0, 5)}
                                       </td>
-                                      <td className="px-3 py-2 font-mono text-xs">{Number(v.penalty_points ?? 0) || 0}</td>
-                                      <td className="px-3 py-2 text-gray-600 max-w-xs truncate" title={v.violation_details}>
-                                        {v.violation_details}
+                                      <td className="px-3 py-2 text-gray-600 align-top">
+                                        {violationDetailsMode === 'technical' ? (
+                                          <div className="max-w-xs truncate" title={v.violation_details}>
+                                            {v.violation_details}
+                                          </div>
+                                        ) : (
+                                          (() => {
+                                            const simplified = buildUserFacingViolation(
+                                              String(v?.rule_code || ''),
+                                              String(v?.constraint_type || 'soft'),
+                                              String(v?.violation_details || ''),
+                                            )
+                                            return (
+                                              <div className="max-w-md">
+                                                <div className="text-gray-700">{simplified.why}</div>
+                                                <div className="mt-1 text-xs text-blue-700">
+                                                  What to change: {simplified.whatToChange}
+                                                </div>
+                                              </div>
+                                            )
+                                          })()
+                                        )}
                                       </td>
                                     </tr>
                                   ))}

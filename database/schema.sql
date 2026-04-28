@@ -1,5 +1,5 @@
 -- ============================================================================
--- Scheduling System: MySQL Database Schema (24 Tables)
+-- Scheduling System: MySQL Database Schema (18 Tables)
 -- ============================================================================
 -- All master/structural data is pre-populated via SQL scripts or admin tooling.
 -- CSV/Excel upload is only for manual schedule validation, not data entry.
@@ -9,34 +9,19 @@ SET NAMES utf8mb4;
 SET CHARACTER SET utf8mb4;
 
 -- ============================================================================
--- 0. DEPARTMENT GROUPS (real academic departments / colleges)
+-- 1. DEPARTMENTS
 -- ============================================================================
-CREATE TABLE IF NOT EXISTS department_groups (
-  group_id VARCHAR(20) PRIMARY KEY,
-  group_code VARCHAR(20) NOT NULL UNIQUE,
-  group_name VARCHAR(150) NOT NULL,
+CREATE TABLE IF NOT EXISTS departments (
+  department_id VARCHAR(10) PRIMARY KEY,
+  department_code VARCHAR(10) NOT NULL UNIQUE,
+  department_name VARCHAR(100) NOT NULL,
   description TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 1. DEPARTMENTS (a.k.a. "Programs" in the UI)
--- ============================================================================
-CREATE TABLE IF NOT EXISTS departments (
-  department_id VARCHAR(10) PRIMARY KEY,
-  department_code VARCHAR(10) NOT NULL UNIQUE,
-  department_name VARCHAR(100) NOT NULL,
-  department_group_id VARCHAR(20),
-  description TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (department_group_id) REFERENCES department_groups(group_id) ON DELETE SET NULL,
-  INDEX idx_department_group (department_group_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- 2. PROFESSORS
+-- 2. PROFESSORS (FIXED)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS professors (
   professor_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -52,6 +37,7 @@ CREATE TABLE IF NOT EXISTS professors (
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE RESTRICT,
   INDEX idx_department (department_id)
+  /* email/index removed for professors */
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
@@ -72,7 +58,7 @@ CREATE TABLE IF NOT EXISTS professor_departments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 3. TIMESLOTS
+-- 3. TIMESLOTS (must exist before professor_timeslots)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS timeslots (
   timeslot_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -199,27 +185,6 @@ CREATE TABLE IF NOT EXISTS course_departments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 9.5. COURSE_ROOMS (allowed rooms per course for scheduling)
--- ============================================================================
-CREATE TABLE IF NOT EXISTS course_rooms (
-  course_room_id INT AUTO_INCREMENT PRIMARY KEY,
-  course_id INT NOT NULL,
-  room_id INT NOT NULL,
-  meeting_type ENUM('lecture', 'lab', 'any') NOT NULL DEFAULT 'any',
-  is_preferred TINYINT(1) DEFAULT 0,
-  priority INT DEFAULT 0,
-  notes TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE CASCADE,
-  FOREIGN KEY (room_id) REFERENCES rooms(room_id) ON DELETE CASCADE,
-  UNIQUE KEY unique_course_room_type (course_id, room_id, meeting_type),
-  INDEX idx_course_room_course (course_id),
-  INDEX idx_course_room_room (room_id),
-  INDEX idx_course_room_meeting_type (meeting_type)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
 -- 10. COURSE_OFFERINGS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS course_offerings (
@@ -306,23 +271,6 @@ CREATE TABLE IF NOT EXISTS violation_rules (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 13B. USERS (authentication & access control)
--- ============================================================================
-CREATE TABLE IF NOT EXISTS users (
-  user_id INT AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(50) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
-  display_name VARCHAR(100) NOT NULL,
-  role ENUM('admin', 'chair') NOT NULL DEFAULT 'chair',
-  department_group VARCHAR(20) NULL COMMENT 'Maps to chairMode: ece-cpe, ce-arch, bio, math. NULL for admins.',
-  is_active TINYINT(1) NOT NULL DEFAULT 1,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_role (role),
-  INDEX idx_active (is_active)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
 -- 14. SOLVER_RUNS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS solver_runs (
@@ -338,16 +286,13 @@ CREATE TABLE IF NOT EXISTS solver_runs (
   total_penalty_points INT DEFAULT 0,
   status ENUM('pending', 'running', 'completed', 'failed') NOT NULL DEFAULT 'pending',
   error_message TEXT,
-  triggered_by_user_id INT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE SET NULL,
-  FOREIGN KEY (triggered_by_user_id) REFERENCES users(user_id) ON DELETE SET NULL,
   INDEX idx_academic_year_semester (academic_year, semester),
   INDEX idx_solver_run_department (department_id),
   INDEX idx_status (status),
-  INDEX idx_run_timestamp (run_timestamp),
-  INDEX idx_triggered_by (triggered_by_user_id)
+  INDEX idx_run_timestamp (run_timestamp)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
@@ -360,9 +305,6 @@ CREATE TABLE IF NOT EXISTS manual_schedule_uploads (
   upload_timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   academic_year INT NOT NULL,
   semester INT NOT NULL,
-  evaluation_mode ENUM('partial', 'full') NOT NULL DEFAULT 'partial',
-  completeness_score FLOAT DEFAULT 0.0,
-  total_raw_rows INT DEFAULT 0,
   total_entries INT DEFAULT 0,
   total_violations INT DEFAULT 0,
   total_penalty_points INT DEFAULT 0,
@@ -380,11 +322,15 @@ CREATE TABLE IF NOT EXISTS manual_schedule_uploads (
 CREATE TABLE IF NOT EXISTS generated_schedules (
   schedule_id INT AUTO_INCREMENT PRIMARY KEY,
   offering_id INT NOT NULL,
+  
+  -- Snapshot columns: preserve historical data at schedule generation time
+  -- These ensure old schedules don't "change" when course_offerings are edited
   professor_id_snapshot INT,
   professor_name_snapshot VARCHAR(200),
   course_code_snapshot VARCHAR(20),
   course_name_snapshot VARCHAR(200),
   section_id_snapshot VARCHAR(10),
+  
   room_id INT NOT NULL,
   day_of_week ENUM('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday') NOT NULL,
   start_time TIME NOT NULL,
@@ -414,60 +360,6 @@ CREATE TABLE IF NOT EXISTS generated_schedules (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- 16B. MANUAL_SCHEDULE_RAW_ROWS
--- ============================================================================
-CREATE TABLE IF NOT EXISTS manual_schedule_raw_rows (
-  raw_row_id INT AUTO_INCREMENT PRIMARY KEY,
-  upload_id INT NOT NULL,
-  program VARCHAR(100),
-  year_level VARCHAR(50),
-  subject_code VARCHAR(50),
-  section VARCHAR(50),
-  subject_title VARCHAR(255),
-  room VARCHAR(100),
-  teacher VARCHAR(255),
-  day VARCHAR(100),
-  time_from VARCHAR(50),
-  time_to VARCHAR(50),
-  lec_units VARCHAR(50),
-  lab_units VARCHAR(50),
-  pay_units VARCHAR(50),
-  no_of_enlisted VARCHAR(50),
-  row_index INT NOT NULL,
-  is_valid TINYINT(1) DEFAULT 0,
-  validation_status ENUM('pass', 'fail', 'not_checkable', 'reconstructed') DEFAULT 'not_checkable',
-  status_message TEXT,
-  generated_schedule_id INT NULL,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (upload_id) REFERENCES manual_schedule_uploads(upload_id) ON DELETE CASCADE,
-  FOREIGN KEY (generated_schedule_id) REFERENCES generated_schedules(schedule_id) ON DELETE SET NULL,
-  INDEX idx_raw_upload (upload_id),
-  INDEX idx_raw_row_index (row_index)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- 16C. MANUAL_SCHEDULE_RECONSTRUCTION_LOGS
--- ============================================================================
-CREATE TABLE IF NOT EXISTS manual_schedule_reconstruction_logs (
-  log_id INT AUTO_INCREMENT PRIMARY KEY,
-  upload_id INT NOT NULL,
-  raw_row_id INT NOT NULL,
-  schedule_id INT NULL,
-  field_name VARCHAR(100) NOT NULL,
-  original_value VARCHAR(255) NULL,
-  filled_value VARCHAR(255) NOT NULL,
-  reason TEXT NOT NULL,
-  source VARCHAR(255) NOT NULL,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (upload_id) REFERENCES manual_schedule_uploads(upload_id) ON DELETE CASCADE,
-  FOREIGN KEY (raw_row_id) REFERENCES manual_schedule_raw_rows(raw_row_id) ON DELETE CASCADE,
-  FOREIGN KEY (schedule_id) REFERENCES generated_schedules(schedule_id) ON DELETE SET NULL,
-  INDEX idx_recon_upload (upload_id),
-  INDEX idx_recon_raw_row (raw_row_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
 -- 17. SCHEDULE_VIOLATIONS
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS schedule_violations (
@@ -487,22 +379,19 @@ CREATE TABLE IF NOT EXISTS schedule_violations (
 -- ============================================================================
 -- 18. UNMATCHED_SOLVER_ENTRIES
 -- ============================================================================
+-- Tracks solver output items that could not be matched to database entities
 CREATE TABLE IF NOT EXISTS unmatched_solver_entries (
   entry_id INT AUTO_INCREMENT PRIMARY KEY,
   solver_run_id INT NOT NULL,
-  raw_entry TEXT NOT NULL,
-  mapped_course_code VARCHAR(50),
-  mapped_room_code VARCHAR(50),
-  offering_found TINYINT(1) DEFAULT 0,
-  room_found TINYINT(1) DEFAULT 0,
+  raw_data TEXT NOT NULL,
+  reason VARCHAR(255) NOT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (solver_run_id) REFERENCES solver_runs(solver_run_id) ON DELETE CASCADE,
-  INDEX idx_solver_run (solver_run_id),
-  INDEX idx_created_at (created_at)
+  INDEX idx_solver_run (solver_run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
--- Additional Performance Indexes
+-- Additional Performance Indexes (FIXED)
 -- ============================================================================
 -- Note: MySQL does not support IF NOT EXISTS for CREATE INDEX statements.
 CREATE INDEX idx_prof_dept_timeslot ON professor_timeslots(professor_id, constraint_type);

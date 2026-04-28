@@ -701,7 +701,7 @@ class CourseRoomWithDetails(CourseRoomResponse):
     room_capacity: Optional[int] = None
 
 class CourseRoomBulkAssign(BaseModel):
-    """Bulk assign multiple rooms to a course (appends new rooms for that meeting_type)."""
+    """Bulk assign multiple rooms to a course (replaces existing for that meeting_type)."""
     course_id: int
     meeting_type: MeetingTypeWithAny = MeetingTypeWithAny.ANY
     room_ids: List[int]
