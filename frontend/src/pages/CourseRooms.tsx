@@ -888,7 +888,7 @@ export default function CourseRooms() {
                       {selectedCourseOfferingLocks.map((o) => {
                         const lectureRoom = o.locked_lecture_room_id ? roomsById[Number(o.locked_lecture_room_id)] : undefined
                         const labRoom = o.locked_lab_room_id ? roomsById[Number(o.locked_lab_room_id)] : undefined
-                        const label = `${o.academic_year ?? '?'} S${o.semester ?? '?'} ${o.section_id ?? ''}`.trim()
+                        const label = `S${o.semester ?? '?'} ${o.section_id ?? ''}`.trim()
                         const canUpdate = Number.isFinite(Number(o.offeringId)) && Number(o.offeringId) > 0
                         return (
                           <div key={String(o.offeringId ?? label)} className="flex flex-wrap items-center justify-between gap-2 text-xs">

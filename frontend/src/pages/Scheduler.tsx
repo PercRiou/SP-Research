@@ -157,7 +157,7 @@ export default function Scheduler() {
   const uiChairMode = useUIStore((s) => s.chairMode)
   const isAdminView = authUser?.role === 'admin'
   const chairMode = isAdminView ? 'all' : uiChairMode
-  const [academicYear, setAcademicYear] = useState(DEFAULT_ACADEMIC_YEAR)
+  const academicYear = DEFAULT_ACADEMIC_YEAR
   const [semester, setSemester] = useState(1)
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
@@ -657,6 +657,7 @@ export default function Scheduler() {
         ? { department_id: effectiveSelectedDepartmentId }
         : undefined
       const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      const semesterLabel = semester === 2 ? '2nd Semester' : '1st Semester'
       const scopeLabel = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
         ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
         : scope?.department_id && selectedDepartment?.department_code
@@ -678,12 +679,12 @@ export default function Scheduler() {
         setSelectedRun(normalizedRunId)
       }
       if ((newRun as any)?.status === 'failed') {
-        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
+  		const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${semesterLabel} (${scopeLabel})`
         addNotification('error', msg)
       } else if ((newRun as any)?.status === 'completed') {
-        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester} (${scopeLabel})`)
+  		addNotification('success', `${solverName} Solver completed for ${semesterLabel} (${scopeLabel})`)
       } else {
-        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester} (${scopeLabel})`)
+  		addNotification('success', `${solverName} Solver started for ${semesterLabel} (${scopeLabel})`)
       }
     } catch (err: any) {
       if (err?.response?.status === 409) {
@@ -1031,21 +1032,7 @@ export default function Scheduler() {
                 <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-gray-500">Scheduling Setup</h4>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-gray-700">
-                    Academic Year
-                  </label>
-                  <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5">
-                    <input
-                      type="number"
-                      value={academicYear}
-                      onChange={(e) => setAcademicYear(parseInt(e.target.value))}
-                      className="w-full border-0 bg-transparent p-0 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-0"
-                    />
-                    <span className="whitespace-nowrap text-sm text-gray-500">to {academicYear + 1}</span>
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 
                 <div>
                   <label className="mb-2 block text-sm font-medium text-gray-700">
@@ -1233,7 +1220,6 @@ export default function Scheduler() {
                       />
                     </th>
                     <th className="px-4 py-2 text-left">Schedule #</th>
-                    <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
                     <th className="px-4 py-2 text-left">Scope</th>
                     <th className="px-4 py-2 text-left">Solver</th>
@@ -1270,7 +1256,6 @@ export default function Scheduler() {
                         />
                       </td>
                       <td className="px-4 py-2 font-mono text-sm">Schedule #{run.id}</td>
-                      <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
                       <td className="px-4 py-2">{run.semester}</td>
                       <td className="px-4 py-2">{formatRunScope(run)}</td>
                       <td className="px-4 py-2">

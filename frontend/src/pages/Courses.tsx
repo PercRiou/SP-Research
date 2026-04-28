@@ -836,7 +836,7 @@ export default function Courses() {
         </div>
 
         {offeringsAcademicYear != null && (
-          <div className="text-sm text-gray-600">Separated by semester (based on offerings for AY {offeringsAcademicYear}).</div>
+          <div className="text-sm text-gray-600">Separated by semester (based on offerings).</div>
         )}
       </div>
 

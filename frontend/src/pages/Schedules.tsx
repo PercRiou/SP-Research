@@ -199,7 +199,6 @@ export default function Schedules() {
 	const [selectedRunId, setSelectedRunId] = useState<string>('')
 	const [selectedProgramId, setSelectedProgramId] = useState<string>('')
 	const [viewMode, setViewMode] = useState<'table' | 'calendar'>('table')
-	const [showProfessorCodes, setShowProfessorCodes] = useState(false)
 	const [exportScope, setExportScope] = useState<string>('run:latest')
 	const [exportProfessorId, setExportProfessorId] = useState<string>('')
 	const [exportProfessorQuery, setExportProfessorQuery] = useState<string>('')
@@ -555,9 +554,8 @@ export default function Schedules() {
 		return (rawSchedules || []).filter((s) => s.solver_run_id === runId)
 	}, [rawSchedules, selectedRunId])
 
-	const professorDisplayLabel = showProfessorCodes ? 'Professor Code' : 'Professor'
-	const getProfessorDisplay = (row: Pick<ScheduleRow, 'professor' | 'professor_code_label'>) =>
-		showProfessorCodes ? row.professor_code_label : row.professor
+	const professorDisplayLabel = 'Professor'
+	const getProfessorDisplay = (row: Pick<ScheduleRow, 'professor'>) => row.professor
 
 	const schedules: ScheduleRow[] = useMemo(() => {
 		const expanded = (filteredRawSchedules || []).map((s: any) => {
@@ -1251,7 +1249,6 @@ export default function Schedules() {
 			const header = [
 				'Program',
 				'Year Level',
-				'Academic Year',
 				'Semester',
 				'Course Code',
 				'Course Name',
@@ -1272,7 +1269,6 @@ export default function Schedules() {
 					[
 						programName,
 						r.year_level ?? '',
-						r.academic_year_pair,
 						r.semester ?? '',
 						r.course_code,
 						r.course_name,
@@ -1475,20 +1471,6 @@ export default function Schedules() {
 									Calendar
 								</button>
 							</div>
-
-						<button
-							type="button"
-							onClick={() => setShowProfessorCodes((prev) => !prev)}
-							aria-pressed={showProfessorCodes}
-							className={`inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium transition ${
-								showProfessorCodes
-									? 'border-amber-300 bg-amber-50 text-amber-800'
-									: 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-							}`}
-							title="Toggle professor names and professor codes in the schedule view"
-						>
-							{showProfessorCodes ? 'Privacy View: Codes' : 'Privacy View: Names'}
-						</button>
 
 						{/* Run picker */}
 						<div className="flex items-center gap-2">
@@ -1885,7 +1867,6 @@ export default function Schedules() {
 							<div><span className="font-semibold text-gray-900">Room:</span> {expandedSchedule.room}</div>
 							<div><span className="font-semibold text-gray-900">{professorDisplayLabel}:</span> {getProfessorDisplay(expandedSchedule)}</div>
 							<div><span className="font-semibold text-gray-900">Department:</span> {expandedSchedule.department}</div>
-							<div><span className="font-semibold text-gray-900">Academic Year:</span> {expandedSchedule.academic_year_pair}</div>
 							<div><span className="font-semibold text-gray-900">Semester:</span> {expandedSchedule.semester ?? '-'}</div>
 							<div><span className="font-semibold text-gray-900">Pay Units:</span> {expandedSchedule.pay_units ?? '-'}</div>
 							<div><span className="font-semibold text-gray-900">Expected Students:</span> {expandedSchedule.expected_students ?? '-'}</div>

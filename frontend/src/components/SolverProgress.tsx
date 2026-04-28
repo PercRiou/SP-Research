@@ -48,7 +48,7 @@ export default function SolverProgress({ run }: Props) {
         <div>
           <h3 className="text-xl font-bold mb-2">Schedule #{run.id}</h3>
           <p className="text-gray-600">
-            {run.academic_year}-{run.academic_year + 1}, Semester {run.semester}
+            Semester {run.semester}
           </p>
         </div>
 
