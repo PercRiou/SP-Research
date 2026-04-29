@@ -22,6 +22,7 @@ from app import models, schemas
 from app.auth import get_current_user, get_allowed_department_ids, ensure_department_access
 from app.utils.scoring import compute_constraint_satisfaction_rate, sum_thesis_rule_penalty_points
 from app.validators import ScheduleValidator
+from app.utils.solver_error_classifier import classify_solver_error
 
 # Solver implementations live in app.solvers.* (router keeps thin wrappers).
 from app.solvers.lp_solver import run_lp_solver_from_db as _run_lp_solver_impl
@@ -254,6 +255,7 @@ def _query_offerings_for_term(
 
 
 def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
+    error_info = classify_solver_error(run.error_message)
     return schemas.SolverRunResponse(
         solver_run_id=run.solver_run_id,
         academic_year=run.academic_year,
@@ -267,6 +269,10 @@ def _serialize_solver_run(run: models.SolverRun) -> schemas.SolverRunResponse:
         total_penalty_points=int(run.total_penalty_points or 0),
         status=run.status,
         error_message=run.error_message,
+        error_category=error_info.get("error_category"),
+        error_title=error_info.get("error_title"),
+        simplified_error_message=error_info.get("simplified_error_message"),
+        suggested_causes=list(error_info.get("suggested_causes") or []),
         triggered_by_user_id=run.triggered_by_user_id,
         triggered_by_display_name=(run.triggered_by_user.display_name if run.triggered_by_user else None),
         created_at=run.created_at,
