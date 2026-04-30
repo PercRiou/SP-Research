@@ -695,33 +695,33 @@ export default function CourseOfferings() {
   }
 
   const columns: Column<OfferingRow>[] = [
-    { header: 'Course', key: 'course' },
+    { header: 'Course', key: 'course', width: '260px' },
     {
       header: 'Curriculum Note',
       key: 'curriculum_note',
-      width: '180px',
+      width: '140px',
       render: (v) => (v ? String(v) : '-'),
     },
-    { header: 'Sem', key: 'semester', width: '70px' },
-    { header: 'Section', key: 'section_id', width: '90px' },
+    { header: 'Sem', key: 'semester', width: '64px' },
+    { header: 'Section', key: 'section_id', width: '82px' },
     {
       header: 'Expected',
       key: 'expected_student_count',
-      width: '90px',
+      width: '86px',
       render: (v) => (v != null ? String(v) : '-'),
     },
-    { header: 'Professor', key: 'professor', width: '180px' },
-    { header: 'Eligible', key: 'eligible_professors', width: '220px' },
+    { header: 'Professor', key: 'professor', width: '160px' },
+    { header: 'Eligible', key: 'eligible_professors', width: '170px' },
     {
       header: 'Locked',
       key: 'is_professor_locked',
-      width: '90px',
+      width: '78px',
       render: (v) => (v ? 'Yes' : 'No'),
     },
     {
       header: 'Time/Room Locks',
       key: 'id' as keyof OfferingRow,
-      width: '180px',
+      width: '150px',
       render: (_v, row) => {
         const parts: React.ReactNode[] = []
         if (row.locked_lecture_timeslot_id) parts.push(
@@ -1090,6 +1090,9 @@ export default function CourseOfferings() {
                                         onBulkEdit={openBulkEdit}
                                         onBulkDelete={handleBulkDelete}
                                         isLoading={isLoading || isMutating}
+                                        fitToScreen
+                                        nowrapHeaders
+                                        actionsColumnWidth="88px"
                                       />
                                     </div>
                                   </div>

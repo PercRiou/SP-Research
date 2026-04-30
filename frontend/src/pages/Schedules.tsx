@@ -95,10 +95,20 @@ type SchedulesCachePayload = {
 	rawSchedules?: RawSchedule[]
 }
 
+type SchedulesViewState = {
+	timestamp: number
+	selectedRunId?: string
+	selectedProgramId?: string
+	viewMode?: 'table' | 'calendar'
+	exportScope?: string
+	yearSectionFilters?: Record<string, string>
+}
+
 const ALL_SECTIONS_VALUE = '__all_sections__'
 const ALL_INSTRUCTORS_VALUE = '__all_instructors__'
 const LOOKUPS_CACHE_TTL_MS = 5 * 60 * 1000
-const SCHEDULES_CACHE_TTL_MS = 60 * 1000
+const SCHEDULES_CACHE_TTL_MS = 5 * 60 * 1000
+const VIEW_STATE_TTL_MS = 30 * 60 * 1000
 const LOOKUP_PAGE_SIZE = 1000
 const RUNS_PAGE_SIZE = 500
 const SCHEDULES_PAGE_SIZE = 2000
@@ -128,6 +138,28 @@ const writeSchedulesCache = (cacheKey: string, payload: SchedulesCachePayload) =
 	if (typeof window === 'undefined') return
 	try {
 		window.localStorage.setItem(cacheKey, JSON.stringify(payload))
+	} catch {
+	}
+}
+
+const readSchedulesViewState = (cacheKey: string): SchedulesViewState | null => {
+	if (typeof window === 'undefined') return null
+	try {
+		const raw = window.sessionStorage.getItem(cacheKey)
+		if (!raw) return null
+		const parsed = JSON.parse(raw) as SchedulesViewState
+		if (!parsed || typeof parsed.timestamp !== 'number') return null
+		if (Date.now() - parsed.timestamp > VIEW_STATE_TTL_MS) return null
+		return parsed
+	} catch {
+		return null
+	}
+}
+
+const writeSchedulesViewState = (cacheKey: string, payload: Omit<SchedulesViewState, 'timestamp'>) => {
+	if (typeof window === 'undefined') return
+	try {
+		window.sessionStorage.setItem(cacheKey, JSON.stringify({ ...payload, timestamp: Date.now() }))
 	} catch {
 	}
 }
@@ -233,10 +265,18 @@ export default function Schedules() {
 		() => getSchedulesCacheKey(authUser?.user_id, authUser?.role, authUser?.department_group),
 		[authUser?.department_group, authUser?.role, authUser?.user_id],
 	)
+	const schedulesViewStateKey = useMemo(() => `${schedulesCacheKey}:view`, [schedulesCacheKey])
 
 	useEffect(() => {
 		const cached = readSchedulesCache(schedulesCacheKey)
 		const now = Date.now()
+		const requestedRunId = Number(searchParams.get('runId'))
+		const hasRequestedRunId = Number.isFinite(requestedRunId) && requestedRunId > 0
+		const hasRequestedRunMeta = !hasRequestedRunId || Boolean(cached?.lookups?.solverRunsById?.[requestedRunId])
+		const hasRequestedRunSchedules = !hasRequestedRunId || Boolean(cached?.rawSchedules?.some((schedule) => Number(schedule.solver_run_id) === requestedRunId))
+		const hasFreshLookups = Boolean(cached?.lookups && now - cached.timestamp <= LOOKUPS_CACHE_TTL_MS && hasRequestedRunMeta)
+		const hasFreshSchedules = Boolean(cached?.rawSchedules && now - cached.timestamp <= SCHEDULES_CACHE_TTL_MS && hasRequestedRunSchedules)
+
 		if (cached?.lookups && now - cached.timestamp <= LOOKUPS_CACHE_TTL_MS) {
 			setDepartmentsById(cached.lookups.departmentsById || {})
 			setProfessorsById(cached.lookups.professorsById || {})
@@ -252,8 +292,14 @@ export default function Schedules() {
 			setRawSchedules(cached.rawSchedules)
 		}
 
-		void loadAll()
-	}, [schedulesCacheKey])
+		if (hasFreshLookups && hasFreshSchedules) return
+
+		void loadAll({
+			skipLookups: hasFreshLookups,
+			skipSchedules: hasFreshSchedules,
+			background: Boolean(cached?.lookups || cached?.rawSchedules),
+		})
+	}, [schedulesCacheKey, searchParams])
 
 	const normalizeList = (data: any): any[] => {
 		if (!data) return []
@@ -352,13 +398,13 @@ export default function Schedules() {
 		}
 	}
 
-	const loadAll = async () => {
-		setIsLoading(true)
+	const loadAll = async (options?: { skipLookups?: boolean; skipSchedules?: boolean; background?: boolean }) => {
+		if (!options?.background) setIsLoading(true)
 		try {
-			await loadLookups()
-			await loadSchedules()
+			if (!options?.skipLookups) await loadLookups()
+			if (!options?.skipSchedules) await loadSchedules()
 		} finally {
-			setIsLoading(false)
+			if (!options?.background) setIsLoading(false)
 		}
 	}
 
@@ -378,6 +424,26 @@ export default function Schedules() {
 		if (!Number.isFinite(n) || n <= 0) return null
 		return n
 	}, [searchParams])
+
+	useEffect(() => {
+		const saved = readSchedulesViewState(schedulesViewStateKey)
+		if (!saved) return
+		if (!runIdFromUrl && saved.selectedRunId) setSelectedRunId(saved.selectedRunId)
+		if (saved.selectedProgramId) setSelectedProgramId(saved.selectedProgramId)
+		if (saved.viewMode === 'table' || saved.viewMode === 'calendar') setViewMode(saved.viewMode)
+		if (saved.exportScope) setExportScope(saved.exportScope)
+		if (saved.yearSectionFilters) setYearSectionFilters(saved.yearSectionFilters)
+	}, [runIdFromUrl, schedulesViewStateKey])
+
+	useEffect(() => {
+		writeSchedulesViewState(schedulesViewStateKey, {
+			selectedRunId,
+			selectedProgramId,
+			viewMode,
+			exportScope,
+			yearSectionFilters,
+		})
+	}, [exportScope, schedulesViewStateKey, selectedProgramId, selectedRunId, viewMode, yearSectionFilters])
 
 	const urlRequestedRun = useMemo(() => {
 		if (!runIdFromUrl) return null

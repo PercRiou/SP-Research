@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type UIEventHandler } from 'react'
 import { Outlet, Link, useLocation } from 'react-router-dom'
-import { useUIStore } from '../store'
+import { resetAppSession, useUIStore } from '../store'
 import { Menu, X, LayoutDashboard, Landmark, BookCheck, Eye, Building2, Users, BookOpen, Calendar, Clock, FileText, Shield, AlertTriangle } from 'lucide-react'
 import { CHAIR_MODE_LABELS } from '../utils/chairMode'
 
 export default function Layout() {
   const location = useLocation()
-  const { sidebarOpen, chairMode, toggleSidebar, authUser, clearAuth } = useUIStore()
+  const { sidebarOpen, chairMode, toggleSidebar, authUser } = useUIStore()
 
   const sidebarScrollStorageKey = 'ui.sidebarNav.scrollTop'
   const navRef = useRef<HTMLElement | null>(null)
@@ -135,7 +135,7 @@ export default function Layout() {
           </div>
           <button
             type="button"
-            onClick={clearAuth}
+            onClick={resetAppSession}
             className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
           >
             Logout

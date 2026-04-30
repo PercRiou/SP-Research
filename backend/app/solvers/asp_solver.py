@@ -264,6 +264,17 @@ def run_asp_solver_from_db(
 
     apply_sc4 = bool(sc4_enabled and (sc4_is_hard or sc4_penalty > 0))
 
+    try:
+        sc4_first_year_weight_multiplier = int((os.getenv("ASP_SC4_FIRST_YEAR_WEIGHT_MULTIPLIER", "3") or "3").strip())
+    except Exception:
+        sc4_first_year_weight_multiplier = 3
+    sc4_first_year_weight_multiplier = max(1, int(sc4_first_year_weight_multiplier))
+    try:
+        sc4_second_year_weight_multiplier = int((os.getenv("ASP_SC4_SECOND_YEAR_WEIGHT_MULTIPLIER", "2") or "2").strip())
+    except Exception:
+        sc4_second_year_weight_multiplier = 2
+    sc4_second_year_weight_multiplier = max(1, int(sc4_second_year_weight_multiplier))
+
     # ------------------------------------------------------------------
     # SC1/SC2/SC3/SC5: Prefer to avoid these violations as much as possible.
     # We treat them as the solver's primary soft constraints by assigning them
@@ -339,9 +350,9 @@ def run_asp_solver_from_db(
     sc7_priority = max(int(sc_primary_priority), int(sc7_priority))
 
     try:
-        sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "3") or "3").strip())
+        sc7_weight_multiplier = int((os.getenv("ASP_SC7_WEIGHT_MULTIPLIER", "4") or "4").strip())
     except Exception:
-        sc7_weight_multiplier = 3
+        sc7_weight_multiplier = 4
     sc7_weight_multiplier = max(1, int(sc7_weight_multiplier))
     sc7_effective_penalty = int(sc7_penalty) * int(sc7_weight_multiplier)
 
@@ -416,10 +427,10 @@ def run_asp_solver_from_db(
 
     try:
         asp_saturday_class_penalty = int(
-            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "3")) or "3").strip()
+            (os.getenv("ASP_SATURDAY_CLASS_PENALTY", os.getenv("LP_SATURDAY_CLASS_PENALTY", "5")) or "5").strip()
         )
     except Exception:
-        asp_saturday_class_penalty = 3
+        asp_saturday_class_penalty = 5
     asp_saturday_class_penalty = max(0, int(asp_saturday_class_penalty))
 
     try:
@@ -1348,8 +1359,10 @@ def run_asp_solver_from_db(
 
         if apply_sc4:
             yl = int(course_year_level)
-            if yl in (1, 2):
+            if yl == 1:
                 facts.append(f"first_year({int(off.offering_id)}).")
+            elif yl == 2:
+                facts.append(f"second_year({int(off.offering_id)}).")
 
         # Mark 5-unit offerings (lecture-only) so we can enforce the requested
         # 1.5 + 1.5 + 2 day-pairing behavior in ASP.
@@ -2682,15 +2695,23 @@ def run_asp_solver_from_db(
                 else []
             ),
 
-            # SC4: first-year late cutoff (>= cutoff time)
-            # Hard: forbid late timeslots for first-year offerings.
-            # Soft: penalize late timeslots for first-year offerings.
+            # SC4: first-/second-year late cutoff (>= cutoff time)
+            # Hard: forbid late timeslots for first-/second-year offerings.
+            # Soft: penalize first-year late slots more strongly than second-year slots.
             *(
-                [":- first_year(O), assign(O,_,T,_), late_ts(T)."]
+                [
+                    ":- first_year(O), assign(O,_,T,_), late_ts(T).",
+                    ":- second_year(O), assign(O,_,T,_), late_ts(T).",
+                ]
                 if apply_sc4 and sc4_is_hard
-                else ([f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty)}@{int(sc_primary_priority)},O,T]"]
-                      if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
-                      else [])
+                else (
+                    [
+                        f":~ first_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty) * int(sc4_first_year_weight_multiplier)}@{int(sc_primary_priority)},O,T,year1]",
+                        f":~ second_year(O), assign(O,_,T,_), late_ts(T). [{int(sc4_penalty) * int(sc4_second_year_weight_multiplier)}@{int(sc_primary_priority)},O,T,year2]",
+                    ]
+                    if apply_sc4 and (not sc4_is_hard) and int(sc4_penalty) > 0
+                    else []
+                )
             ),
 
             # SC7: discourage Saturday classes for all year levels.
@@ -3066,8 +3087,13 @@ def run_asp_solver_from_db(
         asp_prioritize_feasibility,
         asp_mode,
     )
+    asp_warm_start_feasible_default = (os.getenv("ASP_WARM_START_FEASIBLE", "1") or "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+    }
     asp_warm_start_feasible = _resolve_asp_warm_start_feasible(
-        asp_prioritize_feasibility,
+        asp_warm_start_feasible_default,
         asp_mode,
     )
     try:
@@ -3267,14 +3293,13 @@ def run_asp_solver_from_db(
             data_probe = _json.loads(completed_proc.stdout or "{}")
             if isinstance(data_probe, dict):
                 result_text = str(data_probe.get("Result") or "").strip()
-                calls = data_probe.get("Call") or []
-                if calls and isinstance(calls[0], dict):
-                    witnesses = calls[0].get("Witnesses") or []
-                    has_witness = bool(witnesses)
+                has_witness = bool(_extract_witnesses(data_probe)) or bool(
+                    _extract_assign_atoms_from_text(completed_proc.stdout or "")
+                )
         except Exception:
             data_probe = {}
             result_text = ""
-            has_witness = False
+            has_witness = bool(_extract_assign_atoms_from_text(completed_proc.stdout or ""))
 
         return (
             bool(run_timed_out),
@@ -3319,6 +3344,54 @@ def run_asp_solver_from_db(
             # does not consume the whole reserve before relaxed variants are tried.
             fair_share = min(int(asp_ignore_min_seconds_per_attempt), int(fair_share))
         return max(1, int(fair_share))
+
+    def _extract_witnesses(data_obj: object) -> list[dict[str, object]]:
+        witnesses_out: list[dict[str, object]] = []
+        if not isinstance(data_obj, dict):
+            return witnesses_out
+        calls = data_obj.get("Call")
+        if not isinstance(calls, list):
+            return witnesses_out
+        for call in calls:
+            if not isinstance(call, dict):
+                continue
+            witnesses = call.get("Witnesses") or []
+            if not isinstance(witnesses, list):
+                continue
+            for witness in witnesses:
+                if isinstance(witness, dict):
+                    witnesses_out.append(witness)
+        return witnesses_out
+
+    def _extract_assign_atoms_from_text(text: str) -> list[str]:
+        if not text:
+            return []
+        return _re.findall(r"assign\(\d+,[A-Za-z0-9_]+,\d+,\d+\)", str(text))
+
+    def _completed_process_has_witness(proc: _subprocess.CompletedProcess | None) -> bool:
+        if proc is None:
+            return False
+        try:
+            data_probe = _json.loads(proc.stdout or "{}")
+            return bool(_extract_witnesses(data_probe)) or bool(_extract_assign_atoms_from_text(proc.stdout or ""))
+        except Exception:
+            return bool(_extract_assign_atoms_from_text(proc.stdout or ""))
+
+    def _prefer_cached_feasible_result(*, force: bool = False) -> bool:
+        nonlocal completed
+        nonlocal attempt_used
+        nonlocal last_attempt_program
+        nonlocal completed_has_witness
+
+        if cached_feasible_result is None:
+            return False
+        if (not force) and _completed_process_has_witness(completed):
+            return False
+        completed = cached_feasible_result
+        attempt_used = cached_feasible_attempt_used or attempt_used
+        last_attempt_program = cached_feasible_program or last_attempt_program
+        completed_has_witness = True
+        return True
 
     def _run_feasible_fallback_chain(
         start_index: int,
@@ -3370,7 +3443,7 @@ def run_asp_solver_from_db(
                 fb_status = f"{fb_status}(timeout)"
             attempt_results.append(f"feasible_fallback[{reason}]:{fb_label}:{fb_status}")
 
-            if has_witness_fb:
+            if has_witness_fb or (last_clingo_result or "").upper() in {"SATISFIABLE", "OPTIMUM FOUND"}:
                 cached_feasible_result = _subprocess.CompletedProcess(
                     args=completed.args,
                     returncode=completed.returncode,
@@ -3443,8 +3516,11 @@ def run_asp_solver_from_db(
                             break
                         # No witness was found in any feasible-first fallback attempt.
                         # Keep the last result for normal UNSAT/UNKNOWN reporting below.
+                        if _prefer_cached_feasible_result():
+                            break
                         break
                     if cached_feasible_result is not None:
+                        _prefer_cached_feasible_result()
                         break
 
                     raise _subprocess.TimeoutExpired(cmd="clingo", timeout=float(time_limit_seconds))
@@ -3489,10 +3565,7 @@ def run_asp_solver_from_db(
         return solver_run
 
     if (not completed_has_witness) and cached_feasible_result is not None:
-        completed = cached_feasible_result
-        attempt_used = cached_feasible_attempt_used or attempt_used
-        last_attempt_program = cached_feasible_program or last_attempt_program
-        completed_has_witness = True
+        _prefer_cached_feasible_result()
 
     assert completed is not None
 
@@ -3514,16 +3587,7 @@ def run_asp_solver_from_db(
             data_nonzero = _json.loads(completed.stdout or "{}")
 
             def _has_witness(d: object) -> bool:
-                if not isinstance(d, dict):
-                    return False
-                calls = d.get("Call")
-                if not isinstance(calls, list) or not calls:
-                    return False
-                first = calls[0]
-                if not isinstance(first, dict):
-                    return False
-                witnesses = first.get("Witnesses")
-                return isinstance(witnesses, list) and len(witnesses) > 0
+                return bool(_extract_witnesses(d))
 
             def _fmt_num(v: object) -> str:
                 try:
@@ -3600,11 +3664,37 @@ def run_asp_solver_from_db(
             # Report as a clear timeout failure rather than the cryptic "exited with code 11".
             _stderr_upper = (stderr_preview or "").upper()
             if "INTERRUPTED" in _stderr_upper or completed.returncode in (11, -11):
+                if _prefer_cached_feasible_result(force=True):
+                    stdout_preview = (completed.stdout or "").strip()
+                    stderr_preview = ((completed.stderr or "").replace(timeout_marker, "")).strip()
+                    data_to_parse = None
+                else:
+                    attempt_note = f"\nASP attempts: {' | '.join(attempt_results)}" if attempt_results else ""
+                    solver_run.status = "failed"
+                    solver_run.error_message = (
+                        "ASP solver (clingo) was interrupted (likely time-limit) with no model found. "
+                        "Try increasing the time limit."
+                        + (f"\n{clingo_stats_summary}" if clingo_stats_summary else "")
+                        + attempt_note
+                    )
+                    db.commit()
+                    db.refresh(solver_run)
+                    return solver_run
+
+            if data_to_parse is None and _completed_process_has_witness(completed):
+                try:
+                    data_to_parse = _json.loads(completed.stdout or "{}")
+                except Exception:
+                    data_to_parse = None
+
+            if data_to_parse is None and ("INTERRUPTED" in _stderr_upper or completed.returncode in (11, -11)):
+                attempt_note = f"\nASP attempts: {' | '.join(attempt_results)}" if attempt_results else ""
                 solver_run.status = "failed"
                 solver_run.error_message = (
                     "ASP solver (clingo) was interrupted (likely time-limit) with no model found. "
                     "Try increasing the time limit."
                     + (f"\n{clingo_stats_summary}" if clingo_stats_summary else "")
+                    + attempt_note
                 )
                 db.commit()
                 db.refresh(solver_run)
@@ -3694,11 +3784,7 @@ def run_asp_solver_from_db(
             if parts:
                 clingo_stats_summary = "clingo stats: " + "; ".join(parts)
 
-        calls = data.get("Call") or []
-        witnesses = []
-        if calls and isinstance(calls[0], dict):
-            witnesses = calls[0].get("Witnesses") or []
-
+        witnesses = _extract_witnesses(data)
         if witnesses and isinstance(witnesses[-1], dict):
             atoms = witnesses[-1].get("Value") or []
             # Parse all `assign/4` atoms, including split lecture meetings like `lecture_1`.
@@ -3707,6 +3793,14 @@ def run_asp_solver_from_db(
                 m = pat.match(str(a))
                 if not m:
                     continue
+                mtype = str(m.group(2))
+                if _base_mtype(mtype) not in ("lecture", "lab"):
+                    continue
+                model_atoms.append((int(m.group(1)), mtype, int(m.group(3)), int(m.group(4))))
+
+        if not model_atoms:
+            pat = _re.compile(r"assign\((\d+),([A-Za-z0-9_]+),(\d+),(\d+)\)")
+            for m in pat.finditer(completed.stdout or ""):
                 mtype = str(m.group(2))
                 if _base_mtype(mtype) not in ("lecture", "lab"):
                     continue

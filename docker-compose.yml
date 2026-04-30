@@ -56,6 +56,10 @@ services:
       ASP_HC20_HARD: ${ASP_HC20_HARD:-1}
       ASP_HC19_HARD: ${ASP_HC19_HARD:-1}
       ASP_USE_IGNORE_AFTER_UNKNOWN: ${ASP_USE_IGNORE_AFTER_UNKNOWN:-1}
+      # Default ASP to fast feasible-first mode; override to 0 only for long optimization runs.
+      ASP_PRIORITIZE_FEASIBILITY: ${ASP_PRIORITIZE_FEASIBILITY:-1}
+      # Keep feasible warm-start available for explicit full optimization runs.
+      ASP_WARM_START_FEASIBLE: ${ASP_WARM_START_FEASIBLE:-1}
       ASP_FEASIBLE_FALLBACK_ON_TIMEOUT: ${ASP_FEASIBLE_FALLBACK_ON_TIMEOUT:-1}
       ASP_TIMEOUT_RESERVE_SECONDS: ${ASP_TIMEOUT_RESERVE_SECONDS:-120}
       ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT: ${ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT:-90}
@@ -93,7 +97,11 @@ services:
       # LP: first-year students should not have classes starting from 18:00 onwards.
       # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
       LP_FIRST_YEAR_LATE_HARD: "1"
+      LP_SC4_HARD_YEAR_LEVELS: ${LP_SC4_HARD_YEAR_LEVELS:-1,2}
+      LP_ALLOW_RELAX_FIRST_YEAR_LATE: ${LP_ALLOW_RELAX_FIRST_YEAR_LATE:-0}
       LP_FIRST_YEAR_LATE_CUTOFF: "18:00"
+      LP_SC4_CASE_TARGET: ${LP_SC4_CASE_TARGET:-0}
+      LP_SC4_ALLOW_CASE_TARGET_SLACK: ${LP_SC4_ALLOW_CASE_TARGET_SLACK:-0}
       # Optimized soft constraint penalties for schedule quality.
       LP_NIGHT_CLASS_PENALTY: ${LP_NIGHT_CLASS_PENALTY:-20}
       LP_LAB_LATE_START_PENALTY: ${LP_LAB_LATE_START_PENALTY:-150}

@@ -628,10 +628,10 @@ def _run_lp_solver_core(
     # LP_SC7_ONLY_AFTER_CUTOFF=1 to use legacy cutoff-only behavior.
     # This is intentionally soft to avoid infeasibility.
     try:
-        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "3") or "3").strip())
+        saturday_class_penalty = int((os.getenv("LP_SATURDAY_CLASS_PENALTY", "5") or "5").strip())
         saturday_class_penalty = max(0, int(saturday_class_penalty))
     except Exception:
-        saturday_class_penalty = 3
+        saturday_class_penalty = 5
     try:
         raw_sat_cutoff = (os.getenv("LP_SATURDAY_MORNING_CUTOFF", "12:00") or "12:00").strip()
         hh, mm = raw_sat_cutoff.split(":", 1)
@@ -661,10 +661,10 @@ def _run_lp_solver_core(
     sc7_only_after_cutoff = (os.getenv("LP_SC7_ONLY_AFTER_CUTOFF", "0") or "0").strip().lower() in {"1", "true", "yes"}
     sc7_respect_sat_prof_pref = (os.getenv("LP_SC7_RESPECT_SATURDAY_PROF_PREFERENCE", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
-        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "8") or "8").strip())
+        sc7_count_base_points = int((os.getenv("LP_SC7_COUNT_BASE_POINTS", "12") or "12").strip())
         sc7_count_base_points = max(1, int(sc7_count_base_points))
     except Exception:
-        sc7_count_base_points = 8
+        sc7_count_base_points = 12
 
     # ASP-aligned schedule aesthetics: discourage night classes globally when the
     # assigned timeslot is outside professor preference.
@@ -3391,7 +3391,7 @@ def _run_lp_solver_core(
     #
     # Defaults:
     # - LP_FIRST_YEAR_LATE_CUTOFF=18:00
-    # - LP_FIRST_YEAR_LATE_PENALTY=50
+    # - LP_FIRST_YEAR_LATE_PENALTY=70
     #
     # Set LP_FIRST_YEAR_LATE_PENALTY=0 to disable the soft penalty.
     # ------------------------------------------------------------------
@@ -3403,9 +3403,9 @@ def _run_lp_solver_core(
         first_year_late_cutoff = dt_time(18, 0)
 
     try:
-        FIRST_YEAR_LATE_PENALTY = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "50") or 50)
+        FIRST_YEAR_LATE_PENALTY = int(os.getenv("LP_FIRST_YEAR_LATE_PENALTY", "70") or 70)
     except Exception:
-        FIRST_YEAR_LATE_PENALTY = 50
+        FIRST_YEAR_LATE_PENALTY = 70
     if FIRST_YEAR_LATE_PENALTY < 0:
         FIRST_YEAR_LATE_PENALTY = 0
 
@@ -3421,12 +3421,12 @@ def _run_lp_solver_core(
     # SC4 target: aggressively push late cases (1st/2nd year) down to a small cap.
     # A slack can be used when the cap is infeasible; slack is heavily penalized.
     try:
-        sc4_case_target = int((os.getenv("LP_SC4_CASE_TARGET", "10") or "10").strip())
+        sc4_case_target = int((os.getenv("LP_SC4_CASE_TARGET", "6") or "6").strip())
         sc4_case_target = max(0, int(sc4_case_target))
     except Exception:
-        sc4_case_target = 10
+        sc4_case_target = 6
     sc4_enforce_case_target = (os.getenv("LP_SC4_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    sc4_allow_case_target_slack = (os.getenv("LP_SC4_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    sc4_allow_case_target_slack = (os.getenv("LP_SC4_ALLOW_CASE_TARGET_SLACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
         sc4_case_target_penalty = int((os.getenv("LP_SC4_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
         sc4_case_target_penalty = max(1, int(sc4_case_target_penalty))
@@ -3436,12 +3436,12 @@ def _run_lp_solver_core(
     # SC7 target: aggressively reduce Saturday classes (using current SC7 semantics:
     # Saturday starts at/after LP_SATURDAY_MORNING_CUTOFF).
     try:
-        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "10") or "10").strip())
+        sc7_case_target = int((os.getenv("LP_SC7_CASE_TARGET", "6") or "6").strip())
         sc7_case_target = max(0, int(sc7_case_target))
     except Exception:
-        sc7_case_target = 10
+        sc7_case_target = 6
     sc7_enforce_case_target = (os.getenv("LP_SC7_ENFORCE_CASE_TARGET", "1") or "1").strip().lower() in {"1", "true", "yes"}
-    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "0") or "0").strip().lower() in {"1", "true", "yes"}
+    sc7_allow_case_target_slack = (os.getenv("LP_SC7_ALLOW_CASE_TARGET_SLACK", "1") or "1").strip().lower() in {"1", "true", "yes"}
     try:
         sc7_case_target_penalty = int((os.getenv("LP_SC7_CASE_TARGET_PENALTY", str(RELAX_PENALTY)) or str(RELAX_PENALTY)).strip())
         sc7_case_target_penalty = max(1, int(sc7_case_target_penalty))
@@ -3477,8 +3477,12 @@ def _run_lp_solver_core(
         ({1, 2} if FIRST_YEAR_LATE_HARD else set()),
     )
 
-    # If SC4 exists in Violation Rules, let it control enable/disable and hard/soft behavior.
-    # This keeps the UI as the source of truth while remaining backward-compatible with env vars.
+    # If SC4 exists in Violation Rules, let it control enable/disable and hard/soft behavior
+    # unless the deployment explicitly pins LP_FIRST_YEAR_LATE_HARD. This lets production
+    # deployments keep first/second-year late-night avoidance hard even when the UI rule is soft.
+    sc4_hard_env_raw = os.getenv("LP_FIRST_YEAR_LATE_HARD")
+    sc4_hard_env_explicit = sc4_hard_env_raw is not None and str(sc4_hard_env_raw).strip() != ""
+    sc4_db_may_override_hard = (os.getenv("LP_SC4_DB_MAY_OVERRIDE_HARD", "0") or "0").strip().lower() in {"1", "true", "yes"}
     try:
         sc4_rule = (
             db.query(models.ViolationRule)
@@ -3499,10 +3503,9 @@ def _run_lp_solver_core(
                 except Exception:
                     sc4_type = ""
 
-                # Respect the ViolationRule as the source of truth for LP behavior.
                 if sc4_type == "hard":
                     FIRST_YEAR_LATE_HARD = True
-                elif sc4_type == "soft":
+                elif sc4_type == "soft" and (not sc4_hard_env_explicit or bool(sc4_db_may_override_hard)):
                     FIRST_YEAR_LATE_HARD = False
 
                 try:
@@ -3531,15 +3534,15 @@ def _run_lp_solver_core(
     except Exception:
         sc4_first_year_soft_multiplier = 3
     try:
-        sc4_second_year_soft_multiplier = int((os.getenv("LP_SC4_SECOND_YEAR_SOFT_MULTIPLIER", "2") or "2").strip())
+        sc4_second_year_soft_multiplier = int((os.getenv("LP_SC4_SECOND_YEAR_SOFT_MULTIPLIER", "3") or "3").strip())
         sc4_second_year_soft_multiplier = max(1, int(sc4_second_year_soft_multiplier))
     except Exception:
-        sc4_second_year_soft_multiplier = 2
+        sc4_second_year_soft_multiplier = 3
     try:
-        sc4_count_base_points = int((os.getenv("LP_SC4_COUNT_BASE_POINTS", "10") or "10").strip())
+        sc4_count_base_points = int((os.getenv("LP_SC4_COUNT_BASE_POINTS", "12") or "12").strip())
         sc4_count_base_points = max(1, int(sc4_count_base_points))
     except Exception:
-        sc4_count_base_points = 10
+        sc4_count_base_points = 12
 
     sc4_target_off_ids: set[int] = set()
     sc4_hard_off_ids: set[int] = set()
@@ -3706,7 +3709,7 @@ def _run_lp_solver_core(
     # Note: If the instance is infeasible without late slots, this can make the model infeasible.
     # By default, this stays hard even when relax_hard_constraints is enabled.
     # Set LP_ALLOW_RELAX_FIRST_YEAR_LATE=1 to allow minimal late violations via slack.
-    allow_relax_first_year_late = (os.getenv("LP_ALLOW_RELAX_FIRST_YEAR_LATE", "1") or "1").strip().lower() in {"1", "true", "yes"}
+    allow_relax_first_year_late = (os.getenv("LP_ALLOW_RELAX_FIRST_YEAR_LATE", "0") or "0").strip().lower() in {"1", "true", "yes"}
     if FIRST_YEAR_LATE_HARD and sc4_hard_off_ids and late_ts_ids:
         late_vars_by_mk: dict[tuple[int, str], list[lp.LpVariable]] = {}
 
@@ -4130,8 +4133,12 @@ def _run_lp_solver_core(
             if late_scale > 0:
                 yr_mul = int(_sc4_year_soft_multiplier(int(off_id)))
                 soft_terms.append(int(FIRST_YEAR_LATE_PENALTY) * int(late_scale) * int(yr_mul) * var)
-        if _is_sc7_sat_violation(timeslot_by_id.get(int(ts1_id)), int(off_id)):
-            soft_terms.append(int(saturday_class_penalty) * var)
+        if int(saturday_class_penalty) > 0:
+            ts1 = timeslot_by_id.get(int(ts1_id))
+            ts2 = timeslot_by_id.get(int(ts2_id))
+            sat_cnt = int(_is_sc7_sat_violation(ts1, int(off_id))) + int(_is_sc7_sat_violation(ts2, int(off_id)))
+            if sat_cnt > 0:
+                soft_terms.append(int(saturday_class_penalty) * sat_cnt * var)
 
     for mk, pcands in pair_candidates.items():
         off_id, mtype = mk

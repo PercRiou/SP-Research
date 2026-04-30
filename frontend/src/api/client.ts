@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig, AxiosError } from 'axios'
+import { resetAppSession } from '../store'
 
 const DEFAULT_API_BASE_URL = '/api'
 const ENV_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim()
@@ -49,8 +50,7 @@ axiosInstance.interceptors.response.use(
     }
 
     if (error.response?.status === 401) {
-      localStorage.removeItem('auth_token')
-      localStorage.removeItem('auth_user')
+      resetAppSession()
     }
     return Promise.reject(error)
   }
