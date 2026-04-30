@@ -5,6 +5,15 @@ import { ChairMode, getStoredChairMode, persistChairMode } from '../utils/chairM
 const AUTH_TOKEN_KEY = 'auth_token'
 const AUTH_USER_KEY = 'auth_user'
 
+export const clearStoredAuth = () => {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY)
+    window.localStorage.removeItem(AUTH_USER_KEY)
+  } catch {
+  }
+}
+
 const readStoredUser = (): AuthUser | null => {
   if (typeof window === 'undefined') return null
   try {
@@ -201,11 +210,7 @@ export const useUIStore = create<UIStore>((set: any) => ({
     set({ authUser: user, authToken: token, chairMode: nextMode })
   },
   clearAuth: () => {
-    try {
-      localStorage.removeItem(AUTH_TOKEN_KEY)
-      localStorage.removeItem(AUTH_USER_KEY)
-    } catch {
-    }
+    clearStoredAuth()
     set({ authUser: null, authToken: null, chairMode: 'all' })
   },
   addNotification: (type: string, message: string) => set((state: UIStore) => ({
@@ -222,3 +227,9 @@ export const useUIStore = create<UIStore>((set: any) => ({
     notifications: state.notifications.filter((n: any) => n.id !== id),
   })),
 }))
+
+export const resetAppSession = () => {
+  useSchedulerStore.getState().clearAll()
+  useMasterDataStore.getState().clearAll()
+  useUIStore.getState().clearAuth()
+}

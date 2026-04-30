@@ -485,8 +485,14 @@ export default function CourseOfferings() {
       setIsMutating(true)
       setBulkError('')
 
+      const originalById = new Map<string, OfferingRow>()
+      for (const row of selectedBulkRows) {
+        originalById.set(String(row.id), row)
+      }
+
       const results = await Promise.allSettled(
         updatedRows.map(async (r) => {
+          const original = originalById.get(String(r.id))
           const isLocked = Boolean(r.is_professor_locked)
           const profRaw = r.professor_id
           const professorId = profRaw === '' || profRaw == null ? null : Number(profRaw)
@@ -518,7 +524,7 @@ export default function CourseOfferings() {
             professor_id: professorId,
             eligible_professor_ids: eligibleIds,
             is_professor_locked: isLocked,
-            academic_year: Number(r.academic_year),
+            academic_year: Number(r.academic_year ?? original?.academic_year),
             semester: Number(r.semester),
             section_id: String(r.section_id || '').trim(),
             expected_student_count:
@@ -558,7 +564,7 @@ export default function CourseOfferings() {
       }
 
       // Partial failure: close the modal (as requested) but surface the issue.
-      // Most common cause is a uniqueness conflict when changing AY/sem/section.
+      // Most common cause is a uniqueness conflict when changing semester/section.
       if (succeeded.length > 0) {
         addNotification?.('warning', `Saved ${succeeded.length}. Failed ${failed.length}. First error: ${failed[0]}`)
         setBulkShowModal(false)
@@ -631,19 +637,11 @@ export default function CourseOfferings() {
       }
 
       if (editingId != null) {
-        const intendedAy = Number(payload.academic_year)
         const updated = await offeringAPI.update(editingId, payload)
-        if (Number.isFinite(intendedAy) && intendedAy > 0 && Number(updated?.academic_year) !== intendedAy) {
-          addNotification?.('warning', `Saved, but Academic Year is still ${String(updated?.academic_year ?? '?')}.`)
-        }
         upsertOffering(updated)
       } else {
         const autoSplit = Boolean(values.auto_split)
-        const intendedAy = Number(payload.academic_year)
         const created = await offeringAPI.create(payload, { auto_split: autoSplit })
-        if (Number.isFinite(intendedAy) && intendedAy > 0 && Number(created?.academic_year) !== intendedAy) {
-          addNotification?.('warning', `Saved, but Academic Year is still ${String(created?.academic_year ?? '?')}.`)
-        }
         upsertOffering(created)
       }
 
@@ -697,34 +695,33 @@ export default function CourseOfferings() {
   }
 
   const columns: Column<OfferingRow>[] = [
-    { header: 'Course', key: 'course' },
+    { header: 'Course', key: 'course', width: '260px' },
     {
       header: 'Curriculum Note',
       key: 'curriculum_note',
-      width: '180px',
+      width: '140px',
       render: (v) => (v ? String(v) : '-'),
     },
-    { header: 'AY', key: 'academic_year', width: '80px' },
-    { header: 'Sem', key: 'semester', width: '70px' },
-    { header: 'Section', key: 'section_id', width: '90px' },
+    { header: 'Sem', key: 'semester', width: '64px' },
+    { header: 'Section', key: 'section_id', width: '82px' },
     {
       header: 'Expected',
       key: 'expected_student_count',
-      width: '90px',
+      width: '86px',
       render: (v) => (v != null ? String(v) : '-'),
     },
-    { header: 'Professor', key: 'professor', width: '180px' },
-    { header: 'Eligible', key: 'eligible_professors', width: '220px' },
+    { header: 'Professor', key: 'professor', width: '160px' },
+    { header: 'Eligible', key: 'eligible_professors', width: '170px' },
     {
       header: 'Locked',
       key: 'is_professor_locked',
-      width: '90px',
+      width: '78px',
       render: (v) => (v ? 'Yes' : 'No'),
     },
     {
       header: 'Time/Room Locks',
       key: 'id' as keyof OfferingRow,
-      width: '180px',
+      width: '150px',
       render: (_v, row) => {
         const parts: React.ReactNode[] = []
         if (row.locked_lecture_timeslot_id) parts.push(
@@ -751,8 +748,7 @@ export default function CourseOfferings() {
     // Course
     { name: 'course_id', label: 'Course', type: 'select', required: true, options: filteredCourseOptions, colSpan: 2 },
 
-    // Academic Year (Start) | Semester
-    { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
+    // Semester
     {
       name: 'semester',
       label: 'Semester',
@@ -812,7 +808,6 @@ export default function CourseOfferings() {
   const bulkFields: FormField[] = [
     { name: 'department_id', label: 'Program', type: 'select', required: true, options: departmentOptions, colSpan: 2 },
     { name: 'course_id', label: 'Course', type: 'select', required: true, options: courseOptions, colSpan: 2 },
-    { name: 'academic_year', label: 'Academic Year (Start)', type: 'number', required: true },
     {
       name: 'semester',
       label: 'Semester',
@@ -1095,6 +1090,9 @@ export default function CourseOfferings() {
                                         onBulkEdit={openBulkEdit}
                                         onBulkDelete={handleBulkDelete}
                                         isLoading={isLoading || isMutating}
+                                        fitToScreen
+                                        nowrapHeaders
+                                        actionsColumnWidth="88px"
                                       />
                                     </div>
                                   </div>

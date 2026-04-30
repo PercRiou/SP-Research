@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { authAPI } from './api/endpoints'
 import Layout from './components/Layout'
 import Toast from './components/Toast'
 import Dashboard from './pages/Dashboard'
@@ -19,11 +21,64 @@ import CourseTimeslots from './pages/CourseTimeslots'
 import CourseRooms from './pages/CourseRooms'
 import Login from './pages/Login'
 import UserAccounts from './pages/UserAccounts'
-import { useUIStore } from './store'
+import { resetAppSession, useUIStore } from './store'
 
 function App() {
   const chairMode = useUIStore((s) => s.chairMode)
   const authUser = useUIStore((s) => s.authUser)
+  const authToken = useUIStore((s) => s.authToken)
+  const setAuth = useUIStore((s) => s.setAuth)
+  const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(useUIStore.getState().authUser || useUIStore.getState().authToken))
+  const validatedTokenRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!authUser && !authToken) {
+      validatedTokenRef.current = null
+      setIsAuthChecking(false)
+      return
+    }
+
+    if (!authUser || !authToken) {
+      resetAppSession()
+      validatedTokenRef.current = null
+      setIsAuthChecking(false)
+      return
+    }
+
+    if (validatedTokenRef.current === authToken) {
+      setIsAuthChecking(false)
+      return
+    }
+
+    let isActive = true
+    setIsAuthChecking(true)
+    authAPI.me()
+      .then((user) => {
+        if (!isActive) return
+        validatedTokenRef.current = authToken
+        setAuth({ user, token: authToken })
+      })
+      .catch(() => {
+        if (!isActive) return
+        validatedTokenRef.current = null
+        resetAppSession()
+      })
+      .finally(() => {
+        if (isActive) setIsAuthChecking(false)
+      })
+
+    return () => {
+      isActive = false
+    }
+  }, [authToken, authUser, setAuth])
+
+  if (isAuthChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 text-sm font-medium text-gray-600">
+        Loading session...
+      </div>
+    )
+  }
 
   return (
     <Router>

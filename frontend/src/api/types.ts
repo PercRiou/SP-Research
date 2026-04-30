@@ -163,6 +163,10 @@ export interface SolverRun {
   total_violations?: number
   total_penalty_points?: number
   error_message?: string
+  error_category?: string | null
+  error_title?: string | null
+  simplified_error_message?: string | null
+  suggested_causes?: string[]
   triggered_by_user_id?: number | null
   triggered_by_display_name?: string | null
   created_at: string

@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
 import { SolverRun, SolverStatistics } from '../api/types'
 import { schedulerAPI } from '../api/endpoints'
+import { useUIStore } from '../store'
 import { CheckCircle, AlertCircle, Clock, Zap } from 'lucide-react'
 import { formatPhilippineDateTime } from '../utils/philippineTime'
+import { getSolverErrorDisplay } from '../utils/solverError'
 
 interface Props {
   run: SolverRun
 }
 
 export default function SolverProgress({ run }: Props) {
+  const authUser = useUIStore((s) => s.authUser)
+  const isAdminView = authUser?.role === 'admin'
   const isRunning = run.status === 'running'
   const isCompleted = run.status === 'completed'
   const isFailed = run.status === 'failed'
@@ -18,6 +22,12 @@ export default function SolverProgress({ run }: Props) {
 
   const [stats, setStats] = useState<SolverStatistics | null>(null)
   const [loadingStats, setLoadingStats] = useState(false)
+  const [errorView, setErrorView] = useState<'simplified' | 'technical'>('simplified')
+  const errorDisplay = getSolverErrorDisplay(run)
+
+  useEffect(() => {
+    setErrorView('simplified')
+  }, [run.id])
 
   useEffect(() => {
     let mounted = true
@@ -48,7 +58,7 @@ export default function SolverProgress({ run }: Props) {
         <div>
           <h3 className="text-xl font-bold mb-2">Schedule #{run.id}</h3>
           <p className="text-gray-600">
-            {run.academic_year}-{run.academic_year + 1}, Semester {run.semester}
+            Semester {run.semester}
           </p>
         </div>
 
@@ -87,8 +97,54 @@ export default function SolverProgress({ run }: Props) {
       {/* Error Message */}
       {isFailed && run.error_message && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-          <p className="text-red-700 font-semibold">Error</p>
-          <p className="text-red-600 whitespace-pre-wrap">{run.error_message}</p>
+          <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-red-700 font-semibold">
+                {errorView === 'technical' && isAdminView ? 'Technical solver error' : errorDisplay.title}
+              </p>
+              <p className="text-sm text-red-700">
+                {errorView === 'technical' ? 'Technical solver details for admin review.' : 'Simplified explanation for normal users.'}
+              </p>
+            </div>
+            {isAdminView && (
+              <div className="inline-flex w-fit rounded-lg border border-red-200 bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setErrorView('simplified')}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                    errorView === 'simplified'
+                      ? 'bg-red-600 text-white'
+                      : 'text-red-700 hover:bg-red-50'
+                  }`}
+                >
+                  Simplified
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setErrorView('technical')}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                    errorView === 'technical'
+                      ? 'bg-red-600 text-white'
+                      : 'text-red-700 hover:bg-red-50'
+                  }`}
+                >
+                  Technical
+                </button>
+              </div>
+            )}
+          </div>
+          <p className="text-red-600 whitespace-pre-wrap">
+            {errorView === 'technical' && isAdminView
+              ? run.error_message
+              : errorDisplay.message}
+          </p>
+          {errorView === 'simplified' && errorDisplay.causes.length > 0 && (
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-red-700">
+              {errorDisplay.causes.map((cause) => (
+                <li key={cause}>{cause}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

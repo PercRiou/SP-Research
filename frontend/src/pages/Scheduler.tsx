@@ -1,4 +1,5 @@
-import { useMemo, useState, useEffect, useRef } from 'react'
+import { Fragment, useMemo, useState, useEffect, useRef } from 'react'
+import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSchedulerStore, useUIStore } from '../store'
 import { courseAPI, departmentAPI, offeringAPI, professorAPI, roomAPI, schedulerAPI, scheduleAPI } from '../api/endpoints'
@@ -22,6 +23,7 @@ import { formatDayPairing } from '../utils/scheduleDays'
 import { formatPhilippineDate } from '../utils/philippineTime'
 import { formatTime12, formatTimeRange12 } from '../utils/timeFormat'
 import { chooseSaveTarget, saveBlobToTarget } from '../utils/saveAs'
+import { getSolverErrorDisplay } from '../utils/solverError'
 import {
   CHAIR_MODE_LABELS,
   getChairModeDepartmentIdsFromDepartments,
@@ -151,13 +153,15 @@ const inferYearLevel = (course: any, section: unknown, courseCode: unknown): num
 }
 
 export default function Scheduler() {
+  const [expandedErrorRunIds, setExpandedErrorRunIds] = useState<Set<number>>(new Set())
+  const [technicalErrorRunIds, setTechnicalErrorRunIds] = useState<Set<number>>(new Set())
   const navigate = useNavigate()
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
   const authUser = useUIStore((s) => s.authUser)
   const uiChairMode = useUIStore((s) => s.chairMode)
   const isAdminView = authUser?.role === 'admin'
   const chairMode = isAdminView ? 'all' : uiChairMode
-  const [academicYear, setAcademicYear] = useState(DEFAULT_ACADEMIC_YEAR)
+  const academicYear = DEFAULT_ACADEMIC_YEAR
   const [semester, setSemester] = useState(1)
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all')
   const [solverType, setSolverType] = useState<'asp' | 'lp'>('lp')
@@ -319,10 +323,38 @@ export default function Scheduler() {
       if (next.size === previous.size) return previous
       return next
     })
+    setExpandedErrorRunIds((previous) => {
+      const next = new Set(Array.from(previous).filter((id) => visibleRunIds.has(id)))
+      if (next.size === previous.size) return previous
+      return next
+    })
+    setTechnicalErrorRunIds((previous) => {
+      const next = new Set(Array.from(previous).filter((id) => visibleRunIds.has(id)))
+      if (next.size === previous.size) return previous
+      return next
+    })
   }, [visibleRuns])
 
   const toggleRunSelection = (runId: number) => {
     setSelectedRunIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(runId)) next.delete(runId)
+      else next.add(runId)
+      return next
+    })
+  }
+
+  const toggleErrorRow = (runId: number) => {
+    setExpandedErrorRunIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(runId)) next.delete(runId)
+      else next.add(runId)
+      return next
+    })
+  }
+
+  const toggleTechnicalError = (runId: number) => {
+    setTechnicalErrorRunIds((prev) => {
       const next = new Set(prev)
       if (next.has(runId)) next.delete(runId)
       else next.add(runId)
@@ -657,6 +689,7 @@ export default function Scheduler() {
         ? { department_id: effectiveSelectedDepartmentId }
         : undefined
       const solverName = solverType === 'asp' ? 'ASP' : 'LP'
+      const semesterLabel = semester === 2 ? '2nd Semester' : '1st Semester'
       const scopeLabel = effectiveSelectedDepartmentId === CHAIR_SCOPE_VALUE
         ? `${CHAIR_MODE_LABELS[chairMode]} department draft`
         : scope?.department_id && selectedDepartment?.department_code
@@ -678,12 +711,12 @@ export default function Scheduler() {
         setSelectedRun(normalizedRunId)
       }
       if ((newRun as any)?.status === 'failed') {
-        const msg = (newRun as any)?.error_message || `${solverName} Solver failed for ${academicYear}-${semester} (${scopeLabel})`
+		const msg = (newRun as any)?.simplified_error_message || (newRun as any)?.error_message || `${solverName} Solver failed for ${semesterLabel} (${scopeLabel})`
         addNotification('error', msg)
       } else if ((newRun as any)?.status === 'completed') {
-        addNotification('success', `${solverName} Solver completed for ${academicYear}-${semester} (${scopeLabel})`)
+  		addNotification('success', `${solverName} Solver completed for ${semesterLabel} (${scopeLabel})`)
       } else {
-        addNotification('success', `${solverName} Solver started for ${academicYear}-${semester} (${scopeLabel})`)
+  		addNotification('success', `${solverName} Solver started for ${semesterLabel} (${scopeLabel})`)
       }
     } catch (err: any) {
       if (err?.response?.status === 409) {
@@ -736,7 +769,7 @@ export default function Scheduler() {
 
   const handleShowViolations = async (
     runId: number,
-    e?: React.MouseEvent,
+    e?: MouseEvent,
     mode: 'violations' | 'penalty' = 'violations'
   ) => {
     if (e) e.stopPropagation()
@@ -1031,21 +1064,7 @@ export default function Scheduler() {
                 <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-gray-500">Scheduling Setup</h4>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-gray-700">
-                    Academic Year
-                  </label>
-                  <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5">
-                    <input
-                      type="number"
-                      value={academicYear}
-                      onChange={(e) => setAcademicYear(parseInt(e.target.value))}
-                      className="w-full border-0 bg-transparent p-0 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-0"
-                    />
-                    <span className="whitespace-nowrap text-sm text-gray-500">to {academicYear + 1}</span>
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
 
                 <div>
                   <label className="mb-2 block text-sm font-medium text-gray-700">
@@ -1233,7 +1252,6 @@ export default function Scheduler() {
                       />
                     </th>
                     <th className="px-4 py-2 text-left">Schedule #</th>
-                    <th className="px-4 py-2 text-left">School Year</th>
                     <th className="px-4 py-2 text-left">Semester</th>
                     <th className="px-4 py-2 text-left">Scope</th>
                     <th className="px-4 py-2 text-left">Solver</th>
@@ -1246,88 +1264,154 @@ export default function Scheduler() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRuns.map((run) => (
-                    <tr
-                      key={run.id}
-                      className={`border-t cursor-pointer transition ${
-                        selectedRun === run.id
-                          ? 'bg-blue-50'
-                          : 'hover:bg-gray-50'
-                      }`}
-                      onClick={() => {
-                        setSelectedRun(run.id)
-                        setCurrentRun(run)
-                      }}
-                    >
-                      <td className="px-4 py-2">
-                        <input
-                          type="checkbox"
-                          checked={selectedRunIds.has(run.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={() => toggleRunSelection(run.id)}
-                          aria-label={`Select schedule ${run.id}`}
-                          className="w-4 h-4 border border-gray-300 rounded"
-                        />
-                      </td>
-                      <td className="px-4 py-2 font-mono text-sm">Schedule #{run.id}</td>
-                      <td className="px-4 py-2">{run.academic_year}-{run.academic_year + 1}</td>
-                      <td className="px-4 py-2">{run.semester}</td>
-                      <td className="px-4 py-2">{formatRunScope(run)}</td>
-                      <td className="px-4 py-2">
-                        <SolverBadge type={run.solver_type} />
-                      </td>
-                      <td className="px-4 py-2">
-                        <StatusBadge status={run.status} />
-                      </td>
-                      <td className="px-4 py-2">
-                        {run.status === 'completed' && run.total_violations ? (
-                          <button
-                            onClick={(e) => handleShowViolations(run.id, e, 'violations')}
-                            className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
-                            title="Click to view violations"
-                          >
-                            {run.total_violations}
-                          </button>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                      <td className="px-4 py-2">
-                        {(() => {
-                          const points = Number((run as any)?.total_penalty_points)
-                          if (run.status !== 'completed') return '-'
-                          if (!Number.isFinite(points) || points <= 0) return '-'
-                          return (
-                            <button
-                              onClick={(e) => handleShowViolations(run.id, e, 'penalty')}
-                              className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
-                              title="Click to view penalty points breakdown"
-                            >
-                              {points}
-                            </button>
-                          )
-                        })()}
-                      </td>
-                      <td className="px-4 py-2">
-                        {run.solver_time_seconds?.toFixed(2) || '-'}
-                      </td>
-                      <td className="px-4 py-2 text-sm text-gray-600">
-                        {formatPhilippineDate(run.created_at)}
-                      </td>
-                      <td className="px-4 py-2 text-right">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleDeleteRun(run.id)
+                  {visibleRuns.map((run) => {
+                    const hasSolverError = run.status === 'failed' && Boolean(run.error_message?.trim())
+                    const isErrorExpanded = expandedErrorRunIds.has(run.id)
+                    const showTechnicalError = technicalErrorRunIds.has(run.id)
+                    const errorDisplay = getSolverErrorDisplay(run)
+
+                    return (
+                      <Fragment key={run.id}>
+                        <tr
+                          className={`border-t cursor-pointer transition ${
+                            selectedRun === run.id
+                              ? 'bg-blue-50'
+                              : 'hover:bg-gray-50'
+                          }`}
+                          onClick={() => {
+                            setSelectedRun(run.id)
+                            setCurrentRun(run)
                           }}
-                          className="text-[color:var(--color-error)] hover:opacity-80 transition"
-                          title="Delete schedule"
                         >
-                          <Trash2 size={18} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                          <td className="px-4 py-2">
+                            <input
+                              type="checkbox"
+                              checked={selectedRunIds.has(run.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleRunSelection(run.id)}
+                              aria-label={`Select schedule ${run.id}`}
+                              className="w-4 h-4 border border-gray-300 rounded"
+                            />
+                          </td>
+                          <td className="px-4 py-2 font-mono text-sm">Schedule #{run.id}</td>
+                          <td className="px-4 py-2">{run.semester}</td>
+                          <td className="px-4 py-2">{formatRunScope(run)}</td>
+                          <td className="px-4 py-2">
+                            <SolverBadge type={run.solver_type} />
+                          </td>
+                          <td className="px-4 py-2">
+                            <div className="flex flex-col items-start gap-2">
+                              <StatusBadge status={run.status} />
+                              {hasSolverError && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    toggleErrorRow(run.id)
+                                  }}
+                                  className="inline-flex items-center gap-1 text-sm font-medium text-red-700 hover:text-red-900 hover:underline"
+                                  aria-expanded={isErrorExpanded}
+                                  aria-controls={`solver-error-${run.id}`}
+                                >
+                                  {isErrorExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                  Solver Error
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2">
+                            {run.status === 'completed' && run.total_violations ? (
+                              <button
+                                onClick={(e) => handleShowViolations(run.id, e, 'violations')}
+                                className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                                title="Click to view violations"
+                              >
+                                {run.total_violations}
+                              </button>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="px-4 py-2">
+                            {(() => {
+                              const points = Number((run as any)?.total_penalty_points)
+                              if (run.status !== 'completed') return '-'
+                              if (!Number.isFinite(points) || points <= 0) return '-'
+                              return (
+                                <button
+                                  onClick={(e) => handleShowViolations(run.id, e, 'penalty')}
+                                  className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                                  title="Click to view penalty points breakdown"
+                                >
+                                  {points}
+                                </button>
+                              )
+                            })()}
+                          </td>
+                          <td className="px-4 py-2">
+                            {run.solver_time_seconds?.toFixed(2) || '-'}
+                          </td>
+                          <td className="px-4 py-2 text-sm text-gray-600">
+                            {formatPhilippineDate(run.created_at)}
+                          </td>
+                          <td className="px-4 py-2 text-right">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDeleteRun(run.id)
+                              }}
+                              className="text-[color:var(--color-error)] hover:opacity-80 transition"
+                              title="Delete schedule"
+                            >
+                              <Trash2 size={18} />
+                            </button>
+                          </td>
+                        </tr>
+                        {hasSolverError && isErrorExpanded && (
+                          <tr id={`solver-error-${run.id}`} className="border-t bg-red-50/60">
+                            <td colSpan={11} className="px-4 py-4">
+                              <div className="rounded-lg border border-red-200 bg-white p-4">
+                                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                  <div>
+                                    <p className="font-semibold text-red-800">
+                                      {showTechnicalError ? 'Technical solver error' : errorDisplay.title}
+                                    </p>
+                                    <p className="text-sm text-red-700">
+                                      {showTechnicalError
+                                        ? 'Raw backend message for admin troubleshooting.'
+                                        : 'Simplified explanation for normal users.'}
+                                    </p>
+                                  </div>
+                                  {isAdminView && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        toggleTechnicalError(run.id)
+                                      }}
+                                      className="inline-flex items-center justify-center rounded-md border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                                    >
+                                      {showTechnicalError ? 'Show Simplified View' : 'Show Technical Details'}
+                                    </button>
+                                  )}
+                                </div>
+                                <p className="whitespace-pre-wrap text-sm leading-6 text-gray-800">
+                                  {showTechnicalError ? run.error_message : errorDisplay.message}
+                                </p>
+                                {!showTechnicalError && errorDisplay.causes.length > 0 && (
+                                  <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-700">
+                                    {errorDisplay.causes.map((cause) => (
+                                      <li key={cause}>{cause}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
                 </tbody>
               </table>
               </div>

@@ -555,6 +555,10 @@ class SolverRunResponse(BaseModel):
     total_penalty_points: int
     status: SolverStatus
     error_message: Optional[str] = None
+    error_category: Optional[str] = None
+    error_title: Optional[str] = None
+    simplified_error_message: Optional[str] = None
+    suggested_causes: List[str] = Field(default_factory=list)
     triggered_by_user_id: Optional[int] = None
     triggered_by_display_name: Optional[str] = None
     created_at: datetime

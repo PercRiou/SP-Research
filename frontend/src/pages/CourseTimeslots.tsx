@@ -57,7 +57,6 @@ export default function CourseTimeslots() {
 
   const [academicYear, setAcademicYear] = useState<number>(new Date().getFullYear())
   const [semester, setSemester] = useState<'all' | 1 | 2>('all')
-  const [academicYearDetected, setAcademicYearDetected] = useState<number | null>(null)
   const [isDetectingAcademicYear, setIsDetectingAcademicYear] = useState(false)
   const [teachingProfessorNames, setTeachingProfessorNames] = useState<string[]>([])
   const [departmentCourseIds, setDepartmentCourseIds] = useState<Set<number> | null>(null)
@@ -208,13 +207,11 @@ export default function CourseTimeslots() {
         .map((o: any) => Number(o?.academic_year))
         .filter((x: any) => Number.isFinite(x) && x > 0) as number[]
       if (years.length === 0) {
-        setAcademicYearDetected(null)
         return
       }
 
-      // Prefer the most recent AY found in-scope.
+      // Prefer the most recent year found in-scope.
       const maxAy = Math.max(...years)
-      setAcademicYearDetected(maxAy)
       setAcademicYear((prev) => {
         if (prev === maxAy) return prev
 
@@ -226,7 +223,6 @@ export default function CourseTimeslots() {
       })
     } catch {
       // Fall back to local year; keep UI functional.
-      setAcademicYearDetected(null)
     } finally {
       setIsDetectingAcademicYear(false)
     }
@@ -794,7 +790,7 @@ export default function CourseTimeslots() {
     }
 
     if (termOfferingsForSelectedCourse.length === 0) {
-      setError(`No offerings found for AY ${academicYear}-${academicYear + 1} / ${semesterLabel(semester)}. Create an offering first.`)
+      setError('No offerings found for the selected term. Create an offering first.')
       return
     }
 
@@ -946,7 +942,7 @@ export default function CourseTimeslots() {
         setEditingId(null)
       } else {
         if (termOfferingsForSelectedCourse.length === 0) {
-          throw new Error(`No offerings found for AY ${academicYear}-${academicYear + 1} / ${semesterLabel(semester)}. Create an offering first.`)
+          throw new Error('No offerings found for the selected term. Create an offering first.')
         }
 
         const pattern = String(values.pattern || 'standard') as PatternKey
@@ -1400,9 +1396,7 @@ export default function CourseTimeslots() {
               <div className="flex items-baseline justify-between gap-2">
                 <label className="text-xs font-semibold text-gray-700">Semester</label>
                 <span className="text-[11px] text-gray-500 whitespace-nowrap">
-                  AY {academicYear}-{academicYear + 1}
-                  {academicYearDetected !== null ? '' : ''}
-                  {isDetectingAcademicYear ? ' (detecting...)' : ''}
+                  {isDetectingAcademicYear ? '(detecting...)' : ''}
                 </span>
               </div>
               <select
@@ -1475,7 +1469,7 @@ export default function CourseTimeslots() {
               </div>
             ) : null}
             <div>
-              Offerings this term (AY {academicYear}-{academicYear + 1} / {semesterLabel(semester)}): {termOfferingsForSelectedCourse.length}{' '}
+              Offerings this term ({semesterLabel(semester)}): {termOfferingsForSelectedCourse.length}{' '}
               {termOfferingsForSelectedCourse.length > 0
                 ? `(${termOfferingsForSelectedCourse
                     .map((o: any) => String(o?.section_id || '').trim())
@@ -1494,7 +1488,7 @@ export default function CourseTimeslots() {
         {selectedCourseId && (
           <div className="mt-4 text-sm text-gray-700">
             <div className="font-medium mb-1">
-              Teaching Professors (AY {academicYear}-{academicYear + 1} / {semesterLabel(semester)})
+              Teaching Professors ({semesterLabel(semester)})
             </div>
             <div>
               {teachingProfessorNames.length > 0
